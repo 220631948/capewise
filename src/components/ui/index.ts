@@ -36,6 +36,7 @@
  *     ConnectionDashboard.tsx.
  *   - 2026-12-24: Deleted zero-caller primitives (MapFlythrough, ObservedChartContainer,
  *     ScrollScene, progress) from disk and removed their notes from this barrel.
+ *   - 2026-12-27: Added StatusBadge and InlineLink accessibility primitives.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -44,14 +45,33 @@
  * ============================================================
  */
 export { SkeletonBlock } from './SkeletonBlock';
+export { ActionItemContext, formatItemActionLabel, type ActionItemContextProps } from './ActionItemContext';
 export { Button } from './Button';
 export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent } from './Card';
 export { Input } from './Input';
 export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from './Dialog';
 export { ErrorState } from './ErrorState';
 export { InlineAlert, type InlineAlertProps, type InlineAlertVariant } from './InlineAlert';
+export { InlineLink, type InlineLinkProps, type InlineLinkTone } from './InlineLink';
+export {
+  HeadingLevelContext,
+  HeadingSection,
+  SectionHeading,
+  useHeadingLevel,
+  clampHeadingLevel,
+  type HeadingLevel,
+  type HeadingSectionProps,
+  type SectionHeadingProps,
+} from './SectionHeading';
 export { CollectionStateView } from './CollectionStateView';
-export { Badge } from './Badge';
+export { Badge, type BadgeProps } from './Badge';
+export {
+  StatusBadge,
+  type StatusBadgeProps,
+  type StatusBadgeState,
+  type StatusBadgeSize,
+  type StatusBadgeAppearance,
+} from './StatusBadge';
 export { Skeleton } from './Skeleton';
 export { ProvenanceCard } from './ProvenanceCard';
 export { EmptyState } from './EmptyState';

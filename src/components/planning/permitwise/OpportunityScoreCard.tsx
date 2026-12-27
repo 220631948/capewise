@@ -146,7 +146,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
   if (!evaluation) {
     return (
-      <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 text-sm text-surface-700 dark:text-surface-300">
+      <div className="p-4 rounded-xl border border-border-default text-sm text-fg-secondary">
         Opportunity analysis is unavailable without a valid parcel area and supported zoning code.
       </div>
     );
@@ -176,7 +176,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       };
     }
     return {
-      badgeBg: 'bg-surface-500/10 text-surface-600 dark:text-surface-400 border-surface-500/30',
+      badgeBg: 'bg-surface-500/10 text-fg-secondary border-surface-500/30',
       barBg: 'bg-surface-500',
       label: 'Constrained Opportunity',
     };
@@ -187,7 +187,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
       {/* 1. Opportunity Score Hero Card */}
-      <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/80 shadow-xs relative overflow-hidden">
+      <div className="p-4 rounded-xl border border-border-default bg-elevated/80 shadow-xs relative overflow-hidden">
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-2">
@@ -199,10 +199,10 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                 Unverified Scenario Analysis
               </span>
             </div>
-            <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-1">
+            <h3 className="text-sm font-bold text-fg-primary mt-1">
               ERF {parcel.erfNumber || parcel.id} • {baseZoningCode}
             </h3>
-            <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
+            <p className="text-xs text-fg-secondary mt-0.5">
               Site Extent: {evaluation.siteAreaSqm.toLocaleString()} m² • CoCT DMS 2015 Schedule
             </p>
             <p className="text-[10px] text-state-warning/90 dark:text-state-warning/90 mt-1 flex items-center gap-1">
@@ -213,10 +213,10 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
           <div className="flex flex-col items-end">
             <div className="flex items-baseline gap-1">
-              <span className="text-3xl font-extrabold text-surface-900 dark:text-surface-50 tracking-tight">
+              <span className="text-3xl font-extrabold text-fg-primary tracking-tight">
                 {evaluation.opportunityScore}
               </span>
-              <span className="text-xs font-semibold text-surface-500 dark:text-surface-400">
+              <span className="text-xs font-semibold text-fg-secondary">
                 /100
               </span>
             </div>
@@ -229,7 +229,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
         </div>
 
         {/* Progress bar */}
-        <div className="w-full bg-surface-200 dark:bg-surface-700 h-2 rounded-full overflow-hidden mt-3">
+        <div className="w-full bg-muted h-2 rounded-full overflow-hidden mt-3">
           <div
             className={`h-full transition-all duration-300 rounded-full ${theme.barBg}`}
             style={{ width: `${Math.min(100, evaluation.opportunityScore)}%` }}
@@ -244,7 +244,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>Potential constraint reported — score capped at 25</span>
           </div>
-          <p className="text-[11px] text-surface-700 dark:text-surface-300 leading-relaxed">
+          <p className="text-[11px] text-fg-secondary leading-relaxed">
             This scenario includes a possible constraint. Verify its applicability with the
             responsible authority before relying on the score.
           </p>
@@ -260,62 +260,62 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       )}
 
       {/* 3. Statutory Building Envelope & Unutilized Headroom */}
-      <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/60 space-y-3">
+      <div className="p-4 rounded-xl border border-border-default bg-elevated/60 space-y-3">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+          <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
             <Layers className="w-3.5 h-3.5 text-primary-500" />
             Scenario Building Envelope & Bulk Headroom
           </span>
-          <span className="text-[10px] font-semibold text-surface-500 dark:text-surface-400">
+          <span className="text-[10px] font-semibold text-fg-secondary">
             DMS 2015 Table B
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="p-2.5 bg-surface-100 dark:bg-surface-700/50 rounded-lg">
-            <span className="text-[10px] text-surface-500 dark:text-surface-400 block font-medium">
+          <div className="p-2.5 bg-muted/50 rounded-lg">
+            <span className="text-[10px] text-fg-secondary block font-medium">
               Scenario Ground Coverage
             </span>
-            <span className="text-sm font-bold text-surface-900 dark:text-surface-100">
+            <span className="text-sm font-bold text-fg-primary">
               {evaluation.envelope.maxCoverageAreaSqm.toLocaleString()} m²
             </span>
-            <span className="text-[10px] text-surface-500 dark:text-surface-400 block mt-0.5">
+            <span className="text-[10px] text-fg-secondary block mt-0.5">
               {evaluation.envelope.maxCoveragePct}% of erf extent
             </span>
           </div>
 
-          <div className="p-2.5 bg-surface-100 dark:bg-surface-700/50 rounded-lg">
-            <span className="text-[10px] text-surface-500 dark:text-surface-400 block font-medium">
+          <div className="p-2.5 bg-muted/50 rounded-lg">
+            <span className="text-[10px] text-fg-secondary block font-medium">
               Scenario Bulk (GFA)
             </span>
-            <span className="text-sm font-bold text-surface-900 dark:text-surface-100">
+            <span className="text-sm font-bold text-fg-primary">
               {evaluation.envelope.maxPermissibleGfaSqm.toLocaleString()} m²
             </span>
-            <span className="text-[10px] text-surface-500 dark:text-surface-400 block mt-0.5">
+            <span className="text-[10px] text-fg-secondary block mt-0.5">
               Floor Factor (FAR): {evaluation.envelope.floorFactor}
             </span>
           </div>
 
-          <div className="p-2.5 bg-surface-100 dark:bg-surface-700/50 rounded-lg">
-            <span className="text-[10px] text-surface-500 dark:text-surface-400 block font-medium">
+          <div className="p-2.5 bg-muted/50 rounded-lg">
+            <span className="text-[10px] text-fg-secondary block font-medium">
               Height & Storeys
             </span>
-            <span className="text-sm font-bold text-surface-900 dark:text-surface-100">
+            <span className="text-sm font-bold text-fg-primary">
               {evaluation.envelope.maxHeightM} m
             </span>
-            <span className="text-[10px] text-surface-500 dark:text-surface-400 block mt-0.5">
+            <span className="text-[10px] text-fg-secondary block mt-0.5">
               About {evaluation.envelope.maxStoreys} estimated storeys
             </span>
           </div>
 
-          <div className="p-2.5 bg-surface-100 dark:bg-surface-700/50 rounded-lg border border-primary-500/20">
+          <div className="p-2.5 bg-muted/50 rounded-lg border border-primary-500/20">
             <span className="text-[10px] text-primary-600 dark:text-primary-400 block font-bold">
               Unutilized Zoning Headroom
             </span>
             <span className="text-sm font-extrabold text-primary-600 dark:text-primary-400">
               {evaluation.headroom.zoningHeadroomSqm.toLocaleString()} m²
             </span>
-            <span className="text-[10px] text-surface-500 dark:text-surface-400 block mt-0.5">
+            <span className="text-[10px] text-fg-secondary block mt-0.5">
               {Math.round(evaluation.headroom.headroomRatio * 100)}% unbuilt capacity
             </span>
           </div>
@@ -323,9 +323,9 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       </div>
 
       {/* 4. PT1 / PT2 Parking Relief (DMS 2015 Chapter 15) */}
-      <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/60 space-y-2.5">
+      <div className="p-4 rounded-xl border border-border-default bg-elevated/60 space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+          <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
             <Car className="w-3.5 h-3.5 text-primary-500" />
             Parking Overlay Relief (DMS 2015 Ch. 15)
           </span>
@@ -334,17 +334,17 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
           </span>
         </div>
 
-        <div className="flex items-center justify-between p-2.5 bg-surface-100 dark:bg-surface-700/50 rounded-lg text-xs">
+        <div className="flex items-center justify-between p-2.5 bg-muted/50 rounded-lg text-xs">
           <div>
-            <span className="text-surface-500 dark:text-surface-400 block text-[10px]">
+            <span className="text-fg-secondary block text-[10px]">
               Standard DMS Ratio
             </span>
-            <span className="font-semibold text-surface-800 dark:text-surface-200">
+            <span className="font-semibold text-fg-primary">
               {evaluation.parking.standardBayRequirement === null ? 'Unavailable' : `${evaluation.parking.standardBayRequirement} bays`}
             </span>
           </div>
           <div className="text-right">
-            <span className="text-surface-500 dark:text-surface-400 block text-[10px]">
+            <span className="text-fg-secondary block text-[10px]">
               Effective Requirement
             </span>
             <span className="font-bold text-primary-600 dark:text-primary-400 text-sm">
@@ -353,19 +353,19 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
           </div>
         </div>
 
-        <p className="text-[11px] text-surface-600 dark:text-surface-400 leading-normal">
+        <p className="text-[11px] text-fg-secondary leading-normal">
           {evaluation.parking.citation}
         </p>
       </div>
 
       {/* 5. Explainable 5-Factor MCDA Sub-Score Breakdown (ADR-0025) */}
-      <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/60 space-y-3">
+      <div className="p-4 rounded-xl border border-border-default bg-elevated/60 space-y-3">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+          <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
             <Activity className="w-3.5 h-3.5 text-primary-500" />
             5-Factor Scenario Evaluation
           </span>
-          <span className="text-[10px] font-medium text-surface-500 dark:text-surface-400">
+          <span className="text-[10px] font-medium text-fg-secondary">
             Total: {evaluation.rawCompositeScore} pts
           </span>
         </div>
@@ -374,17 +374,17 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
           {/* Factor 1: Zoning Bulk Headroom (30%) */}
           <div>
             <div className="flex justify-between text-xs mb-1">
-              <span className="text-surface-600 dark:text-surface-400 font-medium">
+              <span className="text-fg-secondary font-medium">
                 Zoning Bulk Headroom (30% weight)
               </span>
-              <span className="font-bold text-surface-900 dark:text-surface-100">
+              <span className="font-bold text-fg-primary">
                 {evaluation.subScores.zoningHeadroom} / 100
                 <span className="text-surface-500 text-[10px] ml-1">
                   (+{(evaluation.subScores.zoningHeadroom * 0.3).toFixed(1)} pts)
                 </span>
               </span>
             </div>
-            <div className="w-full bg-surface-200 dark:bg-surface-700 h-1.5 rounded-full overflow-hidden">
+            <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
               <div
                 className="bg-primary-500 h-full rounded-full"
                 style={{ width: `${evaluation.subScores.zoningHeadroom}%` }}
@@ -395,17 +395,17 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
           {/* Factor 2: Infrastructure Capacity (25%) */}
           <div>
             <div className="flex justify-between text-xs mb-1">
-              <span className="text-surface-600 dark:text-surface-400 font-medium">
+              <span className="text-fg-secondary font-medium">
                 Infrastructure Servicing (25% weight)
               </span>
-              <span className="font-bold text-surface-900 dark:text-surface-100">
+              <span className="font-bold text-fg-primary">
                 {evaluation.subScores.infrastructureCapacity} / 100
                 <span className="text-surface-500 text-[10px] ml-1">
                   (+{(evaluation.subScores.infrastructureCapacity * 0.25).toFixed(1)} pts)
                 </span>
               </span>
             </div>
-            <div className="w-full bg-surface-200 dark:bg-surface-700 h-1.5 rounded-full overflow-hidden">
+            <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
               <div
                 className="bg-primary-500 h-full rounded-full"
                 style={{ width: `${evaluation.subScores.infrastructureCapacity}%` }}
@@ -416,17 +416,17 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
           {/* Factor 3: Transit & PT Parking Relief (20%) */}
           <div>
             <div className="flex justify-between text-xs mb-1">
-              <span className="text-surface-600 dark:text-surface-400 font-medium">
+              <span className="text-fg-secondary font-medium">
                 Transit Accessibility & PT Relief (20% weight)
               </span>
-              <span className="font-bold text-surface-900 dark:text-surface-100">
+              <span className="font-bold text-fg-primary">
                 {evaluation.subScores.transitAccessibility} / 100
                 <span className="text-surface-500 text-[10px] ml-1">
                   (+{(evaluation.subScores.transitAccessibility * 0.2).toFixed(1)} pts)
                 </span>
               </span>
             </div>
-            <div className="w-full bg-surface-200 dark:bg-surface-700 h-1.5 rounded-full overflow-hidden">
+            <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
               <div
                 className="bg-primary-500 h-full rounded-full"
                 style={{ width: `${evaluation.subScores.transitAccessibility}%` }}
@@ -437,17 +437,17 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
           {/* Factor 4: Topography & Slope (15%) */}
           <div>
             <div className="flex justify-between text-xs mb-1">
-              <span className="text-surface-600 dark:text-surface-400 font-medium">
+              <span className="text-fg-secondary font-medium">
                 Topography & Slope Buildability (15% weight)
               </span>
-              <span className="font-bold text-surface-900 dark:text-surface-100">
+              <span className="font-bold text-fg-primary">
                 {evaluation.subScores.slopeBuildability} / 100
                 <span className="text-surface-500 text-[10px] ml-1">
                   (+{(evaluation.subScores.slopeBuildability * 0.15).toFixed(1)} pts)
                 </span>
               </span>
             </div>
-            <div className="w-full bg-surface-200 dark:bg-surface-700 h-1.5 rounded-full overflow-hidden">
+            <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
               <div
                 className="bg-primary-500 h-full rounded-full"
                 style={{ width: `${evaluation.subScores.slopeBuildability}%` }}
@@ -458,17 +458,17 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
           {/* Factor 5: Land Use Synergy (10%) */}
           <div>
             <div className="flex justify-between text-xs mb-1">
-              <span className="text-surface-600 dark:text-surface-400 font-medium">
+              <span className="text-fg-secondary font-medium">
                 Surrounding Land Use Synergy (10% weight)
               </span>
-              <span className="font-bold text-surface-900 dark:text-surface-100">
+              <span className="font-bold text-fg-primary">
                 {evaluation.subScores.neighborhoodSynergy} / 100
                 <span className="text-surface-500 text-[10px] ml-1">
                   (+{(evaluation.subScores.neighborhoodSynergy * 0.1).toFixed(1)} pts)
                 </span>
               </span>
             </div>
-            <div className="w-full bg-surface-200 dark:bg-surface-700 h-1.5 rounded-full overflow-hidden">
+            <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
               <div
                 className="bg-primary-500 h-full rounded-full"
                 style={{ width: `${evaluation.subScores.neighborhoodSynergy}%` }}
@@ -479,13 +479,13 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       </div>
 
       {/* 6. Interactive What-If Scenario Simulator (Collapsible) */}
-      <div className="border border-surface-200 dark:border-surface-700 rounded-xl overflow-hidden bg-surface-50 dark:bg-surface-800/40">
+      <div className="border border-border-default rounded-xl overflow-hidden bg-elevated/40">
         <button
           type="button"
           onClick={() => setIsScenarioOpen(!isScenarioOpen)}
-          className="w-full p-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-surface-100 dark:hover:bg-surface-700/30 transition-colors"
+          className="w-full p-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-muted/30 transition-colors"
         >
-          <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+          <span className="text-xs font-bold text-fg-primary flex items-center gap-2">
             <Sliders className="w-3.5 h-3.5 text-primary-500" />
             Interactive Scenario Simulator (What-If Analysis)
           </span>
@@ -497,10 +497,10 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
         </button>
 
         {isScenarioOpen && (
-          <div className="p-4 pt-1 border-t border-surface-200 dark:border-surface-700 space-y-4">
+          <div className="p-4 pt-1 border-t border-border-default space-y-4">
             {/* Existing Built GFA slider */}
             <div>
-              <div className="flex justify-between text-xs font-medium text-surface-700 dark:text-surface-300 mb-1.5">
+              <div className="flex justify-between text-xs font-medium text-fg-secondary mb-1.5">
                 <span>Existing Built Floor Space</span>
                 <span className="font-bold text-primary-600 dark:text-primary-400">
                   {existingBuiltGfaSqm} m²
@@ -519,7 +519,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
             {/* Parking Zone select */}
             <div>
-              <label className="text-xs font-medium text-surface-700 dark:text-surface-300 block mb-1.5">
+              <label className="text-xs font-medium text-fg-secondary block mb-1.5">
                 Public Transport Parking Overlay Zone
               </label>
               <div className="grid grid-cols-3 gap-2">
@@ -531,7 +531,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       parkingZone === zone
                         ? 'bg-primary-500 text-white border-primary-500'
-                        : 'bg-surface-100 dark:bg-surface-700 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-600'
+                        : 'bg-muted text-fg-secondary border-border-default'
                     }`}
                   >
                     {zone}
@@ -542,7 +542,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
             {/* Infrastructure Tier select */}
             <div>
-              <label className="text-xs font-medium text-surface-700 dark:text-surface-300 block mb-1.5">
+              <label className="text-xs font-medium text-fg-secondary block mb-1.5">
                 Infrastructure Servicing Capacity
               </label>
               <div className="grid grid-cols-3 gap-2">
@@ -554,7 +554,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       infrastructureTier === tier
                         ? 'bg-primary-500 text-white border-primary-500'
-                        : 'bg-surface-100 dark:bg-surface-700 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-600'
+                        : 'bg-muted text-fg-secondary border-border-default'
                     }`}
                   >
                     {tier}
@@ -564,12 +564,12 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             </div>
 
             {/* Blocker simulation toggles */}
-            <div className="pt-2 border-t border-surface-200 dark:border-surface-700 space-y-2">
-              <span className="text-[11px] font-bold text-surface-700 dark:text-surface-300 block">
+            <div className="pt-2 border-t border-border-default space-y-2">
+              <span className="text-[11px] font-bold text-fg-secondary block">
                 Simulate potential constraints
               </span>
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="flex items-center gap-2 text-surface-700 dark:text-surface-300">
+                <div className="flex items-center gap-2 text-fg-secondary">
                   <Checkbox
                     id="opp-sim-heritage"
                     checked={isHeritageProtected}
@@ -579,7 +579,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     Heritage HPOZ
                   </label>
                 </div>
-                <div className="flex items-center gap-2 text-surface-700 dark:text-surface-300">
+                <div className="flex items-center gap-2 text-fg-secondary">
                   <Checkbox
                     id="opp-sim-coastal"
                     checked={isCoastalSetbackZone}
@@ -589,7 +589,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     Coastal Setback
                   </label>
                 </div>
-                <div className="flex items-center gap-2 text-surface-700 dark:text-surface-300">
+                <div className="flex items-center gap-2 text-fg-secondary">
                   <Checkbox
                     id="opp-sim-flood"
                     checked={isFloodLineHazard}
@@ -599,7 +599,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     1:50yr Floodline
                   </label>
                 </div>
-                <div className="flex items-center gap-2 text-surface-700 dark:text-surface-300">
+                <div className="flex items-center gap-2 text-fg-secondary">
                   <Checkbox
                     id="opp-sim-sewer"
                     checked={hasSewerMoratorium}
@@ -616,9 +616,9 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       </div>
 
       {/* 7. Legal Disclaimer Banner */}
-      <div className="p-3 bg-surface-100/60 dark:bg-surface-800/40 rounded-xl border border-surface-200 dark:border-surface-700 flex items-start gap-2.5">
+      <div className="p-3 bg-muted/60 rounded-xl border border-border-default flex items-start gap-2.5">
         <Info className="w-4 h-4 text-surface-400 mt-0.5 shrink-0" />
-        <p className="text-[11px] text-surface-500 dark:text-surface-400 leading-normal">
+        <p className="text-[11px] text-fg-secondary leading-normal">
           Indicative scenarios use a DMS 2015 rule table and unverified inputs. Unspecified built
           area is assumed to be zero; other controls are scenario settings. Confirm applicable
           rules and parcel facts before relying on these estimates.

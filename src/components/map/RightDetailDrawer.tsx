@@ -27,6 +27,10 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added dedicated onLaunchSiteAssembly prop for multi-parcel mode
+ *     (decoupled from single-parcel onAddCurrentFeatureToAssembly) and preserved
+ *     valid subtab identifiers (e.g. 'assembly') in tabContext so DealsTab opens
+ *     SiteAssemblyStudio directly on handoff.
  *   - 2026-12-25: Keyed RightDetailDrawerContent by singleParcelKey to reset local
  *     drawer/modal/tab state atomically on parcel switch; validated activeTab
  *     synchronously against rendered tabs with overview fallback + MapPage sync;
@@ -179,6 +183,7 @@ export interface RightDetailDrawerProps {
   onRemoveAssembledParcel?: (id: string) => void;
   onClearAssembly?: () => void;
   onAddCurrentFeatureToAssembly?: () => void;
+  onLaunchSiteAssembly?: () => void;
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
   activeTab?: RightDetailDrawerTab;
@@ -674,7 +679,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   // Shared Tab Component Props Bundle
   const tabContext: DrawerTabComponentProps = {
     feature,
-    activeTab: resolvedActiveTab,
+    activeTab:
+      resolvedActiveTab === candidateActiveTab
+        ? (activeTab as CanonicalDrawerTab)
+        : resolvedActiveTab,
     setActiveTab,
     elevation,
     isElevationLoading,
@@ -778,20 +786,20 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="min-h-[44px] min-w-[44px] text-fg-secondary hover:text-fg-primary rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     aria-label="More property actions"
                   >
                     <MoreVertical className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-60 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl">
-                  <DropdownMenuItem onClick={() => setIsAddDealOpen(true)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                <DropdownMenuContent align="end" className="w-60 bg-elevated border border-border-default/80 shadow-xl">
+                  <DropdownMenuItem onClick={() => setIsAddDealOpen(true)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
                     <span>+ Add Acquisition Deal</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     asChild
-                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <a
                       href={SAMPLE_SEA_POINT_PDF_HREF}
@@ -802,20 +810,20 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       <span>View Sample PDF (Sea Point Example)</span>
                     </a>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Download className="h-4 w-4 text-surface-500 dark:text-surface-400" />
+                  <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <Download className="h-4 w-4 text-fg-secondary" />
                     <span>Quick Preview PDF</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate(`/app/parcel/${feature.id}`)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <DropdownMenuItem onClick={() => navigate(`/app/parcel/${feature.id}`)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <ExternalLink className="h-4 w-4 text-primary-600 dark:text-primary-400" />
                     <span>Full Screen Dossier</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleExportData} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Download className="h-4 w-4 text-surface-500 dark:text-surface-400" />
+                  <DropdownMenuItem onClick={handleExportData} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <Download className="h-4 w-4 text-fg-secondary" />
                     <span>Export Parcel Data</span>
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator className="bg-surface-200/80 dark:bg-surface-800" />
-                  <DropdownMenuItem onClick={handleConsultAi} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <DropdownMenuSeparator className="bg-muted/80" />
+                  <DropdownMenuItem onClick={handleConsultAi} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Bot className="h-4 w-4 text-primary-600 dark:text-primary-400" />                    <span>Consult CapeWise AI</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
@@ -830,7 +838,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         }),
                       );
                     }}
-                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <Flag className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
                     <span>Report parcel data issue</span>
@@ -851,10 +859,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               value={resolvedActiveTab}
               className="mt-0 flex flex-col items-center justify-center text-center py-8 px-4 flex-1"
             >
-              <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-4">
+              <div className="h-12 w-12 rounded-full bg-muted border border-border-default flex items-center justify-center text-surface-400 mb-4">
                 <MapPin className="h-5 w-5" />
               </div>
-              <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100 mb-1">
+              <h3 className="text-sm font-semibold text-fg-primary mb-1">
                 Select a feature to inspect details
               </h3>
               <p className="text-xs text-surface-500 leading-relaxed max-w-[200px] mb-4">
@@ -865,7 +873,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           ) : isDrawing ? (
             /* Mode 3: Custom Drawing & Geometry Measurement */
             <div className="flex flex-col gap-4 animate-in fade-in flex-1">
-              <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-4 shadow-xs">
+              <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-4 shadow-xs">
                 <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400 mb-2">
                   <Layers className="w-5 h-5" />
                   <h3 className="text-sm font-bold uppercase tracking-wider font-mono">User Drawing</h3>
@@ -873,34 +881,34 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
                 <div className="space-y-1">
                   <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Title</span>
-                  <p className="text-sm font-semibold text-surface-900 dark:text-surface-100 tabular-nums font-mono">
+                  <p className="text-sm font-semibold text-fg-primary tabular-nums font-mono">
                     {feature.erfNumber || 'Untitled Drawing'}
                   </p>
                 </div>
 
                 <TabsContent value="overview" className="mt-0 space-y-4 pt-2">
                     <div className="grid grid-cols-2 gap-3">
-                      <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
+                      <div className="bg-muted/70 p-3 rounded-lg border border-border-default/60 flex flex-col justify-center">
                         <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Geometry</span>
-                        <p className="text-xs font-mono text-surface-700 dark:text-surface-300">
+                        <p className="text-xs font-mono text-fg-secondary">
                           {feature.geometry?.type}
                         </p>
                       </div>
                       {drawingMetrics && (drawingMetrics.area || drawingMetrics.length) ? (
-                        <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
+                        <div className="bg-muted/70 p-3 rounded-lg border border-border-default/60 flex flex-col justify-center">
                           <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
                             {drawingMetrics.area ? 'Area / Perimeter' : 'Length'}
                           </span>
-                          <p className="tabular-nums font-mono text-xs font-semibold text-surface-700 dark:text-surface-300">
+                          <p className="tabular-nums font-mono text-xs font-semibold text-fg-secondary">
                             {drawingMetrics.area
                               ? `${drawingMetrics.area} / ${drawingMetrics.perimeter}`
                               : drawingMetrics.length}
                           </p>
                         </div>
                       ) : (
-                        <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 flex flex-col justify-center">
+                        <div className="bg-muted/70 p-3 rounded-lg border border-border-default/60 flex flex-col justify-center">
                           <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Project</span>
-                          <p className="text-xs font-mono text-surface-700 dark:text-surface-300">
+                          <p className="text-xs font-mono text-fg-secondary">
                             {feature.allotmentArea?.replace('Project: ', '') || 'None'}
                           </p>
                         </div>
@@ -917,10 +925,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                             !['isDrawing', 'drawingId'].includes(key) && (
                               <div
                                 key={key}
-                                className="flex justify-between text-xs border-b border-surface-100 dark:border-surface-800 pb-1"
+                                className="flex justify-between text-xs border-b border-border-default pb-1"
                               >
                                 <span className="text-surface-500">{key}</span>
-                                <span className="tabular-nums font-mono text-surface-900 dark:text-surface-100">{String(value)}</span>
+                                <span className="tabular-nums font-mono text-fg-primary">{String(value)}</span>
                               </div>
                             )
                         )}
@@ -955,7 +963,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
                 <TabsContent value="deals" className="mt-0 space-y-4">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+                      <h4 className="text-xs font-semibold text-fg-primary">
                         Linked Annotations
                       </h4>
                       <Button
@@ -1182,16 +1190,16 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
       .join('|');
     return (
       <DrawerErrorBoundary resetKey={`multi:${multiSelectionKey}`}>
-        <div className={cn("h-full w-full bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200/80 dark:border-surface-800 shadow-2xl flex flex-col overflow-hidden", props.className)}>
-          <div className="p-3 border-b border-surface-200/80 dark:border-surface-800 flex items-center justify-between shrink-0 min-h-[44px]">
-            <span className="text-xs font-bold uppercase tracking-wider font-display text-surface-900 dark:text-surface-100 tabular-nums">
+        <div className={cn("h-full w-full bg-elevated/95 backdrop-blur-md border-l border-border-default/80 shadow-2xl flex flex-col overflow-hidden", props.className)}>
+          <div className="p-3 border-b border-border-default/80 flex items-center justify-between shrink-0 min-h-[44px]">
+            <span className="text-xs font-bold uppercase tracking-wider font-display text-fg-primary tabular-nums">
               Portfolio Selection ({props.selectedParcels.length})
             </span>
             <Button
               variant="ghost"
               size="icon"
               onClick={() => props.setIsOpen(false)}
-              className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close portfolio summary"
             >
               <X className="h-4 w-4" />
@@ -1206,7 +1214,7 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
                 onClearAll={props.onClearSelection}
                 onBulkExport={props.onBulkExport}
                 onBulkAddDeal={props.onBulkAddDeal}
-                onLaunchSiteAssembly={props.onAddCurrentFeatureToAssembly}
+                onLaunchSiteAssembly={props.onLaunchSiteAssembly}
               />
             </Suspense>
           </div>

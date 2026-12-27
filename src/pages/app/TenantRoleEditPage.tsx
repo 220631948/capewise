@@ -189,7 +189,7 @@ export const TenantRoleEditPage: React.FC = () => {
       <div>
         <button 
           onClick={() => navigate('/app/roles')}
-          className="flex items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
+          className="flex min-h-6 items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Roles
@@ -256,7 +256,7 @@ export const TenantRoleEditPage: React.FC = () => {
                       type="checkbox"
                       checked={selectedPerms.includes(perm.id)}
                       onChange={() => togglePermission(perm.id)}
-                      className="mt-1 h-4 w-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
+                      className="mt-1 h-4 w-4 rounded border-border-control text-primary-600 focus:ring-primary-500"
                     />
                     <div className="flex-1 min-w-0">
                       <p className={cn("text-sm font-bold", selectedPerms.includes(perm.id) ? "text-primary-900" : "text-surface-900")}>

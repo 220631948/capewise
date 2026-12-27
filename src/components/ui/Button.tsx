@@ -88,6 +88,8 @@
  *     bg-muted, text-fg-primary, text-fg-secondary, border-border-default, ring-offset-canvas)
  *     so buttons maintain >=4.5:1 text and >=3:1 boundary contrast across light, dark,
  *     and .public-editorial themes without double-inversion.
+ *   - 2026-12-27: Migrated secondary and outline borders from border-border-default
+ *     to border-border-control for WCAG 2.2 SC 1.4.11 AA boundary contrast.
  *
  * AI AGENT NOTES:
  *   - Keep variant/size style maps centralized; avoid inline overrides
@@ -97,6 +99,7 @@ import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ActionItemContext } from "./ActionItemContext";
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "ghost" | "outline" | "default" | "destructive" | "link";
@@ -105,6 +108,8 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   loading?: boolean;
   /** Optional supplemental screen-reader context wired via aria-describedby (WCAG ARIA1) without overriding the visible label. */
   accessibleDescription?: string;
+  /** Optional visually hidden item context appended to the accessible name (WCAG SC 2.4.4 / 2.4.6 / 2.5.3) without altering the visible label or aria-describedby. */
+  itemContext?: string;
   ref?: React.Ref<HTMLButtonElement>;
 }
 
@@ -115,6 +120,7 @@ const Button = ({
   asChild = false,
   loading = false,
   accessibleDescription,
+  itemContext,
   "aria-describedby": ariaDescribedBy,
   children,
   disabled,
@@ -129,9 +135,9 @@ const Button = ({
     
     const variants = {
       primary: "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md transition-colors",
-      secondary: "bg-muted text-fg-primary hover:bg-muted/80 border border-border-default transition-colors",
+      secondary: "bg-muted text-fg-primary hover:bg-muted/80 border border-border-control transition-colors",
       ghost: "text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors",
-      outline: "border border-border-default bg-transparent hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors",
+      outline: "border border-border-control bg-transparent hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors",
       default: "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md",
       destructive: "bg-state-error text-fg-on-primary hover:bg-state-error/90 shadow-sm",
       link: "text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline",
@@ -145,6 +151,15 @@ const Button = ({
     };
 
     const Comp = asChild ? Slot : "button";
+    const resolvedAsChild =
+      asChild && itemContext && React.isValidElement<{ children?: React.ReactNode }>(children)
+        ? React.cloneElement(
+            children,
+            undefined,
+            children.props.children,
+            <ActionItemContext itemName={itemContext} />,
+          )
+        : children;
 
     const buttonEl = (
       <Comp
@@ -155,10 +170,11 @@ const Button = ({
         aria-describedby={describedBy}
         {...props}
       >
-        {asChild ? children : (
+        {asChild ? resolvedAsChild : (
           <>
             {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
             {children}
+            {itemContext && <ActionItemContext itemName={itemContext} />}
           </>
         )}
       </Comp>

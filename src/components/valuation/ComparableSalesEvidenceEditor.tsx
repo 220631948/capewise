@@ -176,7 +176,7 @@ export function isComparableRowExportable(row: ComparableAppealEvidence): boolea
 }
 
 const INPUT_BASE_CLASSES =
-  'w-full border bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 placeholder:text-surface-400 dark:placeholder:text-surface-500 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring';
+  'w-full border bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring';
 
 export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEditorProps> = ({
   subjectParcel,
@@ -221,12 +221,12 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
 
   const controlClasses = (hasError: boolean) =>
     `${INPUT_BASE_CLASSES} ${isCompact ? 'rounded p-1.5' : 'rounded-xl px-2.5 py-2'} ${
-      hasError ? 'border-state-error' : 'border-surface-300 dark:border-surface-700'
+      hasError ? 'border-state-error' : 'border-border-control'
     }`;
 
   const labelClasses = isCompact
-    ? 'mb-0.5 block text-[10px] font-medium text-surface-600 dark:text-surface-400'
-    : 'mb-1 block text-xs font-medium text-surface-700 dark:text-surface-300';
+    ? 'mb-0.5 block text-[10px] font-medium text-fg-secondary'
+    : 'mb-1 block text-xs font-medium text-fg-secondary';
 
   const handleUseCandidate = (candidate: CadastreComparable) => {
     setDraft(cadastreCandidateToDraft(candidate, defaultSuburb));
@@ -325,7 +325,7 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
       className={
         isCompact
           ? 'space-y-3'
-          : 'rounded-2xl border border-surface-200 dark:border-surface-700 bg-surface-100/60 dark:bg-surface-800/30 p-5 shadow-sm space-y-4'
+          : 'rounded-2xl border border-border-default bg-muted/60 p-5 shadow-sm space-y-4'
       }
     >
       {/* Header */}
@@ -334,8 +334,8 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
           <h2
             className={
               isCompact
-                ? 'text-xs font-semibold text-surface-900 dark:text-surface-100'
-                : 'text-base font-semibold text-surface-900 dark:text-surface-100'
+                ? 'text-xs font-semibold text-fg-primary'
+                : 'text-base font-semibold text-fg-primary'
             }
           >
             Verified Comparable Sales Evidence
@@ -358,8 +358,8 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
 
       {/* Attached Comparable Sales Rows */}
       {comparables.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-surface-300 dark:border-surface-700 bg-surface-50/70 dark:bg-surface-900/40 p-3.5 text-xs text-surface-600 dark:text-surface-400">
-          <p className="font-medium text-surface-800 dark:text-surface-200">
+        <div className="rounded-xl border border-dashed border-border-default bg-elevated/70 p-3.5 text-xs text-fg-secondary">
+          <p className="font-medium text-fg-primary">
             No verified comparable sales attached yet.
           </p>
           <p className="mt-1">
@@ -383,7 +383,7 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
                 className={`flex flex-wrap items-start justify-between gap-2 rounded-xl border p-2.5 text-xs transition-colors ${
                   row.selected
                     ? 'border-primary-500/50 bg-primary-500/5 dark:border-primary-500/40 dark:bg-primary-500/10'
-                    : 'border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900/50'
+                    : 'border-border-default bg-elevated'
                 }`}
               >
                 <label className="flex flex-1 min-w-[200px] items-start gap-2 cursor-pointer">
@@ -393,19 +393,19 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
                     disabled={!exportable && !row.selected}
                     onChange={() => handleToggleRow(row.id)}
                     aria-label={`Include Erf ${row.erfNumber} in objection packet`}
-                    className="mt-0.5 h-6 w-6 shrink-0 rounded border-surface-300 accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="mt-0.5 h-6 w-6 shrink-0 rounded border-border-control accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                   <div className="space-y-0.5">
-                    <div className="font-semibold text-surface-900 dark:text-surface-100">
+                    <div className="font-semibold text-fg-primary">
                       Erf {row.erfNumber} · {row.address}
                     </div>
-                    <div className="text-[11px] text-surface-600 dark:text-surface-400">
+                    <div className="text-[11px] text-fg-secondary">
                       {row.suburb} · Transfer: {row.saleDate} · {row.extentM2.toLocaleString('en-ZA')}{' '}
                       m²
                       {row.distanceMeters > 0 ? ` · ${row.distanceMeters}m away` : ''}
                     </div>
                     {row.evidenceSource && (
-                      <div className="inline-block rounded bg-surface-200/80 dark:bg-surface-800 px-1.5 py-0.5 text-[10px] font-mono text-surface-700 dark:text-surface-300">
+                      <div className="inline-block rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-fg-secondary">
                         Source: {row.evidenceSource}
                       </div>
                     )}
@@ -414,10 +414,10 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
 
                 <div className="flex items-center gap-2">
                   <div className="text-right">
-                    <div className="font-mono font-semibold text-surface-900 dark:text-surface-100">
+                    <div className="font-mono font-semibold text-fg-primary">
                       R {row.salePriceZar.toLocaleString('en-ZA')}
                     </div>
-                    <div className="font-mono text-[10px] text-surface-600 dark:text-surface-400">
+                    <div className="font-mono text-[10px] text-fg-secondary">
                       R {row.ratePerM2Zar.toLocaleString('en-ZA')}/m²
                     </div>
                   </div>
@@ -426,7 +426,7 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
                       type="button"
                       onClick={() => handleEditRow(row)}
                       aria-label={`Edit comparable Erf ${row.erfNumber}`}
-                      className="rounded-lg p-1.5 text-surface-600 dark:text-surface-400 hover:bg-surface-200 dark:hover:bg-surface-700 hover:text-surface-900 dark:hover:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-lg p-1.5 text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -434,7 +434,7 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
                       type="button"
                       onClick={() => handleRemoveRow(row.id)}
                       aria-label={`Remove comparable Erf ${row.erfNumber}`}
-                      className="rounded-lg p-1.5 text-surface-600 dark:text-surface-400 hover:bg-state-error/15 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-lg p-1.5 text-fg-secondary hover:bg-state-error/15 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -448,9 +448,9 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
 
       {/* Inline Add / Edit Form */}
       {isFormOpen && (
-        <div className="rounded-xl border border-primary-500/40 bg-surface-50 dark:bg-surface-900/70 p-3.5 space-y-3">
+        <div className="rounded-xl border border-primary-500/40 bg-elevated p-3.5 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+            <span className="text-xs font-semibold text-fg-primary">
               {draft.id ? `Edit Comparable Sale (Erf ${draft.erfNumber})` : 'Add Verified Comparable Sale'}
             </span>
             <button
@@ -460,7 +460,7 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
                 setShowErrors(false);
               }}
               aria-label="Close comparable sale form"
-              className="rounded p-1 text-surface-500 hover:bg-surface-200 dark:hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-6 min-w-6 items-center justify-center rounded p-1 text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -605,7 +605,7 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
                 setIsFormOpen(false);
                 setShowErrors(false);
               }}
-              className="rounded-lg border border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-1.5 text-xs font-medium text-surface-700 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="rounded-lg border border-border-default bg-muted px-3 py-1.5 text-xs font-medium text-fg-secondary hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Cancel
             </button>
@@ -622,9 +622,9 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
       )}
 
       {/* Nearby Cadastre Parcel Suggestions (Geometry Templates) */}
-      <div className="space-y-2 border-t border-surface-200 dark:border-surface-700 pt-3">
-        <div className="flex items-center justify-between text-[11px] text-surface-600 dark:text-surface-400">
-          <span className="flex items-center gap-1 font-semibold text-surface-800 dark:text-surface-200">
+      <div className="space-y-2 border-t border-border-default pt-3">
+        <div className="flex items-center justify-between text-[11px] text-fg-secondary">
+          <span className="flex items-center gap-1 font-semibold text-fg-primary">
             <MapPin className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
             Nearby Cadastre Parcel Templates
           </span>
@@ -636,7 +636,7 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
         </div>
 
         {nearbyCandidates.length === 0 ? (
-          <p className="text-[11px] text-surface-500 dark:text-surface-400">
+          <p className="text-[11px] text-fg-secondary">
             No nearby cadastre templates loaded for this parcel. Use &ldquo;Add Verified Sale&rdquo;
             above to enter Deeds Office comparables directly.
           </p>
@@ -645,14 +645,14 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
             {nearbyCandidates.slice(0, isCompact ? 4 : 6).map((candidate) => (
               <div
                 key={candidate.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900/50 px-2.5 py-2 text-xs"
+                className="flex items-center justify-between gap-2 rounded-lg border border-border-default bg-elevated px-2.5 py-2 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="truncate font-semibold text-surface-900 dark:text-surface-100">
+                  <div className="truncate font-semibold text-fg-primary">
                     Erf {candidate.erfNumber}
                     {candidate.address ? ` · ${candidate.address}` : ''}
                   </div>
-                  <div className="truncate text-[10px] text-surface-600 dark:text-surface-400">
+                  <div className="truncate text-[10px] text-fg-secondary">
                     {candidate.suburb || 'Suburb not listed'}
                     {candidate.areaSqm ? ` · ${Math.round(candidate.areaSqm)} m²` : ''}
                     {` · ${Math.round(candidate.distanceMeter)}m`}
@@ -661,7 +661,7 @@ export const ComparableSalesEvidenceEditor: React.FC<ComparableSalesEvidenceEdit
                 <button
                   type="button"
                   onClick={() => handleUseCandidate(candidate)}
-                  className="shrink-0 rounded-md border border-primary-500/40 bg-primary-500/10 px-2 py-1 text-[11px] font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-6 shrink-0 rounded-md border border-primary-500/40 bg-primary-500/10 px-2 py-1 text-[11px] font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   Use Template
                 </button>

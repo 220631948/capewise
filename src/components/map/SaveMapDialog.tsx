@@ -167,7 +167,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
             size="icon"
             onClick={onClose}
             aria-label="Close Save Map Dialog"
-            className="rounded-full min-h-[44px] min-w-[44px] -mr-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
+            className="rounded-full min-h-[44px] min-w-[44px] -mr-2 text-surface-400 hover:text-fg-secondary"
           >
              <X className="w-4 h-4" />
           </Button>
@@ -178,7 +178,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
             <label className="text-sm font-medium text-surface-700">Map Title <span className="text-state-error">*</span></label>
             <input 
                type="text" 
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
+               className="w-full px-3 py-2 border border-border-control rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
                placeholder="e.g. CBD Focus Area Analysis"
                value={title}
                onChange={e => setTitle(e.target.value)}
@@ -189,7 +189,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-surface-700">Description</label>
             <textarea 
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
+               className="w-full px-3 py-2 border border-border-control rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
                rows={3}
                placeholder="What are you looking at? (Optional)"
                value={description}
@@ -200,7 +200,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
           <div className="space-y-1.5 flex flex-col">
             <label className="text-sm font-medium text-surface-700">Link to Project</label>
             <select
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm bg-surface-50"
+               className="w-full px-3 py-2 border border-border-control rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm bg-surface-50"
                value={projectId}
                onChange={e => setProjectId(e.target.value)}
             >

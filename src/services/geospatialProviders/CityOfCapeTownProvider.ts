@@ -61,6 +61,7 @@ import {
 } from '@/services/openDataCatalogService';
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
+import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
 
 export class CityOfCapeTownProvider implements GeospatialDataProvider {
   readonly id = 'cct-arcgis-provider';
@@ -162,15 +163,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
     const cleanQuery = (query || '').toLowerCase().trim();
 
     // 1. Filter local curated layers
-    const matchedCurated = this.curatedLayers.filter(layer => {
-      const matchesCat = !category || category === 'all' || layer.category === category;
-      const matchesQ =
-        !cleanQuery ||
-        layer.title.toLowerCase().includes(cleanQuery) ||
-        layer.description.toLowerCase().includes(cleanQuery) ||
-        layer.metadata.tags.some(t => t.toLowerCase().includes(cleanQuery));
-      return matchesCat && matchesQ;
-    });
+    const matchedCurated = filterDiscoveredLayers(this.curatedLayers, query, category);
 
     // 2. If user provided a specific search query with > 2 characters, search remote ArcGIS Hub
     if (cleanQuery.length >= 3) {
@@ -191,8 +184,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
   }
 
   async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layer = this.curatedLayers.find(l => l.id === layerId);
-    return layer ? layer.metadata : null;
+    return findLayerMetadata(this.curatedLayers, layerId);
   }
 
   async fetchGeoJson(

@@ -45,6 +45,7 @@ const mockProfileValue: ProfileContextValue = {
 };
 
 interface TestHarnessOptions {
+  loadTenant?: (tenantId: string) => Promise<Tenant | null>;
   saveTenant?: (tenantId: string, data: Partial<Tenant>) => Promise<void>;
   updateProfile?: ProfileContextValue['updateProfile'];
   getIdToken?: () => Promise<string | null>;
@@ -158,7 +159,7 @@ async function withTenantSettingsDom(
                   React.Fragment,
                   null,
                   React.createElement(TenantSettingsPage, {
-                    loadTenant: async () => tenant,
+                    loadTenant: options.loadTenant ?? (async () => tenant),
                     saveTenant: options.saveTenant,
                     getIdToken: options.getIdToken,
                     uploadLogo: options.uploadLogo,
@@ -861,6 +862,377 @@ describe('TenantSettingsPage', () => {
           uploadLogo,
           saveTenant,
           profileOverrides: { tenantId: 'tenant-brand-1' },
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('does not overwrite branding fields or enterpriseEligible when loadTenantData resolves after loadTenantBranding', async () => {
+    const staleFirestoreTenant: Tenant = {
+      id: 'tenant-race-1',
+      name: 'Cape Spatial Partners',
+      ownerId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      maxUsers: 25,
+      currentUsers: 3,
+      status: 'active',
+      tier: 'pilot',
+      themeAccent: 'indigo',
+      whiteLabeling: false,
+      defaultZoom: '14',
+      logoUrl: '',
+      customDisclaimer: 'Stale Firestore disclaimer',
+    };
+
+    const authoritativeLogoUrl =
+      'https://firebasestorage.googleapis.com/v0/b/capewise/o/tenants%2Ftenant-race-1%2Fbranding%2Flogo.png?alt=media';
+
+    let resolveTenantRead!: (value: Tenant | null) => void;
+    const delayedLoadTenant = () =>
+      new Promise<Tenant | null>((resolve) => {
+        resolveTenantRead = resolve;
+      });
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url === '/api/keys' && method === 'GET') {
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      if (url === '/api/tenants/branding' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            branding: {
+              agencyName: 'Cape Spatial Partners',
+              themeAccent: 'teal',
+              primaryColorHex: '#0d9488',
+              logoUrl: authoritativeLogoUrl,
+              whiteLabeling: true,
+              customDisclaimer: 'Authoritative branding API disclaimer.',
+            },
+            isDefault: false,
+            enterpriseEligible: true,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
+      return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      await withTenantSettingsDom(
+        staleFirestoreTenant,
+        async ({ container }) => {
+          // Resolve Firestore tenant read AFTER /api/tenants/branding has already resolved
+          await act(async () => {
+            resolveTenantRead(staleFirestoreTenant);
+            await flushMicrotasks();
+          });
+
+          const img = container.querySelector('img[alt="Organization brand logo"]') as HTMLImageElement | null;
+          assert.ok(img, 'authoritative logo preview from /api/tenants/branding must not be overwritten');
+          assert.equal(img.getAttribute('src'), authoritativeLogoUrl);
+
+          const disclaimerEl = container.querySelector('#tenant-custom-disclaimer') as HTMLTextAreaElement;
+          assert.equal(
+            disclaimerEl.value,
+            'Authoritative branding API disclaimer.',
+            'customDisclaimer from /api/tenants/branding must not be overwritten by Firestore read'
+          );
+          assert.equal(
+            disclaimerEl.disabled,
+            false,
+            'enterpriseEligible=true and whiteLabeling=true from /api/tenants/branding must keep disclaimer enabled'
+          );
+
+          const whiteLabelSwitch = container.querySelector(
+            'button[aria-label="Remove CapeWise Branding"]'
+          ) as HTMLButtonElement | null;
+          assert.ok(whiteLabelSwitch, 'Remove CapeWise Branding switch must render');
+          assert.equal(whiteLabelSwitch.getAttribute('aria-checked'), 'true');
+          assert.equal(whiteLabelSwitch.disabled, false);
+
+          const zoomSelect = container.querySelector('#tenant-default-zoom') as HTMLSelectElement;
+          assert.equal(zoomSelect.value, '14', 'non-branding Firestore fields must still hydrate');
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          loadTenant: delayedLoadTenant,
+          getIdToken: async () => 'test-id-token',
+          profileOverrides: { tenantId: 'tenant-race-1' },
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('removes a saved logo via Remove logo and persists logoUrl: "" on Save Configurations', async () => {
+    const existingLogoUrl =
+      'https://firebasestorage.googleapis.com/v0/b/capewise/o/tenants%2Ftenant-remove-1%2Fbranding%2Flogo.png?alt=media';
+    const tenantWithLogo: Tenant = {
+      id: 'tenant-remove-1',
+      name: 'Atlantic Property Group',
+      ownerId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      maxUsers: 25,
+      currentUsers: 3,
+      status: 'active',
+      tier: 'enterprise',
+      themeAccent: 'teal',
+      whiteLabeling: true,
+      logoUrl: existingLogoUrl,
+    };
+
+    const savedTenantPayloads: Array<Partial<Tenant>> = [];
+    const putBrandingBodies: Array<Record<string, unknown>> = [];
+    const prevFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url === '/api/keys' && method === 'GET') {
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      if (url === '/api/tenants/branding' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            branding: {
+              agencyName: 'Atlantic Property Group',
+              themeAccent: 'teal',
+              primaryColorHex: '#0d9488',
+              logoUrl: existingLogoUrl,
+              whiteLabeling: true,
+            },
+            isDefault: false,
+            enterpriseEligible: true,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
+      if (url === '/api/tenants/branding' && method === 'PUT') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        putBrandingBodies.push(body);
+        return new Response(
+          JSON.stringify({
+            branding: body,
+            enterpriseEligible: true,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
+      return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      await withTenantSettingsDom(
+        tenantWithLogo,
+        async ({ dom, container }) => {
+          assert.ok(
+            container.querySelector('img[alt="Organization brand logo"]'),
+            'saved logo preview must render initially'
+          );
+
+          const removeBtn = Array.from(container.querySelectorAll('button')).find(
+            (b) => b.textContent?.trim() === 'Remove logo'
+          ) as HTMLButtonElement | undefined;
+          assert.ok(removeBtn, 'Remove logo button must render when a logo is present');
+
+          await act(async () => {
+            removeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(
+            container.querySelector('img[alt="Organization brand logo"]'),
+            null,
+            'logo preview must clear immediately after clicking Remove logo'
+          );
+
+          const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Save Configurations')
+          ) as HTMLButtonElement | undefined;
+          assert.ok(saveBtn, 'Save Configurations button must render');
+
+          await act(async () => {
+            saveBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(savedTenantPayloads.length, 1);
+          assert.equal(savedTenantPayloads[0].logoUrl, '', 'saveTenant must receive logoUrl: ""');
+          assert.equal(putBrandingBodies.length, 1);
+          assert.equal(putBrandingBodies[0].logoUrl, '', 'PUT /api/tenants/branding must receive logoUrl: ""');
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          getIdToken: async () => 'test-id-token',
+          saveTenant: async (_tenantId, data) => {
+            savedTenantPayloads.push(data);
+          },
+          profileOverrides: { tenantId: 'tenant-remove-1' },
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('disables #tenant-custom-disclaimer for non-Enterprise plans or when whiteLabeling is false, and renders distinct Teal Lagoon vs Bio Emerald swatches', async () => {
+    const nonEnterpriseTenant: Tenant = {
+      id: 'tenant-starter-1',
+      name: 'Starter Valuers',
+      ownerId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      maxUsers: 5,
+      currentUsers: 1,
+      status: 'active',
+      tier: 'pilot',
+      themeAccent: 'teal',
+      whiteLabeling: false,
+    };
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url === '/api/keys' && method === 'GET') {
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      if (url === '/api/tenants/branding' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            branding: {
+              agencyName: 'Starter Valuers',
+              themeAccent: 'teal',
+              primaryColorHex: '#0d9488',
+              whiteLabeling: false,
+            },
+            isDefault: false,
+            enterpriseEligible: false,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
+      return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      await withTenantSettingsDom(
+        nonEnterpriseTenant,
+        async ({ container }) => {
+          const disclaimerEl = container.querySelector('#tenant-custom-disclaimer') as HTMLTextAreaElement;
+          assert.ok(disclaimerEl, '#tenant-custom-disclaimer must render');
+          assert.equal(disclaimerEl.disabled, true, 'disclaimer must be disabled when enterpriseEligible is false');
+          assert.ok(
+            container.textContent?.includes('Requires an active Enterprise plan'),
+            'must show Enterprise plan requirement helper text'
+          );
+
+          const presetButtons = Array.from(container.querySelectorAll('button'));
+          const tealBtn = presetButtons.find((b) => b.textContent?.includes('Teal Lagoon'));
+          const emeraldBtn = presetButtons.find((b) => b.textContent?.includes('Bio Emerald'));
+          assert.ok(tealBtn, 'Teal Lagoon preset button must render');
+          assert.ok(emeraldBtn, 'Bio Emerald preset button must render');
+
+          const tealSwatch = tealBtn.querySelector('div');
+          const emeraldSwatch = emeraldBtn.querySelector('div');
+          assert.ok(tealSwatch?.className.includes('bg-layer-environment'), 'Teal Lagoon must use bg-layer-environment');
+          assert.ok(tealSwatch?.className.includes('border-border-default'), 'Teal Lagoon must use border-border-default');
+          assert.ok(emeraldSwatch?.className.includes('bg-state-success-solid'), 'Bio Emerald must use bg-state-success-solid');
+          assert.ok(emeraldSwatch?.className.includes('border-state-success-border'), 'Bio Emerald must use border-state-success-border');
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          getIdToken: async () => 'test-id-token',
+          profileOverrides: { tenantId: 'tenant-starter-1' },
+        }
+      );
+
+      // Enterprise tenant with whiteLabeling === false must also disable #tenant-custom-disclaimer until toggled on
+      const enterpriseWhiteLabelOff: Tenant = {
+        ...nonEnterpriseTenant,
+        id: 'tenant-ent-off',
+        tier: 'enterprise',
+        whiteLabeling: false,
+      };
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (url === '/api/keys' && method === 'GET') {
+          return new Response(JSON.stringify({ keys: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url === '/api/tenants/branding' && method === 'GET') {
+          return new Response(
+            JSON.stringify({
+              branding: {
+                agencyName: 'Enterprise Valuers',
+                themeAccent: 'teal',
+                primaryColorHex: '#0d9488',
+                whiteLabeling: false,
+              },
+              isDefault: false,
+              enterpriseEligible: true,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+      }) as typeof fetch;
+
+      await withTenantSettingsDom(
+        enterpriseWhiteLabelOff,
+        async ({ dom, container }) => {
+          const disclaimerEl = container.querySelector('#tenant-custom-disclaimer') as HTMLTextAreaElement;
+          assert.equal(disclaimerEl.disabled, true, 'disclaimer must be disabled when whiteLabeling is false');
+          assert.ok(
+            container.textContent?.includes('Enable Remove CapeWise Branding above'),
+            'must show white-label enablement helper text'
+          );
+
+          const whiteLabelSwitch = container.querySelector(
+            'button[aria-label="Remove CapeWise Branding"]'
+          ) as HTMLButtonElement;
+          await act(async () => {
+            whiteLabelSwitch.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(
+            disclaimerEl.disabled,
+            false,
+            'disclaimer must become enabled when Enterprise admin enables whiteLabeling'
+          );
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          getIdToken: async () => 'test-id-token',
+          profileOverrides: { tenantId: 'tenant-ent-off' },
         }
       );
     } finally {
