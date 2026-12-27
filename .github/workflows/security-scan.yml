@@ -1,7 +1,8 @@
 # ============================================================
 # FILE: .github/workflows/security-scan.yml
 # PURPOSE:
-#   Weekly dependency security scanning via npm audit, failing on
+#   Weekly dependency security scanning across every git-tracked
+#   package-lock.json via scripts/qa/audit-all-lockfiles.mjs, failing on
 #   high+ advisories. (PR-time dependency review was removed: it
 #   requires GitHub Advanced Security, which this repo does not
 #   have — verified live 2026-09-13.)
@@ -30,6 +31,9 @@
 #   - No Trivy/image job: repo ships no container images
 #   - 2026-12-24: pinned actions/checkout to 40-char commit SHA (# v4) and set
 #     persist-credentials: false.
+#   - 2026-12-27: switched weekly-audit from root-only `npm audit` to
+#     `node scripts/qa/audit-all-lockfiles.mjs` so root and `functions/`
+#     (and any future nested lockfiles) are all audited.
 #
 # AI AGENT NOTES:
 #   - Allow-list a CVE only via fail_on_severity tuning, never by
@@ -64,6 +68,6 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      - name: Audit for high+ advisories
+      - name: Audit all lockfiles for high+ advisories
         shell: bash
-        run: npm audit --audit-level=high
+        run: node scripts/qa/audit-all-lockfiles.mjs

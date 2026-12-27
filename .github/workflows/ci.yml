@@ -71,6 +71,8 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-27: added fail-closed Dependabot lockfile coverage check
+#     (`npm run qa:dependabot-coverage`) to `security-compliance`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -237,6 +239,11 @@ jobs:
       # or legacy branch references across live instruction surfaces and templates.
       - name: Verify CI gate and documentation parity
         run: npm run qa:ci-parity
+
+      # Dependabot coverage guardrail: ensures every git-tracked package-lock.json
+      # directory is covered by an npm entry in .github/dependabot.yml.
+      - name: Verify Dependabot lockfile coverage
+        run: npm run qa:dependabot-coverage
 
       - name: Verify VITE_ secret names
         run: npm run security:env-names
