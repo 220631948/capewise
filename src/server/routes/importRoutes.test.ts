@@ -995,3 +995,314 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('POST /api/import/gis/enrich retains staged upload, POST /api/import/gis/retry enriches with original geometry, and DELETE /api/import/gis/staged/:uploadId discards it', async () => {
+  const fakeFs = makeFakeFirestore();
+  let lookupCallCount = 0;
+
+  interface PreviewResponse {
+    uploadId: string;
+  }
+  interface EnrichedRowResponse {
+    row: number;
+    erfNumber: string | null;
+    zoningCode: string | null;
+    verificationStatus: string;
+    geometry: { type: string } | null;
+  }
+  interface JobResponse {
+    jobId: string;
+    importSource: string;
+    sourceUploadId: string | null;
+    stagedUploadAvailable: boolean;
+    rowCount: number;
+    matchedCount: number;
+    enrichedRows: EnrichedRowResponse[];
+  }
+  interface ErrorResponse {
+    error: { code: string; message: string };
+  }
+
+  const app = express();
+  app.use(express.json());
+  app.use((r, _res, next) => {
+    const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-retry';
+    const uid = (r.headers['x-test-uid'] as string) || 'user-retry';
+    (r as express.Request & { auth?: { identity: { uid: string; tenantId: string } } }).auth = {
+      identity: { uid, tenantId: tenant },
+    };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => fakeFs.db as unknown as import('firebase-admin/firestore').Firestore,
+      getAdminApp: stubDeps.getAdminApp,
+      enrichmentDeps: {
+        maxConcurrency: 4,
+        queryParcelsByPoint: async (lng: number, lat: number) => {
+          lookupCallCount += 1;
+          // Return CoCT parcel only for the second polygon on retry (lookupCallCount >= 3) or first polygon always
+          if (lng < 18.415 || lookupCallCount >= 3) {
+            return [
+              {
+                type: 'Feature',
+                properties: {
+                  PRTY_NMBR: lng < 18.415 ? 'ERF-1001' : 'ERF-RETRY-2',
+                  OFC_SBRB_NAME: 'GREEN POINT',
+                  FULL_ADR: '10 MAIN RD, GREEN POINT',
+                  Shape__Area: 610,
+                },
+                geometry: {
+                  type: 'Polygon',
+                  coordinates: [[[lng - 0.0001, lat - 0.0001], [lng + 0.0001, lat - 0.0001], [lng + 0.0001, lat + 0.0001], [lng - 0.0001, lat + 0.0001], [lng - 0.0001, lat - 0.0001]]],
+                },
+              },
+            ];
+          }
+          return [];
+        },
+        queryZoningByPoint: async () => ({
+          type: 'Feature',
+          properties: { INT_ZONE_CODE: 'GR4', INT_ZONE_DESC: 'General Residential 4 (GR4)' },
+          geometry: SAMPLE_POLYGON,
+        }),
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const { port } = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${port}`;
+
+  try {
+    const fc = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { parcel_label: 'North Site' }, // No erfNumber column
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[[18.410, -33.908], [18.411, -33.908], [18.411, -33.909], [18.410, -33.909], [18.410, -33.908]]],
+          },
+        },
+        {
+          type: 'Feature',
+          properties: { parcel_label: 'South Site' }, // No erfNumber column
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[[18.420, -33.918], [18.421, -33.918], [18.421, -33.919], [18.420, -33.919], [18.420, -33.918]]],
+          },
+        },
+      ],
+    };
+
+    const form = new FormData();
+    form.append('file', new Blob([JSON.stringify(fc)], { type: 'application/geo+json' }), 'sites.geojson');
+    const previewRes = await fetch(`${url}/api/import/gis/preview`, { method: 'POST', body: form });
+    assert.strictEqual(previewRes.status, 200);
+    const preview = (await previewRes.json()) as PreviewResponse;
+    assert.ok(preview.uploadId);
+
+    // Enrich retains staged upload and links job to sourceUploadId
+    const enrichRes = await fetch(`${url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
+    });
+    assert.strictEqual(enrichRes.status, 200);
+    const enrichJob = (await enrichRes.json()) as JobResponse;
+    assert.strictEqual(enrichJob.importSource, 'gis');
+    assert.strictEqual(enrichJob.sourceUploadId, preview.uploadId);
+    assert.strictEqual(enrichJob.stagedUploadAvailable, true);
+    assert.strictEqual(enrichJob.enrichedRows[1].verificationStatus, 'user-supplied');
+
+    // Cross-tenant retry is rejected with 404
+    const crossTenantRetry = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-test-tenant': 'tenant-other',
+        'x-test-uid': 'user-other',
+      },
+      body: JSON.stringify({ jobId: enrichJob.jobId, rowNumbers: [2], async: false }),
+    });
+    assert.strictEqual(crossTenantRetry.status, 404);
+
+    // Same-tenant retry resolves row 2 using retained original Polygon geometry without erfNumber
+    const retryRes = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jobId: enrichJob.jobId, rowNumbers: [2], async: false }),
+    });
+    assert.strictEqual(retryRes.status, 200);
+    const retryJob = (await retryRes.json()) as JobResponse;
+    assert.strictEqual(retryJob.importSource, 'gis');
+    assert.strictEqual(retryJob.sourceUploadId, preview.uploadId);
+    assert.strictEqual(retryJob.stagedUploadAvailable, true);
+    assert.strictEqual(retryJob.rowCount, 1);
+    assert.strictEqual(retryJob.matchedCount, 1);
+    assert.strictEqual(retryJob.enrichedRows[0].row, 2);
+    assert.strictEqual(retryJob.enrichedRows[0].erfNumber, 'ERF-RETRY-2');
+    assert.strictEqual(retryJob.enrichedRows[0].zoningCode, 'GR4');
+    assert.strictEqual(retryJob.enrichedRows[0].geometry?.type, 'Polygon');
+    assert.strictEqual(retryJob.enrichedRows[0].verificationStatus, 'verified-source-record');
+
+    // Cross-tenant DELETE must fail with 404 and leave owner's staged upload intact
+    const crossTenantDelete = await fetch(`${url}/api/import/gis/staged/${encodeURIComponent(preview.uploadId)}`, {
+      method: 'DELETE',
+      headers: { 'x-test-tenant': 'tenant-other', 'x-test-uid': 'user-other' },
+    });
+    assert.strictEqual(crossTenantDelete.status, 404);
+
+    // Owner DELETE discards staged upload
+    const ownDelete = await fetch(`${url}/api/import/gis/staged/${encodeURIComponent(preview.uploadId)}`, {
+      method: 'DELETE',
+    });
+    assert.strictEqual(ownDelete.status, 200);
+    const deleteBody = (await ownDelete.json()) as { discarded: boolean };
+    assert.strictEqual(deleteBody.discarded, true);
+
+    // Status now reports stagedUploadAvailable: false
+    const statusAfterDelete = await fetch(`${url}/api/import/${enrichJob.jobId}/status`);
+    assert.strictEqual(statusAfterDelete.status, 200);
+    const statusBody = (await statusAfterDelete.json()) as JobResponse;
+    assert.strictEqual(statusBody.stagedUploadAvailable, false);
+
+    // Retry after discard returns 410 UPLOAD_EXPIRED
+    const expiredRetry = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jobId: enrichJob.jobId, rowNumbers: [2], async: false }),
+    });
+    assert.strictEqual(expiredRetry.status, 410);
+    const expiredBody = (await expiredRetry.json()) as ErrorResponse;
+    assert.strictEqual(expiredBody.error.code, 'UPLOAD_EXPIRED');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('stagedGisUploads enforces per-tenant eviction cap, TTL expiry, and gisUploadTenantLimiter on /api/import/gis/retry', async () => {
+  const app = express();
+  app.use(express.json());
+  app.use((r, _res, next) => {
+    const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-cap-a';
+    const uid = (r.headers['x-test-uid'] as string) || 'user-cap-a';
+    (r as express.Request & { auth?: { identity: { uid: string; tenantId: string } } }).auth = {
+      identity: { uid, tenantId: tenant },
+    };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => null,
+      getAdminApp: stubDeps.getAdminApp,
+      maxStagedUploadsPerTenant: 2,
+      stagedUploadTtlMs: 120,
+      gisUploadRateLimitMax: 6,
+      enrichmentDeps: {
+        queryParcelsByPoint: async () => [],
+        queryZoningByPoint: async () => null,
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const { port } = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${port}`;
+
+  const makeGeoJsonForm = (name: string) => {
+    const form = new FormData();
+    const fc = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { name },
+          geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+        },
+      ],
+    };
+    form.append('file', new Blob([JSON.stringify(fc)], { type: 'application/geo+json' }), `${name}.geojson`);
+    return form;
+  };
+
+  try {
+    // Stage 3 uploads for tenant-cap-a (cap is 2 -> upload 1 must be evicted)
+    const p1 = (await (await fetch(`${url}/api/import/gis/preview`, { method: 'POST', body: makeGeoJsonForm('u1') })).json()) as { uploadId: string };
+    await new Promise((r) => setTimeout(r, 5));
+    const p2 = (await (await fetch(`${url}/api/import/gis/preview`, { method: 'POST', body: makeGeoJsonForm('u2') })).json()) as { uploadId: string };
+    await new Promise((r) => setTimeout(r, 5));
+    const p3 = (await (await fetch(`${url}/api/import/gis/preview`, { method: 'POST', body: makeGeoJsonForm('u3') })).json()) as { uploadId: string };
+
+    // Stage 1 upload for tenant-cap-b (must not be evicted by tenant-cap-a)
+    const pB = (
+      await (
+        await fetch(`${url}/api/import/gis/preview`, {
+          method: 'POST',
+          headers: { 'x-test-tenant': 'tenant-cap-b', 'x-test-uid': 'user-cap-b' },
+          body: makeGeoJsonForm('ub'),
+        })
+      ).json()
+    ) as { uploadId: string };
+
+    // Upload 1 for tenant-cap-a was evicted
+    const enrichEvicted = await fetch(`${url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId: p1.uploadId, async: false }),
+    });
+    assert.strictEqual(enrichEvicted.status, 404);
+
+    // Upload 2 for tenant-cap-a is still active
+    const enrichActive = await fetch(`${url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId: p2.uploadId, async: false }),
+    });
+    assert.strictEqual(enrichActive.status, 200);
+    const activeJob = (await enrichActive.json()) as { jobId: string };
+    assert.ok(p3.uploadId);
+
+    // Tenant-cap-b's upload is unaffected
+    const enrichB = await fetch(`${url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-test-tenant': 'tenant-cap-b',
+        'x-test-uid': 'user-cap-b',
+      },
+      body: JSON.stringify({ uploadId: pB.uploadId, async: false }),
+    });
+    assert.strictEqual(enrichB.status, 200);
+
+    // Wait for stagedUploadTtlMs (120ms) to expire
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Retry on tenant-cap-a after TTL expiry returns 410 UPLOAD_EXPIRED (6th request hits limit boundary cleanly)
+    const retryExpired = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jobId: activeJob.jobId, rowNumbers: [1], async: false }),
+    });
+    assert.strictEqual(retryExpired.status, 410);
+    assert.strictEqual(((await retryExpired.json()) as { error: { code: string } }).error.code, 'UPLOAD_EXPIRED');
+
+    // 7th request for tenant-cap-a hits gisUploadTenantLimiter (429)
+    const rateLimited = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jobId: activeJob.jobId, rowNumbers: [1], async: false }),
+    });
+    assert.strictEqual(rateLimited.status, 429);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});

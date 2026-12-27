@@ -449,3 +449,29 @@ test('ImportPage and map overlay uploaders accept .geojson, .kml, .kmz, and .zip
   const layerPanelSrc = fs.readFileSync(path.resolve('src/components/map/LayerPanel.tsx'), 'utf8');
   assert.match(layerPanelSrc, /SUPPORTED_GIS_OVERLAY_ACCEPT/);
 });
+
+test('ImportPage guards GIS preview uploads with AbortController + monotonic token, displays browser fallback 500-feature banner, discards staged uploads on clear, and routes GIS retries to /api/import/gis/retry', () => {
+  const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
+
+  // Requirement 1: AbortController + monotonic token cancellation across preview, file selection, and clear
+  assert.match(importPageSrc, /new AbortController\(\)/);
+  assert.match(importPageSrc, /signal:\s*controller\.signal/);
+  assert.match(importPageSrc, /gisPreviewTokenRef\.current\s*\+=\s*1/);
+  assert.match(importPageSrc, /cancelPendingGisPreview\(\)/);
+  assert.match(importPageSrc, /err\.name\s*===\s*['"]AbortError['"]/);
+
+  // Requirement 2: Browser fallback banner and updated limit copy distinguishing 10,000-feature server GIS cap vs 500-feature fallback cap
+  assert.match(importPageSrc, /Browser fallback mode active/);
+  assert.match(importPageSrc, /browser fallback mode when server GIS preview is unavailable/i);
+  assert.match(importPageSrc, /TOO_MANY_FEATURES/);
+
+  // Requirement 3: Explicit staged upload cleanup on clear
+  assert.match(importPageSrc, /\/api\/import\/gis\/staged\/\$\{encodeURIComponent\(uploadId\)\}/);
+  assert.match(importPageSrc, /method:\s*['"]DELETE['"]/);
+
+  // Requirement 5: GIS-aware retry endpoint and UPLOAD_EXPIRED re-upload prompt (no silent CSV fallback)
+  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/gis\/retry['"]/);
+  assert.match(importPageSrc, /UPLOAD_EXPIRED/);
+  assert.match(importPageSrc, /Staged GIS upload expired/);
+  assert.match(importPageSrc, /Re-upload GIS File/);
+});

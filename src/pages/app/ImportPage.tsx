@@ -42,6 +42,11 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added AbortController and monotonic request token guards to
+ *     GIS preview uploads, added browser fallback mode banner and 500-feature
+ *     fallback limit copy, released staged uploads on clear via
+ *     DELETE /api/import/gis/staged/:uploadId, and routed GIS row retries
+ *     through POST /api/import/gis/retry with UPLOAD_EXPIRED re-upload prompt.
  *   - 2026-12-26: Use accessible Table/TableHead primitives with aria-labelledby
  *     on the GIS feature preview table to satisfy require-accessible-table.
  *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
@@ -124,6 +129,9 @@ interface ImportErrorRow {
 }
 
 interface ImportJobState {
+  importSource?: 'csv' | 'gis';
+  sourceUploadId?: string | null;
+  stagedUploadAvailable?: boolean;
   rowCount: number;
   processedRows: number;
   matchedCount: number;
@@ -268,6 +276,8 @@ export const ImportPage = ({
   const [isParsingFile, setIsParsingFile] = useState(false);
   const [isDragActive, setIsDragActive] = useState(false);
   const [gisSourceMeta, setGisSourceMeta] = useState<GisSourceMeta | null>(null);
+  const [gisFallbackMode, setGisFallbackMode] = useState(false);
+  const [gisRetryExpiredMessage, setGisRetryExpiredMessage] = useState<string | null>(null);
   const [showSchemaGuide, setShowSchemaGuide] = useState(true);
 
   const [jobId, setJobId] = useState<string | null>(null);
@@ -304,7 +314,9 @@ export const ImportPage = ({
   const pollAttemptsRef = useRef(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedJobIdRef = useRef<string | null>(null);
-const stallTrackerRef = useRef<StallTracker | null>(null);
+  const stallTrackerRef = useRef<StallTracker | null>(null);
+  const gisPreviewAbortRef = useRef<AbortController | null>(null);
+  const gisPreviewTokenRef = useRef(0);
 
   const mappingValidation = useMemo(
     () => validateColumnMapping(columnMapping),
@@ -363,12 +375,39 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     }
   }, []);
 
+  const cancelPendingGisPreview = useCallback(() => {
+    gisPreviewTokenRef.current += 1;
+    if (gisPreviewAbortRef.current) {
+      gisPreviewAbortRef.current.abort();
+      gisPreviewAbortRef.current = null;
+    }
+  }, []);
+
+  const discardStagedUpload = useCallback((uploadId: string | null | undefined) => {
+    if (!uploadId) return;
+    void fetchWithAuthRetry(`/api/import/gis/staged/${encodeURIComponent(uploadId)}`, {
+      method: 'DELETE',
+    }).catch(() => undefined);
+  }, []);
+
   const handleClear = useCallback(() => {
+    cancelPendingGisPreview();
     stopPolling();
+    const activePreviewUploadId = gisPreview?.uploadId ?? null;
+    const activeJobUploadId = jobResult?.sourceUploadId ?? null;
+    if (activePreviewUploadId) {
+      discardStagedUpload(activePreviewUploadId);
+    }
+    if (activeJobUploadId && activeJobUploadId !== activePreviewUploadId) {
+      discardStagedUpload(activeJobUploadId);
+    }
     setFile(null);
     setUploadMode('csv');
     setGisPreview(null);
     setGisPreviewLoading(false);
+    setIsParsingFile(false);
+    setGisFallbackMode(false);
+    setGisRetryExpiredMessage(null);
     setRows([]);
     setHeaders([]);
     setColumnMapping({});
@@ -388,10 +427,20 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  }, [stopPolling, syncJobIdToUrl]);
+  }, [cancelPendingGisPreview, discardStagedUpload, gisPreview?.uploadId, jobResult?.sourceUploadId, stopPolling, syncJobIdToUrl]);
 
   const uploadGisForPreview = useCallback(async (targetFile: File) => {
+    cancelPendingGisPreview();
+    const requestToken = gisPreviewTokenRef.current;
+    const controller = new AbortController();
+    gisPreviewAbortRef.current = controller;
+
+    const isCurrent = () =>
+      gisPreviewTokenRef.current === requestToken && !controller.signal.aborted;
+
     setGisPreviewLoading(true);
+    setIsParsingFile(false);
+    setGisFallbackMode(false);
     setParseError(null);
     setGisPreview(null);
     setGisSourceMeta(null);
@@ -401,16 +450,22 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       const res = await fetchWithAuthRetry('/api/import/gis/preview', {
         method: 'POST',
         body: formData,
+        signal: controller.signal,
       });
+
+      if (!isCurrent()) return;
 
       if (res.status === 404 || res.status === 501) {
         setGisPreviewLoading(false);
+        setGisFallbackMode(true);
         setIsParsingFile(true);
         try {
           const { normalizeGisFileForBulkImport } = await import('@/utils/gisImportNormalizer');
+          if (!isCurrent()) return;
           const normalized = await normalizeGisFileForBulkImport(targetFile, {
             maxFeatures: MAX_CLIENT_ROWS,
           });
+          if (!isCurrent()) return;
           setUploadMode('csv');
           setHeaders(normalized.headers);
           setRows(normalized.rows);
@@ -421,14 +476,25 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             reprojectedFrom: normalized.reprojectedFrom,
           });
         } catch (fallbackErr: unknown) {
-          const msg = fallbackErr instanceof Error ? fallbackErr.message : 'Failed to parse GIS file.';
+          if (!isCurrent()) return;
+          const isTooManyFeatures =
+            fallbackErr instanceof Error &&
+            'code' in fallbackErr &&
+            (fallbackErr as { code?: string }).code === 'TOO_MANY_FEATURES';
+          const msg = isTooManyFeatures
+            ? `Browser fallback mode is capped at ${MAX_CLIENT_ROWS} features for local parsing and CSV submission. Split the file to ${MAX_CLIENT_ROWS} features or fewer and retry.`
+            : fallbackErr instanceof Error
+              ? fallbackErr.message
+              : 'Failed to parse GIS file.';
           setParseError(msg);
           setHeaders([]);
           setRows([]);
           setColumnMapping({});
           setGisSourceMeta(null);
         } finally {
-          setIsParsingFile(false);
+          if (gisPreviewTokenRef.current === requestToken) {
+            setIsParsingFile(false);
+          }
         }
         return;
       }
@@ -437,6 +503,8 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         suggestedMapping?: ColumnMapping;
         error?: { code?: string; message?: string };
       };
+      if (!isCurrent()) return;
+
       if (!res.ok || !body.uploadId) {
         setParseError(body?.error?.message || `GIS pre-flight validation failed (HTTP ${res.status}).`);
         setFile(null);
@@ -464,16 +532,34 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       setHeaders(nextPreview.headers);
       setColumnMapping(body.suggestedMapping ?? autoDetectColumnMapping(nextPreview.headers));
     } catch (err: unknown) {
+      if (!isCurrent() || (err instanceof Error && err.name === 'AbortError')) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Failed to upload GIS file for preview.';
       setParseError(msg);
       setFile(null);
     } finally {
-      setGisPreviewLoading(false);
+      if (gisPreviewTokenRef.current === requestToken) {
+        if (gisPreviewAbortRef.current === controller) {
+          gisPreviewAbortRef.current = null;
+        }
+        setGisPreviewLoading(false);
+      }
     }
-  }, []);
+  }, [cancelPendingGisPreview]);
 
   const processSelectedFile = useCallback(
     (f: File) => {
+      cancelPendingGisPreview();
+      const loadToken = gisPreviewTokenRef.current;
+      if (gisPreview?.uploadId) {
+        discardStagedUpload(gisPreview.uploadId);
+      }
+      setGisPreviewLoading(false);
+      setIsParsingFile(false);
+      setGisFallbackMode(false);
+      setGisRetryExpiredMessage(null);
+
       const lowerName = f.name.trim().toLowerCase();
       const isSupported = SUPPORTED_IMPORT_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
       if (!isSupported) {
@@ -520,6 +606,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
       const reader = new FileReader();
       reader.onload = (ev) => {
+        if (gisPreviewTokenRef.current !== loadToken) return;
         const text = String(ev.target?.result ?? '');
         const parsed = parseCsvText(text);
         if (!parsed) {
@@ -540,10 +627,13 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         setRows(parsed.rows);
         setColumnMapping(autoDetectColumnMapping(parsed.headers));
       };
-      reader.onerror = () => setParseError('Failed to read file.');
+      reader.onerror = () => {
+        if (gisPreviewTokenRef.current !== loadToken) return;
+        setParseError('Failed to read file.');
+      };
       reader.readAsText(f);
     },
-    [stopPolling, syncJobIdToUrl, uploadGisForPreview],
+    [cancelPendingGisPreview, discardStagedUpload, gisPreview?.uploadId, stopPolling, syncJobIdToUrl, uploadGisForPreview],
   );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -595,6 +685,9 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             return;
           }
           const nextState: ImportJobState = {
+            importSource: body.importSource,
+            sourceUploadId: body.sourceUploadId ?? null,
+            stagedUploadAvailable: body.stagedUploadAvailable,
             rowCount: body.rowCount ?? rows.length,
             processedRows: body.processedRows ?? 0,
             matchedCount: body.matchedCount ?? 0,
@@ -651,6 +744,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       stopPolling();
       setLoadingJobId(jid);
       setSubmitError(null);
+      setGisRetryExpiredMessage(null);
       setSelectedRetryRows([]);
       setShowSaveProjectPanel(false);
       setShowWatchlistPanel(false);
@@ -669,6 +763,9 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         }
         const loadedRows = body.enrichedRows ?? [];
         const nextState: ImportJobState = {
+          importSource: body.importSource,
+          sourceUploadId: body.sourceUploadId ?? null,
+          stagedUploadAvailable: body.stagedUploadAvailable,
           rowCount: body.rowCount ?? loadedRows.length,
           processedRows: body.processedRows ?? loadedRows.length,
           matchedCount: body.matchedCount ?? 0,
@@ -752,6 +849,9 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         setJobId(jid);
         syncJobIdToUrl(jid);
         setJobResult({
+          importSource: body.importSource ?? 'csv',
+          sourceUploadId: body.sourceUploadId ?? null,
+          stagedUploadAvailable: body.stagedUploadAvailable ?? false,
           rowCount: body.rowCount ?? payloadRows.length,
           processedRows: body.processedRows ?? 0,
           matchedCount: body.matchedCount ?? 0,
@@ -798,6 +898,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     if (!gisPreview) return;
     stopPolling();
     setSubmitError(null);
+    setGisRetryExpiredMessage(null);
     setStatus('submitting');
     setSelectedRetryRows([]);
     setShowSaveProjectPanel(false);
@@ -831,6 +932,9 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       setJobId(jid);
       syncJobIdToUrl(jid);
       setJobResult({
+        importSource: body.importSource ?? 'gis',
+        sourceUploadId: body.sourceUploadId ?? gisPreview.uploadId,
+        stagedUploadAvailable: body.stagedUploadAvailable ?? true,
         rowCount: body.rowCount ?? gisPreview.totalFeatureCount,
         processedRows: body.processedRows ?? 0,
         matchedCount: body.matchedCount ?? 0,
@@ -846,7 +950,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         warning: body.warning ?? null,
       });
 
-      // Staged upload was consumed server-side.
+      // Clear active preview now that enrichment has started; staged upload stays retained server-side until TTL or Clear.
       setGisPreview(null);
 
       if (body.status === 'completed' || body.status === 'failed') {
@@ -923,8 +1027,124 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     );
   };
 
+  const submitGisRetryRows = useCallback(
+    async (
+      sourceJobId: string,
+      rowNumbers: number[],
+      mapping: ColumnMapping | null | undefined,
+      retryFileName?: string | null,
+    ) => {
+      if (!rowNumbers.length) return;
+      stopPolling();
+      setSubmitError(null);
+      setGisRetryExpiredMessage(null);
+      setStatus('submitting');
+      setSelectedRetryRows([]);
+      setShowSaveProjectPanel(false);
+      setShowWatchlistPanel(false);
+      pollAttemptsRef.current = 0;
+
+      try {
+        const res = await fetchWithAuthRetry('/api/import/gis/retry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jobId: sourceJobId,
+            rowNumbers,
+            ...(mapping && Object.keys(mapping).length > 0 ? { columnMapping: mapping } : {}),
+            ...(retryFileName ? { fileName: retryFileName } : {}),
+            async: true,
+          }),
+        });
+        const body = (await res.json()) as Partial<ImportJobState> & {
+          jobId?: string;
+          status?: string;
+          error?: { code?: string; message?: string };
+        };
+        if (!res.ok) {
+          if (res.status === 410 || body?.error?.code === 'UPLOAD_EXPIRED') {
+            setGisRetryExpiredMessage(
+              body?.error?.message ||
+                'The staged GIS upload for this job has expired. Please re-upload the GIS file to retry failed features.',
+            );
+            setJobResult((prev) => (prev ? { ...prev, stagedUploadAvailable: false } : prev));
+            setStatus('done');
+            return;
+          }
+          setSubmitError(body?.error?.message || `GIS retry submit failed (HTTP ${res.status}).`);
+          setStatus('error');
+          return;
+        }
+
+        const jid = body.jobId ?? null;
+        hydratedJobIdRef.current = jid;
+        setJobId(jid);
+        syncJobIdToUrl(jid);
+        setJobResult({
+          importSource: body.importSource ?? 'gis',
+          sourceUploadId: body.sourceUploadId ?? jobResult?.sourceUploadId ?? null,
+          stagedUploadAvailable: body.stagedUploadAvailable ?? true,
+          rowCount: body.rowCount ?? rowNumbers.length,
+          processedRows: body.processedRows ?? 0,
+          matchedCount: body.matchedCount ?? 0,
+          ambiguousCount: body.ambiguousCount ?? 0,
+          failedCount: body.failedCount ?? 0,
+          errorRows: body.errorRows ?? [],
+          enrichedRows: body.enrichedRows ?? [],
+          resultLayerId: body.resultLayerId ?? null,
+          columnMapping: body.columnMapping ?? mapping ?? null,
+          fileName: body.fileName ?? retryFileName ?? null,
+          createdAt: body.createdAt ?? Date.now(),
+          updatedAt: body.updatedAt ?? Date.now(),
+          warning: body.warning ?? null,
+        });
+
+        if (body.status === 'completed' || body.status === 'failed') {
+          setStatus('done');
+          void fetchImportHistory();
+          return;
+        }
+
+        if (jid) {
+          setStatus('polling');
+          startPolling(jid);
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'GIS retry submit failed.';
+        setSubmitError(msg);
+        setStatus('error');
+      }
+    },
+    [fetchImportHistory, jobResult?.sourceUploadId, startPolling, stopPolling, syncJobIdToUrl],
+  );
+
   const handleRetryRows = async (targetRows: EnrichedImportExportRow[]) => {
     if (!targetRows.length) return;
+    const activeMapping =
+      jobResult?.columnMapping && Object.keys(jobResult.columnMapping).length > 0
+        ? jobResult.columnMapping
+        : Object.keys(columnMapping).length > 0
+          ? columnMapping
+          : undefined;
+    const baseName = jobResult?.fileName || file?.name || 'import.csv';
+    const retryName = baseName.startsWith('Retry: ') ? baseName : `Retry: ${baseName}`;
+
+    if (jobResult?.importSource === 'gis' && jobId) {
+      if (jobResult.stagedUploadAvailable === false) {
+        setGisRetryExpiredMessage(
+          'The staged GIS upload for this job has expired. Please re-upload the GIS file to retry failed features.',
+        );
+        return;
+      }
+      await submitGisRetryRows(
+        jobId,
+        targetRows.map((item) => item.row),
+        activeMapping,
+        retryName,
+      );
+      return;
+    }
+
     const retryPayload: CsvRow[] = targetRows.map((item) => {
       const cleaned: CsvRow = {};
       for (const [k, v] of Object.entries(item.originalRow ?? {})) {
@@ -936,14 +1156,6 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       }
       return cleaned;
     });
-    const activeMapping =
-      jobResult?.columnMapping && Object.keys(jobResult.columnMapping).length > 0
-        ? jobResult.columnMapping
-        : Object.keys(columnMapping).length > 0
-          ? columnMapping
-          : undefined;
-    const baseName = jobResult?.fileName || file?.name || 'import.csv';
-    const retryName = baseName.startsWith('Retry: ') ? baseName : `Retry: ${baseName}`;
     await submitCsvRows(retryPayload, activeMapping, retryName);
   };
 
@@ -1101,9 +1313,10 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
   useEffect(() => {
     return () => {
+      cancelPendingGisPreview();
       stopPolling();
     };
-  }, [stopPolling]);
+  }, [cancelPendingGisPreview, stopPolling]);
 
   const progressPct = jobResult && jobResult.rowCount > 0
     ? Math.min(100, Math.round((jobResult.processedRows / jobResult.rowCount) * 100))
@@ -1185,7 +1398,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
               </div>
             </div>
             <p className="text-xs text-surface-500 mt-3">
-              Limits: up to {MAX_CLIENT_ROWS} rows for CSV uploads or up to {MAX_GIS_FEATURES.toLocaleString()} features (25 MB) for GeoJSON, KML, KMZ, and zipped Shapefile archives. Hartebeesthoek94 Lo19 and other projected .prj definitions reproject automatically to WGS84 (EPSG:4326).
+              Limits: up to {MAX_CLIENT_ROWS} rows for CSV uploads, up to {MAX_GIS_FEATURES.toLocaleString()} features (25 MB) for server-side GIS uploads (GeoJSON, KML, KMZ, and zipped Shapefile archives), or up to {MAX_CLIENT_ROWS} features in browser fallback mode when server GIS preview is unavailable. Hartebeesthoek94 Lo19 and other projected .prj definitions reproject automatically to WGS84 (EPSG:4326).
             </p>
           </Card>
         )}
@@ -1236,6 +1449,15 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 <div className="mt-2 flex items-center gap-2 text-xs text-primary-700">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   <span>Normalizing GIS geometries and checking coordinates in browser...</span>
+                </div>
+              )}
+              {gisFallbackMode && (
+                <div className="mt-2">
+                  <DataStatusBanner
+                    variant="warning"
+                    title={`Browser fallback mode active (${MAX_CLIENT_ROWS}-feature limit)`}
+                    description={`Server GIS preview is currently unavailable. This file is parsed locally in your browser and submitted through CSV import, which is capped at ${MAX_CLIENT_ROWS} features instead of the ${MAX_GIS_FEATURES.toLocaleString()}-feature server GIS limit.`}
+                  />
                 </div>
               )}
               {gisSourceMeta?.reprojectedFrom && (
@@ -1729,6 +1951,33 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
             {jobResult.warning && (
               <DataStatusBanner variant="warning" title="Persistence Notice" description={jobResult.warning} />
+            )}
+
+            {(gisRetryExpiredMessage ||
+              (jobResult.importSource === 'gis' &&
+                jobResult.stagedUploadAvailable === false &&
+                retryableRows.length > 0)) && (
+              <div className="space-y-2">
+                <DataStatusBanner
+                  variant="warning"
+                  title="Staged GIS upload expired"
+                  description={
+                    gisRetryExpiredMessage ||
+                    'The staged GIS upload for this job is no longer available on the server. Re-upload the GIS file to retry failed or ambiguous features with full spatial geometry.'
+                  }
+                />
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex items-center gap-1.5 text-xs"
+                  >
+                    <Upload className="h-3.5 w-3.5" /> Re-upload GIS File
+                  </Button>
+                </div>
+              </div>
             )}
 
             {jobResult.resultLayerId && (

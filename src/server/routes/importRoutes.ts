@@ -16,6 +16,14 @@
  *     (rejecting Null Island [0,0] and invalid geometries), persist
  *     matched parcels to /imported_geojson with ownerId + tenantId,
  *     and persist job metadata + chunked enrichedRows to /import_jobs.
+ *   - POST /api/import/gis/preview: parse, validate, reproject, and stage
+ *     GIS uploads with bounded per-tenant retention.
+ *   - POST /api/import/gis/enrich: enrich a staged GIS upload while retaining
+ *     the staged entry until TTL expiry or explicit discard.
+ *   - POST /api/import/gis/retry: retry selected failed/ambiguous GIS rows
+ *     server-side using retained staged geometries without CSV fallback.
+ *   - DELETE /api/import/gis/staged/:uploadId: tenant-scoped explicit cleanup
+ *     of a staged GIS upload.
  *   - GET /api/import/history: tenant-scoped list of past import jobs
  *     ordered by creation time descending.
  *   - GET /api/import/:jobId/status: tenant-scoped poll for live
@@ -47,6 +55,10 @@
  *     columnMapping, fileName, createdAt, updatedAt }
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Retained staged GIS uploads until TTL expiry or explicit
+ *     discard with per-tenant eviction cap, linked ImportJob to sourceUploadId
+ *     and importSource, and added DELETE /api/import/gis/staged/:uploadId and
+ *     POST /api/import/gis/retry for server-side spatial retries.
  *   - 2026-12-24: Persisted tenant-scoped import jobs in Firestore
  *     `import_jobs` with chunked `rows` subcollection, added
  *     GET /api/import/history, and added Firestore fallback to
@@ -100,6 +112,7 @@ const DEFAULT_HISTORY_LIMIT = 20;
 const MAX_HISTORY_LIMIT = 50;
 const JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const STAGED_UPLOAD_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const DEFAULT_MAX_STAGED_UPLOADS_PER_TENANT = 5;
 
 interface ImportErrorRow {
   row: number;
@@ -112,6 +125,8 @@ interface ImportJob {
   jobId: string;
   ownerId: string;
   tenantId: string;
+  importSource: 'csv' | 'gis';
+  sourceUploadId: string | null;
   status: 'queued' | 'running' | 'completed' | 'failed';
   rowCount: number;
   processedRows: number;
@@ -134,6 +149,8 @@ export interface ImportRouteDependencies {
   adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
   gisUploadRateLimitMax?: number;
+  maxStagedUploadsPerTenant?: number;
+  stagedUploadTtlMs?: number;
 }
 
 interface StagedGisUpload {
@@ -232,9 +249,12 @@ function buildFeatureFromEnrichedRow(result: EnrichedRowResult): GeoJSON.Feature
   };
 }
 
-function serializeJob(job: ImportJob) {
+function serializeJob(job: ImportJob, stagedUploadAvailable?: boolean) {
   return {
     jobId: job.jobId,
+    importSource: job.importSource,
+    sourceUploadId: job.sourceUploadId,
+    ...(typeof stagedUploadAvailable === 'boolean' ? { stagedUploadAvailable } : {}),
     status: job.status,
     rowCount: job.rowCount,
     processedRows: job.processedRows,
@@ -297,6 +317,8 @@ function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enriche
     jobId: typeof data.jobId === 'string' ? data.jobId : docId,
     ownerId: typeof data.ownerId === 'string' ? data.ownerId : '',
     tenantId: typeof data.tenantId === 'string' ? data.tenantId : '',
+    importSource: data.importSource === 'gis' ? 'gis' : 'csv',
+    sourceUploadId: typeof data.sourceUploadId === 'string' ? data.sourceUploadId : null,
     status,
     rowCount: typeof data.rowCount === 'number' ? data.rowCount : enrichedRows.length,
     processedRows: typeof data.processedRows === 'number' ? data.processedRows : enrichedRows.length,
@@ -343,6 +365,8 @@ async function persistImportJobToFirestore(
     jobId: job.jobId,
     ownerId: job.ownerId,
     tenantId: job.tenantId,
+    importSource: job.importSource,
+    sourceUploadId: job.sourceUploadId ?? null,
     status: job.status,
     rowCount: job.rowCount,
     processedRows: job.processedRows,
@@ -407,6 +431,57 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
   const router = Router();
   const importJobs = new Map<string, ImportJob>();
   const stagedGisUploads = new Map<string, StagedGisUpload>();
+  const stagedUploadTtlMs = Math.max(1, deps.stagedUploadTtlMs ?? STAGED_UPLOAD_TTL_MS);
+  const maxStagedUploadsPerTenant = Math.max(
+    1,
+    deps.maxStagedUploadsPerTenant ?? DEFAULT_MAX_STAGED_UPLOADS_PER_TENANT,
+  );
+
+  function pruneExpiredStagedUploads(now = Date.now()): void {
+    for (const [uploadId, staged] of stagedGisUploads.entries()) {
+      if (now - staged.createdAt > stagedUploadTtlMs) {
+        stagedGisUploads.delete(uploadId);
+      }
+    }
+  }
+
+  function getActiveStagedUpload(uploadId: string | null | undefined, tenantId: string): StagedGisUpload | null {
+    if (!uploadId) return null;
+    const staged = stagedGisUploads.get(uploadId);
+    if (!staged) return null;
+    if (Date.now() - staged.createdAt > stagedUploadTtlMs) {
+      stagedGisUploads.delete(uploadId);
+      return null;
+    }
+    if (staged.tenantId !== tenantId) return null;
+    return staged;
+  }
+
+  function stageGisUpload(entry: StagedGisUpload): void {
+    pruneExpiredStagedUploads(entry.createdAt);
+    const tenantEntries: StagedGisUpload[] = [];
+    for (const existing of stagedGisUploads.values()) {
+      if (existing.tenantId === entry.tenantId) {
+        tenantEntries.push(existing);
+      }
+    }
+    if (tenantEntries.length >= maxStagedUploadsPerTenant) {
+      tenantEntries.sort((a, b) => a.createdAt - b.createdAt);
+      const evictCount = tenantEntries.length - maxStagedUploadsPerTenant + 1;
+      for (let i = 0; i < evictCount; i++) {
+        stagedGisUploads.delete(tenantEntries[i].uploadId);
+      }
+    }
+    stagedGisUploads.set(entry.uploadId, entry);
+  }
+
+  function serializeJobWithStagedStatus(job: ImportJob) {
+    const available =
+      job.importSource === 'gis' && job.sourceUploadId
+        ? Boolean(getActiveStagedUpload(job.sourceUploadId, job.tenantId))
+        : false;
+    return serializeJob(job, available);
+  }
 
   // Per-tenant upload rate limit for GIS archive uploads (keyed strictly by verified tenant/user).
   const gisUploadTenantLimiter = rateLimit({
@@ -475,7 +550,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       if (now - job.updatedAt > JOB_TTL_MS) importJobs.delete(jobId);
     }
     for (const [uploadId, staged] of stagedGisUploads.entries()) {
-      if (now - staged.createdAt > STAGED_UPLOAD_TTL_MS) stagedGisUploads.delete(uploadId);
+      if (now - staged.createdAt > stagedUploadTtlMs) stagedGisUploads.delete(uploadId);
     }
   }, 5 * 60 * 1000).unref();
 
@@ -615,6 +690,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       jobId,
       ownerId: callerUid,
       tenantId: callerTenantId,
+      importSource: 'csv',
+      sourceUploadId: null,
       status: 'running',
       rowCount: rows.length,
       processedRows: 0,
@@ -659,6 +736,14 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
   const gisEnrichSchema = z.object({
     uploadId: z.string().min(1).max(120),
+    columnMapping: columnMappingSchema,
+    fileName: z.string().max(200).optional(),
+    async: z.boolean().optional(),
+  });
+
+  const gisRetrySchema = z.object({
+    jobId: z.string().min(1).max(120),
+    rowNumbers: z.array(z.number().int().positive()).min(1).max(10_000),
     columnMapping: columnMappingSchema,
     fileName: z.string().max(200).optional(),
     async: z.boolean().optional(),
@@ -844,7 +929,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         const parsed = await parseAndNormalizeGisUpload(file.buffer, file.originalname);
         const uploadId = `gis-upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-        stagedGisUploads.set(uploadId, {
+        stageGisUpload({
           uploadId,
           ownerId: callerUid,
           tenantId: callerTenantId,
@@ -912,8 +997,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     const callerTenantId = identity.tenantId || callerUid;
     const { uploadId, columnMapping, fileName, async: runAsync } = parse.data;
 
-    const staged = stagedGisUploads.get(uploadId);
-    if (!staged || staged.tenantId !== callerTenantId) {
+    const staged = getActiveStagedUpload(uploadId, callerTenantId);
+    if (!staged) {
       return res.status(404).json({
         error: {
           code: 'UPLOAD_NOT_FOUND',
@@ -922,9 +1007,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       });
     }
 
-    // Consume staged upload immediately to free memory.
-    stagedGisUploads.delete(uploadId);
-
+    // Retain staged upload until STAGED_UPLOAD_TTL_MS, per-tenant eviction, or explicit discard
+    // so in-session GIS retries can resolve original spatial geometries server-side.
     const jobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const now = Date.now();
     const effectiveFileName = fileName?.trim() || staged.fileName;
@@ -932,6 +1016,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       jobId,
       ownerId: callerUid,
       tenantId: callerTenantId,
+      importSource: 'gis',
+      sourceUploadId: uploadId,
       status: 'running',
       rowCount: staged.totalFeatureCount,
       processedRows: 0,
@@ -957,12 +1043,12 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         job.updatedAt = Date.now();
         console.error('[IMPORT_GIS_ENRICH] Async job failed:', message);
       });
-      return res.status(202).json(serializeJob(job));
+      return res.status(202).json(serializeJobWithStagedStatus(job));
     }
 
     try {
       await executeGisImportJob(job, staged, columnMapping);
-      return res.json(serializeJob(job));
+      return res.json(serializeJobWithStagedStatus(job));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'GIS enrichment failed';
       job.status = 'failed';
@@ -972,6 +1058,172 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         error: { code: 'IMPORT_FAILED', message: 'GIS enrichment failed' },
       });
     }
+  });
+
+  // POST /api/import/gis/retry — retry selected failed or ambiguous GIS rows using retained staged geometries.
+  router.post('/api/import/gis/retry', gisUploadTenantLimiter, async (req: Request, res: Response) => {
+    const parse = gisRetrySchema.safeParse(req.body ?? {});
+    if (!parse.success) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid GIS retry request', details: parse.error.issues },
+      });
+    }
+
+    const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+    const identity = authContext?.identity;
+    if (!identity?.uid) {
+      return res.status(401).json({
+        error: { code: 'UNAUTHORIZED', message: 'Verified user identity is required for GIS retries' },
+      });
+    }
+
+    const callerUid = identity.uid;
+    const callerTenantId = identity.tenantId || callerUid;
+    const { jobId: sourceJobId, rowNumbers, columnMapping, fileName, async: runAsync } = parse.data;
+
+    let sourceJob: ImportJob | null = null;
+    const inMemoryJob = importJobs.get(sourceJobId);
+    if (inMemoryJob) {
+      if (inMemoryJob.tenantId !== callerTenantId) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+      }
+      sourceJob = inMemoryJob;
+    } else {
+      const db = deps.getDb();
+      if ((deps.getAdminApp() || deps.adminApp) && db) {
+        try {
+          sourceJob = await loadImportJobFromFirestore(db, sourceJobId, callerTenantId);
+        } catch (err: unknown) {
+          console.error('[IMPORT_GIS_RETRY] Firestore lookup failed:', err instanceof Error ? err.message : 'unknown');
+          return res.status(500).json({
+            error: { code: 'INTERNAL_ERROR', message: 'Failed to load import job for retry' },
+          });
+        }
+      }
+    }
+
+    if (!sourceJob) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+    }
+
+    if (sourceJob.importSource !== 'gis' || !sourceJob.sourceUploadId) {
+      return res.status(400).json({
+        error: {
+          code: 'NOT_A_GIS_JOB',
+          message: 'This import job does not have a staged GIS upload available for spatial retry.',
+        },
+      });
+    }
+
+    const staged = getActiveStagedUpload(sourceJob.sourceUploadId, callerTenantId);
+    if (!staged) {
+      return res.status(410).json({
+        error: {
+          code: 'UPLOAD_EXPIRED',
+          message: 'The staged GIS upload for this job has expired. Please re-upload the GIS file to retry failed features.',
+        },
+      });
+    }
+
+    const requestedRowSet = new Set(rowNumbers);
+    const selectedFeatures = staged.features.filter((f) => requestedRowSet.has(f.index));
+    const selectedInvalidFeatures = staged.invalidFeatures.filter((inv) => requestedRowSet.has(inv.index));
+
+    if (selectedFeatures.length === 0 && selectedInvalidFeatures.length === 0) {
+      return res.status(400).json({
+        error: {
+          code: 'NO_MATCHING_FEATURES',
+          message: 'None of the requested row numbers matched features in the staged GIS upload.',
+        },
+      });
+    }
+
+    const effectiveMapping = columnMapping ?? sourceJob.columnMapping ?? undefined;
+    const baseName = sourceJob.fileName || staged.fileName;
+    const effectiveFileName =
+      fileName?.trim() || (baseName.startsWith('Retry: ') ? baseName : `Retry: ${baseName}`);
+
+    const retryJobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const now = Date.now();
+    const retryJob: ImportJob = {
+      jobId: retryJobId,
+      ownerId: callerUid,
+      tenantId: callerTenantId,
+      importSource: 'gis',
+      sourceUploadId: staged.uploadId,
+      status: 'running',
+      rowCount: selectedFeatures.length + selectedInvalidFeatures.length,
+      processedRows: 0,
+      matchedCount: 0,
+      ambiguousCount: 0,
+      failedCount: 0,
+      errorRows: [],
+      enrichedRows: [],
+      resultLayerId: null,
+      warning: null,
+      columnMapping: normalizeColumnMapping(effectiveMapping),
+      fileName: effectiveFileName,
+      createdAt: now,
+      updatedAt: now,
+    };
+    importJobs.set(retryJobId, retryJob);
+
+    const retryStaged = {
+      fileName: effectiveFileName,
+      format: staged.format,
+      crs: staged.crs,
+      features: selectedFeatures,
+      invalidFeatures: selectedInvalidFeatures,
+    };
+
+    if (runAsync) {
+      void executeGisImportJob(retryJob, retryStaged, effectiveMapping).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : 'GIS retry enrichment failed';
+        retryJob.status = 'failed';
+        retryJob.warning = 'GIS retry enrichment failed unexpectedly.';
+        retryJob.updatedAt = Date.now();
+        console.error('[IMPORT_GIS_RETRY] Async job failed:', message);
+      });
+      return res.status(202).json(serializeJobWithStagedStatus(retryJob));
+    }
+
+    try {
+      await executeGisImportJob(retryJob, retryStaged, effectiveMapping);
+      return res.json(serializeJobWithStagedStatus(retryJob));
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'GIS retry enrichment failed';
+      retryJob.status = 'failed';
+      retryJob.updatedAt = Date.now();
+      console.error('[IMPORT_GIS_RETRY] Fatal:', message);
+      return res.status(500).json({
+        error: { code: 'IMPORT_FAILED', message: 'GIS retry enrichment failed' },
+      });
+    }
+  });
+
+  // DELETE /api/import/gis/staged/:uploadId — explicitly release a staged GIS upload for the caller's tenant.
+  router.delete('/api/import/gis/staged/:uploadId', async (req: Request, res: Response) => {
+    const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+    const identity = authContext?.identity;
+    if (!identity?.uid) {
+      return res.status(401).json({
+        error: { code: 'UNAUTHORIZED', message: 'Verified user identity is required' },
+      });
+    }
+
+    const { uploadId } = req.params;
+    const normalizedUploadId = Array.isArray(uploadId) ? uploadId[0] : uploadId;
+    const callerTenantId = identity.tenantId || identity.uid;
+
+    const staged = stagedGisUploads.get(normalizedUploadId);
+    if (!staged || staged.tenantId !== callerTenantId) {
+      return res.status(404).json({
+        error: { code: 'UPLOAD_NOT_FOUND', message: 'Staged GIS upload not found' },
+      });
+    }
+
+    stagedGisUploads.delete(normalizedUploadId);
+    return res.json({ uploadId: normalizedUploadId, discarded: true });
   });
 
   // POST /api/import/gis/normalize — shared map overlay normalizer with optional background CoCT enrichment.
@@ -1047,6 +1299,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
             jobId: enrichmentJobId,
             ownerId: callerUid,
             tenantId: callerTenantId,
+            importSource: 'gis',
+            sourceUploadId: null,
             status: 'running',
             rowCount: parsed.totalFeatureCount,
             processedRows: 0,
@@ -1207,7 +1461,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       if (inMemoryJob.tenantId !== callerTenantId) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
       }
-      return res.json(serializeJob(inMemoryJob));
+      return res.json(serializeJobWithStagedStatus(inMemoryJob));
     }
 
     const db = deps.getDb();
@@ -1215,7 +1469,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       try {
         const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId);
         if (persistedJob) {
-          return res.json(serializeJob(persistedJob));
+          return res.json(serializeJobWithStagedStatus(persistedJob));
         }
       } catch (err: unknown) {
         console.error('[IMPORT_STATUS] Firestore lookup failed:', err instanceof Error ? err.message : 'unknown');
