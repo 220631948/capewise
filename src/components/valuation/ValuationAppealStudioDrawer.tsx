@@ -599,7 +599,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       rows={4}
                       value={motivationText}
                       onChange={(e) => setMotivationText(e.target.value)}
-                      className="w-full text-xs p-2.5 rounded-lg border border-border-default bg-elevated text-fg-primary focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      className="w-full text-xs p-2.5 rounded-lg border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-1 focus:ring-primary-500"
                     />
                   </div>
 
