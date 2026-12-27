@@ -48,7 +48,7 @@ function getLayerGenerationMap(tileCache: Record<string, unknown>): Map<string, 
   return generations;
 }
 
-export function isMissingTileCacheEntry(entry: unknown): boolean {
+export function isMissingTileCacheEntry(entry: unknown): entry is typeof TILE_CACHE_MISSING_SENTINEL {
   return entry === TILE_CACHE_MISSING_SENTINEL;
 }
 

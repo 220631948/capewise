@@ -491,13 +491,24 @@ describe('single-flight coalescing, negative caching, and async seed loading', (
     | { status: 'forbidden' }
     | { status: 'missing' };
 
+  type TileCacheEntry = InstanceType<typeof geojsonvt> | typeof TILE_CACHE_MISSING_SENTINEL;
+  interface TestAuthedRequest extends express.Request {
+    auth?: {
+      identity: {
+        role: string;
+        tenantId: string | null;
+        isSuperAdmin: boolean;
+      };
+    };
+  }
+
   async function startCoalescedLayerTileServer(options?: {
     negativeTtlMs?: number;
     firestoreDelayMs?: number;
     failNextFirestoreReads?: number;
   }) {
     const app = express();
-    const tileCache: Record<string, any> = {};
+    const tileCache: Record<string, TileCacheEntry> = {};
     const inFlightLayerTileLoads = new Map<string, Promise<LoadOutcome>>();
     const negativeTtlMs = options?.negativeTtlMs ?? TILE_CACHE_NEGATIVE_TTL_MS;
     const firestoreDelayMs = options?.firestoreDelayMs ?? 15;
@@ -561,7 +572,7 @@ describe('single-flight coalescing, negative caching, and async seed loading', (
       },
     };
 
-    app.use((req: any, _res, next) => {
+    app.use((req: TestAuthedRequest, _res, next) => {
       const role = String(req.headers['x-test-role'] || 'viewer');
       const tenantHeader = req.headers['x-test-tenant'];
       const tenantId = typeof tenantHeader === 'string' && tenantHeader.length > 0 ? tenantHeader : null;
@@ -575,9 +586,9 @@ describe('single-flight coalescing, negative caching, and async seed loading', (
       next();
     });
 
-    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', async (req: any, res) => {
+    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', async (req: TestAuthedRequest, res) => {
       const { layerId, z, x, y } = req.params as Record<string, string>;
-      const { identity } = req.auth;
+      const { identity } = req.auth!;
       const callerTenant = identity.tenantId || null;
       const isSuper = identity.isSuperAdmin;
 
