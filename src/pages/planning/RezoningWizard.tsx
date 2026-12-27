@@ -54,6 +54,7 @@ import {
   saveStatutoryDossier,
 } from '@/services/statutoryDossierClient';
 import type { StatutoryDossierRecord, StatutoryParcelSource } from '@/types/statutoryDossier';
+import { downloadBlob } from '@/utils/blobDownload';
 
 export interface WizardState {
   erfNumber: string;
@@ -138,20 +139,6 @@ export function compileRezoningSummaryText(
   ];
 
   return lines.join('\n');
-}
-
-function triggerPdfDownload(bytes: Uint8Array, filename: string): void {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const blob = new Blob([copy.buffer], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
 }
 
 export const RezoningWizard: React.FC = () => {
@@ -427,8 +414,8 @@ export const RezoningWizard: React.FC = () => {
         disclaimer: REZONING_STATUTORY_DISCLAIMER,
       });
 
-      triggerPdfDownload(
-        pdfBytes,
+      downloadBlob(
+        new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' }),
         `capewise-rezoning-dossier-erf-${saved.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}-v${saved.version}.pdf`
       );
 

@@ -52,6 +52,7 @@ import {
   getStatutoryDossier,
   saveStatutoryDossier,
 } from '@/services/statutoryDossierClient';
+import { downloadBlob } from '@/utils/blobDownload';
 
 export interface HeritageScreeningResult {
   parcelId: string;
@@ -93,20 +94,6 @@ function deriveRequiredApprovals(
   return approvals;
 }
 
-function triggerPdfDownload(bytes: Uint8Array, filename: string): void {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const blob = new Blob([copy.buffer], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
 export const HeritagePage: React.FC = () => {
   useRouteMeta({ title: 'Heritage Overlay Screener — CapeWise GIS' });
   const { toast } = useToast();
@@ -140,7 +127,7 @@ export const HeritagePage: React.FC = () => {
   }, [urlProjectId, workspace?.activeProject?.id]);
 
   const runHeritageScreening = useCallback(
-    async (resolvedParcel: ResolvedStatutoryParcel, yearBuiltStr: string) => {
+    async (resolvedParcel: ResolvedStatutoryParcel, yearBuiltStr: string): Promise<boolean> => {
       setScreeningLoading(true);
       setPersistenceError(null);
       try {
@@ -170,6 +157,7 @@ export const HeritagePage: React.FC = () => {
           section38Trigger,
           requiredApprovals: deriveRequiredApprovals(assessment, section38Trigger),
         });
+        return true;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Unable to evaluate heritage status.';
         toast({
@@ -177,6 +165,7 @@ export const HeritagePage: React.FC = () => {
           description: msg,
           variant: 'destructive',
         });
+        return false;
       } finally {
         setScreeningLoading(false);
       }
@@ -240,13 +229,15 @@ export const HeritagePage: React.FC = () => {
   const handleScreenErf = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!erfInput.trim()) return;
-    const resolved = await resolveErf(erfInput.trim());
+    const resolved = await resolveErf(erfInput.trim(), { skipOnResolved: true });
     if (resolved) {
-      await runHeritageScreening(resolved, yearBuiltInput);
-      toast({
-        title: 'Heritage Screening Complete',
-        description: `Evaluated Erf ${resolved.erfNumber} (${resolved.suburb}) via live HPOZ engine.`,
-      });
+      const succeeded = await runHeritageScreening(resolved, yearBuiltInput);
+      if (succeeded) {
+        toast({
+          title: 'Heritage Screening Complete',
+          description: `Evaluated Erf ${resolved.erfNumber} (${resolved.suburb}) via live HPOZ engine.`,
+        });
+      }
     }
   };
 
@@ -349,8 +340,8 @@ export const HeritagePage: React.FC = () => {
         disclaimer: HERITAGE_STATUTORY_DISCLAIMER,
       });
 
-      triggerPdfDownload(
-        bytes,
+      downloadBlob(
+        new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }),
         `capewise-heritage-screening-erf-${result.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`
       );
       toast({

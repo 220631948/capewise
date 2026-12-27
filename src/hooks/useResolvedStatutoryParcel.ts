@@ -33,13 +33,20 @@ export interface UseResolvedStatutoryParcelOptions {
   onNotFound?: (erfQuery: string) => void;
 }
 
+export interface ResolveErfOptions {
+  skipOnResolved?: boolean;
+}
+
 export interface UseResolvedStatutoryParcelReturn {
   parcel: ResolvedStatutoryParcel | null;
   erfInput: string;
   setErfInput: (value: string) => void;
   isLoading: boolean;
   error: string | null;
-  resolveErf: (erfQuery: string) => Promise<ResolvedStatutoryParcel | null>;
+  resolveErf: (
+    erfQuery: string,
+    options?: ResolveErfOptions
+  ) => Promise<ResolvedStatutoryParcel | null>;
   clearError: () => void;
   erfQueryParam: string;
 }
@@ -62,37 +69,45 @@ export function useResolvedStatutoryParcel(
   onNotFoundRef.current = onNotFound;
   const lastAutoLoadedRef = useRef<string | null>(null);
 
-  const resolveErf = useCallback(async (rawQuery: string): Promise<ResolvedStatutoryParcel | null> => {
-    const trimmed = rawQuery.trim();
-    if (!trimmed) {
-      setError('Enter an Erf number to resolve a parcel.');
-      return null;
-    }
-
-    setErfInput(trimmed);
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const resolved = await resolveParcelByErf(trimmed);
-      if (!resolved) {
-        const msg = `No parcel matching Erf '${trimmed}' with valid EPSG:4326 geometry was found in the cadastre.`;
-        setError(msg);
-        onNotFoundRef.current?.(trimmed);
+  const resolveErf = useCallback(
+    async (
+      rawQuery: string,
+      resolveOptions?: ResolveErfOptions
+    ): Promise<ResolvedStatutoryParcel | null> => {
+      const trimmed = rawQuery.trim();
+      if (!trimmed) {
+        setError('Enter an Erf number to resolve a parcel.');
         return null;
       }
 
-      setParcel(resolved);
-      onResolvedRef.current?.(resolved);
-      return resolved;
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to resolve parcel from City of Cape Town cadastre.';
-      setError(msg);
-      return null;
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      setErfInput(trimmed);
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const resolved = await resolveParcelByErf(trimmed);
+        if (!resolved) {
+          const msg = `No parcel matching Erf '${trimmed}' with valid EPSG:4326 geometry was found in the cadastre.`;
+          setError(msg);
+          onNotFoundRef.current?.(trimmed);
+          return null;
+        }
+
+        setParcel(resolved);
+        if (!resolveOptions?.skipOnResolved) {
+          onResolvedRef.current?.(resolved);
+        }
+        return resolved;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to resolve parcel from City of Cape Town cadastre.';
+        setError(msg);
+        return null;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const targetErf = erfQueryParam || (autoResolveDefault ? defaultErf.trim() : '');
