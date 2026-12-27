@@ -34,7 +34,10 @@
  *     Firestore bookmark document write on submit.
  *
  * CHANGE NOTES:
- *    - 2026-11-29 (unslop pass 7): label and notes placeholders reworded to sentence
+ *   - 2026-12-26: Scoped helper banners to accurately describe viewport-only
+ *     bookmarks (with optional feature links) and added an informational notice
+ *     guiding analysts with active layers to use Save Map View.
+ *   - 2026-11-29 (unslop pass 7): label and notes placeholders reworded to sentence
  *     case with ellipses dropped (C7).
  *   - Requires an active project to attach the bookmark.
  *   - Source type is inferred from the currently focused feature.
@@ -145,23 +148,27 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
 
         <form onSubmit={handleSave} className="p-6 space-y-5">
           
-          {/* Honest Messaging derived from source or environment */}
-          {targetSource ? (
-            <DataStatusBanner 
-               sourceId={targetSource.id}
-               className="mb-2"
-            />
-          ) : activeLayers.length > 0 ? (
-            <div className="bg-state-warning-bg border border-state-warning-border text-state-warning rounded-lg p-3 text-xs leading-relaxed font-medium">
-               Environmental context active. Dynamic layer states will be preserved in this bookmark.
-            </div>
-          ) : (
-            <DataStatusBanner 
-               variant="info" 
-               title="Map State Bookmark"
-               description="Saving the current viewport and active layers. Does not link to a specific cadastral record."
+          {/* Honest messaging derived from source or viewport-only bookmark scope */}
+          {targetSource && (
+            <DataStatusBanner
+              sourceId={targetSource.id}
+              className="mb-2"
             />
           )}
+
+          {activeLayers.length > 0 ? (
+            <DataStatusBanner
+              variant="info"
+              title="Active layers are not saved in bookmarks"
+              description="Bookmarks save the current map viewport and optional feature link, not active layers. Use Save Map View to keep active layers and parcel filters."
+            />
+          ) : !targetSource ? (
+            <DataStatusBanner
+              variant="info"
+              title="Viewport Location Bookmark"
+              description="Saves the current map viewport and optional feature link without preserving active layers."
+            />
+          ) : null}
 
           {currentFeatureId && (
              <div className="bg-state-success-bg border border-state-success-border text-state-success rounded-lg p-3 text-xs leading-relaxed flex items-center gap-2">

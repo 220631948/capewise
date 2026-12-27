@@ -26,6 +26,7 @@
  *   - buildSaveViewViewport / buildSaveViewActiveFilters
  *   - extractSaveViewExtras / extractSaveViewFilters
  *   - isLegacyCameraOnlySave / legacySaveReason / LEGACY_SAVE_LABEL
+ *   - resolveSavedMapParcel (doc-ID-first parcel lookup with erfNumber and demo fallbacks)
  *
  * DEPENDENCIES:
  *   - None (pure TypeScript; coordinates validated inline)
@@ -39,6 +40,9 @@
  *     extracted extras, restored parcelFilters, and legacy verdicts
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added resolveSavedMapParcel helper to resolve saved map
+ *     selectedParcelId by Firestore document ID first, falling back to legacy
+ *     erfNumber queries and local demo parcels while respecting cancellation.
  *   - 2026-12-24: Added zero-PII parcelFilters serialization/extraction in
  *     buildSaveViewActiveFilters and extractSaveViewFilters while keeping
  *     full backward compatibility with legacy saved views that have empty
@@ -277,4 +281,52 @@ export function legacySaveReason(savedView: { visibleLayers?: unknown }): string
     return `${LEGACY_SAVE_LABEL}: visibleLayers is empty, restoring camera only and keeping current layers.`;
   }
   return `${LEGACY_SAVE_LABEL}: predates baseMap/mapTheme/opacity capture, restoring camera and layers only.`;
+}
+
+export interface ResolveSavedMapParcelOptions<T> {
+  parcelId: string;
+  isCancelled?: () => boolean;
+  lookupByDocId: (id: string) => Promise<T | null>;
+  lookupByErfNumber: (erfNumber: string) => Promise<T | null>;
+  lookupFallback: (id: string) => T | null;
+}
+
+/**
+ * Resolves a saved map's selectedParcelId in priority order:
+ * 1. Live Firestore document ID (`doc(db, 'erfs', id)`), matching `selectedErf.id`.
+ * 2. Legacy `erfNumber` equality query (`where('erfNumber', '==', id)`).
+ * 3. Local/demo parcel store fallback (by `erfNumber` or `id`), including when
+ *    remote lookups fail or return empty.
+ * Aborts without returning a record if `isCancelled()` becomes true.
+ */
+export async function resolveSavedMapParcel<T>({
+  parcelId,
+  isCancelled,
+  lookupByDocId,
+  lookupByErfNumber,
+  lookupFallback,
+}: ResolveSavedMapParcelOptions<T>): Promise<T | null> {
+  const normalizedId = parcelId.trim();
+  if (!normalizedId || isCancelled?.()) return null;
+
+  try {
+    const byDocId = await lookupByDocId(normalizedId);
+    if (isCancelled?.()) return null;
+    if (byDocId) return byDocId;
+  } catch {
+    // Fall through to legacy erfNumber lookup and local fallback.
+  }
+
+  if (isCancelled?.()) return null;
+
+  try {
+    const byErfNumber = await lookupByErfNumber(normalizedId);
+    if (isCancelled?.()) return null;
+    if (byErfNumber) return byErfNumber;
+  } catch {
+    // Fall through to local fallback.
+  }
+
+  if (isCancelled?.()) return null;
+  return lookupFallback(normalizedId);
 }
