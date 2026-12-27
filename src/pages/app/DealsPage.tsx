@@ -1013,7 +1013,7 @@ export default function DealsPage() {
               value={selectedAssigneeFilter}
               onChange={e => setSelectedAssigneeFilter(e.target.value)}
               aria-label="Filter deals by assignee"
-              className="min-h-[44px] bg-surface-100 border border-surface-300 text-surface-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
+              className="min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
             >
               <option value="ALL">All Assignees</option>
               {user?.uid && <option value="MINE">Assigned to Me</option>}
