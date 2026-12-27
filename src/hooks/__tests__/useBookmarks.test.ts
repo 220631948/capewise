@@ -277,4 +277,29 @@ class BookmarksHarness {
   assert.equal(harness.bookmarks.length, 0, 'Bookmark successfully deleted');
 }
 
+// 5. Map state with activeLayers persistence
+{
+  const harness = new BookmarksHarness({ uid: 'analyst-3', tenantId: 'firm-3' });
+  await harness.createBookmark({
+    label: 'Flood Risk Overlay View',
+    type: 'map-state',
+    sourceRefs: [],
+    projectId: null,
+    mapState: {
+      zoom: 15,
+      lat: -33.9249,
+      lng: 18.4241,
+      activeLayers: ['cadastre', 'flood_risk'],
+    },
+  });
+
+  assert.equal(harness.bookmarks.length, 1);
+  assert.deepEqual(harness.bookmarks[0].mapState, {
+    zoom: 15,
+    lat: -33.9249,
+    lng: 18.4241,
+    activeLayers: ['cadastre', 'flood_risk'],
+  });
+}
+
 console.log('All useBookmarks tests passed successfully!');
