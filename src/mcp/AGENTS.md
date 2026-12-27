@@ -47,8 +47,8 @@ Before completing changes in `src/mcp/`, run and verify:
 npx tsc --noEmit
 
 # Test MCP server tool handlers and stream
-npx tsx scripts/test_capewise_mcp_server.ts
-npx tsx scripts/test-stream-and-mcp.ts
+npx tsx --test scripts/capewise-mcp-server.test.ts
+npx tsx --test scripts/stream-and-mcp.test.ts
 ```
 
 ## 4. Local escalation

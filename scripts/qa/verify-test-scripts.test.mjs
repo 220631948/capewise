@@ -27,12 +27,13 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created alongside `scripts/qa/verify-test-scripts.mjs`.
+ *   - 2026-12-27: Added positive-control unit tests for `validateScriptTestNaming`.
  * ============================================================
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateTestScripts } from './verify-test-scripts.mjs';
+import { validateScriptTestNaming, validateTestScripts } from './verify-test-scripts.mjs';
 
 function makeFileChecker(existingFiles) {
   const set = new Set(existingFiles);
@@ -129,4 +130,35 @@ test('skips scripts that do not invoke tsx --test or node --test', () => {
   assert.deepEqual(result.checkedScripts, []);
   assert.equal(result.totalFiles, 0);
   assert.deepEqual(result.violations, []);
+});
+
+test('validateScriptTestNaming accepts canonical *.test.ts, scripts/manual/, and scripts/archive/ paths', () => {
+  const result = validateScriptTestNaming([
+    'scripts/bigquery-security.test.ts',
+    'scripts/manual/browser-fetch.ts',
+    'scripts/archive/test_legacy_probe.ts',
+    'scripts/archive/test-old-probe.ts',
+    'scripts/field/test_survey_pipeline.test.ts',
+    'scripts/qa/run-discovered-tests.test.mjs',
+  ]);
+  assert.equal(result.checkedCount, 6);
+  assert.deepEqual(result.violations, []);
+});
+
+test('validateScriptTestNaming rejects top-level scripts/test_*.ts and scripts/test-*.ts files', () => {
+  const result = validateScriptTestNaming([
+    'scripts/test_example.ts',
+    'scripts/test-example.ts',
+    'scripts/valid.test.ts',
+  ]);
+  assert.equal(result.violations.length, 2);
+  assert.deepEqual(
+    result.violations.map((v) => [v.kind, v.token]),
+    [
+      ['legacy-script-test-name', 'scripts/test_example.ts'],
+      ['legacy-script-test-name', 'scripts/test-example.ts'],
+    ],
+  );
+  assert.match(result.violations[0].message, /scripts\/<name>\.test\.ts/);
+  assert.match(result.violations[0].message, /scripts\/manual\/<name>\.ts/);
 });

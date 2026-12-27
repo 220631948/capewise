@@ -60,8 +60,8 @@ Before completing changes in `src/server/`, run and verify:
 npx tsc --noEmit
 
 # Test auth guards and access controls
-npx tsx scripts/auth-guard.test.ts
-npx tsx scripts/test_validate_access.ts
+npx tsx --test scripts/auth-guard.test.ts
+npx tsx --test scripts/validate-access.test.ts
 ```
 
 ## 5. Local escalation

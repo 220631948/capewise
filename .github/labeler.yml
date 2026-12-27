@@ -65,4 +65,4 @@ area:deps:
 
 area:tests:
   - changed-files:
-      - any-glob-to-any-file: ['scripts/test-*.ts', 'scripts/qa/**']
+      - any-glob-to-any-file: ['scripts/**/*.test.ts', 'scripts/**/*.test.mjs', 'src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/qa/**']

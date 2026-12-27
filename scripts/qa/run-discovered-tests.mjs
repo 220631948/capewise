@@ -4,8 +4,7 @@
  * PURPOSE:
  *   Deterministic test discovery runner for CI and local verification.
  *   Discovers all git-tracked `src/**\/*.test.{ts,tsx}` and CI-safe
- *   `scripts/**\/*.test.{ts,mjs}` files (plus the 4 legacy-named CI-safe
- *   `scripts/test-*.ts` suites from `test:quality`) and executes them
+ *   `scripts/**\/*.test.{ts,mjs}` files and executes them
  *   via `tsx --test` without manual registration in package.json.
  *
  * RESPONSIBILITIES:
@@ -32,7 +31,6 @@
  *
  * KEY ELEMENTS:
  *   - DISCOVERY_PATTERNS: tracked `src/**\/*.test.{ts,tsx}` and `scripts/**\/*.test.{ts,mjs}`
- *   - LEGACY_INCLUDED_TESTS: 4 CI-safe `scripts/test-*.ts` suites from `test:quality`
  *   - ENV_EXCLUDED_TESTS: Map<path, reason> for suites blocked by stateless CI environment
  *   - QUARANTINED_TESTS: Map<path, reason> for pre-existing failing CI-safe suites (ratchet-capped)
  *   - EXCLUDED_TESTS: combined Map<path, reason> of ENV_EXCLUDED_TESTS + QUARANTINED_TESTS
@@ -68,6 +66,11 @@
  *     added `$GITHUB_STEP_SUMMARY` quarantine banner emission on unsharded and
  *     shard 1/N runs, and added `--quarantined` mode with per-suite reporting,
  *     promotion-candidate highlighting, and `$GITHUB_STEP_SUMMARY` Markdown output.
+ *   - 2026-12-27: Removed `LEGACY_INCLUDED_TESTS` after migrating all CI-runnable
+ *     legacy `scripts/test_*.ts` and `scripts/test-*.ts` files to canonical
+ *     `scripts/*.test.ts` names and moving manual Playwright probes to
+ *     `scripts/manual/`; added 4 pre-existing failing migrated suites to
+ *     `QUARANTINED_TESTS`.
  *
  * AI AGENT NOTES:
  *   - Never add a test to `ENV_EXCLUDED_TESTS` or `QUARANTINED_TESTS` without
@@ -76,7 +79,7 @@
  *     `QUARANTINED_TESTS` (`MAX_QUARANTINED_TESTS`).
  *   - Lighthouse/browser scripts (`scripts/qa/test-lh-dev.mjs`,
  *     `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`,
- *     `scripts/test-browser-fetch.ts`), `scripts/archive/*`, and Playwright
+ *     `scripts/manual/*`), `scripts/archive/*`, and Playwright
  *     E2E specs (`e2e-verification/*`) are intentionally outside the
  *     `*.test.{ts,tsx,mjs}` discovery pattern because they require live
  *     browsers, dev servers, or external infrastructure.
@@ -92,25 +95,13 @@ const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(__filename), '..', '..');
 
 /**
- * Legacy-named CI-safe test scripts from `package.json` `test:quality` that do
- * not follow the `*.test.{ts,tsx,mjs}` naming convention. Keeping them here
- * guarantees `npm run test:discover` is a strict superset of `test:quality`.
- */
-export const LEGACY_INCLUDED_TESTS = [
-  'scripts/test-p0-security-fixes.ts',
-  'scripts/test-p1-tenant-isolation.ts',
-  'scripts/test-p2-spatial-analysis.ts',
-  'scripts/test-planning-heritage.ts',
-];
-
-/**
  * Explicit, locked exclusion list for tracked `*.test.{ts,tsx,mjs}` files
  * that cannot run in stateless GitHub Actions CI runners due to external
  * infrastructure or loader constraints.
  *
  * Note: Environment-bound browser/Lighthouse scripts (`scripts/qa/test-lh-dev.mjs`,
  * `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`,
- * `scripts/test-browser-fetch.ts`), Playwright suites (`e2e-verification/`),
+ * `scripts/manual/*`), Playwright suites (`e2e-verification/`),
  * Firestore emulator rules (`npm run test:rules`), and `scripts/archive/*` are
  * outside the `*.test.{ts,tsx,mjs}` pattern and therefore never matched.
  */
@@ -141,12 +132,28 @@ export const ENV_EXCLUDED_TESTS = new Map([
  */
 export const QUARANTINED_TESTS = new Map([
   [
+    'scripts/bigquery-security.test.ts',
+    'Pre-existing failure on master (BigQuery analytics query moved out of server.ts into src/server/routes/bigqueryAnalyticsRoutes.ts, so static server.ts check fails 1/1 assertion for @minLng/@minLat); tracked for dedicated security-test remediation rather than weakening assertions.',
+  ],
+  [
+    'scripts/gemini-auth.test.ts',
+    'Pre-existing failure on master (5 of 18 static file-content assertions fail after Gemini proxy routes moved out of server.ts into src/server/routes/geminiRoutes.ts); tracked for dedicated security-test remediation rather than weakening assertions.',
+  ],
+  [
     'scripts/pbi-vq007-error-redaction.test.ts',
     'Pre-existing failure on master (flags 6 raw `error: err.message` lines in server.ts and earthEngineRoutes.ts); tracked for dedicated error-redaction remediation rather than weakening security assertions.',
   ],
   [
     'scripts/qa/verify-focus-reveal-and-tooltips.test.mjs',
     'Pre-existing failure on master (src/layouts/AppRouteShell.tsx no longer renders <TooltipProvider>); tracked for dedicated tooltip-provider remediation rather than weakening assertions.',
+  ],
+  [
+    'scripts/security-tenant-isolation.test.ts',
+    'Pre-existing failure on master (7 of 27 static security and tenant-isolation assertions fail against current server.ts and storage rules); tracked for dedicated security-test remediation rather than weakening assertions.',
+  ],
+  [
+    'scripts/task-1-layout.test.ts',
+    'Pre-existing failure on master (throws TypeError reading hostname on undefined window.location in src/utils/apiConfig.ts when importing GoogleMapsSource.ts in Node); tracked for dedicated test-harness remediation.',
   ],
   [
     'src/components/map/__tests__/FilterPanel.unit.test.tsx',
@@ -211,6 +218,7 @@ export const EXCLUDED_TESTS = new Map([
  * Vite builds do not cause OS scheduler preemption flakes.
  */
 export const ISOLATED_TIMING_TESTS = new Set([
+  'scripts/offline-cadastre-invariants.test.ts',
   'src/services/__tests__/offlineCadastreService.test.ts',
 ]);
 
@@ -233,12 +241,6 @@ export function discoverTestFiles(repoRoot = REPO_ROOT) {
   for (const file of tracked) {
     if (SRC_TEST_RE.test(file) || SCRIPTS_TEST_RE.test(file)) {
       matched.add(file);
-    }
-  }
-
-  for (const legacy of LEGACY_INCLUDED_TESTS) {
-    if (existsSync(resolve(repoRoot, legacy))) {
-      matched.add(legacy);
     }
   }
 

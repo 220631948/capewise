@@ -19,7 +19,7 @@ There is no single organizing rule; the tree grew from many separate QA and veri
 | `scripts/smoke-test-deployment.ts` | `npm run smoke` **and** CI |
 | `scripts/deploy-all.sh`, `scripts/deploy-azure.sh`, `scripts/deploy-firebase.sh` | CI workflows |
 | `scripts/poc6-demo.ts` | CI + agent-core docs (`AGENTS.md` §13 demo smoke) |
-| `scripts/test-neighborhood-slice1.ts`, `…slice2.ts`, `…slice5.ts`, `…test-neighborhood-tenant-cache.ts` | CI |
+| `scripts/neighborhood-slice1.test.ts`, `…slice2.test.ts`, `…slice5.test.ts`, `…neighborhood-tenant-cache.test.ts` | CI (`npm run test:discover`) |
 | `src/services/planning/capewise-quality.regression.test.ts` | `npm run test:quality` (the real test gate; **there is no `npm test`**) |
 | `server.ts` | `npm run dev` (`tsx`) and the build that emits `dist/server.cjs` for `npm start` |
 
@@ -31,10 +31,10 @@ There is no single organizing rule; the tree grew from many separate QA and veri
 
 **Absence of a caller is not evidence of staleness.** These scripts exist precisely because a human runs them occasionally, and the objective's own rule applies: do not delete scripts merely because their names look old or their callers are missing. **No script was deleted, moved, or renamed by the IA migration.**
 
-Two naming debts are visible but deliberately left alone, because renaming breaks the callers above and any local muscle memory:
+Canonical naming rules (enforced by `npm run qa:test-scripts` / `scripts/qa/verify-test-scripts.mjs`):
 
-- Slice/task-numbered names — `test-phase3.ts`, `test-task-1-layout.ts`, `test-neighborhood-slice{1,2,5}.ts` — the pattern §54 of that engagement warns against. Four of them are live in CI, so a rename is a coordinated CI change, not a cosmetic one.
-- Mixed extensions for the same job (`.ts` / `.cjs` / `.mjs` / `.js`) with no rule distinguishing them.
+- CI-runnable script tests use canonical `scripts/*.test.ts` (or `*.test.mjs`) naming so `npm run test:discover` auto-discovers them without manual registration (including migrated `phase3.test.ts`, `task-1-layout.test.ts`, and `neighborhood-slice{1,2,5}.test.ts`). Top-level `scripts/test_*.ts` and `scripts/test-*.ts` files outside `scripts/archive/` are rejected fail-closed.
+- Live-browser Playwright probes live under **`scripts/manual/`** without a `test-` prefix or `.test.ts` suffix so they stay outside unit test auto-discovery.
 
 ## Adjacent tooling areas
 

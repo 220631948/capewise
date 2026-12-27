@@ -39,6 +39,8 @@
  *     cap (`MAX_QUARANTINED_TESTS = 13`), disjointness + disk-existence assertions,
  *     `$GITHUB_STEP_SUMMARY` banner tests, and unit tests for
  *     `formatQuarantineSummaryMarkdown` and `appendStepSummary`.
+ *   - 2026-12-27: Raised `MAX_QUARANTINED_TESTS` to 17 to cover the 4 pre-existing
+ *     failing migrated script suites now discovered under canonical `*.test.ts` names.
  * ============================================================
  */
 
@@ -71,7 +73,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
  * promoted back into blocking CI, remove it from `QUARANTINED_TESTS` and
  * decrement `MAX_QUARANTINED_TESTS` in the same PR.
  */
-const MAX_QUARANTINED_TESTS = 13;
+const MAX_QUARANTINED_TESTS = 17;
 
 /**
  * Locked set of environment-blocked suites that cannot run on stateless GitHub
@@ -438,7 +440,7 @@ test('writeStepSummary writes quarantine banner on unsharded runs and shard 1 on
     );
 
     const unshardedContent = readFileSync(unshardedPath, 'utf8');
-    assert.match(unshardedContent, /Quarantined failing suites \(13\)/);
+    assert.match(unshardedContent, new RegExp(`Quarantined failing suites \\(${QUARANTINED_TESTS.size}\\)`));
     assert.match(unshardedContent, /Environment-excluded suites \(3\)/);
     for (const file of QUARANTINED_TESTS.keys()) {
       assert.ok(

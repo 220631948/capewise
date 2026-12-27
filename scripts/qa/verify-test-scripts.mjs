@@ -17,6 +17,8 @@
  *     flag values as test file paths
  *   - Reject repeated runner tokens, duplicate file arguments, and nonexistent
  *     or non-file paths with exit code 1
+ *   - Reject legacy `scripts/test_*.ts` and `scripts/test-*.ts` files outside
+ *     `scripts/archive/` so CI test discovery cannot be bypassed by naming drift
  *
  * ARCHITECTURE ROLE:
  *   Repository-integrity gate. Invoked by `npm run qa:test-scripts`, `npm run gates`,
@@ -25,19 +27,24 @@
  * KEY ELEMENTS:
  *   - validateTestScripts(scripts, options): pure validator exported for unit tests
  *   - inspectTestScript(scriptName, command, options): single-script analyzer
+ *   - validateScriptTestNaming(files): rejects legacy `scripts/test_*.ts` / `scripts/test-*.ts`
+ *   - discoverScriptsFiles(rootDir): enumerates tracked and untracked non-ignored files under `scripts/`
  *
  * DEPENDENCIES:
- *   - node:fs, node:path, node:url (no third-party deps)
+ *   - node:child_process, node:fs, node:path, node:url (no third-party deps)
  *   - package.json (authoritative script manifest)
  *
  * DATA FLOW:
- *   Input:  package.json `scripts` object + repository root path
+ *   Input:  package.json `scripts` object + repository root path + `scripts/` file inventory
  *   Output: exit code (0 = clean, 1 = violations, 2 = operational error) +
- *           stderr report listing every offending script and reason
+ *           stderr report listing every offending script or legacy test filename and reason
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created after `test:domain` and `test:unit` accumulated stray
  *     `tsx --test` tokens and 4 nonexistent test paths while CI stayed green.
+ *   - 2026-12-27: Added fail-closed naming contract check rejecting tracked or
+ *     untracked `scripts/test_*.ts` and `scripts/test-*.ts` files outside
+ *     `scripts/archive/`.
  *
  * AI AGENT NOTES:
  *   - Never bypass or suppress missing-file violations; fix package.json instead.
@@ -46,11 +53,14 @@
  * ============================================================
  */
 
+import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+const LEGACY_SCRIPT_TEST_RE = /^scripts\/test[_-][^/]+\.ts$/;
 
 const RUNNER_BINARIES = new Set(['tsx', 'node']);
 const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -259,6 +269,43 @@ export function validateTestScripts(scripts, options = {}) {
   return { checkedScripts, totalFiles, violations };
 }
 
+/**
+ * Validate that no tracked or untracked non-ignored `scripts/test_*.ts` or
+ * `scripts/test-*.ts` files exist outside `scripts/archive/`.
+ * Returns `{ checkedCount: number, violations: Array<object> }`.
+ */
+export function validateScriptTestNaming(files = []) {
+  const violations = [];
+  for (const rawFile of files) {
+    const normalized = normalizeFileKey(String(rawFile));
+    if (normalized.startsWith('scripts/archive/')) {
+      continue;
+    }
+    if (LEGACY_SCRIPT_TEST_RE.test(normalized)) {
+      violations.push({
+        script: 'scripts-naming-contract',
+        kind: 'legacy-script-test-name',
+        token: normalized,
+        message: `legacy test script path "${normalized}" bypasses CI auto-discovery; rename to "scripts/<name>.test.ts" for CI tests or move manual/browser scripts to "scripts/manual/<name>.ts"`,
+      });
+    }
+  }
+  return { checkedCount: files.length, violations };
+}
+
+/**
+ * Enumerate tracked and untracked (non-gitignored) files under `scripts/`
+ * using `git ls-files`.
+ */
+export function discoverScriptsFiles(rootDir = REPO_ROOT) {
+  const raw = execFileSync(
+    'git',
+    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'scripts/'],
+    { cwd: rootDir, encoding: 'utf8' },
+  );
+  return [...new Set(raw.split('\0').filter(Boolean))].sort();
+}
+
 function main() {
   const pkgPath = resolve(REPO_ROOT, 'package.json');
   let pkg;
@@ -269,24 +316,43 @@ function main() {
     process.exit(2);
   }
 
-  const { checkedScripts, totalFiles, violations } = validateTestScripts(pkg.scripts ?? {}, {
-    rootDir: REPO_ROOT,
-  });
+  const { checkedScripts, totalFiles, violations: manifestViolations } = validateTestScripts(
+    pkg.scripts ?? {},
+    { rootDir: REPO_ROOT },
+  );
+
+  let scriptFiles;
+  try {
+    scriptFiles = discoverScriptsFiles(REPO_ROOT);
+  } catch (err) {
+    console.error(`BLOCKED: cannot enumerate scripts/ files via git ls-files: ${err.message}`);
+    process.exit(2);
+  }
+
+  const { violations: namingViolations } = validateScriptTestNaming(scriptFiles);
+  const violations = [...manifestViolations, ...namingViolations];
 
   if (violations.length === 0) {
     console.log(
-      `PASS: verified ${checkedScripts.length} test script(s) (${totalFiles} test file reference(s)) in package.json`,
+      `PASS: verified ${checkedScripts.length} test script(s) (${totalFiles} test file reference(s)) in package.json and ${scriptFiles.length} file(s) under scripts/ (0 legacy test_*.ts / test-*.ts paths)`,
     );
     return;
   }
 
   console.error(
-    `FAIL: ${violations.length} test script integrity violation(s) found in package.json:`,
+    `FAIL: ${violations.length} test script integrity violation(s) found:`,
   );
   for (const v of violations) {
     console.error(`  [${v.script}] (${v.kind}) ${v.message}`);
   }
-  console.error('\nClean malformed runner tokens, duplicates, or nonexistent paths in package.json.');
+  if (manifestViolations.length > 0) {
+    console.error('\nClean malformed runner tokens, duplicates, or nonexistent paths in package.json.');
+  }
+  if (namingViolations.length > 0) {
+    console.error(
+      '\nRemediation: rename CI-runnable tests to `scripts/<name>.test.ts` (auto-discovered by `npm run test:discover`), or move manual/browser scripts to `scripts/manual/<name>.ts` without a `test-`/`test_` prefix.',
+    );
+  }
   process.exit(1);
 }
 

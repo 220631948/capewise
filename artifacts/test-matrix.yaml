@@ -24,7 +24,7 @@ test_suites:
 
   - id: "SUITE-03-SPATIAL-MUNICIPAL-INVARIANTS"
     name: "EPSG Invariants, Buffer Null-Island & CoCT Rates"
-    runner: "npx tsx scripts/test_gis_valuation_invariants.ts"
+    runner: "npx tsx --test scripts/gis-valuation-invariants.test.ts"
     target_layer: "GIS & Mathematical Engine"
     status: "PASSING"
     last_run: "2026-08-31T16:12:13Z"
