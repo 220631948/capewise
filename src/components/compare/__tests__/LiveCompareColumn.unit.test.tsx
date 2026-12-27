@@ -137,5 +137,78 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
 
     assert.ok(text.includes('No market valuation available from source.'));
     assert.ok(!text.includes('Monthly Municipal Rates'));
+    assert.ok(!text.includes('Retry'), 'must not render Retry button when there is no hydration error');
+  });
+
+  it('renders an error notice and Retry button when hydration fails and invokes onRetry(id) on click', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/compare',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const retriedIds: string[] = [];
+    const { normalizeParcelToDossierEntry } = await import('@/services/comparisonDossierService');
+    const failedEntry = normalizeParcelToDossierEntry(
+      baseItem,
+      null,
+      'error',
+      'Municipal ArcGIS endpoint timed out.'
+    );
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            ConnectionHealthProvider,
+            null,
+            React.createElement(LiveCompareColumn, {
+              item: baseItem,
+              entry: failedEntry,
+              getIcon: mockIcon,
+              getProjectName: mockProjectName,
+              onRemove: noopRemove,
+              onRetry: (id: string) => retriedIds.push(id),
+            })
+          )
+        );
+      });
+
+      const alertEl = container.querySelector('[role="alert"]');
+      assert.ok(alertEl, 'must render an accessible alert banner on hydration error');
+      assert.ok(
+        alertEl!.textContent?.includes('Municipal ArcGIS endpoint timed out.'),
+        'must surface the hydrationError message'
+      );
+
+      const retryButton = (
+        Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]
+      ).find((btn) => btn.textContent?.includes('Retry'));
+      assert.ok(retryButton, 'must render a Retry button when onRetry is provided');
+
+      await act(async () => {
+        retryButton!.click();
+      });
+
+      assert.deepStrictEqual(retriedIds, ['cct-555']);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
   });
 });
