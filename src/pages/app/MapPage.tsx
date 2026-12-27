@@ -372,7 +372,11 @@ import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useAnnotations, type Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps, type SavedMap } from "@/hooks/useSavedMaps";
-import { extractBookmarkTarget, extractGeometryAnchor } from "@/components/map/rail/savedWorkGeometry";
+import {
+  extractBookmarkTarget,
+  extractGeometryAnchor,
+  resolveAnnotationFocusTarget,
+} from "@/components/map/rail/savedWorkGeometry";
 import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
 import { useProfile } from "@/contexts/useProfile";
@@ -2698,6 +2702,7 @@ export const MapPage = () => {
   const handledFocusErfIdRef = useRef<string | null>(null);
   const handledSavedMapIdRef = useRef<string | null>(null);
   const handledDrawingIdRef = useRef<string | null>(null);
+  const handledAnnotationIdRef = useRef<string | null>(null);
 
   // Initialize base on profile defaults
   useEffect(() => {
@@ -2706,7 +2711,7 @@ export const MapPage = () => {
       mapInitRef.current = true;
       // Only apply defaults if location.state or shared URL params didn't override bounds
       const state = location.state as any;
-      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam) {
+      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation) {
         const initialCamera = resolveInitialMapCamera(layerPrefs, profile);
         if (initialCamera) {
           setViewState((prev) => ({
@@ -3277,51 +3282,117 @@ export const MapPage = () => {
 
   const handleFocusAnnotation = useCallback(
     (annotation: Annotation) => {
-      let center = extractGeometryAnchor(annotation.geometry);
-      if (!center && annotation.targetType === 'drawing' && annotation.targetId) {
-        const targetDrawing = drawings.find((d) => d.id === annotation.targetId);
-        if (targetDrawing) {
-          center = extractGeometryAnchor(targetDrawing.geometry);
-        }
-      }
-      if (center) {
+      const target = resolveAnnotationFocusTarget(annotation, {
+        drawings,
+        isLoadingDrawings,
+        parcels: CADASTRE_PARCELS_STORE,
+      });
+
+      if (target.status === 'coordinates') {
         setViewState((prev) => ({
           ...prev,
-          longitude: center[0],
-          latitude: center[1],
-          zoom: Math.max(prev.zoom, 16),
+          longitude: target.center[0],
+          latitude: target.center[1],
+          zoom: Math.max(prev.zoom, target.zoom),
         }));
         mapRef.current?.flyTo({
-          center,
-          zoom: 16,
+          center: target.center,
+          zoom: target.zoom,
           duration: 1200,
           essential: true,
         });
         return;
       }
-      const parcelLookupId = annotation.parcelId || annotation.targetId;
-      if (parcelLookupId) {
-        const matched = CADASTRE_PARCELS_STORE.find(
-          (p) => p.id === parcelLookupId || p.erfNumber === parcelLookupId,
-        );
-        if (matched?.center) {
-          setSelectedErf(matched as unknown as ParcelRecord);
-          setDrawerOpen(true);
-          mapRef.current?.flyTo({
-            center: [matched.center.lng, matched.center.lat],
-            zoom: 17,
+
+      if (target.status === 'parcel') {
+        setSelectedErf(target.parcel as unknown as ParcelRecord);
+        setDrawerOpen(true);
+        if (mapRef.current) {
+          mapRef.current.flyTo({
+            center: target.center,
+            zoom: target.zoom,
             duration: 1200,
             essential: true,
           });
-          return;
+        } else {
+          setViewState((prev) => ({
+            ...prev,
+            longitude: target.center[0],
+            latitude: target.center[1],
+            zoom: Math.max(prev.zoom, target.zoom),
+          }));
         }
+        return;
       }
+
+      if (target.status === 'parcel-lookup') {
+        (async () => {
+          try {
+            const { collection, doc, getDoc, getDocs, limit, query, where } = await import('firebase/firestore');
+            const { db } = await import('@/lib/firebase');
+            const q = query(
+              collection(db, 'erfs'),
+              where('erfNumber', '==', target.parcelId),
+              limit(1),
+            );
+            const snap = await getDocs(q);
+            let data: ParcelRecord | null = null;
+            if (!snap.empty) {
+              const rawData = snap.docs[0].data() as ParcelRecord;
+              data = { ...rawData, id: rawData.id || snap.docs[0].id };
+            } else {
+              const docSnap = await getDoc(doc(db, 'erfs', target.parcelId));
+              if (docSnap.exists()) {
+                const rawData = docSnap.data() as ParcelRecord;
+                data = { ...rawData, id: rawData.id || docSnap.id };
+              }
+            }
+            if (data) {
+              setSelectedErf(data);
+              const parcelCenter = extractValidLngLat(data.center);
+              if (mapRef.current) {
+                if (data.geometry || (data.parcelFeature as { geometry?: unknown } | undefined)?.geometry) {
+                  zoomToErfPolygonRef.current(data);
+                } else if (parcelCenter) {
+                  mapRef.current.flyTo({
+                    center: parcelCenter,
+                    zoom: 17,
+                    duration: 1200,
+                    essential: true,
+                  });
+                }
+              } else if (parcelCenter) {
+                setViewState((prev) => ({
+                  ...prev,
+                  longitude: parcelCenter[0],
+                  latitude: parcelCenter[1],
+                  zoom: Math.max(prev.zoom, 17),
+                }));
+              }
+              setDrawerOpen(true);
+              return;
+            }
+          } catch (e) {
+            console.error('Failed to look up annotation parcel:', e);
+          }
+          toast({
+            title: 'No geometry attached',
+            description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
+          });
+        })();
+        return;
+      }
+
+      if (target.status === 'pending') {
+        return;
+      }
+
       toast({
         title: 'No geometry attached',
         description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
       });
     },
-    [drawings, setViewState, setSelectedErf, setDrawerOpen, toast],
+    [drawings, isLoadingDrawings, setViewState, setSelectedErf, setDrawerOpen, toast],
   );
 
   const handleDeleteAnnotation = useCallback(
@@ -3346,6 +3417,7 @@ export const MapPage = () => {
     const stateA = location.state as {
       focusErf?: ParcelRecord | string;
       focusDrawing?: Drawing;
+      focusAnnotation?: Annotation;
       savedMapId?: string;
       showBuffer?: boolean;
       queryErfNumber?: string;
@@ -3357,12 +3429,29 @@ export const MapPage = () => {
     // Guard: prevent reprocessing the same location.state object
     const stateKey = JSON.stringify(location.state || null);
     if (lastProcessedLocationStateRef.current === stateKey) return;
-    lastProcessedLocationStateRef.current = stateKey;
 
     // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
     let cancelled = false;
     const resolved = stateA;
-    if (!resolved) return;
+    if (!resolved) {
+      lastProcessedLocationStateRef.current = stateKey;
+      return;
+    }
+
+    // If focusing a drawing-linked annotation while drawings are still loading,
+    // wait before marking this location.state as processed so cold mounts resolve once loaded.
+    const annotationFocusTarget = resolved.focusAnnotation
+      ? resolveAnnotationFocusTarget(resolved.focusAnnotation, {
+          drawings,
+          isLoadingDrawings,
+          parcels: CADASTRE_PARCELS_STORE,
+        })
+      : null;
+    if (annotationFocusTarget?.status === 'pending') {
+      return;
+    }
+
+    lastProcessedLocationStateRef.current = stateKey;
 
     if (resolved.showBuffer) {
       setShowBuffer(true);
@@ -3560,9 +3649,78 @@ export const MapPage = () => {
         }
         moveCamera(center, 16);
       }
+    } else if (stateA?.focusAnnotation && annotationFocusTarget) {
+      const annotation = stateA.focusAnnotation;
+      const annotationKey = annotation.id || JSON.stringify(annotation.geometry ?? annotation.targetId ?? annotation.parcelId ?? null);
+      if (handledAnnotationIdRef.current !== annotationKey) {
+        handledAnnotationIdRef.current = annotationKey;
+        if (annotationFocusTarget.status === 'coordinates') {
+          moveCamera(annotationFocusTarget.center, annotationFocusTarget.zoom);
+        } else if (annotationFocusTarget.status === 'parcel') {
+          setSelectedErf(annotationFocusTarget.parcel as unknown as ParcelRecord);
+          setDrawerOpen(true);
+          moveCamera(annotationFocusTarget.center, annotationFocusTarget.zoom);
+        } else if (annotationFocusTarget.status === 'parcel-lookup') {
+          const fetchAnnotationParcel = async () => {
+            try {
+              const { collection, doc, getDoc, getDocs, limit, query, where } = await import('firebase/firestore');
+              const { db } = await import('@/lib/firebase');
+              const q = query(
+                collection(db, 'erfs'),
+                where('erfNumber', '==', annotationFocusTarget.parcelId),
+                limit(1),
+              );
+              const snap = await getDocs(q);
+              if (cancelled) return;
+
+              let data: ParcelRecord | null = null;
+              if (!snap.empty) {
+                const rawData = snap.docs[0].data() as ParcelRecord;
+                data = { ...rawData, id: rawData.id || snap.docs[0].id };
+              } else {
+                const docSnap = await getDoc(doc(db, 'erfs', annotationFocusTarget.parcelId));
+                if (cancelled) return;
+                if (docSnap.exists()) {
+                  const rawData = docSnap.data() as ParcelRecord;
+                  data = { ...rawData, id: rawData.id || docSnap.id };
+                }
+              }
+
+              if (data) {
+                setSelectedErf(data);
+                const parcelCenter = extractValidLngLat(data.center);
+                if (mapRef.current) {
+                  if (data.geometry || (data.parcelFeature as { geometry?: unknown } | undefined)?.geometry) {
+                    zoomToErfPolygonRef.current(data);
+                  } else if (parcelCenter) {
+                    moveCamera(parcelCenter, 17);
+                  }
+                } else if (parcelCenter) {
+                  moveCamera(parcelCenter, 17);
+                }
+                setDrawerOpen(true);
+                return;
+              }
+            } catch (e) {
+              console.error('Failed to query ERF for focusAnnotation:', e);
+              if (cancelled) return;
+            }
+            toast({
+              title: 'No geometry attached',
+              description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
+            });
+          };
+          fetchAnnotationParcel();
+        } else if (annotationFocusTarget.status === 'none') {
+          toast({
+            title: 'No geometry attached',
+            description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
+          });
+        }
+      }
     }
     return () => { cancelled = true; };
-  }, [location.state, savedMaps, addToCompare, setActiveLayers, setDrawerOpen, setLayerOpacities, setMapTheme, setSelectedErf, setShowBuffer, setViewState, toast]);
+  }, [location.state, savedMaps, drawings, isLoadingDrawings, addToCompare, setActiveLayers, setDrawerOpen, setLayerOpacities, setMapTheme, setSelectedErf, setShowBuffer, setViewState, toast]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
