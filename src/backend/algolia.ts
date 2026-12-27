@@ -2,14 +2,12 @@
  * ============================================================
  * FILE: src/backend/algolia.ts
  * PURPOSE:
- *   Server-side Algolia integration: client factory, index
- *   configuration (properties + autocomplete), and search-prefix
- *   generation for the property index.
+ *   Server-side Algolia integration: client factory, index name
+ *   constants (properties + autocomplete), and tenant-scoped filter
+ *   validation and composition helpers.
  *
  * RESPONSIBILITIES:
  *   - Create the Algolia client from env credentials (getAlgoliaClient)
- *   - Initialize property indices with settings (initializeAlgoliaIndices)
- *   - Generate prefix variants for autocomplete matching (generateSearchPrefixes)
  *   - Validate, escape, and compose tenant-scoped Algolia search and autocomplete
  *     filters (escapeAlgoliaFilterValue, validateAlgoliaTenantId,
  *     buildAlgoliaSearchFilters, buildAlgoliaAutocompleteFilter)
@@ -20,9 +18,7 @@
  *
  * KEY ELEMENTS:
  *   - getAlgoliaClient
- *   - initializeAlgoliaIndices
  *   - PROPERTIES_INDEX, PROPERTIES_AUTOCOMPLETE
- *   - generateSearchPrefixes
  *   - escapeAlgoliaFilterValue, validateAlgoliaTenantId
  *   - buildAlgoliaSearchFilters, buildAlgoliaAutocompleteFilter
  *
@@ -32,9 +28,9 @@
  *
  * DATA FLOW:
  *   Input:
- *     Env credentials, property records to index
+ *     Env credentials, raw search/autocomplete filter parameters
  *   Output:
- *     Configured indices, search prefixes for autocomplete
+ *     Algolia client instance, index names, validated tenant-scoped filters
  *
  * CHANGE NOTES:
  *   - Requires valid Algolia app credentials at runtime
@@ -63,61 +59,8 @@ export function getAlgoliaClient() {
   return algoliaClient;
 }
 
-let isInitialized = false;
-
-export async function initializeAlgoliaIndices() {
-  const client = getAlgoliaClient();
-  if (!client || isInitialized) return;
-  
-  try {
-     // If the client supports setSettings, configure attributesForFaceting
-     if (typeof client.setSettings === 'function') {
-         await client.setSettings({
-            indexName: PROPERTIES_INDEX,
-            indexSettings: {
-               attributesForFaceting: [
-                  'filterOnly(tenantId)',
-                  'propertyType',
-                  'status',
-                  'bedrooms',
-                  'bathrooms'
-               ]
-            }
-         });
-         
-         await client.setSettings({
-            indexName: PROPERTIES_AUTOCOMPLETE,
-            indexSettings: {
-               attributesForFaceting: [
-                  'filterOnly(tenantId)',
-                  'filterOnly(searchPrefix)'
-               ]
-            }
-         });
-     }
-     isInitialized = true;
-  } catch (err) {
-     console.error('Failed to configure Algolia settings:', err);
-  }
-}
-
 export const PROPERTIES_INDEX = process.env.ALGOLIA_INDEX_NAME || 'properties_index';
 export const PROPERTIES_AUTOCOMPLETE = (process.env.ALGOLIA_INDEX_NAME || 'properties_index') + '_autocomplete';
-
-export const SEARCH_PREFIX_LIMIT = 20;
-
-export function generateSearchPrefixes(text: string): string[] {
-  const normalized = text.toLowerCase().trim().replace(/[^a-z0-9 ]/g, '');
-  const tokens = normalized.split(/\s+/).filter(t => t.length >= 2);
-  const prefixes: string[] = [];
-  
-  for (const token of tokens) {
-    for (let i = 2; i <= token.length && i <= SEARCH_PREFIX_LIMIT; i++) {
-        prefixes.push(token.substring(0, i));
-    }
-  }
-  return Array.from(new Set(prefixes));
-}
 
 const TENANT_ID_PATTERN = /^[a-zA-Z0-9._-]{1,128}$/;
 const NUMERIC_FILTER_PATTERN = /^\d+(\.\d+)?$/;

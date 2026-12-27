@@ -315,21 +315,6 @@ export function writePendingDealQueue(
   }
 }
 
-export function clearPendingDealQueue(
-  ownerUid: string,
-  tenantId: string,
-  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
-): void {
-  if (!ownerUid || !tenantId) return;
-  const targetStorage = resolveStorage(storage);
-  if (!targetStorage) return;
-  try {
-    targetStorage.removeItem(getPendingDealsStorageKey(ownerUid, tenantId));
-  } catch {
-    // Ignore storage removal errors on cleanup
-  }
-}
-
 export function enqueuePendingDealCreate(
   ownerUid: string,
   tenantId: string,

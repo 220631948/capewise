@@ -21,25 +21,21 @@
  *   `import { MOCK_FIXTURES }` so dead-code elimination is trivial.
  *
  * KEY ELEMENTS:
- *   - MockParcelFixture type
+ *   - MockParcelFixtureProperties, MockParcelFeature types
  *   - MOCK_PARCEL_FIXTURES FeatureCollection (EPSG:4326 [lng,lat])
  *   - MOCK_PARCEL_FEATURES array helper
- *   - toMockParcelRecords() mapper for table ingestion
  *
  * DEPENDENCIES:
- *   - @turf/centroid (centroid helper for derived centers)
  *   - @/types/domain LngLatTuple guards referenced by consumers
  *
  * DATA FLOW:
  *   Input:
  *     None — static fixtures defined inline.
  *   Output:
- *     GeoJSON FeatureCollection + record array consumed by map
- *     selection/bus tests and dev overlays.
+ *     GeoJSON FeatureCollection consumed by map selection/bus
+ *     tests and dev overlays.
  *
  * CHANGE NOTES:
- *   - 2026-11-01 (PERF-005): `centroid` imported from the `@turf/centroid`
- *     subpackage instead of the `@turf/turf` barrel (tree-shaking).
  *   - All coordinates are EPSG:4326 [lng, lat] per AGENTS.md §2
  *   - Null-Island [0,0] explicitly excluded — guard rejects it elsewhere
  *   - Fixtures are deliberately small (8 features) for deterministic tests
@@ -51,8 +47,6 @@
  *   - Keep geometry valid: polygons closed, no self-intersections.
  * ============================================================
  */
-
-import centroid from '@turf/centroid';
 
 export interface MockParcelFixtureProperties {
   OBJECTID: number;
@@ -297,44 +291,3 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
 };
 
 export const MOCK_PARCEL_FEATURES: MockParcelFeature[] = MOCK_PARCEL_FIXTURES.features as MockParcelFeature[];
-
-export function toMockParcelRecords(): Array<{
-  id: string;
-  erfNumber: string;
-  suburb: string;
-  zoning: string;
-  zoningCode: string;
-  valuationZar: number;
-  extentM2: number;
-  center: { lng: number; lat: number };
-  provenance: 'ESTIMATED' | 'UNAVAILABLE';
-  provenanceNote: string;
-  feature: MockParcelFeature;
-}> {
-  return MOCK_PARCEL_FEATURES.map((f) => {
-    let lng = 18.4241;
-    let lat = -33.9249;
-    try {
-      const c = centroid(f as unknown as GeoJSON.Feature);
-      lng = (c.geometry.coordinates as [number, number])[0];
-      lat = (c.geometry.coordinates as [number, number])[1];
-    } catch {
-      if (f.geometry.type === 'Point') {
-        [lng, lat] = (f.geometry as GeoJSON.Point).coordinates as [number, number];
-      }
-    }
-    return {
-      id: String(f.id ?? f.properties.OBJECTID),
-      erfNumber: f.properties.ERF_NO,
-      suburb: f.properties.SUBURB,
-      zoning: f.properties.ZONING,
-      zoningCode: f.properties.ZONING_CODE,
-      valuationZar: f.properties.VALUATION,
-      extentM2: f.properties.AREA_SQM,
-      center: { lng, lat },
-      provenance: f.properties.provenance,
-      provenanceNote: f.properties.provenanceNote,
-      feature: f
-    };
-  });
-}
