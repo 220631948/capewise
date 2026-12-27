@@ -145,16 +145,16 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
       <DialogContent
         size="4xl"
         hideCloseButton
-        className="flex max-h-[85vh] max-w-3xl flex-col rounded-xl border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900 p-0 gap-0 overflow-hidden"
+        className="flex max-h-[85vh] max-w-3xl flex-col rounded-xl border-border-default bg-elevated shadow-2xl p-0 gap-0 overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 dark:border-surface-800">
+        <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-500/10 text-primary-500">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <DialogTitle id="attribution-title" className="text-base font-semibold text-surface-900 dark:text-surface-50">
+              <DialogTitle id="attribution-title" className="text-base font-semibold text-fg-primary">
                 Data Provenance & Statutory Attribution
               </DialogTitle>
               <DialogDescription className="text-xs text-surface-500">
@@ -169,7 +169,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
             label="Close attribution dialog"
             onClick={onClose}
             iconClassName="h-5 w-5"
-            className="rounded-lg text-surface-400 hover:bg-surface-200/60 hover:text-surface-700 dark:hover:bg-surface-800 dark:hover:text-surface-200"
+            className="rounded-lg text-surface-400 hover:bg-muted/60 hover:text-fg-secondary"
           />
         </div>
 
@@ -191,15 +191,15 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
             {STATUTORY_CREDITS.map((item, idx) => (
               <div
                 key={idx}
-                className="flex flex-col justify-between rounded-lg border border-surface-200 bg-surface-100/50 p-4 transition-colors hover:border-surface-300 dark:border-surface-800 dark:bg-surface-800/40 dark:hover:border-surface-700"
+                className="flex flex-col justify-between rounded-lg border border-border-default bg-muted/50 p-4 transition-colors hover:border-border-default"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+                      <h3 className="text-sm font-semibold text-fg-primary">
                         {item.provider}
                       </h3>
-                      <span className="inline-flex items-center rounded-sm bg-surface-200 px-2 py-0.5 text-[10px] font-medium text-surface-700 dark:bg-surface-700 dark:text-surface-300">
+                      <span className="inline-flex items-center rounded-sm bg-muted px-2 py-0.5 text-[10px] font-medium text-fg-secondary">
                         {item.license}
                       </span>
                     </div>
@@ -217,10 +217,10 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
                   </a>
                 </div>
 
-                <div className="mt-2 text-xs text-surface-600 dark:text-surface-400">
+                <div className="mt-2 text-xs text-fg-secondary">
                   <p className="italic">“{item.attribution}”</p>
                   {item.note && (
-                    <p className="mt-1.5 text-[11px] text-surface-500 dark:text-surface-400">
+                    <p className="mt-1.5 text-[11px] text-fg-secondary">
                       {item.note}
                     </p>
                   )}
@@ -231,14 +231,14 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-surface-200 bg-surface-100/60 px-6 py-3 text-xs text-surface-500 dark:border-surface-800 dark:bg-surface-800/60">
+        <div className="flex items-center justify-between border-t border-border-default bg-muted/60 px-6 py-3 text-xs text-surface-500">
           <span className="flex items-center gap-1.5">
             <FileText className="h-3.5 w-3.5" />
             <span>CapeWise GIS Invariant: Zero-Secret Client Architecture</span>
           </span>
           <button
             onClick={onClose}
-            className="rounded-lg bg-surface-200 px-3.5 py-1.5 font-medium text-surface-800 hover:bg-surface-300 dark:bg-surface-700 dark:text-surface-200 dark:hover:bg-surface-600"
+            className="rounded-lg bg-muted px-3.5 py-1.5 font-medium text-fg-primary hover:bg-surface-300 dark:hover:bg-surface-600"
           >
             Close
           </button>

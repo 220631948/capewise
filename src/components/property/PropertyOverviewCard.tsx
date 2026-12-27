@@ -346,7 +346,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     <section
       aria-label="Property Overview Summary"
       className={cn(
-        'rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900 space-y-4 shadow-xs',
+        'rounded-xl border border-border-default bg-elevated p-4 space-y-4 shadow-xs',
         className
       )}
     >
@@ -356,11 +356,11 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-surface-200/70 dark:bg-surface-800 border border-surface-300/60 dark:border-surface-700 text-surface-900 dark:text-surface-100">
+            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-muted/70 border border-border-default/60 text-fg-primary">
               ERF {erfNumber}
             </span>
             {isDemoArea && (
-              <span className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning">
+              <span className="rounded-full border border-state-warning-border bg-state-warning-bg px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning">
                 Demo fixture
               </span>
             )}
@@ -370,7 +370,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                   'rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase inline-flex items-center gap-1',
                   udzEligibility.isEligible
                     ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 dark:text-primary-300'
-                    : 'border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-500 dark:text-surface-400'
+                    : 'border-border-default bg-muted text-fg-secondary'
                 )}
                 title={
                   udzEligibility.isEligible
@@ -421,7 +421,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             )}
             {envHazardStatus && envHazardStatus.verdict === 'NO_MAPPED_INTERSECTION' && (
               <span
-                className="rounded-full border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-2 py-0.5 text-[10px] font-bold uppercase text-surface-600 dark:text-surface-300 inline-flex items-center gap-1.5"
+                className="rounded-full border border-border-default bg-muted px-2 py-0.5 text-[10px] font-bold uppercase text-fg-secondary inline-flex items-center gap-1.5"
                 title={envHazardStatus.statutoryNotice}
               >
                 <span>🌊 No Mapped Hazard</span>
@@ -436,7 +436,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               type="button"
               onClick={handleCopySg26}
               aria-describedby={`${idPrefix}-sg26-desc`}
-              className="min-h-6 inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
+              className="min-h-6 inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-muted/80 border border-border-default text-fg-secondary hover:bg-muted transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
               title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
             >
               <span className="text-surface-400 font-sans">SG:</span>
@@ -471,10 +471,10 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         </div>
 
         <div>
-          <h3 className="text-base sm:text-lg font-bold text-surface-900 dark:text-surface-50 leading-tight font-display">
+          <h3 className="text-base sm:text-lg font-bold text-fg-primary leading-tight font-display">
             {address}
           </h3>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-surface-500 dark:text-surface-400">
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-secondary">
             <span className="inline-flex items-center gap-1 font-medium">
               <MapPin className="h-3 w-3 text-surface-400 shrink-0" aria-hidden="true" />
               {suburb}
@@ -490,72 +490,72 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       {/* ============================================================ */}
       <div className="grid grid-cols-2 gap-2.5">
         {/* Metric 1: Area (m²) */}
-        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700/70 dark:bg-surface-800/40 flex flex-col justify-between">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400 flex items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Ruler className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Area
             </span>
             <ConfidenceBadge tier={areaTier} source={areaSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50">
+            <p className="font-mono text-sm sm:text-base font-bold text-fg-primary">
               {areaSqm != null ? `${areaSqm.toLocaleString()} m²` : 'Not available'}
             </p>
           </div>
-          <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 break-words leading-tight">
+          <div className="pt-1.5 border-t border-border-default/60">
+            <p className="font-mono text-[11px] text-fg-secondary break-words leading-tight">
               {areaSqm != null && acres && ha ? `${ha} ha · ${acres} ac` : 'Cadastral extent'}
             </p>
           </div>
         </div>
 
         {/* Metric 2: Zoning & Category */}
-        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700/70 dark:bg-surface-800/40 flex flex-col justify-between">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400 flex items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Tag className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Zoning
             </span>
             <ConfidenceBadge tier={zoningTier} source={zoningSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 break-words leading-tight" title={zoning}>
+            <p className="font-mono text-sm sm:text-base font-bold text-fg-primary break-words leading-tight" title={zoning}>
               {zoning}
             </p>
           </div>
-          <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 break-words leading-tight" title={zoningCat}>
+          <div className="pt-1.5 border-t border-border-default/60">
+            <p className="text-[11px] font-medium text-fg-secondary break-words leading-tight" title={zoningCat}>
               {zoningCat}
             </p>
           </div>
         </div>
 
         {/* Metric 3: Municipal Valuation */}
-        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700/70 dark:bg-surface-800/40 flex flex-col justify-between">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400 flex items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <CircleDollarSign className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Valuation
             </span>
             <ConfidenceBadge tier={valTier} source={valSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 break-words leading-tight">
+            <p className="font-mono text-sm sm:text-base font-bold text-fg-primary break-words leading-tight">
               {valZar > 0 ? `R ${valZar.toLocaleString()}` : '—'}
             </p>
           </div>
-          <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 break-words leading-tight">
+          <div className="pt-1.5 border-t border-border-default/60">
+            <p className="text-[11px] font-medium text-fg-secondary break-words leading-tight">
               {valZar > 0 ? (valSource || 'GV2025 Roll') : 'Not on valuation roll'}
             </p>
           </div>
         </div>
 
         {/* Metric 4: Est. Monthly Rates */}
-        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700/70 dark:bg-surface-800/40 flex flex-col justify-between">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400 flex items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Receipt className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Monthly Rates
             </span>
@@ -566,8 +566,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               {monthlyRates != null && monthlyRates > 0 ? `R ${Math.round(monthlyRates).toLocaleString()} / mo` : '—'}
             </p>
           </div>
-          <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 break-words leading-tight">
+          <div className="pt-1.5 border-t border-border-default/60">
+            <p className="font-mono text-[11px] text-fg-secondary break-words leading-tight">
               {totalUtilities != null && totalUtilities > 0
                 ? `Utilities: R ${Math.round(totalUtilities).toLocaleString()} / mo`
                 : 'City of Cape Town FY2025 tariff'}
@@ -576,46 +576,46 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         </div>
 
         {/* Metric 5: Land-use */}
-        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700/70 dark:bg-surface-800/40 flex flex-col justify-between">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400 flex items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Building2 className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Land-use
             </span>
             <ConfidenceBadge tier={landUseTier} source={landUseSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 break-words leading-tight" title={landUse}>
+            <p className="text-xs sm:text-sm font-bold text-fg-primary break-words leading-tight" title={landUse}>
               {landUse}
             </p>
           </div>
-          <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 break-words leading-tight" title={propType}>
+          <div className="pt-1.5 border-t border-border-default/60">
+            <p className="text-[11px] font-medium text-fg-secondary break-words leading-tight" title={propType}>
               {propType}
             </p>
           </div>
         </div>
 
         {/* Metric 6: Location WGS84 */}
-        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700/70 dark:bg-surface-800/40 flex flex-col justify-between">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400 flex items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <MapPin className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Location WGS84
             </span>
             <ConfidenceBadge tier={DataConfidenceTier.VERIFIED} source="EPSG:4326" size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 break-words leading-tight">
+            <p className="font-mono text-xs sm:text-sm font-bold text-fg-primary break-words leading-tight">
               {coordsLabel}
             </p>
           </div>
-          <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
+          <div className="pt-1.5 border-t border-border-default/60">
             <button
               type="button"
               onClick={handleCopyCoords}
               aria-describedby={`${idPrefix}-coords-desc`}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md border border-surface-200 bg-surface-100/80 px-2 py-1 text-xs font-semibold text-surface-700 hover:bg-surface-200 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer"
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md border border-border-default bg-muted/80 px-2 py-1 text-xs font-semibold text-fg-secondary hover:bg-muted transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer"
             >
               {copiedCoords ? (
                 <>
@@ -624,7 +624,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5 text-surface-500 dark:text-surface-400 shrink-0" aria-hidden="true" />
+                  <Copy className="h-3.5 w-3.5 text-fg-secondary shrink-0" aria-hidden="true" />
                   <span>Copy Coordinates</span>
                 </>
               )}
@@ -639,7 +639,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       {/* ============================================================ */}
       {/* Visual Zone C: Quick Actions Row                              */}
       {/* ============================================================ */}
-      <div className="pt-2 border-t border-surface-200 dark:border-surface-800">
+      <div className="pt-2 border-t border-border-default">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
             type="button"
@@ -665,9 +665,9 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             type="button"
             onClick={onGenerateReport}
             aria-describedby={`${idPrefix}-report-desc`}
-            className="min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-border-default bg-muted hover:bg-muted text-fg-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
           >
-            <FileDown className="h-4 w-4 shrink-0 text-surface-600 dark:text-surface-300" aria-hidden="true" />
+            <FileDown className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
             <span>Export Report</span>
           </button>
 
@@ -679,7 +679,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               'min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98] border',
               isComparing
                 ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                : 'border-surface-200 dark:border-surface-700 bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200'
+                : 'border-border-default bg-muted hover:bg-muted text-fg-primary'
             )}
           >
             <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />

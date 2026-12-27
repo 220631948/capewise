@@ -168,7 +168,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
   return (
     <div className="space-y-6">
       {/* 1. Header Banner */}
-      <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 p-4">
+      <div className="rounded-xl border border-border-default bg-elevated p-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-lg bg-primary-500/10 text-primary-500 border border-primary-500/20">
@@ -176,14 +176,14 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h4 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                <h4 className="text-sm font-bold text-fg-primary">
                   Section 42(b) Departure Simulator
                 </h4>
                 <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
                   {zoningRules.code}
                 </span>
               </div>
-              <p className="text-xs text-surface-600 dark:text-surface-400 mt-0.5">
+              <p className="text-xs text-fg-secondary mt-0.5">
                 Simulate building massing departures against City of Cape Town DMS 2015 limits.
               </p>
             </div>
@@ -191,7 +191,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           <button
             type="button"
             onClick={handleResetToLimits}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-surface-300 dark:border-surface-600 bg-surface-100 dark:bg-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-600 transition-colors focus-ring"
+            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-border-default bg-muted text-fg-secondary hover:bg-surface-200 dark:hover:bg-surface-600 transition-colors focus-ring"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Reset to Limits
@@ -222,15 +222,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                   .map((blocker) => (
                     <div
                       key={blocker.key}
-                      className="text-xs p-2.5 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 border border-state-error/20 text-surface-800 dark:text-surface-200"
+                      className="text-xs p-2.5 rounded-lg bg-elevated/80 border border-state-error/20 text-fg-primary"
                     >
                       <div className="font-semibold text-state-error">
                         {blocker.name}
                       </div>
-                      <div className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
+                      <div className="text-[11px] text-fg-secondary mt-0.5">
                         Statute: {blocker.statute}
                       </div>
-                      <p className="text-xs text-surface-700 dark:text-surface-300 mt-1 leading-snug">
+                      <p className="text-xs text-fg-secondary mt-1 leading-snug">
                         {blocker.reason}
                       </p>
                     </div>
@@ -244,8 +244,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
       {/* 3. Feasibility Score & Approval Pathway Card */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Score Dial */}
-        <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 p-4 flex flex-col items-center justify-center text-center">
-          <span className="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider">
+        <div className="rounded-xl border border-border-default bg-elevated p-4 flex flex-col items-center justify-center text-center">
+          <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
             Feasibility Score
           </span>
           <div
@@ -273,19 +273,19 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
         </div>
 
         {/* Departure Summary Stats */}
-        <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 p-4 flex flex-col justify-between">
+        <div className="rounded-xl border border-border-default bg-elevated p-4 flex flex-col justify-between">
           <div>
-            <span className="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider">
+            <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
               Departures Required
             </span>
-            <div className="mt-2 text-3xl font-extrabold text-surface-900 dark:text-surface-100">
+            <div className="mt-2 text-3xl font-extrabold text-fg-primary">
               {evaluation.departuresRequiredCount}{' '}
               <span className="text-sm font-normal text-surface-500">
                 of {evaluation.deltas.length} dimensions
               </span>
             </div>
           </div>
-          <p className="text-xs text-surface-600 dark:text-surface-400 mt-2 leading-relaxed">
+          <p className="text-xs text-fg-secondary mt-2 leading-relaxed">
             {evaluation.departuresRequiredCount === 0
               ? 'All proposed dimensions conform strictly within base DMS 2015 statutory rights.'
               : `${evaluation.departuresRequiredCount} building envelope parameter(s) exceed statutory limits under Section 42(b).`}
@@ -293,16 +293,16 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
         </div>
 
         {/* Approval Pathway */}
-        <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 p-4 flex flex-col justify-between">
+        <div className="rounded-xl border border-border-default bg-elevated p-4 flex flex-col justify-between">
           <div>
-            <span className="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider">
+            <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
               MPT Approval Pathway
             </span>
-            <div className="mt-2 text-sm font-bold text-surface-900 dark:text-surface-100 leading-snug">
+            <div className="mt-2 text-sm font-bold text-fg-primary leading-snug">
               {evaluation.approvalPathway}
             </div>
           </div>
-          <div className="mt-3 flex items-center gap-1 text-[11px] text-surface-500 dark:text-surface-400">
+          <div className="mt-3 flex items-center gap-1 text-[11px] text-fg-secondary">
             <Scale className="w-3.5 h-3.5 shrink-0" />
             <span>CoCT Municipal Planning By-Law (2015)</span>
           </div>
@@ -310,15 +310,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
       </div>
 
       {/* 4. Interactive Simulation Sliders */}
-      <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 p-5 space-y-5">
-        <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-700 pb-3">
+      <div className="rounded-xl border border-border-default bg-elevated p-5 space-y-5">
+        <div className="flex items-center justify-between border-b border-border-default pb-3">
           <div className="flex items-center gap-2">
             <Building2 className="w-4 h-4 text-primary-500" />
-            <h5 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+            <h5 className="text-sm font-bold text-fg-primary">
               Proposed Massing Parameters
             </h5>
           </div>
-          <span className="text-xs text-surface-500 dark:text-surface-400">
+          <span className="text-xs text-fg-secondary">
             Base zone: {zoningRules.name}
           </span>
         </div>
@@ -327,7 +327,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           {/* Slider 1: Building Height */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <label htmlFor="input-height" className="text-surface-800 dark:text-surface-200">
+              <label htmlFor="input-height" className="text-fg-primary">
                 Building Height Ceiling
               </label>
               <div className="flex items-center gap-2">
@@ -360,7 +360,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           {/* Slider 2: Floor Space Ratio (FAR) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <label htmlFor="input-far" className="text-surface-800 dark:text-surface-200">
+              <label htmlFor="input-far" className="text-fg-primary">
                 Floor Space Ratio (FAR)
               </label>
               <div className="flex items-center gap-2">
@@ -393,7 +393,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           {/* Slider 3: Ground Coverage */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <label htmlFor="input-coverage" className="text-surface-800 dark:text-surface-200">
+              <label htmlFor="input-coverage" className="text-fg-primary">
                 Maximum Ground Coverage
               </label>
               <div className="flex items-center gap-2">
@@ -426,7 +426,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           {/* Slider 4: Street Setback */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <label htmlFor="input-street-setback" className="text-surface-800 dark:text-surface-200">
+              <label htmlFor="input-street-setback" className="text-fg-primary">
                 Street Boundary Setback
               </label>
               <div className="flex items-center gap-2">
@@ -459,7 +459,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           {/* Slider 5: Common Boundary Setback */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <label htmlFor="input-common-setback" className="text-surface-800 dark:text-surface-200">
+              <label htmlFor="input-common-setback" className="text-fg-primary">
                 Common Boundary Setback (Side/Rear)
               </label>
               <div className="flex items-center gap-2">
@@ -492,7 +492,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           {/* Slider 6: Parking Bays */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <label htmlFor="input-parking" className="text-surface-800 dark:text-surface-200">
+              <label htmlFor="input-parking" className="text-fg-primary">
                 On-Site Parking Bays ({expectedUnits} units)
               </label>
               <div className="flex items-center gap-2">
@@ -521,12 +521,12 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
         </div>
 
         {/* Blocker Simulation Toggles */}
-        <div className="pt-4 border-t border-surface-200 dark:border-surface-700">
-          <span className="text-xs font-semibold text-surface-600 dark:text-surface-400 block mb-2">
+        <div className="pt-4 border-t border-border-default">
+          <span className="text-xs font-semibold text-fg-secondary block mb-2">
             Simulate Spatial Overlay Fatal Blockers (ADR-0025 Pre-Flight Gate):
           </span>
           <div className="flex flex-wrap gap-3">
-            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300">
+            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-fg-secondary">
               <Checkbox
                 id="departure-sim-heritage"
                 checked={simHeritage}
@@ -537,7 +537,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               </label>
             </div>
 
-            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300">
+            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-fg-secondary">
               <Checkbox
                 id="departure-sim-coastal"
                 checked={simCoastal}
@@ -548,7 +548,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               </label>
             </div>
 
-            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300">
+            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-fg-secondary">
               <Checkbox
                 id="departure-sim-flood"
                 checked={simFlood}
@@ -559,7 +559,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               </label>
             </div>
 
-            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300">
+            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-fg-secondary">
               <Checkbox
                 id="departure-sim-road"
                 checked={simRoad}
@@ -575,7 +575,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
 
       {/* 5. Dimension Departure Breakdown Table / Cards */}
       <div className="space-y-3">
-        <h5 className="text-xs font-bold uppercase tracking-wider text-surface-600 dark:text-surface-400">
+        <h5 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
           Section 42(b) Dimension Variances
         </h5>
 
@@ -586,15 +586,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               className={`p-3.5 rounded-xl border transition-all ${
                 item.departureRequired
                   ? 'border-state-error/30 bg-state-error/5 dark:bg-state-error/10'
-                  : 'border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800'
+                  : 'border-border-default bg-elevated'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h6 className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                  <h6 className="text-xs font-bold text-fg-primary">
                     {item.label}
                   </h6>
-                  <span className="text-[11px] text-surface-500 dark:text-surface-400 block mt-0.5">
+                  <span className="text-[11px] text-fg-secondary block mt-0.5">
                     Statutory limit: {item.statutoryLimit} {item.unit}
                   </span>
                 </div>
@@ -612,12 +612,12 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 )}
               </div>
 
-              <p className="text-xs text-surface-700 dark:text-surface-300 mt-2 leading-relaxed">
+              <p className="text-xs text-fg-secondary mt-2 leading-relaxed">
                 {item.recommendation}
               </p>
 
               {item.departureRequired && (
-                <div className="mt-2.5 pt-2 border-t border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between text-[11px] text-surface-500 dark:text-surface-400">
+                <div className="mt-2.5 pt-2 border-t border-border-default/50 flex items-center justify-between text-[11px] text-fg-secondary">
                   <span>{item.statutoryAuthority}</span>
                   <span className="font-semibold text-primary-600 dark:text-primary-400">
                     Section 42(b)
@@ -630,10 +630,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
       </div>
 
       {/* 6. Statutory Disclaimer Box */}
-      <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/50 dark:bg-surface-800/50 p-3.5 flex items-start gap-2.5 text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
+      <div className="rounded-xl border border-border-default bg-muted/50 p-3.5 flex items-start gap-2.5 text-xs text-fg-secondary leading-relaxed">
         <Info className="w-4 h-4 shrink-0 text-surface-500 mt-0.5" />
         <p>
-          <span className="font-bold text-surface-800 dark:text-surface-200">
+          <span className="font-bold text-fg-primary">
             Statutory Notice:{' '}
           </span>
           {evaluation.statutoryDisclaimer}

@@ -319,7 +319,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   MCDA + SHA-256
                 </span>
               </div>
-              <p className="text-xs text-surface-500 dark:text-surface-400 flex items-center gap-1.5 mt-0.5">
+              <p className="text-xs text-fg-secondary flex items-center gap-1.5 mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-primary-500" />
                 <span>Erf {activeParcel.erfNumber} · {activeParcel.suburb}</span>
                 <span className="font-mono text-[10px] text-surface-400">
@@ -405,7 +405,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 rounded-xl border border-surface-200 bg-surface-100/50">
                 {/* Composite Score */}
                 <div className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-50 border border-surface-200/60 text-center">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
                     Suitability Index
                   </span>
                   <div className="flex items-baseline gap-1 my-1">
@@ -427,7 +427,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 
                 {/* Projected Housing Yield */}
                 <div className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-50 border border-surface-200/60 text-center">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
                     Projected Yield
                   </span>
                   <div className="flex items-baseline gap-1 my-1">
@@ -436,7 +436,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </span>
                     <span className="text-xs font-medium text-surface-400">units</span>
                   </div>
-                  <span className="text-[10px] text-surface-500 dark:text-surface-400">
+                  <span className="text-[10px] text-fg-secondary">
                     Extent: {activeParcel.extentM2?.toLocaleString() ?? 1250} m²
                   </span>
                 </div>
@@ -444,19 +444,19 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                 {/* Zoning & Statutory Tax */}
                 <div className="flex flex-col justify-center p-3 rounded-lg bg-surface-50 border border-surface-200/60 text-left">
                   <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-surface-500 dark:text-surface-400">Zoning</span>
+                    <span className="text-fg-secondary">Zoning</span>
                     <span className="font-bold text-surface-900 uppercase">
                       {activeParcel.zoningCode || 'GB1'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-surface-500 dark:text-surface-400">Valuation</span>
+                    <span className="text-fg-secondary">Valuation</span>
                     <span className="font-bold text-surface-900">
                       R {((activeParcel.valuationZar || 4200000) / 1000000).toFixed(2)}M
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-surface-500 dark:text-surface-400">Est. Rates</span>
+                    <span className="text-fg-secondary">Est. Rates</span>
                     <span className="font-bold text-state-success dark:text-state-success">
                       R {SpatialComputationService.coctFY2025(
                         activeParcel.valuationZar || 4200000,
@@ -596,7 +596,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                               {item.status}
                             </span>
                           </div>
-                          <p className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5">
+                          <p className="text-[11px] text-fg-secondary mt-0.5">
                             {item.contributionNote}
                           </p>
                         </div>
@@ -679,7 +679,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-[11px] text-surface-500 dark:text-surface-400 pt-1">
+                    <div className="grid grid-cols-2 gap-2 text-[11px] text-fg-secondary pt-1">
                       <div>
                         <span>Dossier ID: </span>
                         <strong className="text-surface-900 font-mono">

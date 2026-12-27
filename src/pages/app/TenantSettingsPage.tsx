@@ -76,6 +76,7 @@ import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
+import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
   Shield, 
   Building2, 
@@ -920,8 +921,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         
         {/* Navigation Sidebar/Tabs Trigger */}
         <div className="lg:col-span-1 space-y-4">
-          <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
-            <h2 className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</h2>
+          <HeadingSection>
+            <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
+              <SectionHeading className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</SectionHeading>
             <TabsList
               aria-label="Tenant settings sections"
               className="flex flex-col items-stretch gap-1 bg-transparent border-0 p-0 h-auto w-full"
@@ -971,6 +973,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
               </TabsTrigger>
             </TabsList>
           </div>
+          </HeadingSection>
 
           {/* Quick Metrics Widget - persistent underneath tab navigation */}
           {tenant && (
@@ -1032,12 +1035,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             
             {/* General Settings Tab content */}
             <TabsContent value="general" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                       <Building2 className="w-5 h-5 text-primary-600" />
                       Workspace Identity & Localization
-                    </h2>
+                    </SectionHeading>
                     <p className="text-xs text-surface-500 mt-1">
                       Rename your workspace, upgrade to a team organization, and configure municipal defaults.
                     </p>
@@ -1055,11 +1059,12 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 </div>
 
                 {isPersonalWorkspace && (
-                  <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <h3 className="text-sm font-bold text-surface-900">
-                        Upgrade Personal Workspace to Organization
-                      </h3>
+                  <HeadingSection>
+                    <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <SectionHeading className="text-sm font-bold text-surface-900">
+                          Upgrade Personal Workspace to Organization
+                        </SectionHeading>
                       <p className="text-xs text-surface-600">
                         Set your company or firm name below and convert this personal workspace into a team tenant with role-based member invites.
                       </p>
@@ -1073,6 +1078,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       {upgrading ? 'Upgrading...' : 'Upgrade to Organization'}
                     </Button>
                   </div>
+                  </HeadingSection>
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
@@ -1202,15 +1208,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     </dl>
                   </details>
                 </div>
+              </HeadingSection>
             </TabsContent>
 
             {/* Security Policies Tab content */}
             <TabsContent value="security" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Shield className="w-5 h-5 text-primary-600" />
                     Organization Security Mandates
-                  </h2>
+                  </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
                     Enforce multi-factor authentication, access token life cycles, session timeouts, and spatial boundaries.
                   </p>
@@ -1219,17 +1227,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 <div className="space-y-4 pt-3">
                   
                   {/* Dynamic security cards */}
-                  <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success-border rounded-xl shadow-xs">
-                    <div className="p-1.5 bg-state-success/10 border border-state-success/20 rounded-lg">
-                      <Lock className="w-4 h-4 text-state-success" />
+                  <HeadingSection>
+                    <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success-border rounded-xl shadow-xs">
+                      <div className="p-1.5 bg-state-success/10 border border-state-success/20 rounded-lg">
+                        <Lock className="w-4 h-4 text-state-success" />
+                      </div>
+                      <div>
+                        <SectionHeading className="text-xs font-bold text-state-success">Workspace Data Isolation</SectionHeading>
+                        <p className="text-[11px] text-state-success leading-relaxed mt-0.5">
+                          Organization boundaries are enforced at the server level so members can only view and manage records belonging to their workspace.
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-state-success">Workspace Data Isolation</h4>
-                      <p className="text-[11px] text-state-success leading-relaxed mt-0.5">
-                        Organization boundaries are enforced at the server level so members can only view and manage records belonging to their workspace.
-                      </p>
-                    </div>
-                  </div>
+                  </HeadingSection>
 
                   <div className="border border-surface-200 rounded-2xl divide-y divide-surface-100 overflow-hidden bg-surface-50/45">
                     
@@ -1320,13 +1330,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 </div>
 
                 {/* Live Diagnostics Log Panel */}
-                <div className="border-t border-surface-100 pt-5 space-y-4">
-                  <div className="flex justify-between items-center">
-                    <div>
-                      <h3 className="text-xs font-bold text-surface-900 flex items-center gap-2">
-                        <Globe className="w-4 h-4 text-primary-500" />
-                        Maps Ingress Live Engine Diagnostic logs
-                      </h3>
+                <HeadingSection>
+                  <div className="border-t border-surface-100 pt-5 space-y-4">
+                    <div className="flex justify-between items-center">
+                      <div>
+                        <SectionHeading className="text-xs font-bold text-surface-900 flex items-center gap-2">
+                          <Globe className="w-4 h-4 text-primary-500" />
+                          Maps Ingress Live Engine Diagnostic logs
+                        </SectionHeading>
                       <p className="text-[10px] text-surface-400">Live monitoring of municipal geocoding layer activities.</p>
                     </div>
                     <div className="flex gap-2 shrink-0">
@@ -1368,16 +1379,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       ))}
                     </div>
                   )}
-                </div>
+                  </div>
+                </HeadingSection>
+              </HeadingSection>
             </TabsContent>
 
             {/* Privacy & Analytics Tab content */}
             <TabsContent value="privacy" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <BarChart3 className="w-5 h-5 text-primary-600" />
                     Privacy & Analytics
-                  </h2>
+                  </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
                     Control Google Analytics (GA4) data collection for this workspace. Consent is denied by default.
                   </p>
@@ -1428,15 +1442,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     </p>
                   </div>
                 </div>
+              </HeadingSection>
             </TabsContent>
 
             {/* API Keys Tab content */}
             <TabsContent value="api" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Key className="w-5 h-5 text-primary-600" />
                     Developer Tokens & API Authorization
-                  </h2>
+                  </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
                     Manage service account access tokens. Masked values can be toggled using security controls.
                   </p>
@@ -1558,15 +1574,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     );})
                   )}
                 </div>
+              </HeadingSection>
             </TabsContent>
 
             {/* Customization Tab content */}
             <TabsContent value="customization" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Palette className="w-5 h-5 text-primary-600" />
                     Custom Branding & Themes
-                  </h2>
+                  </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
                     Fine-tune spatial interface configurations, presets, and organization icons.
                   </p>
@@ -1730,6 +1748,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         : 'Displayed alongside mandatory municipal and statutory compliance notices on Enterprise white-label exports.'}
                   </p>
                 </div>
+              </HeadingSection>
             </TabsContent>
 
             {/* Billing and Plans Tab content */}
