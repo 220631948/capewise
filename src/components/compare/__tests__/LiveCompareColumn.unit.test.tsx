@@ -137,5 +137,125 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
 
     assert.ok(text.includes('No market valuation available from source.'));
     assert.ok(!text.includes('Monthly Municipal Rates'));
+    assert.ok(!text.includes('Retry'), 'must not render Retry button when there is no hydration error');
+  });
+
+  it('renders an error notice and Retry button when hydration fails and invokes onRetry(id) on click', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/compare',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const retriedIds: string[] = [];
+    const { normalizeParcelToDossierEntry } = await import('@/services/comparisonDossierService');
+    const failedEntry = normalizeParcelToDossierEntry(
+      baseItem,
+      null,
+      'error',
+      'Municipal ArcGIS endpoint timed out.'
+    );
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            ConnectionHealthProvider,
+            null,
+            React.createElement(LiveCompareColumn, {
+              item: baseItem,
+              entry: failedEntry,
+              getIcon: mockIcon,
+              getProjectName: mockProjectName,
+              onRemove: noopRemove,
+              onRetry: (id: string) => retriedIds.push(id),
+            })
+          )
+        );
+      });
+
+      const alertEl = container.querySelector('[role="alert"]');
+      assert.ok(alertEl, 'must render an accessible alert banner on hydration error');
+      assert.ok(
+        alertEl!.textContent?.includes('Municipal ArcGIS endpoint timed out.'),
+        'must surface the hydrationError message'
+      );
+
+      const retryButton = (
+        Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]
+      ).find((btn) => btn.textContent?.includes('Retry'));
+      assert.ok(retryButton, 'must render a Retry button when onRetry is provided');
+
+      await act(async () => {
+        retryButton!.click();
+      });
+
+      assert.deepStrictEqual(retriedIds, ['cct-555']);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('renders LIVE AREA badge, GV2025 suburb valuation metrics, and verified provenance for hydrated area items', async () => {
+    const { normalizeParcelToDossierEntry } = await import('@/services/comparisonDossierService');
+    const areaItem: CompareItem = {
+      id: 'camps-bay-ext-2',
+      type: 'area',
+      title: 'CAMPS BAY EXT 2',
+      projectId: null,
+    };
+    const areaEntry = normalizeParcelToDossierEntry(
+      areaItem,
+      {
+        suburb: 'CAMPS BAY EXT 2',
+        municipality: 'City of Cape Town',
+        medianValueZar: 14_500_000,
+        zarPerSqm: 52_000,
+        propertyCount: 420,
+        valueChangePct: 11.4,
+        provenanceBadge: 'GV2025',
+        provenance: {
+          sourceId: 'coct-valuations-suburbs-gv2025',
+          sourceName: 'City of Cape Town Open Data Portal — GV2025',
+          retrievalTimestamp: '2026-12-27T10:00:00.000Z',
+          verificationStatus: 'verified-source-record',
+        },
+      },
+      'hydrated',
+      null
+    );
+
+    const text = await renderToHtml(
+      React.createElement(LiveCompareColumn, {
+        item: areaItem,
+        entry: areaEntry,
+        getIcon: mockIcon,
+        getProjectName: mockProjectName,
+        onRemove: noopRemove,
+      })
+    );
+
+    assert.ok(text.includes('LIVE AREA'), 'must render LIVE AREA badge');
+    assert.ok(text.includes('CAMPS BAY EXT 2'), 'must render full multi-word area title');
+    assert.ok(text.includes('Median Valuation (GV2025)'), 'must render suburb median valuation label');
+    assert.ok(text.includes('Rated Properties (GV2025)'), 'must render rated property count');
+    assert.ok(text.includes('+11.4%'), 'must render valuation roll change');
+    assert.ok(text.includes('verified-source-record'), 'must render verified provenance');
   });
 });

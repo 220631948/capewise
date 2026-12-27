@@ -78,11 +78,16 @@ import {
   X
 } from 'lucide-react';
 import { getHttpLogs, MapsDiagnostics, subscribeMapsDiagnostics, HttpDiagnosticLog, MapsDiagnosticEvent } from '../../utils/mapsDiagnostics';
+import { getStatusIconSpec } from './statusIconMap';
 import { useAuth } from '../../contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { db } from '../../lib/firebase';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import {
+  useOverlayRegistry,
+  useHudExclusiveExpandSubscription,
+} from '@/store/overlayRegistryStore';
 
 interface SpatialDiagnosticsOverlayProps {
   className?: string;
@@ -330,15 +335,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       }
     };
 
-    const handleExclusive = (e: any) => {
-      if (!isMounted) return;
-      if (e.detail?.source && e.detail.source !== 'diagnostics-overlay') {
-        setIsOpen(false);
-      }
-    };
-
     const unsubscribeDiagnostics = subscribeMapsDiagnostics(handleUpdate);
-    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
     const interval = isOpen ? setInterval(updateMetrics, 2000) : null;
 
     return () => {
@@ -346,10 +343,15 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       clearTimeout(initialTimer);
       if (updateTimer) clearTimeout(updateTimer);
       unsubscribeDiagnostics();
-      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
       if (interval) clearInterval(interval);
     };
   }, [isOpen]);
+
+  useHudExclusiveExpandSubscription((source) => {
+    if (source !== 'diagnostics-overlay') {
+      setIsOpen(false);
+    }
+  });
 
   const getFpsColor = (f: number) => {
     if (f >= 50) return 'text-state-success';
@@ -380,9 +382,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         id="open-spatial-diagnostics-btn"
         onClick={() => {
           setIsOpen(true);
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'diagnostics-overlay' } }));
-          }
+          useOverlayRegistry.getState().requestHudExclusiveExpand('diagnostics-overlay');
         }}
         className={cn(
           "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-state-success shadow-2xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -680,61 +680,97 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
           <div className="space-y-3">
             {/* 1. Firebase Service */}
-            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Database className={`w-4 h-4 shrink-0 ${serviceStatus.firebase.status === 'healthy' ? 'text-state-success' : serviceStatus.firebase.status === 'degraded' ? 'text-state-warning' : 'text-state-error'}`} />
-                  <div className="font-mono">
-                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Firebase Connection</p>
-                    <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.firebase.message}</p>
+            {(() => {
+              const fbSpec = getStatusIconSpec(serviceStatus.firebase.status);
+              const FbStatusIcon = fbSpec.icon;
+              return (
+                <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Database aria-hidden="true" className={`w-4 h-4 shrink-0 ${fbSpec.colorClass}`} />
+                      <div className="font-mono">
+                        <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Firebase Connection</p>
+                        <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.firebase.message}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
+                      {serviceStatus.firebase.latency > 0 && (
+                        <span className="text-surface-500">{serviceStatus.firebase.latency}ms</span>
+                      )}
+                      <span className="inline-flex items-center" title={`Status: ${fbSpec.label}`}>
+                        <FbStatusIcon
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 shrink-0 ${fbSpec.colorClass} ${fbSpec.animateClass ?? ''}`}
+                        />
+                        <span className="sr-only">{fbSpec.label}</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
-                  {serviceStatus.firebase.latency > 0 && (
-                    <span className="text-surface-500">{serviceStatus.firebase.latency}ms</span>
-                  )}
-                  <span className={`w-2 h-2 rounded-full ${serviceStatus.firebase.status === 'healthy' ? 'bg-state-success' : serviceStatus.firebase.status === 'degraded' ? 'bg-state-warning' : 'bg-state-error'}`} />
-                </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* 2. Google Maps Service */}
-            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Activity className={`w-4 h-4 shrink-0 ${serviceStatus.maps.status === 'healthy' ? 'text-state-success' : serviceStatus.maps.status === 'checking' ? 'text-state-warning font-bold' : 'text-state-error'}`} />
-                  <div className="font-mono">
-                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Google Maps JS API</p>
-                    <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.maps.message}</p>
+            {(() => {
+              const mapsSpec = getStatusIconSpec(serviceStatus.maps.status);
+              const MapsStatusIcon = mapsSpec.icon;
+              return (
+                <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Activity aria-hidden="true" className={`w-4 h-4 shrink-0 ${mapsSpec.colorClass}`} />
+                      <div className="font-mono">
+                        <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Google Maps JS API</p>
+                        <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.maps.message}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
+                      {serviceStatus.maps.latency > 0 && (
+                        <span className="text-surface-500">{serviceStatus.maps.latency}ms</span>
+                      )}
+                      <span className="inline-flex items-center" title={`Status: ${mapsSpec.label}`}>
+                        <MapsStatusIcon
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 shrink-0 ${mapsSpec.colorClass} ${mapsSpec.animateClass ?? ''}`}
+                        />
+                        <span className="sr-only">{mapsSpec.label}</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
-                  {serviceStatus.maps.latency > 0 && (
-                    <span className="text-surface-500">{serviceStatus.maps.latency}ms</span>
-                  )}
-                  <span className={`w-2 h-2 rounded-full ${serviceStatus.maps.status === 'healthy' ? 'bg-state-success' : serviceStatus.maps.status === 'checking' ? 'bg-state-warning animate-pulse' : 'bg-state-error'}`} />
-                </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* 3. Algolia Search Service */}
-            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Terminal className={`w-4 h-4 shrink-0 ${serviceStatus.algolia.status === 'healthy' ? 'text-state-success' : serviceStatus.algolia.status === 'degraded' ? 'text-state-warning font-bold' : 'text-state-error'}`} />
-                  <div className="font-mono">
-                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Algolia Property Index</p>
-                    <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.algolia.message}</p>
+            {(() => {
+              const algoliaSpec = getStatusIconSpec(serviceStatus.algolia.status);
+              const AlgoliaStatusIcon = algoliaSpec.icon;
+              return (
+                <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Terminal aria-hidden="true" className={`w-4 h-4 shrink-0 ${algoliaSpec.colorClass}`} />
+                      <div className="font-mono">
+                        <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Algolia Property Index</p>
+                        <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.algolia.message}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
+                      {serviceStatus.algolia.latency > 0 && (
+                        <span className="text-surface-500">{serviceStatus.algolia.latency}ms</span>
+                      )}
+                      <span className="inline-flex items-center" title={`Status: ${algoliaSpec.label}`}>
+                        <AlgoliaStatusIcon
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 shrink-0 ${algoliaSpec.colorClass} ${algoliaSpec.animateClass ?? ''}`}
+                        />
+                        <span className="sr-only">{algoliaSpec.label}</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
-                  {serviceStatus.algolia.latency > 0 && (
-                    <span className="text-surface-500">{serviceStatus.algolia.latency}ms</span>
-                  )}
-                  <span className={`w-2 h-2 rounded-full ${serviceStatus.algolia.status === 'healthy' ? 'bg-state-success' : serviceStatus.algolia.status === 'degraded' ? 'bg-state-warning' : 'bg-state-error'}`} />
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </div>
 
           <div className="text-xs font-mono text-surface-500 border-t border-surface-200/70 dark:border-surface-700/60 pt-2 flex items-start gap-1">

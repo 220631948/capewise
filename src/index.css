@@ -75,6 +75,10 @@
  *   - 2026-12-26: Added WCAG 2.2 SC 2.4.11 / Technique C43 global scroll-padding CSS custom
  *     properties (--scroll-padding-top/bottom/sticky-header/project-header/bottom-bar/frozen-cols),
  *     applied scroll-padding-top/bottom to html, and added reusable scroll-pad-* utilities.
+ *   - 2026-12-27: Added WCAG 2.2 SC 1.4.1 / Technique G183 inline prose link tokens
+ *     (--link-prose, --link-prose-hover) across :root, .dark, and .public-editorial plus
+ *     the shared @utility inline-prose-link class (>=3.0:1 link-to-prose, >=4.5:1 text-to-bg,
+ *     hover/focus-visible underline, and focus-visible ring).
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -499,6 +503,26 @@
   --state-info-solid: #0369a1;
   --focus-ring: #006699;
 
+  /* Inline prose link tokens (WCAG 2.2 SC 1.4.1 / Technique G183 + SC 1.4.3).
+     Light mode: #041f33 clears >=3.0:1 against surface-500 prose (#64748B -> 3.53:1)
+     and >=4.5:1 against surface-50 (#F8FAFC -> 16.07:1) and bg-elevated (#FFFFFF -> 16.82:1).
+     Hover/focus-visible pairs with underline + --link-prose-hover (#004e73 -> 8.62:1 on #F8FAFC). */
+  --link-prose: #041f33;
+  --link-prose-hover: #004e73;
+
+  /* Semantic chart tokens (light mode — WCAG 2.2 AA verified on #FFFFFF / #F8FAFC / #F1F5F9) */
+  --chart-axis: #475569;
+  --chart-grid: #CBD5E1;
+  --chart-tooltip-bg: #0F172A;
+  --chart-tooltip-border: #334155;
+  --chart-tooltip-fg: #F8FAFC;
+  --chart-series-1: #006699;
+  --chart-series-2: #15803D;
+  --chart-series-3: #4F46E5;
+  --chart-series-4: #B45309;
+  --chart-series-5: #BE123C;
+  --chart-series-6: #0F766E;
+
   /* Elevation shadows (light mode) */
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 1px rgb(0 0 0 / 0.06);
   --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.07), 0 4px 14px -2px rgb(0 0 0 / 0.10);
@@ -513,13 +537,13 @@
   --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
   --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21rem);
 
-  /* WCAG 2.2 SC 2.4.11 (Focus Not Obscured) / Technique C43 scroll-padding tokens.
-     Architectural tradeoff: static CSS custom properties add zero runtime layout reads
-     or scroll listeners and work across Safari, Chrome, and Firefox, but fixed offsets
-     can lag if a sticky header wraps to extra lines at 200% text zoom or while the
-     collapsible mobile menu in PublicLayout.tsx is expanded. */
-  --scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 5.25rem); /* 84px: clears 65px mobile header + 19px focus-ring buffer */
-  --scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 2rem); /* 32px: mobile bottom focus-ring buffer */
+  /* Static baseline scroll-padding fallbacks (WCAG 2.2 SC 2.4.11 / Technique C43)
+     for first paint before React hydration and environments without ResizeObserver.
+     Dynamic ResizeObserver measurements via useScrollPaddingOffset write inline
+     --scroll-padding-{top,bottom,left,right} custom properties that override these
+     fallbacks without inheriting document-level offsets into nested scroll containers. */
+  --scroll-padding-top-fallback: calc(env(safe-area-inset-top, 0px) + 5.25rem); /* 84px: clears 65px mobile header + 19px focus-ring buffer */
+  --scroll-padding-bottom-fallback: calc(env(safe-area-inset-bottom, 0px) + 2rem); /* 32px: mobile bottom focus-ring buffer */
   --scroll-padding-sticky-header: 5rem; /* 80px: clears internal sticky table headers + buffer */
   --scroll-padding-project-header: 12rem; /* 192px: clears stacked mobile ProjectDetailPage sticky header + tabs */
   --scroll-padding-bottom-bar: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom action bar + buffer */
@@ -537,8 +561,8 @@
     --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
     --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
     --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
-    --scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 6.25rem); /* 100px: clears 81px desktop header + 19px focus-ring buffer */
-    --scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom landing HUD + focus-ring buffer */
+    --scroll-padding-top-fallback: calc(env(safe-area-inset-top, 0px) + 6.25rem); /* 100px: clears 81px desktop header + 19px focus-ring buffer */
+    --scroll-padding-bottom-fallback: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom landing HUD + focus-ring buffer */
     --scroll-padding-project-header: 9.5rem; /* 152px: clears desktop ProjectDetailPage sticky header + tabs */
   }
 }
@@ -694,6 +718,25 @@
   --state-info-solid: #0369a1;
   --focus-ring: #38bdf8;
 
+  /* Inline prose link tokens (dark mode — WCAG 2.2 SC 1.4.1 / G183 + SC 1.4.3).
+     #0689cc clears >=3.0:1 against surface-700 prose (#E2E8F0 -> 3.12:1) and fg-primary
+     (#F8FAFC -> 3.68:1), and >=4.5:1 against surface-50 (#0F172A -> 4.64:1). */
+  --link-prose: #0689cc;
+  --link-prose-hover: #38bdf8;
+
+  /* Semantic chart tokens (dark mode — WCAG 2.2 AA verified on #0F172A / #1E293B) */
+  --chart-axis: #CBD5E1;
+  --chart-grid: #334155;
+  --chart-tooltip-bg: #1E293B;
+  --chart-tooltip-border: #475569;
+  --chart-tooltip-fg: #F8FAFC;
+  --chart-series-1: #38BDF8;
+  --chart-series-2: #4ADE80;
+  --chart-series-3: #A5B4FC;
+  --chart-series-4: #FBBF24;
+  --chart-series-5: #FB7185;
+  --chart-series-6: #2DD4BF;
+
   /* Elevation shadows (dark mode) — stronger to stay visible on dark surfaces */
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.40), 0 1px 3px 1px rgb(0 0 0 / 0.30);
   --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.50), 0 4px 14px -2px rgb(0 0 0 / 0.40);
@@ -708,29 +751,38 @@
   text-shadow: 0 0 40px rgba(255,255,255,0.3);
 }
 
+@layer base {
+  [data-scroll-padding-container="true"] {
+    scroll-padding-top: var(--scroll-padding-top, 0px);
+    scroll-padding-bottom: var(--scroll-padding-bottom, 0px);
+    scroll-padding-left: var(--scroll-padding-left, 0px);
+    scroll-padding-right: var(--scroll-padding-right, 0px);
+  }
+}
+
 @utility scroll-pad-sticky-header {
-  scroll-padding-top: var(--scroll-padding-sticky-header);
+  scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-sticky-header));
 }
 
 @utility scroll-pad-project-header {
-  scroll-padding-top: var(--scroll-padding-project-header);
+  scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-project-header));
 }
 
 @utility scroll-pad-bottom-bar {
-  scroll-padding-bottom: var(--scroll-padding-bottom-bar);
+  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-bar));
 }
 
 @utility scroll-pad-frozen-cols {
-  scroll-padding-left: var(--scroll-padding-frozen-cols);
+  scroll-padding-left: var(--scroll-padding-left, var(--scroll-padding-frozen-cols));
 }
 
 .scroll-pad-has-bottom-bar:has([data-fixed-bottom-bar="true"]) {
-  scroll-padding-bottom: var(--scroll-padding-bottom-bar);
+  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-bar));
 }
 
 html {
-  scroll-padding-top: var(--scroll-padding-top);
-  scroll-padding-bottom: var(--scroll-padding-bottom);
+  scroll-padding-top: var(--scroll-padding-top, var(--scroll-padding-top-fallback));
+  scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-fallback));
 }
 
 body {
@@ -906,6 +958,11 @@ body {
   --color-state-info-border: rgba(125, 211, 252, 0.28);
   --color-state-info-solid: #0369a1;
   --color-focus-ring: #38bdf8;
+  /* Inline prose link tokens (.public-editorial dark shell — WCAG 2.2 SC 1.4.1 / G183 + SC 1.4.3).
+     #0689cc clears >=3.0:1 against surface-200 prose (#E2E8F0 -> 3.12:1) and fg-primary
+     (#F8FAFC -> 3.68:1), and >=4.5:1 against bg-elevated (#0F172A -> 4.64:1) and bg-canvas (#020617 -> 5.24:1). */
+  --link-prose: #0689cc;
+  --link-prose-hover: #38bdf8;
   /* Semantic role tokens for .public-editorial dark shell.
      Both raw variables and @theme --color-* aliases are pinned here so descendants
      resolve consistently regardless of <html class="dark"> inheritance. */
@@ -1160,6 +1217,61 @@ body {
   &:focus-visible,
   &:focus-within {
     opacity: 1;
+  }
+}
+
+/* ============================================================
+   WCAG 2.2 SC 2.5.8 Pointer Target Size Utility (2026-12-26)
+   Expands the pointer hit area of compact interactive controls
+   to at least 24x24 CSS pixels via a centered ::after pseudo-element
+   without altering visual layout dimensions (WCAG 2.2 Technique C42).
+   Note: Void elements (<input type="checkbox">) cannot render ::after
+   pseudo-elements — wrap raw checkboxes in min-h-6 min-w-6 <label>
+   containers instead. Ensure parent containers do not clip the
+   expanded hit box with overflow-hidden.
+   ============================================================ */
+@utility target-min-24 {
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    min-width: 24px;
+    min-height: 24px;
+    width: 100%;
+    height: 100%;
+  }
+}
+
+/* ============================================================
+   WCAG 2.2 SC 1.4.1 / Technique G183 Inline Prose Link Utility (2026-12-27)
+   Applies contrast-verified --link-prose tokens (>=3.0:1 vs surrounding
+   prose and >=4.5:1 vs background across :root, .dark, and .public-editorial)
+   plus hover and focus-visible underlines and a visible focus ring.
+   ============================================================ */
+@utility inline-prose-link {
+  color: var(--link-prose);
+  font-weight: 600;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+  border-radius: 0.125rem;
+  transition-property: color, text-decoration-color;
+  transition-timing-function: var(--default-transition-timing-function);
+  transition-duration: var(--default-transition-duration);
+
+  &:hover {
+    color: var(--link-prose-hover);
+    text-decoration-line: underline;
+  }
+
+  &:focus-visible {
+    color: var(--link-prose-hover);
+    text-decoration-line: underline;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 }
 
