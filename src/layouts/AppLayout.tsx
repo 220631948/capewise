@@ -556,7 +556,7 @@ export const AppLayout = () => {
                 <Link
                   to="/sign-up"
                   state={{ from: location }}
-                  className="hidden sm:inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
+                  className="hidden sm:inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
                 >
                   Create account
                 </Link>
@@ -582,25 +582,25 @@ export const AppLayout = () => {
                     )}
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0">
-                  <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
-                    <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
+                <DropdownMenuContent align="end" className="w-56 bg-elevated border border-border-default/80 shadow-xl p-0">
+                  <div className="px-4 py-3 border-b border-border-default">
+                    <p className="text-xs font-medium text-fg-primary">
                       {user?.displayName || user?.email || 'User'}
                     </p>
-                    <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
+                    <p className="text-[10px] text-fg-secondary truncate">
                       {user?.email || '—'}
                     </p>
                   </div>
-                  <div className="px-4 py-2 text-[11px] text-surface-500 dark:text-surface-400 border-b border-surface-200/50 dark:border-surface-800/50">
+                  <div className="px-4 py-2 text-[11px] text-fg-secondary border-b border-border-default/50">
                     {formatRoleLabel(profile?.role)} · {profile ? formatWorkspaceLabel({ tenantName: profile.tenantName, tenantId: profile.tenantId, fallback: 'Personal workspace' }) : 'Loading…'}
                   </div>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
                     <span>Profile &amp; Settings</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate('/support')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <HelpCircle className="h-4 w-4 shrink-0 text-surface-500 dark:text-surface-400" aria-hidden="true" />
+                  <DropdownMenuItem onClick={() => navigate('/support')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <HelpCircle className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
                     <span>Help &amp; Support</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
