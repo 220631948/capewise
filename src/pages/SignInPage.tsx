@@ -257,7 +257,7 @@ export const SignInPage = () => {
                     <button 
                       type="button" 
                       onClick={openPasswordRecovery}
-                      className="text-xs text-primary-400 hover:text-primary-300 font-bold transition-colors uppercase tracking-widest"
+                      className="inline-flex min-h-6 items-center target-min-24 text-xs text-primary-400 hover:text-primary-300 font-bold transition-colors uppercase tracking-widest"
                     >
                       {AUTH_COPY.credentialAlertResetLink} &rarr;
                     </button>

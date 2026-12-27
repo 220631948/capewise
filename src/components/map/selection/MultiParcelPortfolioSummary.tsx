@@ -365,7 +365,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                     onClick={() => {
                       onRemoveParcel(parcel.erfNumber);
                     }}
-                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-[color,background-color,border-color,opacity,transform] focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 inline-flex min-h-6 min-w-6 items-center justify-center p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-[color,background-color,border-color,opacity,transform] focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
                     title="Remove from selection"
                     aria-label={`Remove Erf ${parcel.erfNumber} from selection`}
                   >

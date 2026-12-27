@@ -245,7 +245,7 @@ export const SuperAdminUsersPage: React.FC = () => {
             <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
             <span>{syncMessage}</span>
           </div>
-          <button onClick={() => setSyncMessage(null)} className="text-xs text-state-success hover:underline">Dismiss</button>
+          <button onClick={() => setSyncMessage(null)} className="inline-flex min-h-6 items-center target-min-24 text-xs text-state-success hover:underline">Dismiss</button>
         </div>
       )}
 

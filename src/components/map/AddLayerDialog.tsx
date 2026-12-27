@@ -238,7 +238,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                 <button 
                   onClick={() => setUploadFile(null)}
                   aria-label="Remove selected file"
-                  className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-state-error shadow-sm border border-surface-100 dark:border-surface-600"
+                  className="absolute top-2 right-2 inline-flex min-h-6 min-w-6 items-center justify-center p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-state-error shadow-sm border border-surface-100 dark:border-surface-600"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -261,7 +261,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                    />
                 </div>
 
-                <label className="mt-3 flex items-start gap-2.5 cursor-pointer select-none">
+                <label className="mt-3 flex min-h-6 min-w-6 items-start gap-2.5 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={enrichWithCoct}

@@ -329,7 +329,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 setIsFixtureMode(true);
                 setErrorMessage(null);
               }}
-              className="text-xs font-semibold underline hover:no-underline"
+              className="inline-flex min-h-6 items-center target-min-24 text-xs font-semibold underline hover:no-underline"
             >
               Switch to Cape Town Fixture Mode and try again
             </button>

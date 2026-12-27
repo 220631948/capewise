@@ -525,7 +525,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             Simulate Spatial Overlay Fatal Blockers (ADR-0025 Pre-Flight Gate):
           </span>
           <div className="flex flex-wrap gap-3">
-            <label className="flex items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300 cursor-pointer">
+            <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={simHeritage}
@@ -535,7 +535,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               Grade 1/2 Heritage Site
             </label>
 
-            <label className="flex items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300 cursor-pointer">
+            <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={simCoastal}
@@ -545,7 +545,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               Coastal Hazard Setback
             </label>
 
-            <label className="flex items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300 cursor-pointer">
+            <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={simFlood}
@@ -555,7 +555,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               1:100yr Floodline Corridor
             </label>
 
-            <label className="flex items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300 cursor-pointer">
+            <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs font-medium text-surface-700 dark:text-surface-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={simRoad}
