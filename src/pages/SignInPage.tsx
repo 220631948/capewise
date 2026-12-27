@@ -239,7 +239,8 @@ export const SignInPage = () => {
                 <InlineAlert
                   variant="error"
                   aria-live="assertive"
-                  title={<span className="font-bold uppercase tracking-wider">{AUTH_COPY.credentialAlertTitle}</span>}
+                  title={AUTH_COPY.credentialAlertTitle}
+                  titleClassName="font-bold uppercase tracking-wider"
                   className="mb-4 p-4 rounded-xl space-y-2.5 animate-fade-in shadow-xl leading-relaxed"
                 >
                   <p className="font-sans text-xs opacity-100">

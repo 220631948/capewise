@@ -94,6 +94,7 @@ import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useProjectEvidence } from '@/hooks/useProjectEvidence';
 import { useStorage } from '@/hooks/useStorage';
+import { MAX_UPLOAD_BYTES } from '@/types/storage';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
@@ -171,6 +172,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
   // Control states
   const [unlinkingMapId, setUnlinkingMapId] = useState<string | null>(null);
   const [evidenceUploadError, setEvidenceUploadError] = useState<string | null>(null);
+  const [isSavingEvidence, setIsSavingEvidence] = useState(false);
 
   // Parcel linking states
   const [erfSearchInput, setErfSearchInput] = useState('');
@@ -309,12 +311,15 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
     }
 
     setEvidenceUploadError(null);
+    setIsSavingEvidence(true);
     try {
       const url = await uploadImage(file, `projects/${projectId}/evidence`);
       if (!url) {
         const msg =
-          uploadError ||
-          'Field photo could not be uploaded. Check your connection, file size, or sign-in status and try again.';
+          file.size > MAX_UPLOAD_BYTES
+            ? 'File exceeds maximum allowed size of 100MB.'
+            : uploadError ||
+              'Field photo could not be uploaded. Check your connection, file size, or sign-in status and try again.';
         setEvidenceUploadError(msg);
         toast({
           title: 'Photo upload failed',
@@ -342,6 +347,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
         variant: 'destructive',
       });
     } finally {
+      setIsSavingEvidence(false);
       e.target.value = '';
     }
   };
@@ -1070,9 +1076,9 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                     size="sm"
                     className="min-h-[44px] text-xs"
                     onClick={() => evidenceFileInputRef.current?.click()}
-                    disabled={isUploading}
+                    disabled={isUploading || isSavingEvidence}
                   >
-                    {isUploading ? (
+                    {isUploading || isSavingEvidence ? (
                       <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
                     ) : (
                       <Plus className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
@@ -1188,9 +1194,9 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                 size="sm"
                 className="min-h-[44px] text-xs shrink-0"
                 onClick={() => evidenceFileInputRef.current?.click()}
-                disabled={isUploading}
+                disabled={isUploading || isSavingEvidence}
               >
-                {isUploading ? (
+                {isUploading || isSavingEvidence ? (
                   <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
                 ) : (
                   <Plus className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
