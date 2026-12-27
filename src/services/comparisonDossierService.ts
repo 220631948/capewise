@@ -43,6 +43,9 @@
  *     Canonical ComparisonDossier snapshot, slim storage payloads, CSV/GeoJSON files
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added hydrated suburb valuation roll metrics (zarPerSqm,
+ *     propertyCount, valueChangePct) and verified area hydration status in
+ *     normalizeParcelToDossierEntry and buildSlimStorageData.
  *   - 2026-12-26: Created unified ComparisonDossier domain model, hydration,
  *     DMS 2015 rules resolution, municipal rates calculation, and CSV/GeoJSON exports.
  *
@@ -133,6 +136,9 @@ export interface ComparisonDossierEntry {
   geometry: Geometry | null;
   extentM2: number | null;
   valuationZar: number | null;
+  zarPerSqm: number | null;
+  propertyCount: number | null;
+  valueChangePct: number | null;
   monthlyRatesZar: number | null;
   totalMonthlyUtilityEstimateZar: number | null;
   valuationBand: string | null;
@@ -214,6 +220,28 @@ function toPositiveNumber(value: unknown): number | null {
         ? value
         : Number.NaN;
   return typeof num === 'number' && Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function toNonNegativeNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num =
+    typeof value === 'string'
+      ? Number(value.replace(/[^0-9.-]/g, ''))
+      : typeof value === 'number'
+        ? value
+        : Number.NaN;
+  return typeof num === 'number' && Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+function toFiniteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num =
+    typeof value === 'string'
+      ? Number(value.replace(/[^0-9.-]/g, ''))
+      : typeof value === 'number'
+        ? value
+        : Number.NaN;
+  return typeof num === 'number' && Number.isFinite(num) ? num : null;
 }
 
 function toNonEmptyString(value: unknown): string | null {
@@ -341,8 +369,11 @@ export function normalizeParcelToDossierEntry(
     src.extentM2 ?? src.areaSqm ?? src.extent ?? src.AREA ?? props.Shape__Area
   );
   const valuationZar = toPositiveNumber(
-    src.marketValuation ?? src.valuationZar ?? src.officialValue ?? src.lastValuation ?? src.value ?? props.MARKET_VALUATION ?? props.VALUATION
+    src.marketValuation ?? src.valuationZar ?? src.medianValueZar ?? src.officialValue ?? src.lastValuation ?? src.value ?? props.MARKET_VALUATION ?? props.VALUATION
   );
+  const zarPerSqm = toPositiveNumber(src.zarPerSqm);
+  const propertyCount = toNonNegativeNumber(src.propertyCount);
+  const valueChangePct = toFiniteNumber(src.valueChangePct);
 
   const rawZoning =
     toNonEmptyString(src.zoningCode) ??
@@ -394,6 +425,7 @@ export function normalizeParcelToDossierEntry(
 
   const retrievedAt =
     toNonEmptyString(rawProv?.retrievalTimestamp) ??
+    toNonEmptyString(rawProv?.retrievedAt) ??
     toNonEmptyString(rawProv?.fetchedAt) ??
     toNonEmptyString(rawProv?.verifiedAt) ??
     new Date().toISOString();
@@ -414,6 +446,11 @@ export function normalizeParcelToDossierEntry(
 
   const hasCoreData = extentM2 !== null || valuationZar !== null || zoningCode !== null;
   const hasCompleteParcel = extentM2 !== null && valuationZar !== null && zoningCode !== null && geometry !== null;
+  const hasHydratedArea =
+    item.type === 'area' &&
+    suburb !== null &&
+    (valuationZar !== null || propertyCount !== null) &&
+    provenance.verificationStatus !== 'unverified';
 
   const resolvedStatus: DossierHydrationStatus =
     status ??
@@ -425,9 +462,11 @@ export function normalizeParcelToDossierEntry(
         ? hasCompleteParcel
           ? 'hydrated'
           : 'partial'
-        : hasCoreData
-          ? 'partial'
-          : 'idle');
+        : hasHydratedArea
+          ? 'hydrated'
+          : hasCoreData
+            ? 'partial'
+            : 'idle');
 
   const resolvedTitle =
     item.title && !/^Erf\s+/i.test(item.title) && item.title !== item.id
@@ -453,6 +492,9 @@ export function normalizeParcelToDossierEntry(
     geometry,
     extentM2,
     valuationZar,
+    zarPerSqm,
+    propertyCount,
+    valueChangePct,
     monthlyRatesZar,
     totalMonthlyUtilityEstimateZar,
     valuationBand,
@@ -482,6 +524,9 @@ export function buildSlimStorageData(entry: ComparisonDossierEntry): Record<stri
       areaSqm: entry.extentM2,
       marketValuation: entry.valuationZar,
       valuationZar: entry.valuationZar,
+      zarPerSqm: entry.zarPerSqm,
+      propertyCount: entry.propertyCount,
+      valueChangePct: entry.valueChangePct,
       monthlyRatesZar: entry.monthlyRatesZar,
       totalMonthlyUtilityEstimateZar: entry.totalMonthlyUtilityEstimateZar,
       valuationBand: entry.valuationBand,

@@ -38,6 +38,9 @@
  *     Rendered comparison column aligned with scenario scores and exports
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added live hydrated area support (LIVE AREA header badge,
+ *     median valuation / ZAR per m² / roll change / rated properties, and
+ *     verified GV2025 provenance metadata).
  *   - 2026-12-26: Removed component-local `getLiveErfRecordById` fetches and
  *     hardcoded `null` Permitted Uses; now renders directly from
  *     `ComparisonDossierEntry` including DMS 2015 rules and computed rates.
@@ -127,7 +130,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   const hasHydrationError =
     !isLoading && (entry.hydrationStatus === 'error' || Boolean(entry.hydrationError));
   const isHydratedLive =
-    entry.type === 'parcel' &&
+    (entry.type === 'parcel' || entry.type === 'area') &&
     (entry.hydrationStatus === 'hydrated' || entry.hydrationStatus === 'partial') &&
     entry.provenance.verificationStatus !== 'unverified';
 
@@ -157,7 +160,11 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
               isHydratedLive ? 'text-state-success' : 'text-surface-500'
             }`}
           >
-            {isHydratedLive ? 'LIVE PARCEL' : item.type.replace('-', ' ')}
+            {isHydratedLive
+              ? entry.type === 'area'
+                ? 'LIVE AREA'
+                : 'LIVE PARCEL'
+              : item.type.replace('-', ' ')}
           </span>
           {score && score.total !== null && (
             <span className="rounded-full bg-primary-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-primary-700 dark:text-primary-300">
@@ -268,9 +275,21 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
         ) : entry.valuationZar !== null ? (
           <>
             <DataRow
-              label="Official Valuation"
+              label={entry.type === 'area' ? 'Median Municipal Valuation' : 'Official Valuation'}
               value={`R ${Math.round(entry.valuationZar).toLocaleString('en-ZA')}`}
             />
+            {entry.type === 'area' && entry.zarPerSqm !== null && (
+              <DataRow
+                label="Median Rate per m²"
+                value={`R ${Math.round(entry.zarPerSqm).toLocaleString('en-ZA')} / m²`}
+              />
+            )}
+            {entry.type === 'area' && entry.valueChangePct !== null && (
+              <DataRow
+                label="Valuation Roll Change"
+                value={`${entry.valueChangePct >= 0 ? '+' : ''}${entry.valueChangePct.toFixed(1)}%`}
+              />
+            )}
             {entry.monthlyRatesZar !== null && (
               <DataRow
                 label="Monthly Municipal Rates"
@@ -312,16 +331,23 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
                 value={`[${entry.center.lng.toFixed(4)}, ${entry.center.lat.toFixed(4)}]`}
               />
             )}
-            <DataRow
-              label="Area (m²)"
-              value={
-                entry.extentM2 !== null ? (
-                  `${Math.round(entry.extentM2).toLocaleString('en-ZA')} m²`
-                ) : (
-                  <MissingValue />
-                )
-              }
-            />
+            {entry.type === 'area' && entry.propertyCount !== null ? (
+              <DataRow
+                label="Rated Properties (GV2025)"
+                value={entry.propertyCount.toLocaleString('en-ZA')}
+              />
+            ) : (
+              <DataRow
+                label="Area (m²)"
+                value={
+                  entry.extentM2 !== null ? (
+                    `${Math.round(entry.extentM2).toLocaleString('en-ZA')} m²`
+                  ) : (
+                    <MissingValue />
+                  )
+                }
+              />
+            )}
           </>
         )}
       </ComparisonCard>
@@ -342,14 +368,24 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
                 id: entry.provenance.sourceId,
                 sourceId: entry.provenance.sourceId,
                 name: entry.provenance.sourceName,
-                websiteUrl: isHydratedLive ? 'https://odp.capetown.gov.za/' : '#',
-                category: isHydratedLive ? 'cadastre' : 'registry',
+                websiteUrl: isHydratedLive
+                  ? entry.type === 'area'
+                    ? 'https://odp-cctegis.opendata.arcgis.com/'
+                    : 'https://odp.capetown.gov.za/'
+                  : '#',
+                category: isHydratedLive ? (entry.type === 'area' ? 'market' : 'cadastre') : 'registry',
                 coverage: entry.municipality || 'City of Cape Town',
                 isPublic: isHydratedLive,
                 purposeDesc: isHydratedLive
-                  ? 'Verified live municipal record powering scoring and exports.'
+                  ? entry.type === 'area'
+                    ? 'Verified municipal valuation roll (GV2025) suburb metrics.'
+                    : 'Verified live municipal record powering scoring and exports.'
                   : 'Awaiting live municipal verification.',
-                licenseNote: isHydratedLive ? 'Public Domain' : 'Pending',
+                licenseNote: isHydratedLive
+                  ? entry.type === 'area'
+                    ? 'CCT Open Data License'
+                    : 'Public Domain'
+                  : 'Pending',
                 qualityBadge: isHydratedLive ? 'Verified' : 'unknown',
               }}
             />
