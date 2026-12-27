@@ -3,14 +3,16 @@
  * FILE: src/pages/app/ProfilePage.tsx
  * PURPOSE:
  *   User profile management page. Edits Firebase Auth identity (display name,
- *   avatar photo), updates the users Firestore document, and manages default
- *   map preferences, preferred layers, notification settings, and theme.
+ *   avatar photo), updates the users Firestore document, manages default map
+ *   preferences and capped startup layers, links to Watchlists for alerts, and
+ *   switches app theme.
  *
  * RESPONSIBILITIES:
  *   - Edit and persist display name and avatar (Firebase Auth + Storage upload)
  *   - Update users Firestore doc with serverTimestamp
- *   - Manage default map center/zoom and preferred layers
- *   - Toggle notification preferences and app theme
+ *   - Manage default map center/zoom and preferred startup layers (max 5)
+ *   - Clear remembered map viewState when saving map defaults
+ *   - Link to /app/watchlists for alert management and toggle app theme
  *   - Support sign-out
  *
  * ARCHITECTURE ROLE:
@@ -21,14 +23,16 @@
  *   - ProfilePage component (named export)
  *   - handleAvatarSelect (Storage upload + Auth photoURL + Firestore update)
  *   - handleSaveIdentity (Auth updateProfile + Firestore update)
- *   - layer/notification/theme preference editors
+ *   - handleSavePrefs (profile + layerPrefs update with viewState reset)
+ *   - map preference editor, read-only Notifications card, and theme switcher
  *
  * DEPENDENCIES:
  *   - firebase/auth (updateProfile), firebase/storage (ref, uploadBytes, getDownloadURL)
  *   - @/lib/firebase (db, storage), @/lib/safeFirestore (updateDoc)
  *   - @/contexts/AuthContext, useProfile, useLayerPreferences, ThemeContext
  *   - @/hooks/useSourceCatalog (VERIFIED_SOURCES)
- *   - @/components/ui (Card, Button, Input, Badge)
+ *   - @/utils/mapPreferences (CRITICAL_LAYER_COUNT, zoom & layer helpers)
+ *   - @/components/ui (Card, Button, Input, Badge, InlineAlert)
  *
  * DATA FLOW:
  *   Input:
@@ -45,12 +49,16 @@
  *   - Avatar upload validated to image type and 2MB size
  *   - 2026-09-07: Upgraded appearance theme switcher cards with surface-* tokens,
  *     accessible aria-pressed attributes, and high contrast active/hover states.
+ *   - 2026-12-26: Replaced unbacked notification toggles with a direct link to
+ *     /app/watchlists; cleared layerPrefs.viewState to null on map default save;
+ *     enforced shared CRITICAL_LAYER_COUNT (5) startup layer cap with counter
+ *     and legacy warning; rendered friendly VERIFIED_SOURCES layer names.
  *
  * AI AGENT NOTES:
  *   - Firestore writes use safeFirestore wrapper for updateDoc
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -61,7 +69,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/Badge';
 import { updateProfile } from 'firebase/auth';
 import { useProfile } from '@/contexts/useProfile';
-import { useLayerPreferences } from '@/contexts/useLayerPreferences';
+import { useLayerPreferences, type LayerPreferences } from '@/contexts/useLayerPreferences';
 import { doc, serverTimestamp } from 'firebase/firestore';
 import { updateDoc } from '@/lib/safeFirestore';
 import { storage, db } from '@/lib/firebase';
@@ -80,17 +88,28 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
+import {
+  CRITICAL_LAYER_COUNT,
+  MIN_DEFAULT_ZOOM,
+  MAX_DEFAULT_ZOOM,
+  parseDefaultZoomInput,
+  resolvePreferredLayers,
+  formatLayerDisplayName,
+} from '@/utils/mapPreferences';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
-import { MAX_STARTUP_LAYERS, clampMapZoom } from '@/pages/app/map/mapDefaults';
 
 export interface ProfilePageProps {
   authHook?: typeof useAuth;
   profileHook?: typeof useProfile;
   layerPrefsHook?: typeof useLayerPreferences;
   themeHook?: typeof useTheme;
+  layerPreferencesOverride?: {
+    preferences: LayerPreferences | null;
+    updatePreferences: (updates: Partial<LayerPreferences>) => Promise<void>;
+  };
 }
 
 export const ProfilePage = ({
@@ -98,24 +117,37 @@ export const ProfilePage = ({
   profileHook = useProfile,
   layerPrefsHook = useLayerPreferences,
   themeHook = useTheme,
+  layerPreferencesOverride,
 }: ProfilePageProps = {}) => {
   useRouteMeta({ title: 'Profile & Settings — CapeWise GIS' });
   const { user, logout } = authHook();
   const { profile, updateProfile: updateFirestoreProfile } = profileHook();
-  const { preferences: layerPrefs, updatePreferences: updateLayerPrefs } = layerPrefsHook();
+  const liveLayerPrefs = layerPrefsHook(!layerPreferencesOverride);
+  const layerPrefs = layerPreferencesOverride ? layerPreferencesOverride.preferences : liveLayerPrefs.preferences;
+  const updateLayerPrefs = layerPreferencesOverride ? layerPreferencesOverride.updatePreferences : liveLayerPrefs.updatePreferences;
   const { theme, setTheme } = themeHook();
   
   const [isEditing, setIsEditing] = useState(false);
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   
+  const effectivePreferredLayers = useMemo(
+    () => resolvePreferredLayers(layerPrefs?.defaultViews, profile?.preferredLayers),
+    [layerPrefs?.defaultViews, profile?.preferredLayers],
+  );
+
   const [isEditingPrefs, setIsEditingPrefs] = useState(false);
   const [defaultLat, setDefaultLat] = useState(profile?.defaultMapCenter?.lat.toString() || '-33.9249');
   const [defaultLng, setDefaultLng] = useState(profile?.defaultMapCenter?.lng.toString() || '18.4241');
   const [defaultZoom, setDefaultZoom] = useState(profile?.defaultZoom?.toString() || '12');
-  const [preferredLayers, setPreferredLayers] = useState<string[]>(layerPrefs?.defaultViews || profile?.preferredLayers || []);
+  const [preferredLayers, setPreferredLayers] = useState<string[]>(effectivePreferredLayers);
 
   const [isEditingNotif, setIsEditingNotif] = useState(false);
   const [emailAlerts, setEmailAlerts] = useState(profile?.notificationPreferences?.emailAlerts ?? true);
+
+  const legacyExtraLayers = useMemo(
+    () => preferredLayers.filter((id) => !VERIFIED_SOURCES.some((source) => source.sourceId === id)),
+    [preferredLayers],
+  );
 
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
@@ -189,20 +221,24 @@ export const ProfilePage = ({
   }, [user, isEditing]);
 
   useEffect(() => {
-    if (profile && !isEditingPrefs && !isEditingNotif) {
+    if (profile && !isEditingPrefs) {
       setDefaultLat(profile.defaultMapCenter?.lat.toString() || '-33.9249');
       setDefaultLng(profile.defaultMapCenter?.lng.toString() || '18.4241');
       setDefaultZoom(profile.defaultZoom?.toString() || '12');
-      
-      setEmailAlerts(profile.notificationPreferences?.emailAlerts ?? true);
     }
-  }, [profile, isEditingPrefs, isEditingNotif]);
+  }, [profile, isEditingPrefs]);
 
   useEffect(() => {
-    if ((layerPrefs || profile) && !isEditingPrefs) {
-      setPreferredLayers(layerPrefs?.defaultViews || profile?.preferredLayers || []);
+    if (profile && !isEditingNotif) {
+      setEmailAlerts(profile.notificationPreferences?.emailAlerts ?? true);
     }
-  }, [layerPrefs, profile, isEditingPrefs]);
+  }, [profile, isEditingNotif]);
+
+  useEffect(() => {
+    if (!isEditingPrefs) {
+      setPreferredLayers(effectivePreferredLayers);
+    }
+  }, [effectivePreferredLayers, isEditingPrefs]);
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -278,33 +314,42 @@ export const ProfilePage = ({
   const handleSavePrefs = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return;
-    
+
+    const parsedZoom = parseDefaultZoomInput(defaultZoom);
+    if (parsedZoom === null) {
+      setError(`Zoom level must be a whole number between ${MIN_DEFAULT_ZOOM} and ${MAX_DEFAULT_ZOOM}.`);
+      setSuccess('');
+      return;
+    }
+
+    if (preferredLayers.length > CRITICAL_LAYER_COUNT) {
+      setError(`Please select ${CRITICAL_LAYER_COUNT} or fewer startup layers before saving.`);
+      setSuccess('');
+      return;
+    }
+
+    const parsedLat = Number.parseFloat(defaultLat);
+    const parsedLng = Number.parseFloat(defaultLng);
+    const lat = Number.isFinite(parsedLat) ? parsedLat : -33.9249;
+    const lng = Number.isFinite(parsedLng) ? parsedLng : 18.4241;
+
     setIsSaving(true);
     setError('');
     setSuccess('');
 
     try {
-      const parsedLat = parseFloat(defaultLat);
-      const parsedLng = parseFloat(defaultLng);
-      const parsedZoom = parseInt(defaultZoom, 10);
-      const nextZoom = clampMapZoom(Number.isFinite(parsedZoom) ? parsedZoom : 12, 12);
-      const cappedLayers = preferredLayers.slice(0, MAX_STARTUP_LAYERS);
-
       await updateFirestoreProfile({
-        defaultMapCenter: {
-          lat: Number.isFinite(parsedLat) ? parsedLat : -33.9249,
-          lng: Number.isFinite(parsedLng) ? parsedLng : 18.4241
-        },
-        defaultZoom: nextZoom,
-        preferredLayers: cappedLayers // legacy
+        defaultMapCenter: { lat, lng },
+        defaultZoom: parsedZoom,
+        preferredLayers // legacy
       });
       
       await updateLayerPrefs({
-        defaultViews: cappedLayers,
+        defaultViews: preferredLayers,
         viewState: null
       });
 
-      setPreferredLayers(cappedLayers);
+      setPreferredLayers(preferredLayers);
       setSuccess('Map preferences updated successfully.');
       setIsEditingPrefs(false);
     } catch (err: any) {
@@ -341,22 +386,16 @@ export const ProfilePage = ({
   };
 
   const toggleLayerPreference = (layerId: string) => {
-    setPreferredLayers(prev => {
+    setPreferredLayers((prev) => {
       if (prev.includes(layerId)) {
-        return prev.filter(l => l !== layerId);
+        return prev.filter((l) => l !== layerId);
       }
-      if (prev.length >= MAX_STARTUP_LAYERS) {
+      if (prev.length >= CRITICAL_LAYER_COUNT) {
         return prev;
       }
       return [...prev, layerId];
     });
   };
-
-  const savedStartupLayers = layerPrefs?.defaultViews?.length
-    ? layerPrefs.defaultViews
-    : (profile?.preferredLayers ?? []);
-  const hasLegacyExcessLayers = preferredLayers.length > MAX_STARTUP_LAYERS;
-  const hasSavedExcessLayers = savedStartupLayers.length > MAX_STARTUP_LAYERS;
 
   return (
     <div className="p-6 md:p-8 max-w-3xl mx-auto w-full space-y-8">
@@ -510,131 +549,154 @@ export const ProfilePage = ({
                   </div>
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 mb-1">Zoom Level</h3>
-                    <p className="text-surface-900 font-medium">{profile?.defaultZoom || 12}</p>
+                    <p className="text-surface-900 font-medium">{profile?.defaultZoom ?? 12}</p>
                   </div>
                </div>
 
-               <div>
-                 <div className="flex items-center justify-between gap-2 mb-2">
+               <div className="space-y-3">
+                 <div className="flex items-center justify-between gap-2">
                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
-                      <Layers className="h-3.5 w-3.5" /> Preferred Layers On Startup
+                      <Layers className="h-3.5 w-3.5" aria-hidden="true" /> Preferred Layers On Startup
                    </h3>
                    <span className="text-xs font-medium text-surface-600">
-                     {savedStartupLayers.length} / {MAX_STARTUP_LAYERS} selected
+                     {effectivePreferredLayers.length} / {CRITICAL_LAYER_COUNT} selected
                    </span>
                  </div>
-                 {hasSavedExcessLayers && (
-                   <InlineAlert variant="warning" className="text-xs rounded-md mb-3">
-                     Only the first {MAX_STARTUP_LAYERS} preferred layers load on map startup. Edit your preferences to choose up to {MAX_STARTUP_LAYERS} layers.
+                 {effectivePreferredLayers.length > CRITICAL_LAYER_COUNT && (
+                   <InlineAlert variant="warning" className="text-xs">
+                     You currently have {effectivePreferredLayers.length} preferred layers saved, which exceeds the {CRITICAL_LAYER_COUNT}-layer startup limit. Only the first {CRITICAL_LAYER_COUNT} preferred layers load on map startup. Click Edit to trim your selection to {CRITICAL_LAYER_COUNT} or fewer.
                    </InlineAlert>
                  )}
-                 {savedStartupLayers.length > 0 ? (
+                 {effectivePreferredLayers.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
-                       {savedStartupLayers.map(layer => (
+                       {effectivePreferredLayers.map(layer => (
                           <span key={layer} className="px-2.5 py-1 bg-surface-100 text-surface-700 text-xs rounded-md font-medium border border-surface-200">
-                             {layer}
+                             {formatLayerDisplayName(layer, VERIFIED_SOURCES)}
                           </span>
                        ))}
                     </div>
                  ) : (
-                    <p className="text-sm text-surface-600 italic">No preferred layers selected. Map will load empty context.</p>
+                    <p className="text-sm text-surface-600 italic">No preferred layers selected. Map will load with default base layers only.</p>
                  )}
                </div>
              </div>
           ) : (
              <form onSubmit={handleSavePrefs} className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                   <div className="space-y-1.5">
-                      <label htmlFor="profile-map-lat" className="text-xs font-medium text-surface-700">Latitude</label>
-                      <Input 
-                        id="profile-map-lat"
-                        name="profileMapLat"
-                        type="number" 
-                        step="0.0001" 
-                        value={defaultLat} 
-                        onChange={e => setDefaultLat(e.target.value)} 
-                        aria-label="Default Latitude"
-                        disabled={isSaving} 
-                        required 
-                      />
-                   </div>
-                   <div className="space-y-1.5">
-                      <label htmlFor="profile-map-lng" className="text-xs font-medium text-surface-700">Longitude</label>
-                      <Input 
-                        id="profile-map-lng"
-                        name="profileMapLng"
-                        type="number" 
-                        step="0.0001" 
-                        value={defaultLng} 
-                        onChange={e => setDefaultLng(e.target.value)} 
-                        aria-label="Default Longitude"
-                        disabled={isSaving} 
-                        required 
-                      />
-                   </div>
-                   <div className="space-y-1.5">
-                      <label htmlFor="profile-map-zoom" className="text-xs font-medium text-surface-700">Zoom Level (1-20)</label>
-                      <Input 
-                        id="profile-map-zoom"
-                        name="profileMapZoom"
-                        type="number" 
-                        min="1" 
-                        max="20" 
-                        value={defaultZoom} 
-                        onChange={e => setDefaultZoom(e.target.value)} 
-                        aria-label="Default Zoom Level"
-                        disabled={isSaving} 
-                        required 
-                      />
-                   </div>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                     <div className="space-y-1.5">
+                        <label htmlFor="profile-map-lat" className="text-xs font-medium text-surface-700">Latitude</label>
+                        <Input 
+                          id="profile-map-lat"
+                          name="profileMapLat"
+                          type="number" 
+                          step="0.0001" 
+                          value={defaultLat} 
+                          onChange={e => setDefaultLat(e.target.value)} 
+                          aria-label="Default Latitude"
+                          disabled={isSaving} 
+                          required 
+                        />
+                     </div>
+                     <div className="space-y-1.5">
+                        <label htmlFor="profile-map-lng" className="text-xs font-medium text-surface-700">Longitude</label>
+                        <Input 
+                          id="profile-map-lng"
+                          name="profileMapLng"
+                          type="number" 
+                          step="0.0001" 
+                          value={defaultLng} 
+                          onChange={e => setDefaultLng(e.target.value)} 
+                          aria-label="Default Longitude"
+                          disabled={isSaving} 
+                          required 
+                        />
+                     </div>
+                     <div className="space-y-1.5">
+                        <label htmlFor="profile-map-zoom" className="text-xs font-medium text-surface-700">Zoom Level ({MIN_DEFAULT_ZOOM}-{MAX_DEFAULT_ZOOM})</label>
+                        <Input 
+                          id="profile-map-zoom"
+                          name="profileMapZoom"
+                          type="number" 
+                          min={MIN_DEFAULT_ZOOM}
+                          max={MAX_DEFAULT_ZOOM}
+                          step="1"
+                          value={defaultZoom} 
+                          onChange={e => setDefaultZoom(e.target.value)} 
+                          aria-label="Default Zoom Level"
+                          disabled={isSaving} 
+                          required 
+                        />
+                     </div>
+                  </div>
+                  <p className="text-xs text-surface-600">
+                    Saving defaults resets your remembered last map viewport so the map opens here next time. Panning or zooming the map saves your current view between sessions.
+                  </p>
                 </div>
 
                 <div className="space-y-3">
                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-medium text-surface-700">Preferred Layers On Startup</label>
-                      <span
-                        data-testid="preferred-layers-counter"
-                        aria-live="polite"
-                        className={`text-xs font-semibold ${
-                          hasLegacyExcessLayers
-                            ? 'text-state-warning'
-                            : preferredLayers.length >= MAX_STARTUP_LAYERS
-                              ? 'text-primary-700'
-                              : 'text-surface-600'
-                        }`}
-                      >
-                        {preferredLayers.length} / {MAX_STARTUP_LAYERS} selected
-                      </span>
+                     <span className="text-xs font-medium text-surface-700">Preferred Layers On Startup</span>
+                     <span
+                       data-testid="preferred-layers-counter"
+                       aria-live="polite"
+                       className={`text-xs font-semibold ${
+                         preferredLayers.length > CRITICAL_LAYER_COUNT
+                           ? 'text-state-warning'
+                           : preferredLayers.length >= CRITICAL_LAYER_COUNT
+                             ? 'text-primary-700'
+                             : 'text-surface-600'
+                       }`}
+                     >
+                       {preferredLayers.length} / {CRITICAL_LAYER_COUNT} selected
+                     </span>
                    </div>
-                   {hasLegacyExcessLayers && (
-                      <InlineAlert variant="warning" className="text-xs rounded-md">
-                        You currently have {preferredLayers.length} layers selected, but only {MAX_STARTUP_LAYERS} layers load on map startup. Deselect extra layers or save to keep the first {MAX_STARTUP_LAYERS}.
-                      </InlineAlert>
+                   <p className="text-xs text-surface-600">
+                     Choose up to {CRITICAL_LAYER_COUNT} layers to load when the map opens. Limiting startup layers keeps initial map loading fast.
+                   </p>
+                   {preferredLayers.length > CRITICAL_LAYER_COUNT && (
+                     <InlineAlert variant="warning" className="text-xs">
+                       You currently have {preferredLayers.length} layers selected, which exceeds the {CRITICAL_LAYER_COUNT}-layer startup limit. Uncheck at least {preferredLayers.length - CRITICAL_LAYER_COUNT} {preferredLayers.length - CRITICAL_LAYER_COUNT === 1 ? 'layer' : 'layers'} before saving.
+                     </InlineAlert>
                    )}
                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-surface-50 rounded-xl border border-surface-200">
                       {VERIFIED_SOURCES.map(source => {
                          const isSelected = preferredLayers.includes(source.sourceId);
-                         const isAtLimit = preferredLayers.length >= MAX_STARTUP_LAYERS;
-                         const isCheckboxDisabled = isSaving || (!isSelected && isAtLimit);
+                         const isDisabled = isSaving || (!isSelected && preferredLayers.length >= CRITICAL_LAYER_COUNT);
                          return (
-                            <label
-                              key={source.sourceId}
-                              className={`flex items-center gap-3 ${isCheckboxDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'}`}
-                            >
-                               <input 
-                                  id={`layer-pref-${source.sourceId}`}
-                                  name={`layerPref_${source.sourceId}`}
-                                  type="checkbox" 
-                                  checked={isSelected} 
-                                  onChange={() => toggleLayerPreference(source.sourceId)}
-                                  aria-label={source.name}
-                                  className="rounded border-surface-300 text-state-error focus:ring-state-error"
-                                  disabled={isCheckboxDisabled}
-                               />
-                               <span className="text-sm font-medium text-surface-900">{source.name}</span>
-                            </label>
+                           <label
+                             key={source.sourceId}
+                             className={`flex items-center gap-3 ${isDisabled && !isSelected ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                           >
+                              <input 
+                                 id={`layer-pref-${source.sourceId}`}
+                                 name={`layerPref_${source.sourceId}`}
+                                 type="checkbox" 
+                                 checked={isSelected} 
+                                 onChange={() => toggleLayerPreference(source.sourceId)}
+                                 aria-label={source.name}
+                                 className="rounded border-surface-300 text-primary-600 focus:ring-primary-500"
+                                 disabled={isDisabled}
+                              />
+                              <span className="text-sm font-medium text-surface-900">{source.name}</span>
+                           </label>
                          );
                       })}
+                      {legacyExtraLayers.map(layerId => (
+                         <label key={layerId} className="flex items-center gap-3 cursor-pointer">
+                            <input
+                               id={`layer-pref-${layerId}`}
+                               name={`layerPref_${layerId}`}
+                               type="checkbox"
+                               checked
+                               onChange={() => toggleLayerPreference(layerId)}
+                               aria-label={layerId}
+                               className="rounded border-surface-300 text-primary-600 focus:ring-primary-500"
+                               disabled={isSaving}
+                            />
+                            <span className="text-sm font-medium text-surface-900">{layerId}</span>
+                         </label>
+                      ))}
                    </div>
                 </div>
 
@@ -643,14 +705,22 @@ export const ProfilePage = ({
                      type="button"
                      variant="outline"
                      onClick={() => {
-                       setPreferredLayers(savedStartupLayers);
                        setIsEditingPrefs(false);
+                       setDefaultLat(profile?.defaultMapCenter?.lat.toString() || '-33.9249');
+                       setDefaultLng(profile?.defaultMapCenter?.lng.toString() || '18.4241');
+                       setDefaultZoom(profile?.defaultZoom?.toString() || '12');
+                       setPreferredLayers(effectivePreferredLayers);
+                       setError('');
                      }}
                      disabled={isSaving}
                    >
                      Cancel
                    </Button>
-                   <Button type="submit" disabled={isSaving} className="bg-surface-900 text-white hover:bg-surface-800">
+                   <Button
+                     type="submit"
+                     disabled={isSaving || preferredLayers.length > CRITICAL_LAYER_COUNT}
+                     className="bg-surface-900 text-white hover:bg-surface-800"
+                   >
                       {isSaving ? 'Saving...' : 'Save Preferences'}
                    </Button>
                 </div>
@@ -663,7 +733,9 @@ export const ProfilePage = ({
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100">
           <div>
             <CardTitle>Notifications</CardTitle>
-            <CardDescription className="mt-1 text-surface-600">Manage what alerts you receive.</CardDescription>
+            <CardDescription className="mt-1 text-surface-600">
+              Manage watchlist match email alerts.
+            </CardDescription>
           </div>
           {!isEditingNotif && (
              <Button variant="outline" size="sm" onClick={() => setIsEditingNotif(true)}>
@@ -676,7 +748,7 @@ export const ProfilePage = ({
               <div className="space-y-4">
                  <div className="flex items-start gap-3">
                     <div className={`p-2 rounded-full mt-0.5 ${profile?.notificationPreferences?.emailAlerts ?? true ? 'bg-state-success-bg text-state-success' : 'bg-surface-100 text-surface-400'}`}>
-                       <Bell className="h-4 w-4" />
+                       <Bell className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <div className="space-y-1">
                        <p className="text-sm font-medium text-surface-900">Email Alerts</p>

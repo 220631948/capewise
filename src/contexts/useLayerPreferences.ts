@@ -42,6 +42,7 @@
  *   - Stabilized updatePreferences with useCallback and functional setPreferences updater to prevent React effect cascade loops.
  *   - 2026-09-09: Stabilized loadPreferences dependency on user?.uid to eliminate load and queue drain churn on user reference updates.
  *   - 2026-09-11: Bypass remote Firestore network writes during automated Lighthouse audits to eliminate Listen/channel hangs.
+ *   - 2026-12-26: Allow `viewState` to be `null` so saving map defaults in ProfilePage clears the remembered viewport across Firestore, localStorage, and IndexedDB without Firestore sentinel values.
  *
  * AI AGENT NOTES:
  *   - Writes go to Firestore path userPreferences/{uid}.
@@ -88,10 +89,10 @@ export interface LayerPreferences {
 // strand it `true` and silently disable offline preference syncing.
 let syncInFlight = false;
 
-export function useLayerPreferences() {
+export function useLayerPreferences(enabled = true) {
   const { user } = useAuth();
   const [preferences, setPreferences] = useState<LayerPreferences | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
 
   async function syncCachedPreferences(uid: string) {
@@ -135,6 +136,10 @@ export function useLayerPreferences() {
   }
 
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     let isMounted = true;
     
     async function loadPreferences() {
@@ -275,7 +280,7 @@ export function useLayerPreferences() {
       isMounted = false;
       window.removeEventListener('online', handleOnline);
     };
-  }, [user]);
+  }, [user, enabled]);
 
   const updatePreferences = useCallback(async (updates: Partial<LayerPreferences>) => {
     if (!user) throw new Error("Must be logged in to update layer preferences");

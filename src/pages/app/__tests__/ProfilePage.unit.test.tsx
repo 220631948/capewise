@@ -350,7 +350,7 @@ describe('ProfilePage', () => {
     });
   });
 
-  it('shows warning for legacy profiles with more than 5 layers and trims to 5 on save', async () => {
+  it('shows warning for legacy profiles with more than 5 layers and blocks save until trimmed to 5', async () => {
     await withDom(async (h) => {
       const legacy7 = VERIFIED_SOURCES.slice(0, 7).map((s) => s.sourceId);
       const layerPrefUpdates: Array<Record<string, unknown>> = [];
@@ -381,8 +381,19 @@ describe('ProfilePage', () => {
       ) as HTMLInputElement;
       assert.equal(eighthBox.disabled, true);
 
-      // Saving trims to 5 and clears viewState
+      // Save is blocked while > 5 layers are selected
       const form = eighthBox.closest('form');
+      const saveBtn = form?.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      assert.equal(saveBtn?.disabled, true);
+      await h.submitForm(form);
+      assert.equal(layerPrefUpdates.length, 0);
+
+      // Uncheck 2 layers to reach 5, then save succeeds and clears viewState
+      await h.click(h.doc.getElementById(`layer-pref-${legacy7[5]}`));
+      await h.click(h.doc.getElementById(`layer-pref-${legacy7[6]}`));
+      assert.equal(counter?.textContent?.trim(), `5 / ${MAX_STARTUP_LAYERS} selected`);
+      assert.equal(saveBtn?.disabled, false);
+
       await h.submitForm(form);
       assert.equal(layerPrefUpdates.length, 1);
       assert.equal((layerPrefUpdates[0].defaultViews as string[]).length, MAX_STARTUP_LAYERS);
