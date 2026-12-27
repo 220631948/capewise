@@ -19,7 +19,8 @@
  *   - Assert shard parsing fails closed on invalid arguments
  *   - Assert shards are disjoint, their union equals discoverTestFiles(), and
  *     ISOLATED_TIMING_TESTS runs on shard 1 only
- *   - Assert quarantine Markdown summary formatting and step-summary file appending
+ *   - Assert quarantine Markdown summary formatting, promotion exit-code logic,
+ *     and step-summary file appending
  *   - Assert `$GITHUB_STEP_SUMMARY` banner writes once on unsharded/shard-1 runs
  *     and never duplicates on shards 2..N
  *
@@ -39,6 +40,9 @@
  *     cap (`MAX_QUARANTINED_TESTS = 13`), disjointness + disk-existence assertions,
  *     `$GITHUB_STEP_SUMMARY` banner tests, and unit tests for
  *     `formatQuarantineSummaryMarkdown` and `appendStepSummary`.
+ *   - 2026-12-27: Lowered `MAX_QUARANTINED_TESTS` to 11 after promoting 2 passing
+ *     suites, matched step-summary count assertion to `QUARANTINED_TESTS.size`,
+ *     and added unit tests for `getQuarantineExitCode`.
  * ============================================================
  */
 
@@ -56,6 +60,7 @@ import {
   EXCLUDED_TESTS,
   formatQuarantineSummary,
   formatQuarantineSummaryMarkdown,
+  getQuarantineExitCode,
   ISOLATED_TIMING_TESTS,
   parseShardArg,
   QUARANTINED_TESTS,
@@ -71,7 +76,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
  * promoted back into blocking CI, remove it from `QUARANTINED_TESTS` and
  * decrement `MAX_QUARANTINED_TESTS` in the same PR.
  */
-const MAX_QUARANTINED_TESTS = 13;
+const MAX_QUARANTINED_TESTS = 11;
 
 /**
  * Locked set of environment-blocked suites that cannot run on stateless GitHub
@@ -438,7 +443,10 @@ test('writeStepSummary writes quarantine banner on unsharded runs and shard 1 on
     );
 
     const unshardedContent = readFileSync(unshardedPath, 'utf8');
-    assert.match(unshardedContent, /Quarantined failing suites \(13\)/);
+    assert.match(
+      unshardedContent,
+      new RegExp(`Quarantined failing suites \\(${QUARANTINED_TESTS.size}\\)`),
+    );
     assert.match(unshardedContent, /Environment-excluded suites \(3\)/);
     for (const file of QUARANTINED_TESTS.keys()) {
       assert.ok(
@@ -542,4 +550,63 @@ test('CLI appends GITHUB_STEP_SUMMARY on shard 1 and unsharded runs without dupl
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+test('getQuarantineExitCode enforces --fail-on-promotion and preserves default --quarantined exit behavior', () => {
+  const allFailing = [
+    { file: 'scripts/a.test.ts', passed: false, exitCode: 1, durationMs: 100 },
+    { file: 'scripts/b.test.ts', passed: false, exitCode: 1, durationMs: 200 },
+  ];
+  const onePassing = [
+    { file: 'scripts/a.test.ts', passed: false, exitCode: 1, durationMs: 100 },
+    { file: 'scripts/b.test.ts', passed: true, exitCode: 0, durationMs: 150 },
+  ];
+  const allPassing = [
+    { file: 'scripts/a.test.ts', passed: true, exitCode: 0, durationMs: 100 },
+    { file: 'scripts/b.test.ts', passed: true, exitCode: 0, durationMs: 150 },
+  ];
+
+  // --fail-on-promotion mode
+  assert.equal(
+    getQuarantineExitCode(allFailing, { failOnPromotion: true }),
+    0,
+    'All-failing quarantined suites must exit 0 in --fail-on-promotion mode',
+  );
+  assert.equal(
+    getQuarantineExitCode(onePassing, { failOnPromotion: true }),
+    1,
+    'A single passing quarantined suite must exit 1 in --fail-on-promotion mode',
+  );
+  assert.equal(
+    getQuarantineExitCode(allPassing, { failOnPromotion: true }),
+    1,
+    'All-passing quarantined suites must exit 1 in --fail-on-promotion mode',
+  );
+  assert.equal(
+    getQuarantineExitCode([], { failOnPromotion: true }),
+    0,
+    'Empty quarantine list must exit 0 in --fail-on-promotion mode',
+  );
+
+  // Default --quarantined mode (failOnPromotion omitted or false)
+  assert.equal(
+    getQuarantineExitCode(allFailing),
+    1,
+    'All-failing quarantined suites must exit 1 in default --quarantined mode',
+  );
+  assert.equal(
+    getQuarantineExitCode(onePassing, { failOnPromotion: false }),
+    1,
+    'Mixed pass/fail quarantined suites must exit 1 in default --quarantined mode',
+  );
+  assert.equal(
+    getQuarantineExitCode(allPassing),
+    0,
+    'All-passing quarantined suites must exit 0 in default --quarantined mode',
+  );
+  assert.equal(
+    getQuarantineExitCode([]),
+    0,
+    'Empty quarantine list must exit 0 in default --quarantined mode',
+  );
 });

@@ -18,7 +18,7 @@
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
-#   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting)
+#   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting; fails when any quarantined suite passes and is ready for promotion)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
@@ -71,6 +71,9 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-27: switched `tests-quarantine` to `npm run test:quarantine -- --fail-on-promotion`
+#     and removed `continue-on-error: true` so passing quarantined suites fail the check run and
+#     emit `::error` annotations while expected failures remain exit 0 outside `jobs.gate.needs`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -165,13 +168,12 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
-      # Step-level continue-on-error keeps checkout/install fail-closed and prevents
-      # expected quarantined failures from marking the Tests (quarantined) check run
-      # as conclusion=failure on every PR while still recording the soft-failed step
-      # and writing the per-suite Markdown table to $GITHUB_STEP_SUMMARY.
+      # Runs in --fail-on-promotion mode: exits 0 while all quarantined suites still fail
+      # (or when quarantine is empty), and fails the check run with ::error annotations
+      # whenever any quarantined suite passes so promotion candidates are removed promptly.
+      # Kept outside jobs.gate.needs so quarantined suites stay non-blocking.
       - name: Run quarantined test suites
-        continue-on-error: true
-        run: npm run test:quarantine
+        run: npm run test:quarantine -- --fail-on-promotion
 
   security-compliance:
     name: Security & Compliance

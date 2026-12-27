@@ -21,7 +21,8 @@
  *   - Emit a concise Markdown quarantine banner to `$GITHUB_STEP_SUMMARY` on
  *     unsharded runs and shard 1/N when running in CI
  *   - Support `--quarantined` to run quarantined suites individually, highlight
- *     promotion candidates, and append a Markdown status table to `$GITHUB_STEP_SUMMARY`
+ *     promotion candidates, append a Markdown status table to `$GITHUB_STEP_SUMMARY`,
+ *     and optionally `--fail-on-promotion` to fail CI when any quarantined suite passes
  *
  * ARCHITECTURE ROLE:
  *   Invoked by `npm run test:discover` locally and by `jobs.tests` in
@@ -44,6 +45,7 @@
  *   - selectShardFiles(): exported deterministic shard partitioner
  *   - formatQuarantineSummary() / writeStepSummary(): exported `$GITHUB_STEP_SUMMARY` banner helpers
  *   - formatQuarantineSummaryMarkdown() / appendStepSummary(): per-suite `--quarantined` summary helpers
+ *   - getQuarantineExitCode(): exported exit-code helper supporting default and `--fail-on-promotion` modes
  *
  * DEPENDENCIES:
  *   - node:child_process, node:fs, node:path, node:url (no third-party deps)
@@ -51,8 +53,8 @@
  *   - local tsx binary (`node_modules/.bin/tsx`)
  *
  * DATA FLOW:
- *   Input:  git index (`git ls-files`) + ENV_EXCLUDED_TESTS + QUARANTINED_TESTS + CLI flags (`--list`, `--shard=<index>/<total>`, `--quarantined`)
- *   Output: TAP test output from `tsx --test`; optional `$GITHUB_STEP_SUMMARY` Markdown banner/table; exit 0 iff all selected suites pass
+ *   Input:  git index (`git ls-files`) + ENV_EXCLUDED_TESTS + QUARANTINED_TESTS + CLI flags (`--list`, `--shard=<index>/<total>`, `--quarantined`, `--fail-on-promotion`)
+ *   Output: TAP test output from `tsx --test`; optional `$GITHUB_STEP_SUMMARY` Markdown banner/table and GitHub Actions `::error` annotations; exit 0 iff all selected suites pass (or, in `--quarantined --fail-on-promotion`, iff 0 quarantined suites pass)
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created to eliminate manual test registration drift in CI.
@@ -68,6 +70,11 @@
  *     added `$GITHUB_STEP_SUMMARY` quarantine banner emission on unsharded and
  *     shard 1/N runs, and added `--quarantined` mode with per-suite reporting,
  *     promotion-candidate highlighting, and `$GITHUB_STEP_SUMMARY` Markdown output.
+ *   - 2026-12-27: Promoted `scripts/pbi-vq007-error-redaction.test.ts` and
+ *     `src/components/map/drawer/__tests__/drawerLazyImportDiscipline.test.ts`
+ *     back into blocking discovery (reducing `QUARANTINED_TESTS` to 11), added
+ *     `--fail-on-promotion` mode with exported `getQuarantineExitCode()`, and
+ *     emitted GitHub Actions `::error` annotations for passing quarantined suites.
  *
  * AI AGENT NOTES:
  *   - Never add a test to `ENV_EXCLUDED_TESTS` or `QUARANTINED_TESTS` without
@@ -141,20 +148,12 @@ export const ENV_EXCLUDED_TESTS = new Map([
  */
 export const QUARANTINED_TESTS = new Map([
   [
-    'scripts/pbi-vq007-error-redaction.test.ts',
-    'Pre-existing failure on master (flags 6 raw `error: err.message` lines in server.ts and earthEngineRoutes.ts); tracked for dedicated error-redaction remediation rather than weakening security assertions.',
-  ],
-  [
     'scripts/qa/verify-focus-reveal-and-tooltips.test.mjs',
     'Pre-existing failure on master (src/layouts/AppRouteShell.tsx no longer renders <TooltipProvider>); tracked for dedicated tooltip-provider remediation rather than weakening assertions.',
   ],
   [
     'src/components/map/__tests__/FilterPanel.unit.test.tsx',
     'Pre-existing failure on master (activeCount badge and parcel-type click assertions drifted from FilterPanel.tsx while unwired from CI); tracked for dedicated remediation.',
-  ],
-  [
-    'src/components/map/drawer/__tests__/drawerLazyImportDiscipline.test.ts',
-    'Pre-existing failure on master (src/pages/app/ParcelDetailPage.tsx statically imports @/services/dossierPdfService); tracked for dedicated lazy-import remediation rather than weakening perf assertions.',
   ],
   [
     'src/components/ui/__tests__/AccessibleReorderResizeIntegrations.unit.test.tsx',
@@ -532,7 +531,26 @@ export function appendStepSummary(markdown, summaryPath = process.env.GITHUB_STE
   return true;
 }
 
-function runQuarantinedSuites(listOnly) {
+/**
+ * Determine the exit code for `--quarantined` runs.
+ * - In `--fail-on-promotion` mode (used by CI `tests-quarantine`), exits `1`
+ *   whenever any quarantined suite passes so promotion candidates are surfaced
+ *   and promoted promptly, and exits `0` when all quarantined suites still fail
+ *   or when the quarantine list is empty.
+ * - In default `--quarantined` mode, preserves `failed.length === 0 ? 0 : 1`.
+ */
+export function getQuarantineExitCode(results, { failOnPromotion = false } = {}) {
+  const passed = results.filter((r) => r.passed);
+  const failed = results.filter((r) => !r.passed);
+
+  if (failOnPromotion) {
+    return passed.length > 0 ? 1 : 0;
+  }
+
+  return failed.length === 0 ? 0 : 1;
+}
+
+function runQuarantinedSuites(listOnly, failOnPromotion = false) {
   const entries = [...QUARANTINED_TESTS.entries()].sort(([a], [b]) => a.localeCompare(b));
 
   console.log(`[test:quarantine] Found ${entries.length} quarantined test suite(s).`);
@@ -578,9 +596,13 @@ function runQuarantinedSuites(listOnly) {
   if (passed.length > 0) {
     console.log('\n[test:quarantine] Promotion candidates detected:');
     for (const result of passed) {
-      console.log(
-        `  * ${result.file} — remove from QUARANTINED_TESTS and decrement MAX_QUARANTINED_TESTS in scripts/qa/run-discovered-tests.test.mjs`,
-      );
+      const message = `${result.file} — remove from QUARANTINED_TESTS and decrement MAX_QUARANTINED_TESTS in scripts/qa/run-discovered-tests.test.mjs`;
+      console.log(`  * ${message}`);
+      if (process.env.GITHUB_ACTIONS === 'true') {
+        console.log(
+          `::error file=${result.file},title=Quarantined suite ready for promotion::${message}`,
+        );
+      }
     }
   }
 
@@ -590,13 +612,27 @@ function runQuarantinedSuites(listOnly) {
     console.log('[test:quarantine] Appended Markdown status table to $GITHUB_STEP_SUMMARY.');
   }
 
-  process.exit(failed.length === 0 ? 0 : 1);
+  const exitCode = getQuarantineExitCode(results, { failOnPromotion });
+  if (failOnPromotion) {
+    if (exitCode !== 0) {
+      console.error(
+        `[test:quarantine] FAIL (--fail-on-promotion): ${passed.length} quarantined suite(s) passed and must be promoted out of QUARANTINED_TESTS.`,
+      );
+    } else {
+      console.log(
+        `[test:quarantine] PASS (--fail-on-promotion): 0 promotion candidates detected (${failed.length} suite(s) still failing).`,
+      );
+    }
+  }
+
+  process.exit(exitCode);
 }
 
 function main() {
   const args = process.argv.slice(2);
   const listOnly = args.includes('--list');
   const quarantinedMode = args.includes('--quarantined');
+  const failOnPromotion = args.includes('--fail-on-promotion');
 
   let shard;
   try {
@@ -606,12 +642,17 @@ function main() {
     process.exit(1);
   }
 
+  if (failOnPromotion && !quarantinedMode) {
+    console.error('[test:discover] FAIL: --fail-on-promotion requires --quarantined.');
+    process.exit(1);
+  }
+
   if (quarantinedMode) {
     if (shard) {
       console.error('[test:quarantine] FAIL: --quarantined cannot be combined with --shard.');
       process.exit(1);
     }
-    runQuarantinedSuites(listOnly);
+    runQuarantinedSuites(listOnly, failOnPromotion);
     return;
   }
 
