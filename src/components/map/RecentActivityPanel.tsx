@@ -165,7 +165,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
           <button
             onClick={() => setIsOpen(false)}
             aria-label="Close recent activity"
-            className="text-surface-400 hover:text-white cursor-pointer p-1 rounded hover:bg-surface-900"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center text-surface-400 hover:text-white cursor-pointer p-1 rounded hover:bg-surface-900"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
