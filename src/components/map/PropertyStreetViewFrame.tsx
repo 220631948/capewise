@@ -77,10 +77,10 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
 
   if (!isValidCoord) {
     return (
-      <div className={cn("p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2", className)}>
+      <div className={cn("p-4 rounded-xl bg-elevated border border-border-default space-y-2", className)}>
         <div className="flex items-center gap-2 text-surface-500">
           <Camera className="w-4 h-4 text-surface-400" />
-          <h4 className="text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-300">Street-Level Frontage</h4>
+          <h4 className="text-xs font-bold uppercase tracking-widest text-fg-secondary">Street-Level Frontage</h4>
         </div>
         <p className="text-xs text-surface-500">No valid geospatial coordinate available for street view lookup.</p>
       </div>
@@ -89,18 +89,18 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
 
   if (!isActive) {
     return (
-      <div className={cn("p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-3", className)}>
+      <div className={cn("p-4 rounded-xl bg-elevated border border-border-default space-y-3", className)}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="p-2 bg-primary-500/10 rounded-lg text-primary-600 dark:text-primary-400">
               <Camera className="w-4 h-4" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Street-Level Frontage</h4>
+              <h4 className="text-xs font-bold text-fg-primary uppercase tracking-widest leading-none">Street-Level Frontage</h4>
               <p className="text-[10px] text-surface-500 mt-0.5">Google Street View coverage check</p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-surface-200/50 dark:bg-surface-800 rounded-full text-[10px] font-mono tabular-nums text-surface-600 dark:text-surface-400">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-muted/50 rounded-full text-[10px] font-mono tabular-nums text-fg-secondary">
             {lat.toFixed(4)}, {lng.toFixed(4)}
           </div>
         </div>
@@ -125,7 +125,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
             <Camera className="w-4 h-4 text-primary-600 dark:text-primary-400" />
           </div>
           <div>
-            <h3 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Perspective</h3>
+            <h3 className="text-xs font-bold text-fg-primary uppercase tracking-widest leading-none">Perspective</h3>
             <p className="text-[10px] text-surface-500 mt-1 uppercase tracking-tighter">Verified Street View Intel</p>
           </div>
         </div>
@@ -136,7 +136,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
           </div>
           <button
             onClick={() => setIsActive(false)}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-xs text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-xs text-surface-500 hover:text-fg-primary rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             title="Hide Frontage"
             aria-label="Hide Frontage"
           >
@@ -153,16 +153,16 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
       />
 
       {address && (
-        <div className="flex items-center justify-between gap-4 py-2 px-3 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800">
+        <div className="flex items-center justify-between gap-4 py-2 px-3 bg-elevated rounded-lg border border-border-default">
           <div className="flex flex-col gap-0.5 min-w-0">
             <span className="text-[9px] font-bold text-surface-400 uppercase">Target Address</span>
-            <span className="text-[10px] font-medium text-surface-700 dark:text-surface-300 truncate">{address}</span>
+            <span className="text-[10px] font-medium text-fg-secondary truncate">{address}</span>
           </div>
           <a 
             href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="p-1 px-2 hover:bg-surface-200 dark:hover:bg-surface-800 rounded flex items-center gap-1 text-[10px] font-bold text-surface-600 dark:text-surface-400 transition-colors min-h-[44px]"
+            className="p-1 px-2 hover:bg-muted rounded flex items-center gap-1 text-[10px] font-bold text-fg-secondary transition-colors min-h-[44px]"
           >
             Maps <ExternalLink className="w-3 h-3" />
           </a>
