@@ -110,6 +110,13 @@ export function useTenantData() {
       setLastUploadResult(null);
 
       try {
+        if (file.name.trim().toLowerCase().endsWith('.shp')) {
+          throw new Error(
+            'Shapefiles must be uploaded as a .zip archive containing the .shp, .dbf, and .prj files.',
+          );
+        }
+
+        const { stripGisExtension } = await import('@/utils/gisImportNormalizer');
         const formData = new FormData();
         formData.append('file', file, file.name);
         if (options?.layerName && options.layerName.trim()) {
@@ -135,7 +142,7 @@ export function useTenantData() {
         const result: GisOverlayUploadResult = {
           layerId: body.layerId ?? null,
           jobId: body.jobId ?? null,
-          layerName: body.layerName ?? file.name.replace(/\.[^/.]+$/, ''),
+          layerName: body.layerName ?? stripGisExtension(file.name),
           fileName: body.fileName ?? file.name,
           format: body.format ?? 'geojson',
           crs: body.crs ?? {

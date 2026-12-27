@@ -46,9 +46,18 @@
 import { doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc, commitSetBatch } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
 import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
+
+export interface BookmarkMapState {
+  zoom?: number;
+  lat?: number;
+  lng?: number;
+  latitude?: number;
+  longitude?: number;
+  activeLayers?: string[];
+}
 
 export interface Bookmark {
   id: string;
@@ -57,7 +66,7 @@ export interface Bookmark {
   label: string;
   type: 'map-state' | 'feature' | 'area' | 'placeholder';
   mapStateRef?: string;
-  mapState?: any;
+  mapState?: BookmarkMapState;
   projectId: string | null;
   featureRef?: any;
   sourceRefs: string[];
@@ -83,7 +92,7 @@ export interface UseBookmarksOptions {
 export type NewBookmarkInput = Omit<Bookmark, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>;
 
 export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) {
-  const { user } = useAuth();
+  const { user = null } = useOptionalAuth() ?? {};
   const enabled = options?.enabled ?? true;
   const {
     items: bookmarks,
