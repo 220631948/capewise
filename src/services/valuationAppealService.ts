@@ -53,7 +53,7 @@ import {
   COCT_FY2025_STANDARD_FACTORS,
   SpatialComputationService,
 } from '@/services/SpatialComputationService';
-import { downloadBlob } from '@/utils/blobDownload';
+import { downloadPdfBytes } from '@/utils/blobDownload';
 import type {
   ValuationRollCycle,
   ValuationRollRecord,
@@ -549,8 +549,12 @@ export class ValuationAppealService {
     }
 
     if (!response.ok) {
+      const errorMessage =
+        payload && typeof payload === 'object' && 'error' in payload
+          ? String((payload as { error?: unknown }).error)
+          : '';
       throw new Error(
-        (payload && typeof payload === 'object' && 'error' in payload && String((payload as any).error)) ||
+        errorMessage ||
           `HTTP ${response.status}: Failed to retrieve valuation evidence`
       );
     }
@@ -616,7 +620,6 @@ export class ValuationAppealService {
     for (let i = 0; i < len; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    downloadBlob(blob, filename || 'coct_mpra_section49_objection.pdf');
+    downloadPdfBytes(bytes, filename || 'coct_mpra_section49_objection.pdf');
   }
 }

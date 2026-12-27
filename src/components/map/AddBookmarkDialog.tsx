@@ -61,7 +61,7 @@ interface AddBookmarkDialogProps {
   onClose: () => void;
   // context info
   currentFeatureId?: string | null;
-  mapState?: { zoom: number; lat: number; lng: number };
+  mapState?: { zoom: number; lat: number; lng: number; activeLayers?: string[] };
 }
 
 export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, onClose, currentFeatureId, mapState }) => {
@@ -96,14 +96,29 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
 
     setIsSubmitting(true);
     try {
+      const mergedActiveLayers = Array.from(
+        new Set([
+          ...(Array.isArray(mapState?.activeLayers) ? mapState.activeLayers : []),
+          ...activeLayers,
+        ]),
+      );
+      const persistedMapState = mapState
+        ? {
+            zoom: mapState.zoom,
+            lat: mapState.lat,
+            lng: mapState.lng,
+            activeLayers: mergedActiveLayers,
+          }
+        : undefined;
+
       await createBookmark({
         label: label.trim(),
         type: currentFeatureId ? 'feature' : 'map-state',
-        projectId: projectId || undefined,
+        projectId: projectId || null,
         notes: notes.trim() || undefined,
         sourceRefs: targetSource ? [targetSource.id] : [], 
         featureRef: currentFeatureId ? { id: currentFeatureId } : undefined,
-        mapState, // Save viewport state if provided
+        ...(persistedMapState ? { mapState: persistedMapState } : {}),
       });
       onClose();
       // Reset form
@@ -178,7 +193,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="e.g. Interesting parcel, central business district"
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
             />
           </div>
 
@@ -189,7 +204,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Add your analysis or context"
               rows={3}
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50 resize-none"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50 resize-none"
             />
           </div>
 
@@ -198,7 +213,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
             >
               <option value="">-- No Project --</option>
               {projects.map((p) => (

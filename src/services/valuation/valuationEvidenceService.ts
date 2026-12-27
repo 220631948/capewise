@@ -99,10 +99,20 @@ export class InMemoryEvidenceCacheStore implements ValuationEvidenceCacheStore {
   }
 }
 
+interface FirestoreCacheCollectionLike {
+  collection(name: string): {
+    doc(id: string): {
+      get(): Promise<{ exists: boolean; data(): unknown }>;
+      set(data: Record<string, unknown>): Promise<unknown>;
+      delete(): Promise<unknown>;
+    };
+  };
+}
+
 export class FirestoreEvidenceCacheStore implements ValuationEvidenceCacheStore {
   private readonly collectionName = 'valuation_evidence_cache';
 
-  constructor(private readonly db: any) {}
+  constructor(private readonly db: FirestoreCacheCollectionLike) {}
 
   private toDocId(key: string): string {
     return crypto.createHash('sha256').update(key).digest('hex');

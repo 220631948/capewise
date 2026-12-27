@@ -95,6 +95,7 @@
  *   - 2026-09-04 UI/UX: qualified-stage tokens use primary-* alias (was indigo-*,
  *     visually identical scale).
  *   - handleLocateOnMap dispatches typed lookup_erf handoff via buildErfLookupHandoff with optional fallback coordinates.
+ *   - 2026-12-27: Replaced deal.notes substring zoning inference with structured zoningCode/zoningEnvelope lookup (enrichDealWithStructuredZoning), populated fixture zoningCode values, added DEMO badge/suffix to PipelineFunnel, restricted ExportChoiceDialog to ['csv','geojson','dxf','json'], and clarified single-parcel focus in batch map locate.
  *
  * AI AGENT NOTES:
  *   - Keep DEAL_STAGES_ORDERED order — do not reorder; lost/closed are terminal
@@ -107,6 +108,7 @@
 import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useDeals } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { downloadBlob } from '@/utils/blobDownload';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
@@ -117,9 +119,11 @@ import { SortableTableHead } from '@/components/ui/Table';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
 import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
+import { enrichDealWithStructuredZoning } from '@/components/deals/dealZoningUtils';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
@@ -162,8 +166,9 @@ import {
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
 import { KanbanBoard } from '@/components/deals/kanban/KanbanBoard';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+
+const DEAL_EXPORT_FORMATS: readonly ExportFormat[] = ['csv', 'geojson', 'dxf', 'json'];
 
 export interface PipelineStageConfig {
   id: DealStage;
@@ -191,28 +196,48 @@ export const PIPELINE_STAGES: PipelineStageConfig[] = [
 const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   // P0 TRUST: deterministic DEMO fixtures — never present as production.
   // IDs preserved (deal-1029 etc.); UI must badge DEMO and suffix totals DEMO.
-  { id: 'deal-1029', parcelId: 'wcgp-1029', projectName: '5 Retreat Road Acquisition', address: '5 Retreat Road, Cafda Village, Retreat', stage: 'valuation' as DealStage, priority: 'Medium' as DealPriority, value: 1450000, notes: 'Zoning: SR1 • Extent: 492m² • Est. Rates: R 499/mo (GV2025 Roll) • Floor Factor: 1.0', expectedCloseDate: '2026-10-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-4410', parcelId: 'wcgp-4410', projectName: '14 Kloof Street Boutique Mixed-Use', address: '14 Kloof Street, Gardens, Cape Town', stage: 'site_analysis' as DealStage, priority: 'High' as DealPriority, value: 14800000, notes: 'Zoning: MU2 • Extent: 850m² • Floor Factor: 2.5 • High-density bulk potential • 38 proximate POIs', expectedCloseDate: '2026-11-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-6721', parcelId: 'wcgp-6721', projectName: '80 Buitengracht Commercial Hub', address: '80 Buitengracht Street, Cape Town CBD', stage: 'offer' as DealStage, priority: 'High' as DealPriority, value: 8500000, notes: 'Zoning: GB5 • Extent: 620m² • Floor Factor: 4.0 • Prime CBD arterial frontage • SHA-256 sealed due diligence', expectedCloseDate: '2026-09-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-1928', parcelId: 'wcgp-1928', projectName: '88 Victoria Road Luxury Site', address: '88 Victoria Road, Camps Bay', stage: 'closed' as DealStage, priority: 'High' as DealPriority, value: 28500000, notes: 'Zoning: GR4 • Extent: 1,200m² • Floor Factor: 1.5 • Coastal prime asset • Transfer registered', expectedCloseDate: '2026-08-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-3104', parcelId: 'wcgp-3104', projectName: 'Durbanville Mixed-Use Redevelopment', address: '12 Wellington Road, Durbanville', stage: 'due_diligence' as DealStage, priority: 'Medium' as DealPriority, value: 6200000, notes: 'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared', expectedCloseDate: '2026-12-01', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-5509', parcelId: 'wcgp-5509', projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-1029', parcelId: 'wcgp-1029', projectName: '5 Retreat Road Acquisition', address: '5 Retreat Road, Cafda Village, Retreat', zoningCode: 'SR1', stage: 'valuation' as DealStage, priority: 'Medium' as DealPriority, value: 1450000, notes: 'Zoning: SR1 • Extent: 492m² • Est. Rates: R 499/mo (GV2025 Roll) • Floor Factor: 1.0', expectedCloseDate: '2026-10-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-4410', parcelId: 'wcgp-4410', projectName: '14 Kloof Street Boutique Mixed-Use', address: '14 Kloof Street, Gardens, Cape Town', zoningCode: 'MU2', stage: 'site_analysis' as DealStage, priority: 'High' as DealPriority, value: 14800000, notes: 'Zoning: MU2 • Extent: 850m² • Floor Factor: 2.5 • High-density bulk potential • 38 proximate POIs', expectedCloseDate: '2026-11-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-6721', parcelId: 'wcgp-6721', projectName: '80 Buitengracht Commercial Hub', address: '80 Buitengracht Street, Cape Town CBD', zoningCode: 'GB5', stage: 'offer' as DealStage, priority: 'High' as DealPriority, value: 8500000, notes: 'Zoning: GB5 • Extent: 620m² • Floor Factor: 4.0 • Prime CBD arterial frontage • SHA-256 sealed due diligence', expectedCloseDate: '2026-09-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-1928', parcelId: 'wcgp-1928', projectName: '88 Victoria Road Luxury Site', address: '88 Victoria Road, Camps Bay', zoningCode: 'GR4', stage: 'closed' as DealStage, priority: 'High' as DealPriority, value: 28500000, notes: 'Zoning: GR4 • Extent: 1,200m² • Floor Factor: 1.5 • Coastal prime asset • Transfer registered', expectedCloseDate: '2026-08-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-3104', parcelId: 'wcgp-3104', projectName: 'Durbanville Mixed-Use Redevelopment', address: '12 Wellington Road, Durbanville', zoningCode: 'GB1', stage: 'due_diligence' as DealStage, priority: 'Medium' as DealPriority, value: 6200000, notes: 'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared', expectedCloseDate: '2026-12-01', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-5509', parcelId: 'wcgp-5509', projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', zoningCode: 'AG', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
 ];
 
-function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }> }) {
-  const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0) || 1;
+export function PipelineFunnel({
+  stages,
+  enrichedDeals,
+  isUsingFixtures = false,
+}: {
+  stages: PipelineStageConfig[];
+  enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }>;
+  isUsingFixtures?: boolean;
+}) {
+  const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0);
+  const denom = total || 1;
   const stageStats = stages.map(stg => {
     const items = enrichedDeals.filter(d => d.stage === stg.id);
     const val = items.reduce((s, d) => s + (d.value || 0), 0);
-    const pct = (val / total) * 100;
+    const pct = (val / denom) * 100;
     return { stg, count: items.length, value: val, pct };
   });
   const maxVal = Math.max(...stageStats.map(s => s.value), 1);
   return (
     <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 backdrop-blur-xl">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2"><FolderKanban className="h-4 w-4 text-primary-400" aria-hidden /> Pipeline Funnel</h2>
-        <span className="text-[11px] font-mono text-surface-500">{enrichedDeals.length} deals · {formatZar(total)} total</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2">
+            <FolderKanban className="h-4 w-4 text-primary-400" aria-hidden /> Pipeline Funnel
+          </h2>
+          {isUsingFixtures && (
+            <span className="inline-flex shrink-0 items-center rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-state-warning">
+              DEMO
+            </span>
+          )}
+        </div>
+        <span className="text-[11px] font-mono text-surface-500">
+          {enrichedDeals.length} {isUsingFixtures ? 'DEMO deals' : 'deals'} · {formatZar(total)} {isUsingFixtures ? 'DEMO total' : 'total'}
+        </span>
       </div>
       <div className="flex gap-1.5 items-end h-20 sm:h-24 overflow-x-auto pb-1">
         {stageStats.map(({ stg, count, value, pct }) => (
@@ -259,6 +284,7 @@ export default function DealsPage() {
   const [busyStageDealIds, setBusyStageDealIds] = useState<Set<string>>(new Set());
   const busyStageDealIdsRef = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
+  const dealIds = useActionLabelIds('deal');
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const tableHeaderRef = useRef<HTMLTableSectionElement | null>(null);
   useScrollPaddingOffset({
@@ -332,23 +358,7 @@ export default function DealsPage() {
   const isUsingFixtures = !error && (!deals || deals.length === 0);
 
   const enrichedDeals = useMemo(() => {
-    return baseDeals.map(deal => {
-      const notesLower = (deal.notes || '').toLowerCase();
-      let zoning = 'SR1';
-      let floorFactor = 1.0;
-      let capRate = 8.2;
-      if (notesLower.includes('mu2') || notesLower.includes('mixed-use') || notesLower.includes('mu')) { zoning = 'MU2'; floorFactor = 2.5; capRate = 10.4; }
-      else if (notesLower.includes('gb5') || notesLower.includes('commercial') || notesLower.includes('gb1')) { zoning = 'GB5'; floorFactor = 4.0; capRate = 9.8; }
-      else if (notesLower.includes('gr4') || notesLower.includes('general residential')) { zoning = 'GR4'; floorFactor = 1.5; capRate = 8.8; }
-      else if (notesLower.includes('ag') || notesLower.includes('agriculture')) { zoning = 'AG'; floorFactor = 0.2; capRate = 6.5; }
-      // P0 TRUST: single CoCT source — SpatialComputationService.computeValuationMatrix FY2025.
-      // No hardcoded 0.0063/0.0126 here; formula (taxable*rateFactor)/12 lives in service.
-      const coct = SpatialComputationService.computeValuationMatrix(deal.value || 0, zoning, '2025');
-      const monthlyRatesZar = coct.monthlyPropertyRatesZar;
-      const estimatedGrossAnnualRent = Math.round((deal.value || 0) * (capRate / 100));
-      const netAnnualYield = (deal.value || 0) > 0 ? (((estimatedGrossAnnualRent - (monthlyRatesZar * 12)) / deal.value) * 100) : 0;
-      return { ...deal, zoning, floorFactor, capRate, monthlyRatesZar, priority: (deal as unknown as { priority?: DealPriority }).priority || 'Medium' as DealPriority, netAnnualYield: parseFloat(Number(netAnnualYield).toFixed(1)) };
-    });
+    return baseDeals.map(enrichDealWithStructuredZoning);
   }, [baseDeals]);
 
   // Keep active dossier deal in sync with updates to enrichedDeals
@@ -658,8 +668,11 @@ export default function DealsPage() {
     if (!firstSelected) return;
     handleLocateOnMap(firstSelected);
     toast({
-      title: 'Locating Deals on Map',
-      description: `Centered map on ${firstSelected.projectName} (${selectedDealIds.size} deals selected in pipeline).`
+      title: selectedDealIds.size > 1 ? 'Locating First Selected Deal' : 'Locating Deal on Map',
+      description:
+        selectedDealIds.size > 1
+          ? `Centered map on ${firstSelected.projectName} (first of ${selectedDealIds.size} selected deals).`
+          : `Centered map on ${firstSelected.projectName}.`,
     });
   };
 
@@ -704,11 +717,11 @@ export default function DealsPage() {
       }
       else if (format === 'json') filename = exportDealsJson(rows as unknown as never, mode);
       else if (format === 'pdf') {
-        // Deals has no GIS PDF; fallback to JSON for pdf request
-        filename = exportDealsJson(rows as unknown as never, mode);
-        toast({ title: 'PDF not applicable to deals', description: `Exported ${filename} as JSON — deals are tabular.`, variant: 'default' });
-        setIsExportBusy(false);
-        setIsExportOpen(false);
+        toast({
+          title: 'PDF export unavailable for deal tables',
+          description: 'Use CSV, GeoJSON, DXF, or JSON for tabular exports, or open a deal dossier to print an IC Memo PDF.',
+          variant: 'destructive',
+        });
         return;
       }
       toast({ title: `${format.toUpperCase()} exported`, description: `${filename} — ${rows.length} deals · ${mode}.` });
@@ -792,19 +805,23 @@ export default function DealsPage() {
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Projected Yield</span><Percent className="h-4 w-4 text-state-warning" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{avgYield}% <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span></div><div className="text-[11px] text-state-warning mt-1 font-mono">Net of CoCT Rates & Services</div></div>
         </section>
 
-        <PipelineFunnel stages={PIPELINE_STAGES} enrichedDeals={enrichedDeals as unknown as Array<DealRecord & { monthlyRatesZar: number; value: number }>} />
+        <PipelineFunnel
+          stages={PIPELINE_STAGES}
+          enrichedDeals={enrichedDeals as unknown as Array<DealRecord & { monthlyRatesZar: number; value: number }>}
+          isUsingFixtures={isUsingFixtures}
+        />
 
         <div id="deals-main" tabIndex={-1} className="flex flex-col gap-3 bg-surface-100 p-3 rounded-2xl border border-surface-200">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 flex-1 w-full min-w-0">
             <div className="relative flex-1 min-w-0">
               <Search className="h-4 w-4 text-surface-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
-              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-100 border border-surface-300 text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-surface-600 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
+              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
             </div>
             <select
               value={selectedPriorityFilter}
               onChange={e => setSelectedPriorityFilter(e.target.value)}
               aria-label="Filter deals by priority"
-              className="min-h-[44px] bg-surface-100 border border-surface-300 text-surface-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
+              className="min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
             >
               <option value="ALL">All Priorities</option>
               <option value="High">High Priority</option>
@@ -936,7 +953,7 @@ export default function DealsPage() {
                             assignee: true,
                             targetDate: true,
                           })}
-                          className="text-[10px] text-primary-400 hover:text-primary-300 font-mono"
+                          className="inline-flex items-center min-h-6 text-[10px] text-primary-400 hover:text-primary-300 font-mono"
                         >
                           Reset
                         </button>
@@ -1002,9 +1019,15 @@ export default function DealsPage() {
                   <button
                     type="button"
                     onClick={handleBatchLocate}
+                    title={
+                      selectedDealIds.size > 1
+                        ? 'Centers the map on the first selected deal (single-parcel focus)'
+                        : 'View selected deal on map'
+                    }
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
-                    <MapIcon className="h-3.5 w-3.5 text-primary-400" aria-hidden /> View on Map
+                    <MapIcon className="h-3.5 w-3.5 text-primary-400" aria-hidden />{' '}
+                    {selectedDealIds.size > 1 ? 'Locate First on Map' : 'View on Map'}
                   </button>
                   <button
                     type="button"
@@ -1148,6 +1171,11 @@ export default function DealsPage() {
                       const isSelected = selectedDealIds.has(deal.id);
                       const rowPadding = density === 'compact' ? 'py-1.5 px-3' : 'py-3 px-4';
                       const fontSize = density === 'compact' ? 'text-[11px]' : 'text-xs';
+                      const itemIds = dealIds.forItem(deal.id);
+                      const retrySyncAction = itemIds.action('retry-sync');
+                      const mapAction = itemIds.action('map');
+                      const dossierAction = itemIds.action('dossier');
+                      const advanceAction = itemIds.action('advance');
 
                       return (
                         <tr
@@ -1172,10 +1200,10 @@ export default function DealsPage() {
                               <button
                                 type="button"
                                 onClick={() => setActiveDossierDeal(deal as any)}
-                                className="flex items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                className="flex min-h-6 items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
                                 <GripVertical className="h-3.5 w-3.5 text-surface-600 shrink-0" aria-hidden="true" />
-                                <span>{deal.projectName}</span>
+                                <span id={itemIds.headingId}>{deal.projectName}</span>
                               </button>
                               {pendingDealIds.has(deal.id) && (
                                 <span
@@ -1202,7 +1230,7 @@ export default function DealsPage() {
                                 value={deal.stage}
                                 disabled={busyStageDealIds.has(deal.id)}
                                 onChange={e => handleSetDirectStage(deal.id, e.target.value as DealStage)}
-                                className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="ml-2 bg-surface-100 border border-border-control rounded px-1 py-0.5 text-[11px] text-surface-700 disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label={`Move ${deal.projectName} stage`}
                               >
                                 <option value={deal.stage} disabled>{stg.badge}</option>
@@ -1247,26 +1275,32 @@ export default function DealsPage() {
                                   type="button"
                                   disabled={isSyncingPending}
                                   onClick={() => handleRetrySync(deal.id)}
+                                  aria-labelledby={retrySyncAction.labelledBy}
                                   className="text-[11px] text-state-warning hover:text-state-warning inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1.5 rounded border border-state-warning/30 bg-state-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                   <RefreshCw className={cn('h-3 w-3', isSyncingPending && 'animate-spin')} aria-hidden="true" />
-                                  Retry Sync
+                                  <span id={retrySyncAction.labelId}>Retry Sync</span>
+                                  <ActionItemContext itemName={deal.projectName} />
                                 </button>
                               )}
                               <button
                                 type="button"
                                 onClick={() => handleLocateOnMap(deal)}
+                                aria-labelledby={mapAction.labelledBy}
                                 className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
-                                <MapIcon className="h-3 w-3" aria-hidden /> Map
+                                <MapIcon className="h-3 w-3" aria-hidden="true" /> <span id={mapAction.labelId}>Map</span>
+                                <ActionItemContext itemName={deal.projectName} />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setActiveDossierDeal(deal as any)}
+                                aria-labelledby={dossierAction.labelledBy}
                                 className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                                 title="Open Deal Intelligence Dossier"
                               >
-                                <FileText className="h-3 w-3" aria-hidden /> Dossier
+                                <FileText className="h-3 w-3" aria-hidden="true" /> <span id={dossierAction.labelId}>Dossier</span>
+                                <ActionItemContext itemName={deal.projectName} />
                               </button>
                               {deal.stage !== 'closed' && (
                                 <button
@@ -1274,9 +1308,11 @@ export default function DealsPage() {
                                   disabled={busyStageDealIds.has(deal.id)}
                                   aria-busy={busyStageDealIds.has(deal.id)}
                                   onClick={() => handleUpdateStage(deal.id, deal.stage as DealStage, 'next')}
+                                  aria-labelledby={advanceAction.labelledBy}
                                   className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                  {busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}
+                                  <span id={advanceAction.labelId}>{busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}</span>
+                                  <ActionItemContext itemName={deal.projectName} />
                                 </button>
                               )}
                             </div>
@@ -1317,6 +1353,7 @@ export default function DealsPage() {
         geoJsonColumnsPreview={['parcelId','projectName','stage','priority','valueZar','coordinates EPSG:4326']}
         tenantId={tenantId}
         isBusy={isExportBusy}
+        supportedFormats={DEAL_EXPORT_FORMATS}
       />
     </div>
   );

@@ -52,6 +52,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { DataConfidenceTier } from '@/types/confidence';
 import type {
   ComparableAppealEvidence,
@@ -301,7 +302,7 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                 value={erfNumber}
                 onChange={(e) => setErfNumber(e.target.value)}
                 placeholder="e.g. 1055"
-                className="w-full rounded-lg border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div className={isCompact ? 'col-span-2' : 'sm:col-span-2'}>
@@ -314,7 +315,7 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="e.g. 14 Kloof Road, Sea Point"
-                className="w-full rounded-lg border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
@@ -327,7 +328,7 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                 value={transferReference}
                 onChange={(e) => setTransferReference(e.target.value)}
                 placeholder="e.g. T12345/2025"
-                className="w-full rounded-lg border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-xs font-mono text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs font-mono text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
@@ -339,7 +340,7 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                 type="date"
                 value={saleDate}
                 onChange={(e) => setSaleDate(e.target.value)}
-                className="w-full rounded-lg border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
@@ -353,7 +354,7 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                 value={salePrice}
                 onChange={(e) => setSalePrice(e.target.value)}
                 placeholder="e.g. 3450000"
-                className="w-full rounded-lg border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
@@ -367,7 +368,7 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                 value={extentM2}
                 onChange={(e) => setExtentM2(e.target.value)}
                 placeholder="e.g. 540"
-                className="w-full rounded-lg border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
@@ -380,7 +381,7 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                 min={0}
                 value={distanceMeters}
                 onChange={(e) => setDistanceMeters(e.target.value)}
-                className="w-full rounded-lg border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
@@ -393,7 +394,7 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                 value={sourceNote}
                 onChange={(e) => setSourceNote(e.target.value)}
                 placeholder="Title Deed Extract"
-                className="w-full rounded-lg border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -435,13 +436,12 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                   htmlFor={`comp-select-${comp.id}`}
                   className="flex flex-1 cursor-pointer items-start gap-2.5"
                 >
-                  <input
+                  <Checkbox
                     id={`comp-select-${comp.id}`}
-                    type="checkbox"
                     checked={comp.selected}
-                    onChange={() => onToggleComparable(comp.id)}
+                    onCheckedChange={() => onToggleComparable(comp.id)}
                     aria-label={`Include Erf ${comp.erfNumber} comparable sale`}
-                    className="mt-0.5 accent-primary-500 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="mt-0.5"
                   />
                   <div className="space-y-1">
                     <div className="font-semibold text-surface-900">
@@ -494,7 +494,7 @@ export const ComparableEvidenceManager: React.FC<ComparableEvidenceManagerProps>
                       type="button"
                       onClick={() => onRemoveComparable(comp.id)}
                       aria-label={`Remove manual comparable Erf ${comp.erfNumber}`}
-                      className="rounded p-1 text-surface-500 hover:bg-surface-200 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="inline-flex min-h-6 min-w-6 items-center justify-center rounded p-1 text-surface-500 hover:bg-surface-200 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
