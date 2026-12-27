@@ -37,6 +37,8 @@
  *   - 2026-12-21: Migrated trigger, portal content, label, item, and separator to
  *     semantic theme tokens (bg-elevated, bg-muted, border-border-default,
  *     text-fg-primary, text-fg-secondary).
+ *   - 2026-12-27: Migrated SelectTrigger border to border-border-control and
+ *     ChevronDown icon from opacity-50 to text-fg-secondary for WCAG 2.2 SC 1.4.11 AA.
  *
  * AI AGENT NOTES:
  *   - Keep all named exports for consumers of the full surface
@@ -64,14 +66,14 @@ const SelectTrigger = ({
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex min-h-[44px] w-full items-center justify-between rounded-lg border border-border-default bg-elevated px-3 py-2 text-sm text-fg-primary data-[placeholder]:text-fg-secondary disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
+      "flex min-h-[44px] w-full items-center justify-between rounded-lg border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary data-[placeholder]:text-fg-secondary disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
       className
     )}
     {...props}
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <ChevronDown className="h-4 w-4 opacity-50" />
+      <ChevronDown className="h-4 w-4 text-fg-secondary" />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 )

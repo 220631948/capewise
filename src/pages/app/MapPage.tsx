@@ -313,8 +313,8 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityUtils";
-import { InlineAlert } from "@/components/ui/InlineAlert";
 import { IconButton } from "@/components/ui/IconButton";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
 import {
@@ -5793,7 +5793,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              className="min-h-6 bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
               <span>ERF {m.erfNo}</span>
@@ -7390,30 +7390,21 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-elevated rounded-lg shadow-xl pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
+                className="pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)]"
               >
                 <InlineAlert
                   variant="error"
-                  icon={<AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
-                  className="border-state-error-border"
+                  emphasis="solid"
+                  title="Critical Utility Buffer Proximity Alert"
+                  titleClassName="block uppercase tracking-wider text-[11px] font-bold"
+                  icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
+                  onDismiss={() => setProximityAlert(null)}
+                  dismissLabel="Dismiss alert"
+                  className="backdrop-blur shadow-xl ring-2 ring-state-error/20"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
-                      <p className="leading-normal font-medium text-state-error">
-                        Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
-                      </p>
-                    </div>
-                    <IconButton
-                      type="button"
-                      size="compact"
-                      variant="ghost"
-                      icon={X}
-                      onClick={() => setProximityAlert(null)}
-                      className="text-state-error hover:text-state-error hover:bg-state-error/10"
-                      label="Dismiss alert"
-                    />
-                  </div>
+                  <p className="leading-normal font-medium">
+                    Your drawn shape lies within <span className="font-bold">{proximityAlert.distance}m</span> of <span className="font-bold underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                  </p>
                 </InlineAlert>
               </motion.div>
             )}
@@ -7726,18 +7717,18 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
+              className="min-h-6 px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
             >
               Retry
             </button>
-            <button
+            <IconButton
               type="button"
+              size="compact"
+              icon={X}
+              label="Dismiss offline warning"
               onClick={() => setCctServerOffline(false)}
-              className="p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
-              aria-label="Dismiss offline warning"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+              className="text-surface-400 hover:text-white hover:bg-surface-800"
+            />
           </div>
         </div>
       )}
