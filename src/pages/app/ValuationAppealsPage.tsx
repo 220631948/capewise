@@ -211,17 +211,20 @@ export const ValuationAppealsPage: React.FC = () => {
       setManualRollValuationZar(null);
       setProposedValuation(null);
       setPersistenceError(null);
-      toast({
+    },
+    toasts: {
+      success: (resolved) => ({
         title: 'Parcel Loaded',
         description: `Resolved Erf ${resolved.erfNumber} (${resolved.suburb}) from ${resolved.provenance}.`,
-      });
-    },
-    onNotFound: (erfNumber) => {
-      toast({
+      }),
+      notFound: (erfNumber) => ({
         title: 'Parcel Not Found',
         description: `No parcel matching Erf ${erfNumber} with valid EPSG:4326 geometry was located.`,
-        variant: 'destructive',
-      });
+      }),
+      error: (msg) => ({
+        title: 'Parcel Lookup Failed',
+        description: msg,
+      }),
     },
   });
 
