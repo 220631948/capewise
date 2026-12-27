@@ -36,7 +36,9 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Delegated buildLocalTier1FallbackPayload to the pure browser-safe
  *     buildBaseFeasibilityDossierPayload helper in src/utils/feasibilityDossierBuilder.ts
- *     and removed the duplicated rates/zoning/sealing logic and local sha256HexBrowserSafe.
+ *     (which composes municipalRatesCalculator.ts, dmsZoningRightsMapper.ts,
+ *     dossierStatutoryConstants.ts, and browserSealDigest.ts) and removed the duplicated
+ *     rates/zoning/sealing logic and local sha256HexBrowserSafe.
  *   - 2026-12-25: Removed runtime FeasibilityDossierService import so browser
  *     bundles never pull ReportSealEngine or node:crypto; buildDossierPdfDocument
  *     now delegates to POST /api/permitwise/parcels/:sg26/dossier/compile in browsers.
