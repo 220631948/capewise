@@ -32,8 +32,9 @@
  *
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (getDmsZoningRules, DmsZoneRules)
- *   - ./sg26 (isValidSg26, normalizeSg26)
+ *   - ./sg26 (isValidSg26)
  *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth)
+ *   - ./permitwiseRouteHelpers (validatePermitwiseSg26Param, findParcelInStore, sendMissingParcelFactsResponse)
  *   - ./StatutoryHardBlockerService (StatutoryHardBlockerService)
  *
  * DATA FLOW:
@@ -60,8 +61,13 @@
  */
 
 import { getDmsZoningRules, DmsZoneRules } from './dms2015RulesMatrix';
-import { isValidSg26, normalizeSg26 } from './sg26';
+import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import {
+  validatePermitwiseSg26Param,
+  findParcelInStore,
+  sendMissingParcelFactsResponse,
+} from './permitwiseRouteHelpers';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
 export { isValidSg26 };
 
@@ -497,18 +503,9 @@ export async function handleDepartureEvaluationRequest(
   deps?: DepartureRouteDeps
 ): Promise<void> {
   try {
-    const rawSg26 = req.params.sg26 || '';
-    if (!isValidSg26(rawSg26)) {
-      res.status(400).json({
-        success: false,
-        error:
-          'Invalid SG26 cadastral key. Expected 18-26 alphanumeric characters (e.g. C01600070000102900000).',
-        code: 'INVALID_SG26_CODE',
-      });
-      return;
-    }
-
-    const cleanSg26 = normalizeSg26(rawSg26);
+    const sg26Result = validatePermitwiseSg26Param(req, res);
+    if (!sg26Result.ok) return;
+    const cleanSg26 = sg26Result.sg26;
 
     // Fail-closed Bearer authentication guard
     const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
@@ -525,34 +522,26 @@ export async function handleDepartureEvaluationRequest(
       asZone(body.zoneCode) || asZone(body.zoning) || asZone(rawProposal.zoneCode) || undefined;
     let spatialContext: ParcelSpatialContext = body.spatialContext || {};
 
-    if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
-      const match = deps.parcelsStore.find(
-        (p: any) =>
-          p.id === cleanSg26 ||
-          p.sg26Code === cleanSg26 ||
-          cleanSg26.includes(String(p.erfNumber))
-      );
-      if (match) {
-        if (!zoningCode) {
-          zoningCode = asZone(match.zoning) || asZone(match.zoningCategory);
-        }
-        spatialContext = {
-          areaSqm: match.areaSqm ? Number(match.areaSqm) : spatialContext.areaSqm,
-          isHeritage: match.isHeritage !== undefined ? match.isHeritage : spatialContext.isHeritage,
-          heritageGrade: match.heritageGrade || spatialContext.heritageGrade,
-          isCoastalSetback: match.isCoastalSetback !== undefined ? match.isCoastalSetback : spatialContext.isCoastalSetback,
-          isFloodline100Yr: match.isFloodline100Yr !== undefined ? match.isFloodline100Yr : spatialContext.isFloodline100Yr,
-          hasRoadReservation: match.hasRoadReservation !== undefined ? match.hasRoadReservation : spatialContext.hasRoadReservation,
-        };
+    const match = findParcelInStore(deps?.parcelsStore, cleanSg26, 'legacyErfFallback');
+    if (match) {
+      if (!zoningCode) {
+        zoningCode = asZone(match.zoning) || asZone(match.zoningCategory);
       }
+      spatialContext = {
+        areaSqm: match.areaSqm ? Number(match.areaSqm) : spatialContext.areaSqm,
+        isHeritage: match.isHeritage !== undefined ? match.isHeritage : spatialContext.isHeritage,
+        heritageGrade: match.heritageGrade || spatialContext.heritageGrade,
+        isCoastalSetback: match.isCoastalSetback !== undefined ? match.isCoastalSetback : spatialContext.isCoastalSetback,
+        isFloodline100Yr: match.isFloodline100Yr !== undefined ? match.isFloodline100Yr : spatialContext.isFloodline100Yr,
+        hasRoadReservation: match.hasRoadReservation !== undefined ? match.hasRoadReservation : spatialContext.hasRoadReservation,
+      };
     }
 
     if (!zoningCode) {
-      res.status(400).json({
-        success: false,
-        code: 'MISSING_PARCEL_FACTS',
-        error: `Zoning code for parcel "${cleanSg26}" is not available. Supply a zoning code explicitly, or select a parcel indexed with a DMS zoning code.`,
-      });
+      sendMissingParcelFactsResponse(
+        res,
+        `Zoning code for parcel "${cleanSg26}" is not available. Supply a zoning code explicitly, or select a parcel indexed with a DMS zoning code.`
+      );
       return;
     }
 

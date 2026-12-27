@@ -7,7 +7,8 @@
  *
  * RESPONSIBILITIES:
  *   - Verify the live repository passes with zero unreachable non-UI and UI files
- *   - Verify UI_ALLOWLIST stays strictly bounded to the 2 documented files
+ *   - Enforce a shrinking MAX_UI_ALLOWLIST_SIZE ratchet upper bound on UI_ALLOWLIST
+ *   - Verify stale allowlist entries fail closed (missing or already-reachable)
  *   - Verify synthetic unreachable UI and non-UI modules fail closed (both
  *     programmatically and via CLI exit code)
  *   - Verify static and dynamic imports from canonical entry points (`src/main.tsx`,
@@ -27,6 +28,8 @@
  * CHANGE NOTES:
  *   - 2026-12-24: Created alongside UI reachability gate extension and removal
  *     of 55 dead UI files.
+ *   - 2026-12-25: Converted exact UI_ALLOWLIST size check (12) to a shrinking
+ *     MAX_UI_ALLOWLIST_SIZE upper-bound ratchet to support staged domain pruning.
  * ============================================================
  */
 
@@ -46,6 +49,13 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(__filename), '..', '..');
 const SCRIPT_PATH = path.resolve(path.dirname(__filename), 'verify-non-ui-reachability.mjs');
+
+/**
+ * Shrinking upper-bound ratchet for UI_ALLOWLIST.
+ * Lower this constant in each domain cleanup batch as orphaned UI modules are
+ * deleted. Never raise this bound or add new paths to UI_ALLOWLIST.
+ */
+const MAX_UI_ALLOWLIST_SIZE = 2;
 
 function writeFixtureFile(rootDir, relPath, content) {
   const absPath = path.join(rootDir, relPath);
@@ -89,11 +99,27 @@ describe('verify-non-ui-reachability (non-UI + UI gate)', () => {
       `Unexpected unreachable UI modules: ${result.uiUnreachable.join(', ')}`,
     );
     assert.ok(result.uiCandidateCount > 0, 'Expected UI modules to be scanned');
-    assert.equal(result.uiAllowlisted.length, 2, 'Expected exactly 2 allowlisted UI files');
+    assert.deepEqual(
+      result.staleAllowlisted,
+      [],
+      `Unexpected stale allowlist entries: ${result.staleAllowlisted.map((e) => `${e.file} (${e.reason})`).join(', ')}`,
+    );
+    assert.ok(
+      result.uiAllowlisted.length <= MAX_UI_ALLOWLIST_SIZE,
+      `Expected at most ${MAX_UI_ALLOWLIST_SIZE} allowlisted UI files, got ${result.uiAllowlisted.length}`,
+    );
+    assert.equal(
+      result.uiAllowlisted.length,
+      UI_ALLOWLIST.size,
+      'Every UI_ALLOWLIST entry must correspond to a live unreachable UI module',
+    );
   });
 
-  test('UI_ALLOWLIST is strictly bounded to 2 existing files with documented reasons', () => {
-    assert.equal(UI_ALLOWLIST.size, 2, 'UI_ALLOWLIST must stay strictly bounded to 2 files');
+  test('UI_ALLOWLIST is strictly bounded by MAX_UI_ALLOWLIST_SIZE with existing files and documented reasons', () => {
+    assert.ok(
+      UI_ALLOWLIST.size <= MAX_UI_ALLOWLIST_SIZE,
+      `UI_ALLOWLIST.size (${UI_ALLOWLIST.size}) must not exceed MAX_UI_ALLOWLIST_SIZE (${MAX_UI_ALLOWLIST_SIZE})`,
+    );
     for (const [relPath, reason] of UI_ALLOWLIST.entries()) {
       assert.ok(
         typeof reason === 'string' && reason.trim().length > 0,
@@ -104,6 +130,36 @@ describe('verify-non-ui-reachability (non-UI + UI gate)', () => {
         `Allowlisted UI file does not exist on disk: ${relPath}`,
       );
     }
+  });
+
+  test('fails closed when an allowlisted entry is stale (missing on disk or already reachable)', () => {
+    withTempRepo((tmpDir) => {
+      writeFixtureFile(
+        tmpDir,
+        'src/main.tsx',
+        "import { helper } from './utils/liveHelper';\nconsole.log(helper);\n",
+      );
+      writeFixtureFile(tmpDir, 'src/utils/liveHelper.ts', 'export const helper = 1;\n');
+
+      const staleMap = new Map([
+        ['src/utils/missing.ts', 'Removed module still listed'],
+        ['src/utils/liveHelper.ts', 'Module is already reachable from entry point'],
+      ]);
+      const result = checkReachability(tmpDir, staleMap);
+      assert.ok(
+        result.staleAllowlisted.some(
+          (entry) => entry.file === 'src/utils/missing.ts' && entry.reason === 'missing',
+        ),
+        'Expected missing allowlist entry to be flagged as stale',
+      );
+      assert.ok(
+        result.staleAllowlisted.some(
+          (entry) =>
+            entry.file === 'src/utils/liveHelper.ts' && entry.reason === 'already-reachable',
+        ),
+        'Expected already-reachable allowlist entry to be flagged as stale',
+      );
+    });
   });
 
   test('fails closed when a synthetic unreachable UI component is added under src/components/', () => {
