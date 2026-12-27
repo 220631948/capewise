@@ -858,7 +858,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             placeholder="Search layers..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-elevated border border-border-default/70 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-fg-primary"
+            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-elevated border border-border-control/70 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-fg-placeholder placeholder:opacity-100 text-fg-primary"
             aria-label="Search layers"
           />
           {searchTerm && (

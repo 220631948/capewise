@@ -189,7 +189,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             <select
               value={projectId || ''}
               onChange={(e) => handleProjectSelect(e.target.value)}
-              className="w-full h-10 px-3 bg-surface-50 border border-surface-100 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
+              className="w-full h-10 px-3 bg-surface-50 border border-border-control rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
             >
               <option value="">No Project</option>
               <option value="new">+ Create New Project...</option>
