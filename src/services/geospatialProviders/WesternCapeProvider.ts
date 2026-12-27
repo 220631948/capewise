@@ -59,6 +59,7 @@ import {
 } from '@/services/openDataCatalogService';
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
+import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
 
 export class WesternCapeProvider implements GeospatialDataProvider {
   readonly id = 'western-cape-spatial-provider';
@@ -204,22 +205,11 @@ export class WesternCapeProvider implements GeospatialDataProvider {
   }
 
   async discoverLayers(query?: string, category?: string): Promise<DiscoveredGeospatialLayer[]> {
-    const cleanQuery = (query || '').toLowerCase().trim();
-
-    return this.provincialLayers.filter(layer => {
-      const matchesCat = !category || category === 'all' || layer.category === category;
-      const matchesQ =
-        !cleanQuery ||
-        layer.title.toLowerCase().includes(cleanQuery) ||
-        layer.description.toLowerCase().includes(cleanQuery) ||
-        layer.metadata.tags.some(t => t.toLowerCase().includes(cleanQuery));
-      return matchesCat && matchesQ;
-    });
+    return filterDiscoveredLayers(this.provincialLayers, query, category);
   }
 
   async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layer = this.provincialLayers.find(l => l.id === layerId);
-    return layer ? layer.metadata : null;
+    return findLayerMetadata(this.provincialLayers, layerId);
   }
 
   async fetchGeoJson(
