@@ -36,6 +36,7 @@
  *     onConfirm(mode, format) on explicit button click; onClose on cancel/ESC
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added optional supportedFormats prop (defaults to all 5 formats) so callers like DealsPage can hide unsupported PDF export without affecting CadastreDataTableModal.
  *   - FY2025 export preview discloses the applicable band rebate.
  *   - 2026-10-22: Theme-flipping surface/foreground pairs keep scope and format
  *     text readable; one bounded scroll region keeps short-view actions reachable.
@@ -103,7 +104,11 @@ export interface ExportChoiceDialogProps {
   tenantId?: string | null;
   defaultMode?: ExportMode;
   isBusy?: boolean;
+  /** Optional allowlist of export formats to offer. Defaults to all formats (`csv`, `geojson`, `dxf`, `pdf`, `json`). */
+  supportedFormats?: readonly ExportFormat[];
 }
+
+const DEFAULT_SUPPORTED_FORMATS: readonly ExportFormat[] = ['csv', 'geojson', 'dxf', 'pdf', 'json'];
 
 type ScopeOption = {
   mode: ExportMode;
@@ -191,7 +196,21 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
   tenantId,
   defaultMode,
   isBusy = false,
+  supportedFormats,
 }) => {
+  const activeFormats = React.useMemo<readonly ExportFormat[]>(
+    () => (supportedFormats && supportedFormats.length > 0 ? supportedFormats : DEFAULT_SUPPORTED_FORMATS),
+    [supportedFormats],
+  );
+  const enabledFormats = React.useMemo(() => new Set<ExportFormat>(activeFormats), [activeFormats]);
+  const formatGridColsClass =
+    activeFormats.length <= 2
+      ? 'sm:grid-cols-2'
+      : activeFormats.length === 3
+        ? 'sm:grid-cols-3'
+        : activeFormats.length === 4
+          ? 'sm:grid-cols-4'
+          : 'sm:grid-cols-5';
   const fallbackMode: ExportMode = React.useMemo(() => {
     if (selectedCount > 0) return 'selected';
     if (filteredCount !== fullCount) return 'filtered';
@@ -252,7 +271,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
   };
 
   const handleFormatClick = (fmt: ExportFormat): void => {
-    if (!hasRows || isBusy) return;
+    if (!hasRows || isBusy || !enabledFormats.has(fmt)) return;
     onConfirm(mode, fmt, { dxfCrs });
   };
 
@@ -357,18 +376,26 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               )}
             </div>
             <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 list-disc pl-4">
-              <li>
-                <span className="font-semibold text-surface-700">CSV</span>: {EXPORT_FORMAT_COPY.csvPlainSummary}
-              </li>
-              <li>
-                <span className="font-semibold text-surface-700">GeoJSON</span>: {EXPORT_FORMAT_COPY.geoJsonPlainSummary}
-              </li>
-              <li>
-                <span className="font-semibold text-surface-700">DXF</span>: CAD drawing file with parcel boundaries and labels ready for AutoCAD and CAD tools.
-              </li>
-              <li>
-                <span className="font-semibold text-surface-700">PDF</span>: {EXPORT_FORMAT_COPY.pdfPlainSummary}
-              </li>
+              {enabledFormats.has('csv') && (
+                <li>
+                  <span className="font-semibold text-surface-700">CSV</span>: {EXPORT_FORMAT_COPY.csvPlainSummary}
+                </li>
+              )}
+              {enabledFormats.has('geojson') && (
+                <li>
+                  <span className="font-semibold text-surface-700">GeoJSON</span>: {EXPORT_FORMAT_COPY.geoJsonPlainSummary}
+                </li>
+              )}
+              {enabledFormats.has('dxf') && (
+                <li>
+                  <span className="font-semibold text-surface-700">DXF</span>: CAD drawing file with parcel boundaries and labels ready for AutoCAD and CAD tools.
+                </li>
+              )}
+              {enabledFormats.has('pdf') && (
+                <li>
+                  <span className="font-semibold text-surface-700">PDF</span>: {EXPORT_FORMAT_COPY.pdfPlainSummary}
+                </li>
+              )}
             </ul>
             <details className="mt-2.5 rounded-xl border border-surface-200 bg-surface-50 p-2.5">
               <summary className="cursor-pointer list-none text-xs font-semibold text-surface-800 flex items-center justify-between">
@@ -389,12 +416,16 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <p>
                   <span className="font-semibold text-surface-700">CSV Encoding:</span> BOM UTF-8, RFC4180 quoted strings, ZAR as integers; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
                 </p>
-                <p>
-                  <span className="font-semibold text-surface-700">DXF CAD:</span> AutoCAD R2000 ASCII CAD file — closed LWPOLYLINE parcel rings and TEXT labels on named CAD layers in Lo19 metres, Local [0, 0] metres, or WGS84 degrees.
-                </p>
-                <p>
-                  <span className="font-semibold text-surface-700">PDF Dossier:</span> A4 landscape planner dossier — live MapLibre map snapshot (or coordinate summary), parcel table (cap 180), valuation rollup, legend, DEMO disclaimer.
-                </p>
+                {enabledFormats.has('dxf') && (
+                  <p>
+                    <span className="font-semibold text-surface-700">DXF CAD:</span> AutoCAD R2000 ASCII CAD file — closed LWPOLYLINE parcel rings and TEXT labels on named CAD layers in Lo19 metres, Local [0, 0] metres, or WGS84 degrees.
+                  </p>
+                )}
+                {enabledFormats.has('pdf') && (
+                  <p>
+                    <span className="font-semibold text-surface-700">PDF Dossier:</span> A4 landscape planner dossier — live MapLibre map snapshot (or coordinate summary), parcel table (cap 180), valuation rollup, legend, DEMO disclaimer.
+                  </p>
+                )}
                 {tenantId && (
                   <p className="font-mono">
                     Workspace ID: {tenantId}
@@ -417,108 +448,120 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700">
               2 — Pick format to export <span className="font-normal normal-case tracking-normal text-surface-600">(active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})</span>
             </h3>
-            <div className="flex items-center gap-1" role="radiogroup" aria-label="DXF coordinate reference system">
-              <span className="text-[11px] font-semibold text-surface-600 mr-1">DXF CRS:</span>
-              {([
-                { id: 'lo19', label: 'Lo19 (m)' },
-                { id: 'local', label: 'Local [0,0]' },
-                { id: 'wgs84', label: 'WGS84' },
-              ] as const).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={dxfCrs === opt.id}
-                  onClick={() => setDxfCrs(opt.id)}
-                  className={cn(
-                    'min-h-[44px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    dxfCrs === opt.id
-                      ? 'border-primary-600 bg-primary-500/15 text-primary-800 dark:text-primary-300'
-                      : 'border-surface-300 bg-surface-50 text-surface-700 hover:bg-surface-200',
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            {enabledFormats.has('dxf') && (
+              <div className="flex items-center gap-1" role="radiogroup" aria-label="DXF coordinate reference system">
+                <span className="text-[11px] font-semibold text-surface-600 mr-1">DXF CRS:</span>
+                {([
+                  { id: 'lo19', label: 'Lo19 (m)' },
+                  { id: 'local', label: 'Local [0,0]' },
+                  { id: 'wgs84', label: 'WGS84' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={dxfCrs === opt.id}
+                    onClick={() => setDxfCrs(opt.id)}
+                    className={cn(
+                      'min-h-[44px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      dxfCrs === opt.id
+                        ? 'border-primary-600 bg-primary-500/15 text-primary-800 dark:text-primary-300'
+                        : 'border-surface-300 bg-surface-50 text-surface-700 hover:bg-surface-200',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            <Button
-              type="button"
-              onClick={() => handleFormatClick('csv')}
-              disabled={!hasRows || isBusy}
-              accessibleDescription={`Export ${activeCount} records as CSV to ${exampleFilename('csv')}`}
-              className={cn(
-                'min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5',
-                !hasRows && 'opacity-50 cursor-not-allowed',
-              )}
-            >
-              <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="flex flex-col items-center leading-none sm:items-start">
-                <span className="text-xs font-bold">CSV</span>
-                <span className="hidden font-mono text-[9px] font-normal opacity-80 sm:inline">.csv</span>
-              </span>
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => handleFormatClick('geojson')}
-              disabled={!hasRows || isBusy}
-              accessibleDescription={`Export ${activeCount} records as GeoJSON to ${exampleFilename('geojson')}`}
-              className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
-            >
-              <MapPin className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="flex flex-col items-center leading-none sm:items-start">
-                <span className="text-xs font-bold">GeoJSON</span>
-                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.geojson</span>
-              </span>
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => handleFormatClick('dxf')}
-              disabled={!hasRows || isBusy}
-              accessibleDescription={`Export ${activeCount} records as AutoCAD DXF to ${exampleFilename('dxf')}`}
-              className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
-            >
-              <Compass className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="flex flex-col items-center leading-none sm:items-start">
-                <span className="text-xs font-bold">DXF</span>
-                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.dxf</span>
-              </span>
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => handleFormatClick('pdf')}
-              disabled={!hasRows || isBusy}
-              accessibleDescription={`Export ${activeCount} records as PDF GIS dossier`}
-              className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
-            >
-              <FileText className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="flex flex-col items-center leading-none sm:items-start">
-                <span className="text-xs font-bold">PDF</span>
-                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.pdf</span>
-              </span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => handleFormatClick('json')}
-              disabled={!hasRows || isBusy}
-              accessibleDescription={`Export ${activeCount} records as JSON dataset`}
-              className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
-            >
-              <FileJson className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="flex flex-col items-center leading-none sm:items-start">
-                <span className="text-xs font-bold">JSON</span>
-                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.json</span>
-              </span>
-            </Button>
+          <div className={cn('grid grid-cols-2 gap-2', formatGridColsClass)}>
+            {enabledFormats.has('csv') && (
+              <Button
+                type="button"
+                onClick={() => handleFormatClick('csv')}
+                disabled={!hasRows || isBusy}
+                accessibleDescription={`Export ${activeCount} records as CSV to ${exampleFilename('csv')}`}
+                className={cn(
+                  'min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5',
+                  !hasRows && 'opacity-50 cursor-not-allowed',
+                )}
+              >
+                <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="flex flex-col items-center leading-none sm:items-start">
+                  <span className="text-xs font-bold">CSV</span>
+                  <span className="hidden font-mono text-[9px] font-normal opacity-80 sm:inline">.csv</span>
+                </span>
+              </Button>
+            )}
+            {enabledFormats.has('geojson') && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => handleFormatClick('geojson')}
+                disabled={!hasRows || isBusy}
+                accessibleDescription={`Export ${activeCount} records as GeoJSON to ${exampleFilename('geojson')}`}
+                className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+              >
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="flex flex-col items-center leading-none sm:items-start">
+                  <span className="text-xs font-bold">GeoJSON</span>
+                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.geojson</span>
+                </span>
+              </Button>
+            )}
+            {enabledFormats.has('dxf') && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => handleFormatClick('dxf')}
+                disabled={!hasRows || isBusy}
+                accessibleDescription={`Export ${activeCount} records as AutoCAD DXF to ${exampleFilename('dxf')}`}
+                className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+              >
+                <Compass className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="flex flex-col items-center leading-none sm:items-start">
+                  <span className="text-xs font-bold">DXF</span>
+                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.dxf</span>
+                </span>
+              </Button>
+            )}
+            {enabledFormats.has('pdf') && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => handleFormatClick('pdf')}
+                disabled={!hasRows || isBusy}
+                accessibleDescription={`Export ${activeCount} records as PDF GIS dossier`}
+                className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+              >
+                <FileText className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="flex flex-col items-center leading-none sm:items-start">
+                  <span className="text-xs font-bold">PDF</span>
+                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.pdf</span>
+                </span>
+              </Button>
+            )}
+            {enabledFormats.has('json') && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleFormatClick('json')}
+                disabled={!hasRows || isBusy}
+                accessibleDescription={`Export ${activeCount} records as JSON dataset`}
+                className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+              >
+                <FileJson className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="flex flex-col items-center leading-none sm:items-start">
+                  <span className="text-xs font-bold">JSON</span>
+                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.json</span>
+                </span>
+              </Button>
+            )}
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-surface-600">
-              Files download as <span className="font-mono font-semibold text-surface-700 break-all">capewise_export_{'{YYYY-MM-DD}'}{mode !== 'full' ? `_${mode}` : ''}.{`{csv|geojson|dxf|pdf|json}`}</span> — predictable across sessions.
+              Files download as <span className="font-mono font-semibold text-surface-700 break-all">capewise_export_{'{YYYY-MM-DD}'}{mode !== 'full' ? `_${mode}` : ''}.{`{${activeFormats.join('|')}}`}</span> — predictable across sessions.
             </p>
             <button
               type="button"

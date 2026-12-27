@@ -145,10 +145,10 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
     return (
       <div
         data-testid="imagery-unavailable"
-        className={`relative bg-surface-100 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl flex flex-col items-center justify-center p-4 text-center ${className || ''}`}
+        className={`relative bg-muted border border-border-default/70 rounded-xl flex flex-col items-center justify-center p-4 text-center ${className || ''}`}
       >
         <Camera className="w-5 h-5 text-surface-400 mb-1" aria-hidden="true" />
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
           Imagery Unavailable
         </span>
         <span className="text-[10px] text-surface-500 mt-0.5">
@@ -162,7 +162,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
     return (
       <div
         data-testid="imagery-checking"
-        className={`relative bg-surface-100 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl flex flex-col items-center justify-center p-4 text-center ${className || ''}`}
+        className={`relative bg-muted border border-border-default/70 rounded-xl flex flex-col items-center justify-center p-4 text-center ${className || ''}`}
       >
         <Loader2 className="w-5 h-5 text-primary-500 animate-spin mb-1" aria-hidden="true" />
         <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
@@ -176,7 +176,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
     return (
       <div
         data-testid="imagery-cadastral"
-        className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}
+        className={`relative bg-muted rounded-xl overflow-hidden border border-border-default/70 shadow-md ${className || ''}`}
       >
         <img
           src={cadastralThumbUrl}
@@ -199,7 +199,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
   return (
     <div
       data-testid="imagery-streetview"
-      className={`relative bg-surface-100 dark:bg-surface-800 rounded-xl overflow-hidden border border-surface-200/70 dark:border-surface-700/60 shadow-md ${className || ''}`}
+      className={`relative bg-muted rounded-xl overflow-hidden border border-border-default/70 shadow-md ${className || ''}`}
     >
       {streetViewStaticUrl ? (
         <img
