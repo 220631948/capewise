@@ -50,6 +50,8 @@
  *     Cache-Control headers, parallelized Open-Meteo + OpenAQ fetches in
  *     createAirQualityHandler, and added bounded AbortSignal timeouts on all
  *     six outbound fetch calls.
+ *   - 2026-12-27: Replaced explicit-any annotations with concrete response/feature
+ *     interfaces and unknown catch bindings to satisfy ESLint warning budget.
  *
  * AI AGENT NOTES:
  *   - These routes are PUBLIC by design: never add requireAuth()/adminRequireRole()
@@ -86,6 +88,46 @@ export interface StacObservationProvider {
 
 export interface ContextRouteDependencies {
   stacProvider: StacObservationProvider;
+}
+
+interface OpenMeteoAirQualityCurrent {
+  time?: string;
+  us_aqi?: number | null;
+  pm2_5?: number | null;
+  pm10?: number | null;
+  nitrogen_dioxide?: number | null;
+  ozone?: number | null;
+  sulphur_dioxide?: number | null;
+  carbon_monoxide?: number | null;
+}
+
+interface OpenMeteoAirQualityResponse {
+  current?: OpenMeteoAirQualityCurrent;
+}
+
+interface OpenAqMeasurement {
+  parameter: string;
+  value: number;
+}
+
+interface FirmsFeature {
+  type: 'Feature';
+  geometry: {
+    type: 'Point';
+    coordinates: [number, number];
+  };
+  properties: {
+    brightness: number;
+    confidence: string;
+    satellite: 'VIIRS_NOAA20';
+  };
+}
+
+interface UsgsFeature {
+  geometry?: {
+    coordinates?: number[];
+  };
+  [key: string]: unknown;
 }
 
 type WeatherFetchOutcome =
@@ -292,7 +334,7 @@ export function createWeatherHandler(
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=300'); // 5 min
       return res.send(outcome.body);
-    } catch (err: any) {
+    } catch (err: unknown) {
       return sendSafeError(res, err);
     }
   };
@@ -359,21 +401,27 @@ export function createAirQualityHandler(
           : await reservation.ticket.start(async (upstreamSignal): Promise<AirQualityFetchOutcome> => {
               try {
                 // Start Open-Meteo fetch first, then OpenAQ lookup branch concurrently in the same tick.
-                const openMeteoPromise = (async (): Promise<{ data: any; error: string | null }> => {
+                const openMeteoPromise = (async (): Promise<{ data: OpenMeteoAirQualityResponse | null; error: string | null }> => {
                   try {
                     const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${latKey}&longitude=${lonKey}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
                     return await withTimedSignal(upstreamSignal, timeoutMs, async (signal) => {
                       const response = await fetch(url, { signal });
                       if (response.ok) {
-                        return { data: await response.json(), error: null };
+                        return { data: (await response.json()) as OpenMeteoAirQualityResponse, error: null };
                       }
                       return {
                         data: null,
                         error: `Open-Meteo air-quality returned HTTP ${response.status}`,
                       };
                     });
-                  } catch (e: any) {
-                    return { data: null, error: e?.message ?? String(e) };
+                  } catch (e: unknown) {
+                    const errMessage =
+                      e instanceof Error
+                        ? e.message
+                        : typeof e === 'object' && e !== null && 'message' in e && (e as { message?: unknown }).message !== undefined
+                          ? String((e as { message?: unknown }).message)
+                          : String(e);
+                    return { data: null, error: errMessage };
                   }
                 })();
 
@@ -408,7 +456,7 @@ export function createAirQualityHandler(
                         if (!measData) return null;
 
                         const params: Record<string, number> = {};
-                        measData?.results?.[0]?.measurements?.forEach((m: any) => {
+                        measData?.results?.[0]?.measurements?.forEach((m: OpenAqMeasurement) => {
                           params[m.parameter] = m.value;
                         });
                         const rawTimestamp = measData?.results?.[0]?.datetime?.utc
@@ -603,7 +651,7 @@ export function createFiresHandler(
 
                   const csvText = await response.text();
                   const lines = csvText.trim().split(/\r?\n/);
-                  const features: any[] = [];
+                  const features: FirmsFeature[] = [];
 
                   if (lines.length > 1) {
                     const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
@@ -671,7 +719,7 @@ export function createFiresHandler(
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
       return res.send(outcome.body);
-    } catch (err: any) {
+    } catch (err: unknown) {
       res.status(500).json({ error: safeErrorMessage(err), features: [] });
     }
   };
@@ -730,7 +778,7 @@ export function createSeismicHandler(
                   const [minLon, minLat, maxLon, maxLat] = [16.0, -35.5, 33.0, -22.0];
 
                   // Filter to Southern Africa before caching so the raw global feed is never stored
-                  const filteredFeatures = (data.features || []).filter((f: any) => {
+                  const filteredFeatures = (data.features || []).filter((f: UsgsFeature) => {
                     const coords = f.geometry?.coordinates;
                     if (!coords || coords.length < 2) return false;
                     return coords[0] >= minLon && coords[0] <= maxLon && coords[1] >= minLat && coords[1] <= maxLat;
@@ -781,7 +829,7 @@ export function createSeismicHandler(
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=900'); // 15 min
       return res.send(outcome.body);
-    } catch (err: any) {
+    } catch (err: unknown) {
       res.status(500).json({ error: safeErrorMessage(err), features: [] });
     }
   };
@@ -811,9 +859,10 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
       return res.json(observation);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[EO-CONTEXT] Observation error:', err);
-      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
+      const errMsg = err instanceof Error ? err.message : '';
+      const status = errMsg.includes('SpatialThresholdFailure') || errMsg.includes('SpatialBoundaryFailure') ? 400 : 500;
       return res.status(status).json({
         error: safeErrorMessage(err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" })
       });
@@ -858,9 +907,10 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
       return res.json(observation);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[EO-CONTEXT] POST error:', err);
-      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
+      const errMsg = err instanceof Error ? err.message : '';
+      const status = errMsg.includes('SpatialThresholdFailure') || errMsg.includes('SpatialBoundaryFailure') ? 400 : 500;
       return res.status(status).json({
         error: safeErrorMessage(err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" })
       });

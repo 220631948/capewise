@@ -122,6 +122,51 @@ afterEach(() => {
   server = undefined;
 });
 
+type FetchUrlInput = string | URL | Request;
+
+interface AirQualityTestResponse {
+  status: string;
+  center: [number, number];
+  current: {
+    dominantPollutant: string | null;
+    attribution: string;
+    role: string;
+    usAqi: number | null;
+  } | null;
+  measured: {
+    stationId: string;
+    stationName: string;
+    distanceKm: number;
+    coordinates: [number, number];
+    parameters: Record<string, number | undefined>;
+    unit: string;
+    role: string;
+    attribution: string;
+  } | null;
+  evidenceBadge: { tier: number; label: string; source: string };
+  warnings: string[];
+}
+
+interface FiresTestResponse {
+  type: string;
+  features: Array<{
+    geometry: { coordinates: [number, number] };
+    properties: { brightness: number; confidence: string; satellite: string };
+  }>;
+  provenance?: { source: string; status: string; note?: string };
+}
+
+interface SeismicTestResponse {
+  type: string;
+  features: unknown[];
+  metadata: { source: string; region: string; count: number };
+}
+
+interface ErrorTestResponse {
+  error: string;
+  features?: unknown[];
+}
+
 /**
  * Replace only what the handlers see. Records the URLs they request so the
  * upstream query contracts stay under test, and replays canned responses.
@@ -129,7 +174,7 @@ afterEach(() => {
 function stubHandlerFetch(responses: Array<{ ok?: boolean; status?: number; json?: unknown; text?: string }>) {
   const calls: string[] = [];
   let i = 0;
-  globalThis.fetch = (async (url: any) => {
+  globalThis.fetch = (async (url: FetchUrlInput) => {
     calls.push(String(url));
     const r = responses[Math.min(i, responses.length - 1)];
     i += 1;
@@ -272,14 +317,14 @@ test('air-quality answers modelled tier-1 evidence with [lon, lat] center and no
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
 
-  const body: any = await res.json();
+  const body = (await res.json()) as AirQualityTestResponse;
   assert.equal(body.status, 'available');
   assert.deepEqual(body.center, [18.42, -33.92], 'center must be EPSG:4326 [longitude, latitude]');
   assert.equal(body.measured, null, 'no OpenAQ key means no measured station');
-  assert.equal(body.current.dominantPollutant, 'carbon_monoxide', 'dominant is the highest finite value');
+  assert.equal(body.current?.dominantPollutant, 'carbon_monoxide', 'dominant is the highest finite value');
   assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
   assert.deepEqual(body.warnings, []);
-  assert.match(body.current.attribution, /Not a CoCT station reading/);
+  assert.match(body.current?.attribution ?? '', /Not a CoCT station reading/);
 });
 
 test('air-quality warns when the modelled upstream fails and degrades to unavailable', async () => {
@@ -289,7 +334,7 @@ test('air-quality warns when the modelled upstream fails and degrades to unavail
 
   const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
   assert.equal(res.status, 200);
-  const body: any = await res.json();
+  const body = (await res.json()) as AirQualityTestResponse;
   assert.equal(body.status, 'unavailable');
   assert.equal(body.current, null);
   assert.deepEqual(body.warnings, ['Open-Meteo: Open-Meteo air-quality returned HTTP 500']);
@@ -308,7 +353,7 @@ test('air-quality swallows an upstream throw into a warning and still answers 20
   // 503/reason:'timeout' branch is NOT reachable from a fetch throw.
   const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
   assert.equal(res.status, 200);
-  const body: any = await res.json();
+  const body = (await res.json()) as AirQualityTestResponse;
   assert.equal(body.status, 'unavailable');
   assert.equal(body.current, null);
   assert.deepEqual(body.warnings, ['Open-Meteo: network blown']);
@@ -367,26 +412,26 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     assert.equal(res.status, 200);
-    const body: any = await res.json();
+    const body = (await res.json()) as AirQualityTestResponse;
 
     assert.equal(body.status, 'available');
-    assert.equal(body.measured.stationId, 'loc-1');
-    assert.equal(body.measured.stationName, 'Cape Town Station');
-    assert.equal(body.measured.distanceKm, 0);
+    assert.equal(body.measured?.stationId, 'loc-1');
+    assert.equal(body.measured?.stationName, 'Cape Town Station');
+    assert.equal(body.measured?.distanceKm, 0);
     assert.deepEqual(
-      body.measured.coordinates, [18.42, -33.92],
+      body.measured?.coordinates, [18.42, -33.92],
       'station coordinates must be emitted as EPSG:4326 [longitude, latitude]',
     );
-    assert.deepEqual(body.measured.parameters.pm25, 11.3);
-    assert.deepEqual(body.measured.parameters.no2, 14.0);
-    assert.equal(body.measured.parameters.o3, undefined, 'only returned parameters are mapped');
-    assert.equal(body.measured.unit, 'µg/m³');
-    assert.equal(body.measured.role, 'measured');
-    assert.equal(body.measured.attribution, 'OpenAQ measured station');
+    assert.deepEqual(body.measured?.parameters.pm25, 11.3);
+    assert.deepEqual(body.measured?.parameters.no2, 14.0);
+    assert.equal(body.measured?.parameters.o3, undefined, 'only returned parameters are mapped');
+    assert.equal(body.measured?.unit, 'µg/m³');
+    assert.equal(body.measured?.role, 'measured');
+    assert.equal(body.measured?.attribution, 'OpenAQ measured station');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
     // Modelled base is still returned alongside the measured station.
-    assert.equal(body.current.role, 'current');
-    assert.equal(body.current.usAqi, 41);
+    assert.equal(body.current?.role, 'current');
+    assert.equal(body.current?.usAqi, 41);
 
     assert.equal(calls.length, 3, 'modelled + location + latest = three upstream calls');
     assert.match(calls[1], /^https:\/\/api\.openaq\.org\/v3\/locations\?coordinates=-33\.92,18\.42&radius=10000/);
@@ -404,10 +449,10 @@ test('air-quality drops an OpenAQ station beyond the 10km merge radius', async (
     stubAirQualityUpstream({ stationLat: -34.05, stationLon: 18.42, ageMs: 60 * 60 * 1000 });
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
-    const body: any = await res.json();
+    const body = (await res.json()) as AirQualityTestResponse;
     assert.equal(body.measured, null, 'a station past 10km must not be merged');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
-    assert.equal(body.current.role, 'current', 'modelled data still answers');
+    assert.equal(body.current?.role, 'current', 'modelled data still answers');
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -420,7 +465,7 @@ test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', 
     stubAirQualityUpstream({ stationLat: -33.92, stationLon: 18.42, ageMs: 25 * 60 * 60 * 1000 });
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
-    const body: any = await res.json();
+    const body = (await res.json()) as AirQualityTestResponse;
     assert.equal(body.measured, null, 'a station older than 24h must not be merged');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
   } finally {
@@ -433,7 +478,7 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
   try {
     await start(unusedProvider);
     let n = 0;
-    globalThis.fetch = (async (url: any) => {
+    globalThis.fetch = (async (_url: FetchUrlInput) => {
       n += 1;
       if (n === 1) {
         return {
@@ -449,10 +494,10 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     assert.equal(res.status, 200, 'an OpenAQ outage must not fail the endpoint');
-    const body: any = await res.json();
+    const body = (await res.json()) as AirQualityTestResponse;
     assert.equal(body.status, 'available');
     assert.equal(body.measured, null);
-    assert.equal(body.current.usAqi, 41);
+    assert.equal(body.current?.usAqi, 41);
     assert.deepEqual(body.warnings, [], 'an OpenAQ failure is swallowed, not surfaced as a modelled warning');
   } finally {
     delete process.env.OPENAQ_API_KEY;
@@ -470,11 +515,11 @@ test('fires returns the keyless baseline FeatureCollection and contacts no upstr
 
   const res = await client('/api/context/fires');
   assert.equal(res.status, 200);
-  const body: any = await res.json();
+  const body = (await res.json()) as FiresTestResponse;
   assert.equal(body.type, 'FeatureCollection');
   assert.deepEqual(body.features, []);
-  assert.equal(body.provenance.source, 'NASA EOSDIS FIRMS');
-  assert.equal(body.provenance.status, 'keyless_baseline_monitoring');
+  assert.equal(body.provenance?.source, 'NASA EOSDIS FIRMS');
+  assert.equal(body.provenance?.status, 'keyless_baseline_monitoring');
   assert.equal(calls.length, 0, 'no FIRMS key must mean no upstream call');
 });
 
@@ -498,7 +543,7 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order', async (
       'https://firms.modaps.eosdis.nasa.gov/api/area/csv/TESTKEY/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1',
     );
 
-    const body: any = await res.json();
+    const body = (await res.json()) as FiresTestResponse;
     assert.equal(body.features.length, 2, 'the malformed row must be skipped');
     assert.deepEqual(body.features[0].geometry.coordinates, [18.40, -33.90], 'Point coordinates must be [lon, lat]');
     assert.equal(body.features[0].properties.brightness, 305.2);
@@ -543,7 +588,7 @@ test('seismic clips the USGS feed to the Southern Africa envelope and reports th
   const res = await client('/api/context/seismic');
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), 'public, max-age=900');
-  const body: any = await res.json();
+  const body = (await res.json()) as SeismicTestResponse;
   assert.equal(body.type, 'FeatureCollection');
   assert.equal(body.features.length, 2);
   assert.equal(body.metadata.source, 'USGS Earthquake Hazards Program');
@@ -707,7 +752,7 @@ test('air-quality starts Open-Meteo and OpenAQ requests in parallel (fails if se
     });
 
     const callOrder: string[] = [];
-    globalThis.fetch = (async (url: any) => {
+    globalThis.fetch = (async (url: FetchUrlInput) => {
       const target = String(url);
       callOrder.push(target);
 
@@ -775,11 +820,11 @@ test('air-quality starts Open-Meteo and OpenAQ requests in parallel (fails if se
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     assert.equal(res.status, 200);
-    const body: any = await res.json();
+    const body = (await res.json()) as AirQualityTestResponse;
     assert.equal(openAqLocationsStarted, true);
     assert.equal(body.status, 'available');
-    assert.equal(body.current.usAqi, 38);
-    assert.equal(body.measured.stationId, 'loc-parallel');
+    assert.equal(body.current?.usAqi, 38);
+    assert.equal(body.measured?.stationId, 'loc-parallel');
     assert.equal(callOrder.length, 3);
     assert.match(callOrder[0], /^https:\/\/air-quality-api\.open-meteo\.com\//);
     assert.match(callOrder[1], /^https:\/\/api\.openaq\.org\/v3\/locations\?/);
@@ -844,7 +889,7 @@ test('air-quality coalesces concurrent misses, caches warm quantized hits, and p
     let openAqLocCalls = 0;
     let openAqLatestCalls = 0;
 
-    globalThis.fetch = (async (url: any) => {
+    globalThis.fetch = (async (url: FetchUrlInput) => {
       const target = String(url);
       await new Promise((r) => setTimeout(r, 20));
       if (target.startsWith('https://air-quality-api.open-meteo.com/')) {
@@ -896,8 +941,8 @@ test('air-quality coalesces concurrent misses, caches warm quantized hits, and p
     assert.equal(openAqLocCalls, 1);
     assert.equal(openAqLatestCalls, 1);
 
-    const b1: any = await r1.json();
-    const b2: any = await r2.json();
+    const b1 = (await r1.json()) as AirQualityTestResponse;
+    const b2 = (await r2.json()) as AirQualityTestResponse;
     assert.deepEqual(b1.center, [18.42001, -33.92001], 'leader must preserve its exact caller center');
     assert.deepEqual(b2.center, [18.42004, -33.92004], 'coalesced waiter must preserve its exact caller center');
 
@@ -908,9 +953,9 @@ test('air-quality coalesces concurrent misses, caches warm quantized hits, and p
     assert.equal(openMeteoCalls, 1);
     assert.equal(openAqLocCalls, 1);
     assert.equal(openAqLatestCalls, 1);
-    const b3: any = await r3.json();
+    const b3 = (await r3.json()) as AirQualityTestResponse;
     assert.deepEqual(b3.center, [18.42002, -33.92003], 'warm cache hit must preserve caller exact center');
-    assert.equal(b3.measured.stationId, 'loc-aq-1');
+    assert.equal(b3.measured?.stationId, 'loc-aq-1');
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -927,8 +972,8 @@ test('fires coalesces concurrent misses, serves warm hits for 1800s, and never c
   delete process.env.FIRMS_MAP_KEY;
   const keylessRes = await client('/api/context/fires');
   assert.equal(keylessRes.status, 200);
-  const keylessBody: any = await keylessRes.json();
-  assert.equal(keylessBody.provenance.status, 'keyless_baseline_monitoring');
+  const keylessBody = (await keylessRes.json()) as FiresTestResponse;
+  assert.equal(keylessBody.provenance?.status, 'keyless_baseline_monitoring');
   assert.equal(cache.size, 0, 'keyless FIRMS baseline must never be cached');
 
   // Now set FIRMS_MAP_KEY on the same handler instance: concurrent requests must hit upstream once.
@@ -951,7 +996,7 @@ test('fires coalesces concurrent misses, serves warm hits for 1800s, and never c
     for (const r of [r1, r2, r3]) {
       assert.equal(r.status, 200);
       assert.equal(r.headers.get('cache-control'), 'public, max-age=1800');
-      const body: any = await r.json();
+      const body = (await r.json()) as FiresTestResponse;
       assert.equal(body.features.length, 1);
     }
 
@@ -1008,7 +1053,7 @@ test('seismic coalesces concurrent misses, caches only filtered Southern Africa 
   for (const r of [r1, r2, r3]) {
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('cache-control'), 'public, max-age=900');
-    const body: any = await r.json();
+    const body = (await r.json()) as SeismicTestResponse;
     assert.equal(body.features.length, 1);
     assert.equal(body.metadata.count, 1);
   }
@@ -1041,17 +1086,17 @@ test('hung upstream fetches abort at configured timeout and preserve existing er
   await startCustomApp(app);
 
   // 1. Weather timeout -> 500 error shape
-  globalThis.fetch = (async (_url: any, init?: RequestInit) => hangUntilAborted(init)) as unknown as typeof fetch;
+  globalThis.fetch = (async (_url: FetchUrlInput, init?: RequestInit) => hangUntilAborted(init)) as unknown as typeof fetch;
   const wRes = await client('/api/context/weather?lat=-33.92&lon=18.42');
   assert.equal(wRes.status, 500);
-  const wBody: any = await wRes.json();
+  const wBody = (await wRes.json()) as ErrorTestResponse;
   assert.equal(typeof wBody.error, 'string');
 
   // 2. Air-quality Open-Meteo timeout (no OpenAQ key) -> 200 unavailable fail-soft shape
   delete process.env.OPENAQ_API_KEY;
   const aqUnavailRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
   assert.equal(aqUnavailRes.status, 200);
-  const aqUnavailBody: any = await aqUnavailRes.json();
+  const aqUnavailBody = (await aqUnavailRes.json()) as AirQualityTestResponse;
   assert.equal(aqUnavailBody.status, 'unavailable');
   assert.equal(aqUnavailBody.current, null);
   assert.equal(aqUnavailBody.warnings.length, 1);
@@ -1060,7 +1105,7 @@ test('hung upstream fetches abort at configured timeout and preserve existing er
   // 3. Air-quality OpenAQ location timeout while Open-Meteo succeeds -> 200 modelled-only fail-soft
   process.env.OPENAQ_API_KEY = 'TESTKEY';
   try {
-    globalThis.fetch = (async (url: any, init?: RequestInit) => {
+    globalThis.fetch = (async (url: FetchUrlInput, init?: RequestInit) => {
       if (String(url).startsWith('https://air-quality-api.open-meteo.com/')) {
         return {
           ok: true,
@@ -1073,9 +1118,9 @@ test('hung upstream fetches abort at configured timeout and preserve existing er
 
     const aqPartialRes = await client('/api/context/air-quality?lat=-33.93&lon=18.43');
     assert.equal(aqPartialRes.status, 200);
-    const aqPartialBody: any = await aqPartialRes.json();
+    const aqPartialBody = (await aqPartialRes.json()) as AirQualityTestResponse;
     assert.equal(aqPartialBody.status, 'available');
-    assert.equal(aqPartialBody.current.usAqi, 35);
+    assert.equal(aqPartialBody.current?.usAqi, 35);
     assert.equal(aqPartialBody.measured, null);
     assert.deepEqual(aqPartialBody.warnings, []);
   } finally {
@@ -1085,10 +1130,10 @@ test('hung upstream fetches abort at configured timeout and preserve existing er
   // 4. Fires timeout -> 500 with features: []
   process.env.FIRMS_MAP_KEY = 'TESTKEY';
   try {
-    globalThis.fetch = (async (_url: any, init?: RequestInit) => hangUntilAborted(init)) as unknown as typeof fetch;
+    globalThis.fetch = (async (_url: FetchUrlInput, init?: RequestInit) => hangUntilAborted(init)) as unknown as typeof fetch;
     const fRes = await client('/api/context/fires');
     assert.equal(fRes.status, 500);
-    const fBody: any = await fRes.json();
+    const fBody = (await fRes.json()) as ErrorTestResponse;
     assert.equal(typeof fBody.error, 'string');
     assert.deepEqual(fBody.features, []);
   } finally {
@@ -1096,10 +1141,10 @@ test('hung upstream fetches abort at configured timeout and preserve existing er
   }
 
   // 5. Seismic timeout -> 500 with features: []
-  globalThis.fetch = (async (_url: any, init?: RequestInit) => hangUntilAborted(init)) as unknown as typeof fetch;
+  globalThis.fetch = (async (_url: FetchUrlInput, init?: RequestInit) => hangUntilAborted(init)) as unknown as typeof fetch;
   const sRes = await client('/api/context/seismic');
   assert.equal(sRes.status, 500);
-  const sBody: any = await sRes.json();
+  const sBody = (await sRes.json()) as ErrorTestResponse;
   assert.equal(typeof sBody.error, 'string');
   assert.deepEqual(sBody.features, []);
 });
@@ -1135,9 +1180,9 @@ test('upstream 5xx responses and unavailable air-quality responses are never cac
   }) as unknown as typeof fetch;
 
   const a1 = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
-  assert.equal(((await a1.json()) as any).status, 'unavailable');
+  assert.equal(((await a1.json()) as AirQualityTestResponse).status, 'unavailable');
   const a2 = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
-  assert.equal(((await a2.json()) as any).status, 'available');
+  assert.equal(((await a2.json()) as AirQualityTestResponse).status, 'available');
   assert.equal(aqAttempts, 2, 'unavailable air-quality response must not be cached');
 
   // Fires 503 -> empty FeatureCollection, then 200 -> live hotspot
@@ -1159,7 +1204,7 @@ test('upstream 5xx responses and unavailable air-quality responses are never cac
     const f1 = await client('/api/context/fires');
     assert.deepEqual(await f1.json(), { type: 'FeatureCollection', features: [] });
     const f2 = await client('/api/context/fires');
-    assert.equal(((await f2.json()) as any).features.length, 1);
+    assert.equal(((await f2.json()) as FiresTestResponse).features.length, 1);
     assert.equal(firesAttempts, 2, 'fires 503 degradation must not be cached');
   } finally {
     delete process.env.FIRMS_MAP_KEY;
@@ -1203,7 +1248,7 @@ test('benchmark: records upstream call counts and cold vs warm latency across al
       seismic: 0,
     };
 
-    globalThis.fetch = (async (url: any) => {
+    globalThis.fetch = (async (url: FetchUrlInput) => {
       const target = String(url);
       await new Promise((r) => setTimeout(r, SIMULATED_UPSTREAM_MS));
 
