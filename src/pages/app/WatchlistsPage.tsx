@@ -67,6 +67,7 @@ import { useWatchlists, type Watchlist, type WatchlistFilters } from '@/hooks/us
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
@@ -653,7 +654,11 @@ export const WatchlistsPage = ({
                      )}>
                         <div>
                           <div className="flex items-center gap-2 mb-1">
-                             <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-state-error" : "bg-surface-300")} />
+                             {!log.read && (
+                               <Badge variant="destructive" className="px-2 py-0 text-[11px] font-semibold">
+                                 Unread
+                               </Badge>
+                             )}
                              <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                           </div>
                           <h3 id={itemIds.headingId} className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
