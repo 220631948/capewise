@@ -55,6 +55,7 @@ import type {
 import { dataGovernor } from '@/services/DataGovernor';
 import { assertValidLngLat, NULL_ISLAND_EPSILON_1E3 } from '@/utils/coordinateGuards';
 import { haversineKilometers } from '@/utils/haversine';
+import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
 export interface SeismicEventRecord {
   id: string;
@@ -152,9 +153,7 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layers = await this.discoverLayers();
-    const match = layers.find(l => l.id === layerId);
-    return match ? match.metadata : null;
+    return findDiscoveredLayerMetadata(this, layerId);
   }
 
   /**

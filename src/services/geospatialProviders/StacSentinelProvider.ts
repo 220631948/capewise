@@ -70,6 +70,10 @@ import {
 } from '@/services/DataGovernor';
 import { assertValidLngLat, NULL_ISLAND_EPSILON_1E3 } from '@/utils/coordinateGuards';
 import type { FeatureCollection } from 'geojson';
+import {
+  filterDiscoveredLayers,
+  findDiscoveredLayerMetadata
+} from './providerLayerHelpers';
 
 export type CanopyHealthRating = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'SPARSE' | 'DEGRADED';
 export type UrbanHeatResilienceTier = 'HIGH' | 'MODERATE' | 'LOW' | 'VULNERABLE';
@@ -404,18 +408,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       }
     ];
 
-    return layers.filter(layer => {
-      if (category && category !== 'all' && layer.category !== category) return false;
-      if (query && query.trim()) {
-        const q = query.toLowerCase();
-        return (
-          layer.title.toLowerCase().includes(q) ||
-          layer.description.toLowerCase().includes(q) ||
-          layer.metadata.tags.some(t => t.toLowerCase().includes(q))
-        );
-      }
-      return true;
-    });
+    return filterDiscoveredLayers(layers, query, category, { trimQuery: false });
   }
 
   /**
@@ -699,9 +692,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layers = await this.discoverLayers();
-    const layer = layers.find(l => l.id === layerId);
-    return layer ? layer.metadata : null;
+    return findDiscoveredLayerMetadata(this, layerId);
   }
 
   public async fetchLayerGeoJson(): Promise<FeatureCollection> {
