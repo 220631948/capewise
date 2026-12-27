@@ -20,19 +20,23 @@
  * KEY ELEMENTS:
  *   - extractGeometryAnchor(geometry)
  *   - extractBookmarkTarget(bookmark)
- *   - BookmarkFlyTarget interface
+ *   - resolveAnnotationFocusTarget(annotation, options)
+ *   - BookmarkFlyTarget, AnnotationFocusTarget interfaces
  *
  * DEPENDENCIES:
  *   - @turf/point-on-feature, @turf/centroid
  *   - @/types/domain (assertValidLngLat, isNullIsland)
  *   - @/hooks/useBookmarks (Bookmark type)
+ *   - @/hooks/useAnnotations (Annotation type)
+ *   - @/hooks/useDrawings (Drawing type)
  *
  * DATA FLOW:
- *   Input: GeoJSON geometry or Bookmark record
- *   Output: Validated EPSG:4326 [lng, lat] target or null
+ *   Input: GeoJSON geometry, Bookmark record, or Annotation record with drawing/parcel context
+ *   Output: Validated EPSG:4326 [lng, lat] target, parcel lookup target, pending, or null/none
  *
  * CHANGE NOTES:
  *   - Uses individual @turf/* packages to comply with turfImportDiscipline
+ *   - Added resolveAnnotationFocusTarget for shared in-map and cross-page annotation handoff
  *
  * AI AGENT NOTES:
  *   - Always reject [0, 0] (Null Island) and non-finite coordinates
@@ -44,11 +48,48 @@ import centroid from '@turf/centroid';
 import pointOnFeature from '@turf/point-on-feature';
 import { assertValidLngLat, isNullIsland } from '@/types/domain';
 import type { Bookmark } from '@/hooks/useBookmarks';
+import type { Annotation } from '@/hooks/useAnnotations';
+import type { Drawing } from '@/hooks/useDrawings';
 
 export interface BookmarkFlyTarget {
   center: [number, number];
   zoom?: number;
+  activeLayers?: string[];
 }
+
+function extractBookmarkActiveLayers(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const layers: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    layers.push(trimmed);
+  }
+  if (raw.length > 0 && layers.length === 0) return undefined;
+  return layers;
+}
+
+export interface AnnotationParcelCandidate {
+  id: string;
+  erfNumber?: string;
+  center?: { lng: number; lat: number } | null;
+}
+
+export interface ResolveAnnotationFocusOptions<TParcel extends AnnotationParcelCandidate = AnnotationParcelCandidate> {
+  drawings?: ReadonlyArray<Pick<Drawing, 'id' | 'geometry'>>;
+  isLoadingDrawings?: boolean;
+  parcels?: ReadonlyArray<TParcel>;
+}
+
+export type AnnotationFocusTarget<TParcel extends AnnotationParcelCandidate = AnnotationParcelCandidate> =
+  | { status: 'coordinates'; center: [number, number]; zoom: number }
+  | { status: 'parcel'; parcel: TParcel; center: [number, number]; zoom: number }
+  | { status: 'parcel-lookup'; parcelId: string }
+  | { status: 'pending' }
+  | { status: 'none' };
 
 function validateCoordinatePair(lng: unknown, lat: unknown): [number, number] | null {
   if (typeof lng !== 'number' || typeof lat !== 'number') return null;
@@ -126,6 +167,70 @@ export function extractGeometryAnchor(geometry: unknown): [number, number] | nul
 }
 
 /**
+ * Resolves the map focus target for an Annotation in priority order:
+ * 1. Inline `annotation.geometry` (validated EPSG:4326, rejecting `[0, 0]`)
+ * 2. Linked drawing geometry when `annotation.targetType === 'drawing'`
+ *    (returns `{ status: 'pending' }` while `isLoadingDrawings` is true and
+ *    the linked drawing has not yet loaded)
+ * 3. Cached parcel match by `parcelId` or `targetId`, or a `parcel-lookup`
+ *    ID for Firestore fallback when not present in the cached parcel store
+ * 4. `{ status: 'none' }` when unanchored or coordinates are invalid
+ */
+export function resolveAnnotationFocusTarget<
+  TParcel extends AnnotationParcelCandidate = AnnotationParcelCandidate,
+>(
+  annotation: Pick<Annotation, 'geometry' | 'targetType' | 'targetId' | 'parcelId'>,
+  options: ResolveAnnotationFocusOptions<TParcel> = {},
+): AnnotationFocusTarget<TParcel> {
+  const { drawings = [], isLoadingDrawings = false, parcels = [] } = options;
+
+  // 1. Inline annotation geometry
+  const inlineCenter = extractGeometryAnchor(annotation.geometry);
+  if (inlineCenter) {
+    return { status: 'coordinates', center: inlineCenter, zoom: 16 };
+  }
+
+  // 2. Linked drawing geometry
+  if (annotation.targetType === 'drawing' && annotation.targetId) {
+    const targetDrawing = drawings.find((d) => d.id === annotation.targetId);
+    if (targetDrawing) {
+      const drawingCenter = extractGeometryAnchor(targetDrawing.geometry);
+      if (drawingCenter) {
+        return { status: 'coordinates', center: drawingCenter, zoom: 16 };
+      }
+    } else if (isLoadingDrawings) {
+      return { status: 'pending' };
+    }
+  }
+
+  // 3. Cached parcel match or Firestore parcel lookup ID
+  const trimmedParcelId = annotation.parcelId?.trim() || null;
+  const trimmedTargetId =
+    annotation.targetType !== 'drawing' && annotation.targetType !== 'saved-map'
+      ? annotation.targetId?.trim() || null
+      : null;
+  const parcelLookupId = trimmedParcelId || trimmedTargetId;
+
+  if (parcelLookupId) {
+    const matched = parcels.find(
+      (p) => p.id === parcelLookupId || p.erfNumber === parcelLookupId,
+    );
+    if (matched) {
+      const parcelCenter = matched.center
+        ? validateCoordinatePair(matched.center.lng, matched.center.lat)
+        : null;
+      if (parcelCenter) {
+        return { status: 'parcel', parcel: matched, center: parcelCenter, zoom: 17 };
+      }
+      return { status: 'none' };
+    }
+    return { status: 'parcel-lookup', parcelId: parcelLookupId };
+  }
+
+  return { status: 'none' };
+}
+
+/**
  * Extracts a validated map camera target from a Bookmark record, checking
  * `mapState`, `featureRef.center`, and `featureRef.geometry` in order.
  */
@@ -133,8 +238,16 @@ export function extractBookmarkTarget(
   bookmark: Pick<Bookmark, 'mapState' | 'featureRef'>,
 ): BookmarkFlyTarget | null {
   const mapState = bookmark.mapState as
-    | { lng?: unknown; lat?: unknown; longitude?: unknown; latitude?: unknown; zoom?: unknown }
+    | {
+        lng?: unknown;
+        lat?: unknown;
+        longitude?: unknown;
+        latitude?: unknown;
+        zoom?: unknown;
+        activeLayers?: unknown;
+      }
     | undefined;
+  const activeLayers = extractBookmarkActiveLayers(mapState?.activeLayers);
 
   if (mapState && typeof mapState === 'object') {
     const lng = mapState.lng ?? mapState.longitude;
@@ -144,7 +257,11 @@ export function extractBookmarkTarget(
       const zoom = typeof mapState.zoom === 'number' && Number.isFinite(mapState.zoom)
         ? mapState.zoom
         : undefined;
-      return { center: valid, zoom };
+      return {
+        center: valid,
+        zoom,
+        ...(activeLayers !== undefined ? { activeLayers } : {}),
+      };
     }
   }
 
@@ -158,16 +275,34 @@ export function extractBookmarkTarget(
   if (featureRef && typeof featureRef === 'object') {
     if (Array.isArray(featureRef.center) && featureRef.center.length >= 2) {
       const valid = validateCoordinatePair(featureRef.center[0], featureRef.center[1]);
-      if (valid) return { center: valid, zoom: 17 };
+      if (valid) {
+        return {
+          center: valid,
+          zoom: 17,
+          ...(activeLayers !== undefined ? { activeLayers } : {}),
+        };
+      }
     } else if (featureRef.center && typeof featureRef.center === 'object') {
       const c = featureRef.center as { lng?: unknown; lat?: unknown };
       const valid = validateCoordinatePair(c.lng, c.lat);
-      if (valid) return { center: valid, zoom: 17 };
+      if (valid) {
+        return {
+          center: valid,
+          zoom: 17,
+          ...(activeLayers !== undefined ? { activeLayers } : {}),
+        };
+      }
     }
 
     if (featureRef.geometry) {
       const anchor = extractGeometryAnchor(featureRef.geometry);
-      if (anchor) return { center: anchor, zoom: 17 };
+      if (anchor) {
+        return {
+          center: anchor,
+          zoom: 17,
+          ...(activeLayers !== undefined ? { activeLayers } : {}),
+        };
+      }
     }
   }
 
