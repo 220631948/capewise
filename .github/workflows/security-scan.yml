@@ -1,28 +1,31 @@
 # ============================================================
 # FILE: .github/workflows/security-scan.yml
 # PURPOSE:
-#   Weekly dependency security scanning via npm audit, failing on
-#   high+ advisories. (PR-time dependency review was removed: it
-#   requires GitHub Advanced Security, which this repo does not
-#   have — verified live 2026-09-13.)
+#   Weekly dependency security scanning via npm audit for both the root
+#   workspace and the standalone functions/ package, failing on high+
+#   advisories. (PR-time dependency review was removed: it requires GitHub
+#   Advanced Security, which this repo does not have — verified live
+#   2026-09-13.)
 #
 # RESPONSIBILITIES:
-#   - Surface weekly audit debt as a visible red scheduled run
+#   - Surface weekly audit debt as a visible red scheduled run for root
+#     and functions/ independently so a failure in one does not mask the other
 #
 # ARCHITECTURE ROLE:
 #   Complements ci.yml gitleaks (secret scanning) and CodeQL (SAST).
 #
 # KEY ELEMENTS:
-#   - jobs.weekly-audit (scheduled npm audit, fail on high)
+#   - jobs.weekly-audit (matrix across root and functions with fail-fast: false)
 #
 # DEPENDENCIES:
-#   - ./.github/actions/setup-node-npm (weekly job toolchain)
+#   - ./.github/actions/setup-node-npm (root weekly job toolchain)
+#   - actions/setup-node (functions weekly job Node.js toolchain via .nvmrc)
 #
 # DATA FLOW:
 #   Input:
 #     PR diff (review) / weekly schedule (audit)
 #   Output:
-#     Failed check naming the offending advisory
+#     Failed check naming the offending advisory per package (root / functions)
 #
 # CHANGE NOTES:
 #   - Weekly audit is intentionally failing-loud while known
@@ -30,6 +33,8 @@
 #   - No Trivy/image job: repo ships no container images
 #   - 2026-12-24: pinned actions/checkout to 40-char commit SHA (# v4) and set
 #     persist-credentials: false.
+#   - 2026-12-27: expanded jobs.weekly-audit into a fail-fast: false matrix
+#     covering both root and functions/ independently.
 #
 # AI AGENT NOTES:
 #   - Allow-list a CVE only via fail_on_severity tuning, never by
@@ -51,19 +56,39 @@ concurrency:
 
 jobs:
   weekly-audit:
+    name: Weekly Audit (${{ matrix.package }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - root
+          - functions
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Setup Node.js and install
+      - name: Setup Node.js and install (root)
+        if: matrix.package == 'root'
         uses: ./.github/actions/setup-node-npm
 
-      - name: Audit for high+ advisories
+      - name: Setup Node.js (functions)
+        if: matrix.package == 'functions'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Audit root for high+ advisories
+        if: matrix.package == 'root'
         shell: bash
         run: npm audit --audit-level=high
+
+      - name: Audit functions for high+ advisories
+        if: matrix.package == 'functions'
+        shell: bash
+        run: npm --prefix functions audit --audit-level=high

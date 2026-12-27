@@ -84,7 +84,8 @@ before merge. For local workflow verification (mirroring `jobs.security-complian
 `zizmor --no-online-audits .github/workflows/`.
 
 A third workflow, **`Security Scan`** (`.github/workflows/security-scan.yml`), runs a weekly
-`npm audit --audit-level=high` (schedule `0 6 * * 1`, plus `workflow_dispatch`). It complements
+`npm audit --audit-level=high` across both the root package and `functions/` independently
+(schedule `0 6 * * 1`, plus `workflow_dispatch`). It complements
 `ci.yml` (gitleaks action + lint, typecheck, build and all test suites) and `codeql.yml` (SAST),
 but is **not** a PR-time gate — there is no
 `.github/workflows/security.yml` in this repository. PR-time security enforcement comes from
