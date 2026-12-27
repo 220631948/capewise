@@ -110,5 +110,6 @@ export function useDossierEntitlement({
     popupName: 'payfast_checkout',
     unauthenticatedError: 'Authentication required to purchase property dossier.',
     logTag: 'useDossierEntitlement',
+    allowGuestCookie: true,
   });
 }

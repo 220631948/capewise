@@ -532,6 +532,8 @@ import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import {
+  GUEST_ENTITLEMENT_COOKIE_NAME,
+  parseCookieHeader,
   upsertGuestEntitlementEntry,
   verifyGuestEntitlementCookie,
   findMatchingGuestEntitlement,
@@ -3201,8 +3203,15 @@ async function startServer() {
 
     const bearerToken = extractBearerToken(req);
 
-    // Guest path: no Firebase Bearer token — resolve strictly from signed HttpOnly guest cookie
+    // Guest path: no Firebase Bearer token — require a signed HttpOnly guest cookie
     if (!bearerToken) {
+      const cookies = parseCookieHeader(req.headers.cookie);
+      if (!cookies[GUEST_ENTITLEMENT_COOKIE_NAME]) {
+        return res.status(401).json({
+          error: 'Authentication or guest entitlement session required',
+          code: 'UNAUTHENTICATED',
+        });
+      }
       const secretKey = resolvePaymentSecretKey();
       if (!secretKey) {
         return res.status(503).json({

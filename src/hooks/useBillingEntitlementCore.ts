@@ -70,6 +70,7 @@ export interface UseBillingEntitlementCoreOptions {
   popupName: string;
   unauthenticatedError: string;
   logTag: string;
+  allowGuestCookie?: boolean;
 }
 
 export type EntitlementSource = 'per_parcel_token' | 'subscription' | 'guest_cookie';
@@ -104,6 +105,7 @@ export function useBillingEntitlementCore({
   popupName,
   unauthenticatedError,
   logTag,
+  allowGuestCookie = false,
 }: UseBillingEntitlementCoreOptions): BillingEntitlementState {
   const [isEntitled, setIsEntitled] = useState(false);
   const [entitlementSource, setEntitlementSource] = useState<EntitlementSource | null>(null);
@@ -122,6 +124,8 @@ export function useBillingEntitlementCore({
 
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const popupRef = useRef<Window | null>(null);
+  const mountedRef = useRef(true);
+  const abortControllerRef = useRef<AbortController | null>(null);
   // Monotonic id for the latest status request. A response that arrives after a
   // newer request started (parcel/profile/feature switch, unmount) must not write state.
   const statusRequestIdRef = useRef(0);
@@ -138,7 +142,11 @@ export function useBillingEntitlementCore({
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
       clearPolling();
       if (popupRef.current && !popupRef.current.closed) {
         popupRef.current.close();
@@ -150,9 +158,11 @@ export function useBillingEntitlementCore({
   const checkStatus = useCallback(async (): Promise<boolean> => {
     const requestId = ++statusRequestIdRef.current;
 
-    // A response only counts when it belongs to the request the UI still shows.
+    // A response only counts when the hook is still mounted and it belongs to the request the UI still shows.
     const isCurrent = (): boolean =>
-      requestId === statusRequestIdRef.current && requestKey === activeKeyRef.current;
+      mountedRef.current &&
+      requestId === statusRequestIdRef.current &&
+      requestKey === activeKeyRef.current;
 
     // Deny locally; ignore the write when a newer request has already started.
     const applyDenied = (subscriptionMeta?: {
@@ -182,14 +192,21 @@ export function useBillingEntitlementCore({
     if (!hasRequiredKeys) return applyDenied();
 
     const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!mountedRef.current) return false;
     const wasAuthenticated = Boolean(idToken);
+    if (!wasAuthenticated && !allowGuestCookie) return applyDenied();
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     try {
-      setIsLoading(true);
+      if (isCurrent()) setIsLoading(true);
       const url = resolveApiUrl(`/api/billing/entitlements/status?${statusQuery}`);
 
       const fetchInit: RequestInit = {
         credentials: 'include',
+        signal: controller.signal,
         ...(idToken
           ? {
               headers: {
@@ -201,15 +218,18 @@ export function useBillingEntitlementCore({
 
       const resp = await fetch(url, fetchInit);
 
+      if (!mountedRef.current) return false;
+
       if (!resp.ok) {
-        setIsLoading(false);
+        if (isCurrent()) setIsLoading(false);
         // PBI-039 regression (scripts/pbi039.entitlement_state.test.ts): a non-OK
         // status response must not leave a previous grant in place.
         return applyDenied();
       }
 
       const data = await resp.json();
-      setIsLoading(false);
+      if (!mountedRef.current) return false;
+      if (isCurrent()) setIsLoading(false);
       // Auth lost while an authenticated request was in flight: a sign-out must
       // never leave an authenticated entitlement grant behind.
       if (wasAuthenticated && !auth.currentUser) return applyDenied();
@@ -269,12 +289,15 @@ export function useBillingEntitlementCore({
       }
       return applyDenied();
     } catch (err) {
+      if (controller.signal.aborted || !mountedRef.current) {
+        return false;
+      }
       console.warn(`[${logTag}] checkStatus error:`, err);
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
       // Same regression: an offline/failed check must not retain entitlement.
       return applyDenied();
     }
-  }, [requestKey, hasRequiredKeys, statusQuery, logTag]);
+  }, [requestKey, hasRequiredKeys, statusQuery, logTag, allowGuestCookie]);
 
   // Track the parcel/profile/feature key the UI currently shows so stale
   // responses are recognised. Declared before the query effect so a re-render
