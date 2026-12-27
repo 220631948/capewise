@@ -108,7 +108,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: L
       : undefined;
 
    return (
-      <div className="group bg-canvas rounded-xl border border-border-default shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
+      <div className="group bg-elevated rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
          <div className="flex justify-between items-start">
             <div className="flex items-center gap-2">
                <BookmarkIcon className={`h-4 w-4 shrink-0 ${liveData ? 'text-state-success' : 'text-fg-secondary'}`} />
@@ -255,7 +255,7 @@ export const BookmarksPage = ({
             </div>
          </div>
 
-         <div className="flex bg-canvas p-4 rounded-xl border border-border-default shadow-sm relative">
+         <div className="flex bg-elevated p-4 rounded-xl border border-surface-200 shadow-sm relative">
             <label htmlFor="bookmarks-filter-input" className="sr-only">Filter bookmarks</label>
             <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
             <input 
@@ -266,7 +266,7 @@ export const BookmarksPage = ({
                onChange={(e) => setSearchQuery(e.target.value)}
                placeholder="Filter bookmarks..."
                aria-label="Filter bookmarks"
-               className="w-full pl-9 pr-4 py-2 bg-canvas border border-border-default rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
+               className="w-full pl-9 pr-4 py-2 bg-elevated border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
             />
          </div>
 

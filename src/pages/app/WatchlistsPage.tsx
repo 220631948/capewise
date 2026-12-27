@@ -63,6 +63,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { IconButton } from '@/components/ui/IconButton';
 import { useWatchlists, type Watchlist, type WatchlistFilters } from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil } from 'lucide-react';
@@ -398,7 +399,7 @@ export const WatchlistsPage = ({
   );
 
   return (
-    <div className="flex-1 overflow-auto bg-canvas z-0 p-8 h-full">
+    <div className="flex-1 overflow-auto bg-elevated z-0 p-8 h-full">
       <div className="max-w-4xl mx-auto space-y-8">
         
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -486,7 +487,7 @@ export const WatchlistsPage = ({
                     value={newWatchlist.zoning}
                     aria-label="Zoning"
                     onChange={(e) => setNewWatchlist({...newWatchlist, zoning: e.target.value})}
-                    className="flex h-10 w-full rounded-md border border-border-default bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex h-10 w-full rounded-md border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <option value="">Any zoning</option>
                     {customZoningValue && (
@@ -524,9 +525,9 @@ export const WatchlistsPage = ({
         >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="space-y-6">
-             <h2 className="text-lg font-semibold text-fg-primary border-b border-border-default pb-2">Your Watchlists</h2>
+             <h2 className="text-lg font-semibold text-fg-primary border-b border-surface-200 pb-2">Your Watchlists</h2>
              {visibleWatchlists.length === 0 ? (
-               <div className="text-center py-6 px-4 bg-elevated border border-border-default rounded-lg space-y-4">
+               <div className="text-center py-6 px-4 bg-elevated border border-surface-200 rounded-lg space-y-4">
                   <div>
                     <Bell className="h-8 w-8 text-fg-secondary mx-auto mb-2" aria-hidden="true" />
                     <p className="text-sm text-fg-secondary">No watchlists configured yet.</p>
@@ -544,7 +545,7 @@ export const WatchlistsPage = ({
                           setNewWatchlist({ ...template.values });
                           setIsCreating(true);
                         }}
-                        className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-border-default bg-elevated hover:bg-muted px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-surface-200 bg-elevated hover:bg-surface-100 px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-primary">
                           <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
@@ -560,7 +561,7 @@ export const WatchlistsPage = ({
              ) : (
                <div className="space-y-4">
                  {visibleWatchlists.map(wl => (
-                   <div key={wl.id} className="p-4 bg-elevated border border-border-default rounded-lg shadow-sm space-y-2">
+                   <div key={wl.id} className="p-4 bg-elevated border border-surface-200 rounded-lg shadow-sm space-y-2">
                      <div className="flex justify-between items-start">
                        <div className="flex items-center gap-2">
                          <h3 className="font-semibold text-fg-primary">{wl.name}</h3>
@@ -569,31 +570,32 @@ export const WatchlistsPage = ({
                          )}
                        </div>
                        <div className="flex items-center gap-1">
-                         <button
+                         <IconButton
                            type="button"
+                           size="compact"
+                           icon={Pencil}
+                           label={`Edit watchlist ${wl.name}`}
                            onClick={() => handleStartEdit(wl)}
-                           aria-label={`Edit watchlist ${wl.name}`}
-                           className="p-1 text-fg-secondary hover:text-primary-600 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                         >
-                           <Pencil className="h-4 w-4" aria-hidden="true" />
-                         </button>
-                         <button 
+                           className="text-fg-secondary hover:text-primary-600 rounded"
+                         />
+                         <IconButton
                            type="button"
-                           onClick={() => handleToggleAlerts(wl)}
-                           aria-label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
+                           size="compact"
+                           icon={Bell}
+                           label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
                            aria-pressed={Boolean(wl.alertsEnabled)}
-                           className="p-1 text-fg-secondary hover:text-state-error transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                         >
-                           {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}
-                         </button>
-                         <button 
+                           onClick={() => handleToggleAlerts(wl)}
+                           iconClassName={wl.alertsEnabled ? 'text-state-error' : undefined}
+                           className="text-fg-secondary hover:text-state-error rounded"
+                         />
+                         <IconButton
                            type="button"
-                           onClick={() => handleDeleteWatchlist({ id: wl.id, name: wl.name })} 
-                           aria-label={`Delete watchlist ${wl.name}`}
-                           className="p-1 text-fg-secondary hover:text-state-error transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                         >
-                           <Trash2 className="h-4 w-4" />
-                         </button>
+                           size="compact"
+                           icon={Trash2}
+                           label={`Delete watchlist ${wl.name}`}
+                           onClick={() => handleDeleteWatchlist({ id: wl.id, name: wl.name })}
+                           className="text-fg-secondary hover:text-state-error rounded"
+                         />
                        </div>
                      </div>
                      <div className="space-y-1 text-xs text-fg-secondary">
@@ -616,7 +618,7 @@ export const WatchlistsPage = ({
                         )}
                         <div><span className="font-medium">Alerts:</span> {wl.alertsEnabled ? 'Enabled' : 'Disabled'}</div>
                      </div>
-                     <div className="pt-2 border-t border-border-default/70">
+                     <div className="pt-2 border-t border-surface-200/70">
                        <Button
                          type="button"
                          variant="outline"
@@ -635,9 +637,9 @@ export const WatchlistsPage = ({
           </div>
 
           <div className="space-y-6 md:col-span-2">
-             <h2 className="text-lg font-semibold text-fg-primary border-b border-border-default pb-2">Recent Match Alerts</h2>
+             <h2 className="text-lg font-semibold text-fg-primary border-b border-surface-200 pb-2">Recent Match Alerts</h2>
              {matchLogs.length === 0 ? (
-               <div className="text-center py-12 bg-elevated border border-border-default rounded-lg">
+               <div className="text-center py-12 bg-elevated border border-surface-200 rounded-lg">
                  <Search className="h-8 w-8 text-fg-inverse mx-auto mb-2" />
                  <p className="text-sm text-fg-secondary">No alerts yet. We'll notify you when new properties match your watchlists.</p>
                </div>
@@ -650,7 +652,7 @@ export const WatchlistsPage = ({
                    return (
                      <div key={log.id} className={cn(
                        "p-4 border rounded-lg flex items-center justify-between transition-colors",
-                       !log.read ? "bg-state-error-bg border-state-error-border" : "bg-elevated border-border-default"
+                       !log.read ? "bg-state-error-bg border-state-error-border" : "bg-elevated border-surface-200"
                      )}>
                         <div>
                           <div className="flex items-center gap-2 mb-1">

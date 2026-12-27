@@ -176,7 +176,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
   const hasFilteredItems = filteredBookmarks.length > 0 || filteredSavedMaps.length > 0;
 
   return (
-    <div className="p-3 bg-canvas space-y-4">
+    <div className="p-3 bg-elevated space-y-4">
       {/* Header action + Search */}
       <div className="space-y-2.5">
         <Button
@@ -184,7 +184,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
           variant="outline"
           size="sm"
           onClick={onAddBookmark}
-          className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-border-default bg-elevated text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-surface-200 bg-elevated text-fg-primary hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Plus className="w-4 h-4 mr-1.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
           Add New Bookmark
@@ -206,7 +206,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter bookmarks & maps..."
             aria-label="Filter bookmarks and saved maps"
-            className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-border-default bg-muted text-xs text-fg-primary placeholder:text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+            className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-border-control bg-muted text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
           />
         </div>
       </div>
@@ -227,7 +227,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                 if (bookmarksError && onRetryBookmarks) onRetryBookmarks();
                 if (savedMapsError && onRetrySavedMaps) onRetrySavedMaps();
               }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-default bg-elevated text-xs font-medium text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-md border border-surface-200 bg-elevated text-xs font-medium text-fg-primary hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Retry
@@ -239,15 +239,15 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
       {/* Loading indicator */}
       {isLoading && !hasAnyItems && (
         <div role="status" aria-label="Loading saved bookmarks and maps" className="space-y-2">
-          <div className="h-12 rounded-lg bg-muted animate-pulse border border-border-default" />
-          <div className="h-12 rounded-lg bg-muted animate-pulse border border-border-default" />
-          <div className="h-12 rounded-lg bg-muted animate-pulse border border-border-default" />
+          <div className="h-12 rounded-lg bg-muted animate-pulse border border-surface-200" />
+          <div className="h-12 rounded-lg bg-muted animate-pulse border border-surface-200" />
+          <div className="h-12 rounded-lg bg-muted animate-pulse border border-surface-200" />
         </div>
       )}
 
       {/* Empty state */}
       {!isLoading && !hasFilteredItems && (
-        <div className="rounded-xl border border-dashed border-border-default bg-muted/60 p-4 text-center space-y-1.5">
+        <div className="rounded-xl border border-dashed border-surface-300 bg-muted/60 p-4 text-center space-y-1.5">
           <BookmarkIcon className="h-5 w-5 mx-auto text-fg-secondary" aria-hidden="true" />
           <p className="text-xs font-semibold text-fg-primary">
             {normalizedQuery ? 'No matching bookmarks or saved maps' : 'No saved bookmarks or maps yet'}
@@ -271,7 +271,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
               <BookmarkIcon className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Bookmarks
             </h3>
-            <span className="text-[11px] font-mono text-fg-secondary bg-muted border border-border-default rounded-full px-2 py-0.5">
+            <span className="text-[11px] font-mono text-fg-secondary bg-muted border border-surface-200 rounded-full px-2 py-0.5">
               {filteredBookmarks.length}
             </span>
           </div>
@@ -284,7 +284,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
               return (
                 <li
                   key={bookmark.id}
-                  className="rounded-lg border border-border-default bg-elevated hover:border-surface-300 transition-colors"
+                  className="rounded-lg border border-surface-200 bg-elevated hover:border-surface-300 transition-colors"
                 >
                   {isEditingThis ? (
                     <div className="p-2 flex items-center gap-1">
@@ -324,7 +324,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                         disabled={isBusy}
                         aria-label="Cancel rename"
                         title="Cancel"
-                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
                       >
                         <X className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -335,7 +335,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                         type="button"
                         onClick={() => onFocusBookmark(bookmark)}
                         disabled={isBusy}
-                        className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 text-left rounded-md hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                        className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 text-left rounded-md hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
                         title={`Fly to ${bookmark.label}`}
                       >
                         <div className="flex items-center gap-1.5">
@@ -359,7 +359,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                         disabled={isBusy}
                         aria-label={`Rename bookmark ${bookmark.label}`}
                         title="Rename bookmark"
-                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:text-surface-900 hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -394,7 +394,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
               <MapIcon className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Saved Maps
             </h3>
-            <span className="text-[11px] font-mono text-fg-secondary bg-muted border border-border-default rounded-full px-2 py-0.5">
+            <span className="text-[11px] font-mono text-fg-secondary bg-muted border border-surface-200 rounded-full px-2 py-0.5">
               {filteredSavedMaps.length}
             </span>
           </div>
@@ -412,7 +412,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
               return (
                 <li
                   key={savedMap.id}
-                  className="rounded-lg border border-border-default bg-elevated hover:border-surface-300 transition-colors"
+                  className="rounded-lg border border-surface-200 bg-elevated hover:border-surface-300 transition-colors"
                 >
                   {isEditingThis ? (
                     <div className="p-2 flex items-center gap-1">
@@ -452,7 +452,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                         disabled={isBusy}
                         aria-label="Cancel rename"
                         title="Cancel"
-                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
                       >
                         <X className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -464,7 +464,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                         onClick={() => onRestoreSavedMap(savedMap)}
                         disabled={isBusy}
                         className={cn(
-                          'flex-1 min-w-0 min-h-[44px] px-2 py-1.5 text-left rounded-md hover:bg-muted cursor-pointer',
+                          'flex-1 min-w-0 min-h-[44px] px-2 py-1.5 text-left rounded-md hover:bg-surface-100 cursor-pointer',
                           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors',
                         )}
                         title={`Restore saved map ${savedMap.title}`}
@@ -489,7 +489,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                         disabled={isBusy}
                         aria-label={`Rename saved map ${savedMap.title}`}
                         title="Rename saved map"
-                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-fg-secondary hover:text-surface-900 hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>

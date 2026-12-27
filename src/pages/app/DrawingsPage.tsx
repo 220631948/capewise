@@ -197,7 +197,7 @@ export const DrawingsPage = ({
         </Button>
       </div>
 
-      <div className="bg-elevated p-4 rounded-xl border border-border-default shadow-sm relative mb-8">
+      <div className="bg-elevated p-4 rounded-xl border border-surface-200 shadow-sm relative mb-8">
         <label htmlFor="drawings-search-input" className="sr-only">Search drawings by title or type</label>
         <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
         <input 
@@ -208,7 +208,7 @@ export const DrawingsPage = ({
            onChange={(e) => setSearchQuery(e.target.value)}
            placeholder="Search drawings by title or type..."
            aria-label="Search drawings by title or type"
-           className="w-full pl-10 pr-4 py-2.5 bg-elevated border border-border-default rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 transition-all"
+           className="w-full pl-10 pr-4 py-2.5 bg-elevated border border-border-control rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 transition-all"
         />
       </div>
 
@@ -233,7 +233,7 @@ export const DrawingsPage = ({
       >
         {filteredDrawings.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-             <div className="h-16 w-16 bg-elevated rounded-full flex items-center justify-center mb-4 border border-border-default">
+             <div className="h-16 w-16 bg-elevated rounded-full flex items-center justify-center mb-4 border border-surface-100">
                 <Search className="h-8 w-8 text-fg-inverse" />
              </div>
              <h2 className="text-lg font-semibold text-fg-primary">No matching drawings</h2>

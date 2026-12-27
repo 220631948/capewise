@@ -410,7 +410,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             type="button"
             onClick={onClose}
             aria-label="Close export modal"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-muted transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -419,14 +419,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-fg-secondary">
           {/* Dual-Profile Segmented Selector */}
-          <div className="flex rounded-xl bg-muted/60 p-1 border border-border-default">
+          <div className="flex rounded-xl bg-muted/60 p-1 border border-surface-200">
             <button
               type="button"
               onClick={() => setSelectedProfile('TIER_1_FACTUAL')}
               className={cn(
                 'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
                 selectedProfile === 'TIER_1_FACTUAL'
-                  ? 'bg-canvas text-fg-primary shadow-sm border border-border-default'
+                  ? 'bg-elevated text-fg-primary shadow-sm border border-surface-200'
                   : 'text-fg-secondary hover:text-surface-900'
               )}
             >
@@ -441,7 +441,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               className={cn(
                 'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
                 selectedProfile === 'TIER_2_FEASIBILITY'
-                  ? 'bg-canvas text-primary-600 dark:text-primary-400 shadow-sm border border-border-default'
+                  ? 'bg-elevated text-primary-600 dark:text-primary-400 shadow-sm border border-surface-200'
                   : 'text-surface-600 hover:text-surface-900'
               )}
             >
@@ -491,7 +491,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               {/* Commercial Entitlement Status Banner */}
               {isEntitlementLoading && !effectiveIsEntitled ? (
                 <div
-                  className="p-3 rounded-xl bg-muted border border-border-default text-fg-secondary flex items-center gap-2.5 text-xs"
+                  className="p-3 rounded-xl bg-muted border border-surface-200 text-fg-secondary flex items-center gap-2.5 text-xs"
                   role="status"
                   aria-busy="true"
                 >
@@ -536,7 +536,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     <a
                       href="/app/settings?tab=billing"
                       data-testid="quota-exhausted-billing-link"
-                      className="inline-flex items-center gap-1 rounded-lg border border-state-warning-border bg-canvas px-2.5 py-1.5 text-[11px] font-bold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                      className="inline-flex items-center gap-1 rounded-lg border border-state-warning-border bg-elevated px-2.5 py-1.5 text-[11px] font-bold text-fg-primary hover:bg-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
                     >
                       Manage Billing &amp; Plans
                     </a>
@@ -549,7 +549,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   )}
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl bg-muted border border-border-default space-y-2">
+                <div className="p-3.5 rounded-xl bg-muted border border-surface-200 space-y-2">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded-lg bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-center shrink-0 shadow-xs">
@@ -581,7 +581,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               )}
 
               {/* Dossier Header Card */}
-              <div className="p-4 rounded-xl border border-border-default bg-muted space-y-2">
+              <div className="p-4 rounded-xl border border-surface-200 bg-muted space-y-2">
                 <div className="flex justify-between items-start">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600">
@@ -794,7 +794,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <button
                     type="button"
                     onClick={handleCopySeal}
-                    className="min-h-6 target-min-24 text-[10px] font-mono text-fg-secondary hover:text-fg-secondary flex items-center gap-1 cursor-pointer"
+                    className="min-h-6 text-[10px] font-mono text-fg-secondary hover:text-fg-secondary flex items-center gap-1 cursor-pointer"
                   >
                     {copiedSeal ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
                     <span>{copiedSeal ? 'Copied' : 'Copy Seal'}</span>
@@ -855,7 +855,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <button
                         type="button"
                         onClick={() => handleRegisterSeal()}
-                        className="inline-flex min-h-6 items-center target-min-24 text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
+                        className="min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
                       >
                         Retry
                       </button>
@@ -887,7 +887,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3.5 border-t border-border-default flex flex-wrap items-center justify-between gap-2 bg-muted">
+        <div className="px-6 py-3.5 border-t border-surface-200 flex flex-wrap items-center justify-between gap-2 bg-muted">
           <Button variant="ghost" size="sm" onClick={onClose} className="min-h-[44px] text-xs">
             Close
           </Button>
@@ -897,7 +897,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               href={SAMPLE_SEA_POINT_PDF_HREF}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-default bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-300 bg-elevated px-3 py-2 text-xs font-semibold text-fg-primary hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
               <span>View Sample PDF (Sea Point Example)</span>

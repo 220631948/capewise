@@ -60,7 +60,7 @@ import {
   type ComparisonDossierEntry,
   type ScenarioScore,
 } from '@/services/comparisonDossierService';
-import { Button, ProvenanceCard, Skeleton } from '@/components/ui';
+import { Button, IconButton, ProvenanceCard, Skeleton } from '@/components/ui';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import type { NormalizedCompareParcelData } from '@/utils/compareParcelData';
 
@@ -77,7 +77,7 @@ export interface LiveCompareColumnProps {
 }
 
 const ComparisonCard = ({ children }: { children: React.ReactNode }) => (
-  <div className="bg-elevated border border-border-default rounded-lg p-4 shadow-sm h-[220px] overflow-y-auto flex flex-col gap-3">
+  <div className="bg-elevated border border-surface-200 rounded-lg p-4 shadow-sm h-[220px] overflow-y-auto flex flex-col gap-3">
     {children}
   </div>
 );
@@ -140,18 +140,18 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
     <div className="w-[300px] sm:w-[350px] shrink-0 flex flex-col gap-6">
       {/* Column Header */}
       <div
-        className={`bg-elevated border text-center border-border-default rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${
+        className={`bg-elevated border text-center border-surface-200 rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${
           isHydratedLive ? 'border-state-success-border bg-state-success/10' : ''
         }`}
       >
-        <button
+        <IconButton
           type="button"
+          size="compact"
+          icon={X}
+          label="Remove from comparison"
           onClick={() => onRemove(item.id)}
-          aria-label="Remove from comparison"
-          className="absolute -top-2 -right-2 bg-elevated border border-border-default rounded-full p-1 text-fg-secondary hover:text-state-error shadow-sm reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-        >
-          <X className="w-4 h-4" aria-hidden="true" />
-        </button>
+          className="absolute -top-2 -right-2 bg-elevated border border-surface-200 rounded-full text-fg-secondary hover:text-state-error shadow-sm reveal-on-hover-or-focus"
+        />
         <div className="flex items-center justify-center gap-2 mb-1">
           {getIcon(item.type)}
           <span
@@ -252,7 +252,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
             {controlsSummary && (
               <DataRow label="Development Controls" value={controlsSummary} />
             )}
-            <p className="text-[11px] leading-snug text-fg-secondary border-t border-border-default pt-2">
+            <p className="text-[11px] leading-snug text-fg-secondary border-t border-surface-200 pt-2">
               {entry.dmsRules?.statutoryNotice || COCT_DMS_2015_STATUTORY_DISCLAIMER}
             </p>
           </>
@@ -263,7 +263,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
               value="Zoning and planning rules are not yet connected to a verified source."
             />
             <DataRow label="DMS 2015 Primary Uses" value={<MissingValue />} />
-            <p className="text-[11px] leading-snug text-fg-secondary border-t border-border-default pt-2">
+            <p className="text-[11px] leading-snug text-fg-secondary border-t border-surface-200 pt-2">
               {COCT_DMS_2015_STATUTORY_DISCLAIMER}
             </p>
           </>
@@ -407,7 +407,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
                 qualityBadge: isHydratedLive ? 'Verified' : 'unknown',
               }}
             />
-            <div className="text-[11px] text-fg-secondary space-y-0.5 pt-1 border-t border-border-default">
+            <div className="text-[11px] text-fg-secondary space-y-0.5 pt-1 border-t border-surface-200">
               <p>
                 <span className="font-semibold text-fg-primary">Verification:</span>{' '}
                 {entry.provenance.verificationStatus}

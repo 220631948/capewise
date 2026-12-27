@@ -366,7 +366,7 @@ export const InsightsTab: React.FC = () => {
       )}
 
       {/* Assessment Configuration */}
-      <Card className="bg-muted border-border-default shadow-sm">
+      <Card className="bg-muted border-surface-200 shadow-sm">
         <CardHeader>
           <CardTitle className="text-lg text-fg-primary font-bold">Assessment Configuration</CardTitle>
         </CardHeader>
@@ -384,7 +384,7 @@ export const InsightsTab: React.FC = () => {
                   step={0.5}
                   value={config.systemKwp}
                   onChange={(e) => setConfig({ ...config, systemKwp: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full p-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-fg-secondary">kWp</span>
               </div>
@@ -401,7 +401,7 @@ export const InsightsTab: React.FC = () => {
                   step={1}
                   value={config.batteryKwh}
                   onChange={(e) => setConfig({ ...config, batteryKwh: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full p-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-fg-secondary">kWh</span>
               </div>
@@ -418,7 +418,7 @@ export const InsightsTab: React.FC = () => {
                   max={360}
                   value={config.azimuth}
                   onChange={(e) => setConfig({ ...config, azimuth: Math.max(0, Math.min(360, Number(e.target.value) || 0)) })}
-                  className="w-full p-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-fg-secondary">0 = North</span>
               </div>
@@ -435,7 +435,7 @@ export const InsightsTab: React.FC = () => {
                   max={90}
                   value={config.tilt}
                   onChange={(e) => setConfig({ ...config, tilt: Math.max(0, Math.min(90, Number(e.target.value) || 0)) })}
-                  className="w-full p-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-fg-secondary">0 = flat</span>
               </div>
@@ -459,7 +459,7 @@ export const InsightsTab: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-default">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-200">
             <span className="text-xs text-fg-secondary">
               Runs live two-branch tariff dispatch and 20-year NPV/IRR lifecycle modelling.
             </span>
@@ -513,7 +513,7 @@ export const InsightsTab: React.FC = () => {
 
       {/* Assessment Progress */}
       {assessmentId && !assessmentError && (
-        <Card className="bg-muted border-border-default shadow-sm">
+        <Card className="bg-muted border-surface-200 shadow-sm">
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle className="text-lg text-fg-primary font-bold">Assessment {assessmentId}</CardTitle>
@@ -557,7 +557,7 @@ export const InsightsTab: React.FC = () => {
           onValueChange={(value) => setActiveSubTab(value as 'results' | 'reports')}
           className="w-full"
         >
-          <TabsList className="grid w-full grid-cols-2 bg-elevated rounded-xl p-1 border border-border-default">
+          <TabsList className="grid w-full grid-cols-2 bg-elevated rounded-xl p-1 border border-surface-200">
             <TabsTrigger value="results" onClick={() => setActiveSubTab('results')} className="text-xs font-medium">
               <TrendingUp className="h-3 w-3 mr-1" aria-hidden="true" /> Results
             </TabsTrigger>
@@ -570,7 +570,7 @@ export const InsightsTab: React.FC = () => {
             <div className={`grid grid-cols-1 ${showCoct && showEskom ? 'md:grid-cols-2' : ''} gap-4`}>
               {/* CoCT Branch */}
               {showCoct && (
-                <Card className="bg-muted border-border-default shadow-sm">
+                <Card className="bg-muted border-surface-200 shadow-sm">
                   <CardHeader className="flex items-center justify-between">
                     <div>
                       <CardTitle className="text-sm text-fg-primary font-bold">City of Cape Town</CardTitle>
@@ -584,20 +584,20 @@ export const InsightsTab: React.FC = () => {
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <div className="grid grid-cols-2 gap-3">
-                      <div className="p-3 bg-elevated rounded-lg border border-border-default text-center">
+                      <div className="p-3 bg-elevated rounded-lg border border-surface-200 text-center">
                         <div className="text-[10px] text-fg-secondary uppercase tracking-wider font-bold">Annual Yield</div>
                         <div className="text-lg font-bold text-fg-primary font-mono">
                           {Math.round(coctCausal.totalPvYieldKwh).toLocaleString()} kWh/yr
                         </div>
                       </div>
-                      <div className="p-3 bg-elevated rounded-lg border border-border-default text-center">
+                      <div className="p-3 bg-elevated rounded-lg border border-surface-200 text-center">
                         <div className="text-[10px] text-fg-secondary uppercase tracking-wider font-bold">Simple Payback</div>
                         <div className="text-lg font-bold text-fg-primary font-mono">
                           {formatPayback(assessmentResult.coctFinancing.baseMetrics.simplePaybackYears)}
                         </div>
                       </div>
                     </div>
-                    <div className="p-3 bg-elevated rounded-lg border border-border-default space-y-1.5">
+                    <div className="p-3 bg-elevated rounded-lg border border-surface-200 space-y-1.5">
                       <div className="text-[10px] text-fg-secondary uppercase tracking-wider font-bold mb-1">
                         Dispatch &amp; Lifecycle Summary
                       </div>
@@ -634,7 +634,7 @@ export const InsightsTab: React.FC = () => {
 
               {/* Eskom Branch */}
               {showEskom && (
-                <Card className="bg-muted border-border-default shadow-sm">
+                <Card className="bg-muted border-surface-200 shadow-sm">
                   <CardHeader className="flex items-center justify-between">
                     <div>
                       <CardTitle className="text-sm text-fg-primary font-bold">Eskom Direct</CardTitle>
@@ -642,26 +642,26 @@ export const InsightsTab: React.FC = () => {
                         {eskomPlan?.tariffName || 'Eskom Direct Tariff'} · {eskomPlan?.effectiveFiscalYear || 'Current'}
                       </CardDescription>
                     </div>
-                    <Badge variant="outline" className="text-xs border-border-default text-fg-primary bg-elevated">
+                    <Badge variant="outline" className="text-xs border-surface-300 text-fg-primary bg-elevated">
                       Independent Branch
                     </Badge>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <div className="grid grid-cols-2 gap-3">
-                      <div className="p-3 bg-elevated rounded-lg border border-border-default text-center">
+                      <div className="p-3 bg-elevated rounded-lg border border-surface-200 text-center">
                         <div className="text-[10px] text-fg-secondary uppercase tracking-wider font-bold">Annual Yield</div>
                         <div className="text-lg font-bold text-fg-primary font-mono">
                           {Math.round(eskomCausal.totalPvYieldKwh).toLocaleString()} kWh/yr
                         </div>
                       </div>
-                      <div className="p-3 bg-elevated rounded-lg border border-border-default text-center">
+                      <div className="p-3 bg-elevated rounded-lg border border-surface-200 text-center">
                         <div className="text-[10px] text-fg-secondary uppercase tracking-wider font-bold">Simple Payback</div>
                         <div className="text-lg font-bold text-fg-primary font-mono">
                           {formatPayback(assessmentResult.eskomFinancing.baseMetrics.simplePaybackYears)}
                         </div>
                       </div>
                     </div>
-                    <div className="p-3 bg-elevated rounded-lg border border-border-default space-y-1.5">
+                    <div className="p-3 bg-elevated rounded-lg border border-surface-200 space-y-1.5">
                       <div className="text-[10px] text-fg-secondary uppercase tracking-wider font-bold mb-1">
                         Dispatch &amp; Lifecycle Summary
                       </div>
@@ -703,7 +703,7 @@ export const InsightsTab: React.FC = () => {
             </div>
 
             {/* Perfect-foresight ceiling note */}
-            <Card className="bg-elevated border border-border-default">
+            <Card className="bg-elevated border border-surface-200">
               <CardContent className="p-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-fg-secondary">
                   <Compass className="h-3.5 w-3.5 text-fg-secondary" aria-hidden="true" />
@@ -736,7 +736,7 @@ export const InsightsTab: React.FC = () => {
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Card className="bg-muted border-border-default shadow-sm">
+              <Card className="bg-muted border-surface-200 shadow-sm">
                 <CardHeader className="flex items-center justify-between">
                   <div>
                     <CardTitle className="text-sm text-fg-primary font-bold">Plain Report</CardTitle>
@@ -772,13 +772,13 @@ export const InsightsTab: React.FC = () => {
                 </CardContent>
               </Card>
 
-              <Card className="bg-muted border-border-default shadow-sm">
+              <Card className="bg-muted border-surface-200 shadow-sm">
                 <CardHeader className="flex items-center justify-between">
                   <div>
                     <CardTitle className="text-sm text-fg-primary font-bold">Sealed Report</CardTitle>
                     <CardDescription className="text-xs text-fg-secondary">Paid · entitlement-gated</CardDescription>
                   </div>
-                  <Badge variant="outline" className="text-xs bg-muted text-fg-secondary border-border-default">
+                  <Badge variant="outline" className="text-xs bg-muted text-fg-secondary border-surface-200">
                     Paid
                   </Badge>
                 </CardHeader>

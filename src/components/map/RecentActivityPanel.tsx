@@ -52,6 +52,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { Clock, Home, Pencil, Map, Navigation, Trash2, X } from 'lucide-react';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { ACTIVITY_EVENT_NAME, type RecentActivity } from './RecentActivityUtils';
 
@@ -124,7 +125,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         onClick={() => setIsOpen(true)}
         style={style}
         className={cn(
-          "flex min-h-[44px] min-w-[44px] items-center gap-1.5 px-3 py-1 rounded-lg bg-elevated/90 hover:bg-muted border border-border-default/80 text-xs font-semibold text-fg-secondary hover:text-surface-900 shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
+          "flex min-h-[44px] min-w-[44px] items-center gap-1.5 px-3 py-1 rounded-lg bg-elevated/90 hover:bg-elevated border border-border-default/80 text-xs font-semibold text-fg-secondary hover:text-surface-900 shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
           className ? className : "absolute bottom-1 left-44 z-[var(--z-dock,40)]"
         )}
         title="View Recent Map Interaction History"
@@ -153,22 +154,24 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         </div>
         <div className="flex items-center gap-2">
           {activities.length > 0 && (
-            <button
-              onClick={clearHistory}
+            <IconButton
+              type="button"
+              size="compact"
+              icon={Trash2}
+              label="Clear interaction history"
               title="Clear Interaction Vault"
-              aria-label="Clear interaction history"
-              className="p-1 hover:bg-state-error-bg border border-surface-800 rounded text-fg-secondary hover:text-state-error cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+              onClick={clearHistory}
+              className="hover:bg-state-error-bg border border-surface-800 rounded text-fg-secondary hover:text-state-error"
+            />
           )}
-          <button
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Close recent activity"
             onClick={() => setIsOpen(false)}
-            aria-label="Close recent activity"
-            className="inline-flex min-h-6 min-w-6 items-center justify-center text-fg-secondary hover:text-white cursor-pointer p-1 rounded hover:bg-surface-900"
-          >
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+            className="text-fg-secondary hover:text-white rounded hover:bg-surface-900"
+          />
         </div>
       </div>
 

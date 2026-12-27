@@ -120,7 +120,7 @@ export const SavedMapsPage = ({
 
       <DataStatusBanner variant="warning" className="max-w-xl" />
 
-      <div className="flex bg-elevated p-4 rounded-xl border border-border-default shadow-sm relative max-w-xl">
+      <div className="flex bg-elevated p-4 rounded-xl border border-surface-200 shadow-sm relative max-w-xl">
          <label htmlFor="saved-maps-filter-input" className="sr-only">Filter maps</label>
          <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
          <input 
@@ -131,7 +131,7 @@ export const SavedMapsPage = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter maps..."
             aria-label="Filter maps"
-            className="w-full pl-9 pr-4 py-2 bg-elevated border border-border-default rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
+            className="w-full pl-9 pr-4 py-2 bg-elevated border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
          />
       </div>
 
@@ -160,7 +160,7 @@ export const SavedMapsPage = ({
                const compareAction = itemIds.action('compare');
                const openMapAction = itemIds.action('open-map');
                return (
-               <div key={map.id} className="group bg-elevated rounded-xl border border-border-default shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
+               <div key={map.id} className="group bg-elevated rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
                   <div className="flex justify-between items-start">
                      <div className="flex items-center gap-2">
                         <LayoutDashboard className="h-4 w-4 text-fg-secondary shrink-0" />
@@ -173,17 +173,17 @@ export const SavedMapsPage = ({
                   </p>
 
                   <div className="text-xs text-fg-secondary flex items-center gap-2">
-                     <span className="font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded border border-border-default">
+                     <span className="font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded border border-surface-200">
                         Z: {Math.round(map.viewport.zoom)}
                      </span>
-                     <span className="font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded border border-border-default">
+                     <span className="font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded border border-surface-200">
                         {map.visibleLayers.length} Layers
                      </span>
                   </div>
                   
-                  <div className="flex items-center justify-between text-xs font-medium border-t border-border-default pt-3 mt-auto">
+                  <div className="flex items-center justify-between text-xs font-medium border-t border-surface-100 pt-3 mt-auto">
                      {map.projectId ? (
-                        <Link to={`/app/projects/${map.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-fg-secondary hover:text-fg-primary transition-colors">
+                        <Link to={`/app/projects/${map.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-fg-secondary hover:text-surface-900 transition-colors">
                            <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
                            <span id={viewProjectAction.labelId}>View Project</span>
                            <ActionItemContext itemName={map.title} />

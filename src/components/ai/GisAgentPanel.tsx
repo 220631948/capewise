@@ -346,8 +346,8 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
   }, [hasPendingReports, pollIntervalMs, effectivePollTimeoutMs, maxPollErrors]);
 
   return (
-    <div className={cn("flex flex-col h-full bg-elevated border-l border-border-default z-30 shadow-2xl", className)}>
-      <div className="p-4 border-b border-border-default flex items-center justify-between bg-elevated">
+    <div className={cn("flex flex-col h-full bg-elevated border-l border-surface-200 z-30 shadow-2xl", className)}>
+      <div className="p-4 border-b border-surface-100 flex items-center justify-between bg-elevated">
         <div className="flex items-center gap-2">
           <Bot className="w-5 h-5 text-primary-600" />
           <h2 className="text-sm font-bold text-fg-primary">GIS Agent Studio</h2>
@@ -363,14 +363,14 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
         />
       </div>
 
-      <div className="p-4 space-y-4 border-b border-border-default">
+      <div className="p-4 space-y-4 border-b border-surface-100">
         <div className="space-y-2">
           <label className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">Strategic Query</label>
           <textarea 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="e.g. Highlight Cape Town Station and perform a 500m buffer suitability analysis..."
-            className="w-full text-xs p-3 rounded-lg border border-border-default focus:ring-2 focus:ring-primary-500/50 min-h-[80px] resize-none"
+            className="w-full text-xs p-3 rounded-lg border border-border-control focus:ring-2 focus:ring-primary-500/50 min-h-[80px] resize-none"
           />
         </div>
 
@@ -382,7 +382,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
                 onClick={() => setPhase(p)}
                 className={cn(
                   "min-h-[44px] min-w-[44px] rounded flex items-center justify-center text-xs font-bold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                  phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-elevated border-border-default text-fg-secondary hover:border-surface-300"
+                  phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-elevated border-surface-200 text-fg-secondary hover:border-surface-300"
                 )}
               >
                 P{p}
@@ -402,7 +402,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-canvas/50">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-elevated/50">
         <h3 className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary mb-2">Process History</h3>
         
         {reports.length === 0 ? (
@@ -414,7 +414,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
           </div>
         ) : (
           reports.map(report => (
-            <Card key={report.id} className="p-3 border-border-default shadow-sm hover:shadow-md transition-shadow">
+            <Card key={report.id} className="p-3 border-surface-200 shadow-sm hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between mb-2">
                 <Badge variant={
                   report.status === 'complete' ? 'success' : 

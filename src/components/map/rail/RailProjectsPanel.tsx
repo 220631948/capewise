@@ -142,7 +142,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
   const hasFilteredItems = filteredDrawings.length > 0 || filteredAnnotations.length > 0;
 
   return (
-    <div className="p-3 bg-canvas space-y-4">
+    <div className="p-3 bg-elevated space-y-4">
       {/* Search filter */}
       <div className="relative">
         <label htmlFor="rail-projects-search" className="sr-only">
@@ -160,7 +160,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Filter drawings & notes..."
           aria-label="Filter project drawings and annotations"
-          className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-border-default bg-muted text-xs text-fg-primary placeholder:text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+          className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-border-control bg-muted text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
         />
       </div>
 
@@ -180,7 +180,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
                 if (drawingsError && onRetryDrawings) onRetryDrawings();
                 if (annotationsError && onRetryAnnotations) onRetryAnnotations();
               }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-default bg-elevated text-xs font-medium text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-md border border-surface-200 bg-elevated text-xs font-medium text-fg-primary hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Retry
@@ -192,15 +192,15 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
       {/* Loading skeleton */}
       {isLoading && !hasAnyItems && (
         <div role="status" aria-label="Loading project drawings and annotations" className="space-y-2">
-          <div className="h-12 rounded-lg bg-muted animate-pulse border border-border-default" />
-          <div className="h-12 rounded-lg bg-muted animate-pulse border border-border-default" />
-          <div className="h-12 rounded-lg bg-muted animate-pulse border border-border-default" />
+          <div className="h-12 rounded-lg bg-muted animate-pulse border border-surface-200" />
+          <div className="h-12 rounded-lg bg-muted animate-pulse border border-surface-200" />
+          <div className="h-12 rounded-lg bg-muted animate-pulse border border-surface-200" />
         </div>
       )}
 
       {/* Empty state */}
       {!isLoading && !hasFilteredItems && (
-        <div className="rounded-xl border border-dashed border-border-default bg-muted/60 p-4 text-center space-y-1.5">
+        <div className="rounded-xl border border-dashed border-surface-300 bg-muted/60 p-4 text-center space-y-1.5">
           <FolderKanban className="h-5 w-5 mx-auto text-fg-secondary" aria-hidden="true" />
           <p className="text-xs font-semibold text-fg-primary">
             {normalizedQuery ? 'No matching drawings or notes' : 'No project drawings or notes yet'}
@@ -231,7 +231,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
               <button
                 type="button"
                 onClick={onOpenAnnotationEditor}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-default bg-elevated px-2.5 py-1 text-xs font-medium text-surface-800 hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-200 bg-elevated px-2.5 py-1 text-xs font-medium text-surface-800 hover:bg-surface-100 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Edit Annotation</span>
@@ -251,7 +251,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
                         onFocusAnnotation(anno);
                       }
                     }}
-                    className="w-full text-left py-2 px-3 min-h-[44px] flex items-center rounded-lg text-xs text-fg-primary bg-elevated border border-border-default hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full text-left py-2 px-3 min-h-[44px] flex items-center rounded-lg text-xs text-fg-primary bg-elevated border border-surface-200 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <span className="truncate">{anno.title || 'Untitled note'}</span>
                   </button>
@@ -273,7 +273,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
               <Pencil className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Drawings
             </h3>
-            <span className="text-[11px] font-mono text-fg-secondary bg-muted border border-border-default rounded-full px-2 py-0.5">
+            <span className="text-[11px] font-mono text-fg-secondary bg-muted border border-surface-200 rounded-full px-2 py-0.5">
               {filteredDrawings.length}
             </span>
           </div>
@@ -286,14 +286,14 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
               return (
                 <li
                   key={drawing.id}
-                  className="rounded-lg border border-border-default bg-elevated hover:border-surface-300 transition-colors"
+                  className="rounded-lg border border-surface-200 bg-elevated hover:border-surface-300 transition-colors"
                 >
                   <div className="flex items-center gap-0.5 p-1">
                     <button
                       type="button"
                       onClick={() => onFocusDrawing(drawing)}
                       disabled={isBusy}
-                      className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 text-left rounded-md hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                      className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 text-left rounded-md hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
                       title={`Center map on ${label}`}
                     >
                       <div className="flex items-center gap-1.5">
@@ -303,7 +303,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5 pl-5">
-                        <span className="text-[10px] font-mono uppercase text-fg-secondary bg-muted border border-border-default rounded px-1.5 py-0.5">
+                        <span className="text-[10px] font-mono uppercase text-fg-secondary bg-muted border border-surface-200 rounded px-1.5 py-0.5">
                           {drawing.geometryType}
                         </span>
                       </div>
@@ -338,7 +338,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
               <MessageSquare className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Annotations
             </h3>
-            <span className="text-[11px] font-mono text-fg-secondary bg-muted border border-border-default rounded-full px-2 py-0.5">
+            <span className="text-[11px] font-mono text-fg-secondary bg-muted border border-surface-200 rounded-full px-2 py-0.5">
               {filteredAnnotations.length}
             </span>
           </div>
@@ -351,14 +351,14 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
               return (
                 <li
                   key={annotation.id}
-                  className="rounded-lg border border-border-default bg-elevated hover:border-surface-300 transition-colors"
+                  className="rounded-lg border border-surface-200 bg-elevated hover:border-surface-300 transition-colors"
                 >
                   <div className="flex items-center gap-0.5 p-1">
                     <button
                       type="button"
                       onClick={() => onFocusAnnotation(annotation)}
                       disabled={isBusy}
-                      className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 text-left rounded-md hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                      className="flex-1 min-w-0 min-h-[44px] px-2 py-1.5 text-left rounded-md hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
                       title={`Focus annotation ${label}`}
                     >
                       <div className="flex items-center gap-1.5">
@@ -373,7 +373,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
                         </p>
                       )}
                       <div className="flex items-center gap-1.5 mt-0.5 pl-5">
-                        <span className="text-[10px] font-mono uppercase text-fg-secondary bg-muted border border-border-default rounded px-1.5 py-0.5">
+                        <span className="text-[10px] font-mono uppercase text-fg-secondary bg-muted border border-surface-200 rounded px-1.5 py-0.5">
                           {annotation.targetType}
                         </span>
                       </div>

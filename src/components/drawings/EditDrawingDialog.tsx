@@ -144,7 +144,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                 name="drawingTitle"
                 value={title} 
                 onChange={(e) => setTitle(e.target.value)}
-                className="h-12 text-sm bg-elevated border-border-default rounded-xl"
+                className="h-12 text-sm bg-elevated border-surface-100 rounded-xl"
                 placeholder="Give your drawing a name..."
                 aria-label="Drawing Title"
               />
@@ -159,7 +159,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   value={projectId || ''} 
                   onChange={(e) => setProjectId(e.target.value || null)}
                   aria-label="Associate with Project"
-                  className="w-full h-12 px-4 text-sm bg-elevated border border-border-default rounded-xl outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-medium appearance-none"
+                  className="w-full h-12 px-4 text-sm bg-elevated border border-border-control rounded-xl outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-medium appearance-none"
                 >
                   <option value="">No Project (Loose Drawing)</option>
                   <option value="new">+ Create New Project...</option>
@@ -181,7 +181,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                       placeholder="New Project Title"
                       value={newProjectTitle}
                       onChange={(e) => setNewProjectTitle(e.target.value)}
-                      className="h-11 bg-elevated border-border-default"
+                      className="h-11 bg-elevated border-surface-200"
                       aria-label="New Project Title"
                     />
                   </motion.div>
@@ -198,7 +198,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                     name="drawingImageUrl"
                     value={imageUrl} 
                     onChange={(e) => setImageUrl(e.target.value)}
-                    className="h-12 text-sm bg-elevated border-border-default rounded-xl pl-11"
+                    className="h-12 text-sm bg-elevated border-surface-100 rounded-xl pl-11"
                     placeholder="https://example.com/image.jpg"
                     aria-label="Image Annotation URL"
                   />
@@ -221,7 +221,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   variant="outline"
                   disabled={isUploadingImage}
                   onClick={() => fileInputRef.current?.click()}
-                  className="h-12 w-12 p-0 flex items-center justify-center rounded-xl border-border-default"
+                  className="h-12 w-12 p-0 flex items-center justify-center rounded-xl border-surface-200"
                   aria-label="Upload photo"
                 >
                   {isUploadingImage ? (
@@ -234,7 +234,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
               <p className="text-[10px] text-fg-secondary italic ml-1">Upload a photo or paste a URL for this site annotation.</p>
             </div>
 
-            <div className="pt-4 border-t border-border-default space-y-4">
+            <div className="pt-4 border-t border-surface-50 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <label htmlFor="drawing-stroke-color-picker" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Stroke</label>
@@ -254,7 +254,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                        value={style.strokeColor}
                        onChange={(e) => handleChange('strokeColor', e.target.value)}
                        aria-label="Stroke Color Hex Code"
-                       className="h-10 text-[10px] font-mono bg-canvas"
+                       className="h-10 text-[10px] font-mono bg-elevated"
                      />
                   </div>
                 </div>
@@ -269,7 +269,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                     value={style.strokeWidth} 
                     onChange={(e) => handleChange('strokeWidth', parseInt(e.target.value))}
                     aria-label="Stroke Width"
-                    className="h-10 text-sm bg-canvas"
+                    className="h-10 text-sm bg-elevated"
                   />
                 </div>
               </div>
@@ -293,7 +293,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                        value={style.fillColor}
                        onChange={(e) => handleChange('fillColor', e.target.value)}
                        aria-label="Fill Color Hex Code"
-                       className="h-10 text-[10px] font-mono bg-canvas"
+                       className="h-10 text-[10px] font-mono bg-elevated"
                      />
                   </div>
                 </div>
@@ -309,7 +309,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                     value={style.fillOpacity} 
                     onChange={(e) => handleChange('fillOpacity', parseFloat(e.target.value))}
                     aria-label="Fill Opacity"
-                    className="h-10 text-sm bg-canvas"
+                    className="h-10 text-sm bg-elevated"
                   />
                 </div>
               </div>
@@ -318,7 +318,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
         </div>
 
         <div className="p-8 bg-elevated flex justify-end gap-3 rounded-b-[2rem]">
-          <Button variant="ghost" onClick={onClose} className="h-12 px-6 rounded-xl text-fg-secondary font-bold hover:bg-muted">Cancel</Button>
+          <Button variant="ghost" onClick={onClose} className="h-12 px-6 rounded-xl text-fg-secondary font-bold hover:bg-surface-100">Cancel</Button>
           <Button 
             onClick={handleSave} 
             disabled={isCreatingProject}

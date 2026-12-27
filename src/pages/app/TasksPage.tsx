@@ -44,7 +44,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
-import { Button, Card, Input, Textarea, Badge } from '@/components/ui';
+import { Button, Card, IconButton, Input, Textarea, Badge } from '@/components/ui';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -220,7 +220,7 @@ const SortableTaskItem = ({
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as 'low' | 'medium' | 'high')}
                 aria-label="Edit task priority"
-                className="w-full text-xs bg-elevated border border-border-default rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
+                className="w-full text-xs bg-elevated border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
               >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
@@ -256,27 +256,28 @@ const SortableTaskItem = ({
       className={cn(
         "flex flex-col sm:flex-row sm:items-center gap-3 p-3 transition-all mb-1 group relative",
         isDragging ? "border-primary-500 shadow-md ring-2 ring-primary-500/20" : "hover:border-surface-300",
-        isDone ? "bg-canvas/50 opacity-80" : "bg-elevated shadow-sm",
+        isDone ? "bg-elevated/50 opacity-80" : "bg-elevated shadow-sm",
         isSubtask ? "ml-8 sm:ml-12 border-l-4 border-l-primary-300 bg-elevated/30" : "border-l-4 border-l-transparent",
         !isSubtask && subtaskCount > 0 && "border-l-primary-500"
       )}
     >
       <div className="flex items-start gap-3 w-full">
         {!isSubtask && subtaskCount > 0 && (
-          <button 
+          <IconButton
+            type="button"
+            size="compact"
+            icon={isExpanded ? ChevronDown : ChevronRight}
+            label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
             onClick={onToggleExpand}
-            aria-label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
-            className="mt-1 p-1 hover:bg-muted rounded text-fg-secondary hover:text-primary-600 transition-colors"
-          >
-            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          </button>
+            className="mt-1 hover:bg-surface-100 rounded text-fg-secondary hover:text-primary-600"
+          />
         )}
         
         <div
           {...attributes}
           {...listeners}
           aria-label={`Drag to reorder ${task.title}`}
-          className="cursor-grab hover:bg-muted rounded text-fg-secondary shrink-0 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="cursor-grab hover:bg-surface-100 rounded text-fg-secondary shrink-0 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </div>
@@ -287,7 +288,7 @@ const SortableTaskItem = ({
            whileTap={{ scale: 0.9 }}
            whileHover={{ scale: 1.05 }}
            className={cn("mt-1 w-5 h-5 rounded border-2 flex items-center justify-center transition-all shrink-0 cursor-pointer overflow-hidden", 
-             isDone ? "bg-state-success-bg border-state-success-border text-state-success" : "border-border-default hover:border-primary-500" )}
+             isDone ? "bg-state-success-bg border-state-success-border text-state-success" : "border-surface-300 hover:border-primary-500" )}
         >
           <AnimatePresence initial={false} mode="wait">
             {isDone ? (
@@ -582,7 +583,7 @@ export const TasksPage = () => {
                     value={newTaskPriority}
                     onChange={(e) => setNewTaskPriority(e.target.value as 'low' | 'medium' | 'high')}
                     aria-label="New task priority"
-                    className="w-full text-sm bg-elevated border border-border-default rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                    className="w-full text-sm bg-elevated border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -617,9 +618,9 @@ export const TasksPage = () => {
 
       {/* Filter & Sort Controls */}
       {!isLoading && localTasks.length > 0 && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-elevated p-3 rounded-xl border border-border-default">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-elevated p-3 rounded-xl border border-surface-200">
           <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex items-center gap-1.5 p-1 bg-elevated rounded-lg border border-border-default">
+            <div className="flex items-center gap-1.5 p-1 bg-elevated rounded-lg border border-surface-200">
                {(['all', 'todo', 'in_progress', 'done'] as const).map((f) => (
                 <button 
                   key={f}
@@ -636,7 +637,7 @@ export const TasksPage = () => {
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5 p-1 bg-elevated rounded-lg border border-border-default">
+            <div className="flex items-center gap-1.5 p-1 bg-elevated rounded-lg border border-surface-200">
                {(['all', 'low', 'medium', 'high'] as const).map((p) => (
                 <button 
                   key={p}
@@ -657,7 +658,7 @@ export const TasksPage = () => {
           <div className="flex items-center gap-2 mt-2 lg:mt-0">
              <span className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary whitespace-nowrap">Sort:</span>
              <select 
-               className="text-[11px] font-medium bg-elevated border border-border-default rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="text-[11px] font-medium bg-elevated border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
                value={sortBy}
                onChange={(e) => setSortBy(e.target.value as 'order' | 'priority' | 'dueDate')}
              >
@@ -672,7 +673,7 @@ export const TasksPage = () => {
       {/* Task List */}
       <div className="flex-1">
         {visibleTasks.length === 0 && !isCreating ? (
-          <div className="text-center p-12 bg-elevated border border-border-default rounded-xl border-dashed relative overflow-hidden">
+          <div className="text-center p-12 bg-elevated border border-surface-200 rounded-xl border-dashed relative overflow-hidden">
             {isLoading && (
               <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
                  <div className="h-full bg-primary-500 w-1/3 animate-[slide_1.5s_ease-in-out_infinite]" />

@@ -156,14 +156,19 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
 
   return (
     <Card className="w-80 max-w-[calc(100vw-2rem)] shadow-2xl border-none bg-elevated rounded-2xl overflow-hidden">
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-5 bg-canvas">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-5 bg-elevated">
         <CardTitle className="text-sm font-bold flex items-center gap-2 text-fg-primary">
           <Palette className="h-4 w-4 text-primary-500" />
           Drawing Properties
         </CardTitle>
-        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-muted rounded-lg text-fg-secondary hover:text-fg-primary transition-colors">
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <IconButton
+          type="button"
+          size="compact"
+          icon={X}
+          label="Close drawing style editor"
+          onClick={onClose}
+          className="hover:bg-surface-200 rounded-lg text-fg-secondary hover:text-surface-900"
+        />
       </CardHeader>
       <CardContent className="p-5 space-y-5">
         <div className="space-y-1.5">
@@ -171,7 +176,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
           <Input 
             value={title} 
             onChange={(e) => onTitleChange(e.target.value)}
-            className="h-10 text-sm bg-elevated border-border-default rounded-lg"
+            className="h-10 text-sm bg-elevated border-surface-100 rounded-lg"
             placeholder="Drawing name"
           />
         </div>
@@ -184,7 +189,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             <select
               value={projectId || ''}
               onChange={(e) => handleProjectSelect(e.target.value)}
-              className="w-full h-10 px-3 bg-elevated border border-border-default rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
+              className="w-full h-10 px-3 bg-elevated border border-border-control rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
             >
               <option value="">No Project</option>
               <option value="new">+ Create New Project...</option>
@@ -222,7 +227,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             <Input 
               value={imageUrl || ''} 
               onChange={(e) => onImageUrlChange(e.target.value || null)}
-              className="h-10 text-[10px] bg-elevated border-border-default rounded-lg flex-1"
+              className="h-10 text-[10px] bg-elevated border-surface-100 rounded-lg flex-1"
               placeholder="URL or upload"
             />
             <input
@@ -237,11 +242,11 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               size="sm"
               variant="ghost"
               icon={isUploadingImage ? Loader2 : Upload}
-              iconClassName={isUploadingImage ? 'text-primary-600 animate-spin' : 'text-fg-secondary'}
+              iconClassName={isUploadingImage ? 'text-primary-600 animate-spin' : 'text-surface-400'}
               label={isUploadingImage ? 'Uploading style image' : 'Upload style image'}
               disabled={isUploadingImage}
               onClick={() => fileInputRef.current?.click()}
-              className="border border-border-default"
+              className="border border-surface-200"
             />
           </div>
         </div>
@@ -259,7 +264,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                <Input 
                  value={localStroke}
                  onChange={(e) => handleStrokeInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-canvas"
+                 className="h-9 text-[10px] font-mono px-2 bg-elevated"
                  maxLength={7}
                />
             </div>
@@ -272,7 +277,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               max="15"
               value={style.strokeWidth} 
               onChange={(e) => handleChange('strokeWidth', parseInt(e.target.value))}
-              className="h-9 text-xs bg-canvas"
+              className="h-9 text-xs bg-elevated"
             />
           </div>
         </div>
@@ -290,7 +295,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                <Input 
                  value={localFill}
                  onChange={(e) => handleFillInput(e.target.value)}
-                 className="h-9 text-[10px] font-mono px-2 bg-canvas"
+                 className="h-9 text-[10px] font-mono px-2 bg-elevated"
                  maxLength={7}
                />
             </div>
@@ -304,12 +309,12 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               max="1"
               value={style.fillOpacity} 
               onChange={(e) => handleChange('fillOpacity', parseFloat(e.target.value))}
-              className="h-9 text-xs bg-canvas"
+              className="h-9 text-xs bg-elevated"
             />
           </div>
         </div>
 
-        <div className="flex gap-3 pt-3 border-t border-border-default">
+        <div className="flex gap-3 pt-3 border-t border-surface-50">
           <Button 
             variant="ghost" 
             onClick={() => onStyleChange({
@@ -318,7 +323,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               fillOpacity: 0.2,
               strokeWidth: 2
             })} 
-            className="flex-1 h-11 text-xs font-bold text-fg-secondary hover:bg-muted rounded-xl"
+            className="flex-1 h-11 text-xs font-bold text-fg-secondary hover:bg-surface-50 rounded-xl"
           >
             Reset
           </Button>

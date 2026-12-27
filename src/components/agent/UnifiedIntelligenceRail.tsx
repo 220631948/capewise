@@ -84,6 +84,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Badge } from '@/components/ui/Badge';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
@@ -546,12 +547,12 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       data-run-status={runStatus}
       className={cn(
         'fixed top-16 right-0 z-40 w-full sm:w-[460px] md:w-[500px] h-[calc(100vh-4rem)]',
-        'bg-elevated/95 backdrop-blur-md border-l border-border-default',
+        'bg-elevated/95 backdrop-blur-md border-l border-surface-200',
         'shadow-2xl flex flex-col transition-all duration-300 pointer-events-auto select-text animate-in slide-in-from-right'
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border-default shrink-0 bg-muted/70">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-surface-200 shrink-0 bg-muted/70">
         <div className="flex items-center gap-2.5">
           <div className="p-1.5 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400">
             <Bot className="w-5 h-5" />
@@ -566,19 +567,20 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           </div>
         </div>
         <div className="flex items-center gap-1">
-          <button
-            onClick={onClose}
-            className="p-1.5 text-fg-secondary hover:text-fg-primary rounded-lg hover:bg-muted/60 transition-colors"
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Close Intelligence Rail"
             title="Close Intelligence Rail"
-            aria-label="Close Intelligence Rail"
-          >
-            <X className="w-4 h-4" />
-          </button>
+            onClick={onClose}
+            className="text-fg-secondary hover:text-surface-700 rounded-lg hover:bg-surface-200/60"
+          />
         </div>
       </div>
 
       {/* Query Bar */}
-      <div className="p-3 border-b border-border-default shrink-0 space-y-2.5">
+      <div className="p-3 border-b border-surface-200 shrink-0 space-y-2.5">
         <div className="flex items-center gap-1.5">
           <input
             type="text"
@@ -592,7 +594,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             placeholder="Ask a spatial query in Cape Town..."
             aria-label="Spatial analysis query"
             disabled={isRunning}
-            className="flex-1 min-w-0 h-10 px-3 text-xs rounded-xl bg-muted border border-border-default text-fg-primary placeholder:text-fg-secondary focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
+            className="flex-1 min-w-0 h-10 px-3 text-xs rounded-xl bg-muted border border-border-control text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
           />
           <div className="flex items-center gap-1 shrink-0">
             {isRunning ? (
@@ -645,7 +647,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 executeQuery(preset);
               }}
               disabled={isRunning}
-              className="text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-border-default/40 transition-colors"
+              className="min-h-6 text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors"
             >
               {preset.split(' ').slice(0, 4).join(' ')}...
             </button>
@@ -663,7 +665,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
         {/* Execution Plan & Live Steps */}
         {steps.length > 0 && (
-          <div className="border border-border-default rounded-xl overflow-hidden bg-muted/40">
+          <div className="border border-surface-200 rounded-xl overflow-hidden bg-muted/40">
             <button
               type="button"
               onClick={() => toggleSection('steps')}
@@ -680,7 +682,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.steps && (
-              <div id="intelligence-rail-steps-panel" className="divide-y divide-border-default/60">
+              <div id="intelligence-rail-steps-panel" className="divide-y divide-surface-200/60">
                 {steps.map((step) => (
                   <div key={step.stepId} className="p-3 flex items-start gap-2.5">
                     <div className="mt-0.5 shrink-0">
@@ -718,7 +720,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
         {/* Evidence & Provenance Block */}
         {evidenceList.length > 0 && (
-          <div className="border border-border-default rounded-xl overflow-hidden bg-muted/40">
+          <div className="border border-surface-200 rounded-xl overflow-hidden bg-muted/40">
             <button
               type="button"
               onClick={() => toggleSection('evidence')}
@@ -734,7 +736,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.evidence && (
-              <div id="intelligence-rail-evidence-panel" className="divide-y divide-border-default/60">
+              <div id="intelligence-rail-evidence-panel" className="divide-y divide-surface-200/60">
                 {evidenceList.map((item) => {
                   const isHighlighted = activeEvidenceId === item.id;
                   return (
@@ -746,7 +748,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                         'p-3 transition-colors',
                         isHighlighted
                           ? 'bg-primary-500/10 dark:bg-primary-500/20 ring-1 ring-primary-500/40'
-                          : 'hover:bg-muted/40'
+                          : 'hover:bg-surface-200/40'
                       )}
                     >
                       <button
@@ -786,7 +788,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                         </div>
                       </button>
 
-                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-border-default/40 text-[10px] text-fg-secondary">
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-surface-200/40 text-[10px] text-fg-secondary">
                         <span className="truncate max-w-[200px]">Source: {item.source}</span>
                         {item.sourceUrl && (
                           <a
@@ -810,7 +812,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
         {/* Final Synthesized Answer */}
         {finalAnswer && (
-          <div className="border border-border-default rounded-xl overflow-hidden bg-muted/40">
+          <div className="border border-surface-200 rounded-xl overflow-hidden bg-muted/40">
             <button
               type="button"
               onClick={() => toggleSection('answer')}
@@ -852,7 +854,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       </div>
 
       {/* Footer / Scratchpad Controls */}
-      <div className="p-3 border-t border-border-default shrink-0 bg-muted/50 flex items-center justify-between gap-2">
+      <div className="p-3 border-t border-surface-200 shrink-0 bg-muted/50 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Button
             size="sm"

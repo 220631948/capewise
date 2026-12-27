@@ -366,7 +366,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
           aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
-          className="w-10 h-10 rounded-xl bg-muted border border-border-default text-state-success flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-700 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
+          className="w-10 h-10 rounded-xl bg-muted border border-border-default text-state-success flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
           title={activeTenant.name}
         >
           {isSwitching ? <Loader2 className="w-4 h-4 animate-spin text-state-success" /> : <Building2 className="w-5 h-5 text-state-success" />}
@@ -418,7 +418,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             type="button"
             onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
             disabled={isSwitching !== null}
-            className="self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-muted px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
+            className="min-h-6 self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-muted px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {isSwitching === switchError.tenantId
               ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -442,7 +442,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         className={cn(
-          "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-muted/80 border-border-default text-left text-xs text-fg-primary hover:bg-muted hover:border-surface-200 dark:hover:border-surface-700 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
+          "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-muted/80 border-border-default text-left text-xs text-fg-primary hover:bg-muted hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
           isSwitching ? "opacity-70 cursor-not-allowed" : ""
         )}
       >
@@ -509,7 +509,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                             "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             isCur 
                               ? "bg-state-error/10 border-state-error/20 font-medium" 
-                              : "hover:bg-muted hover:text-fg-primary text-fg-secondary"
+                              : "hover:bg-muted hover:text-surface-900 text-fg-secondary"
                           )}
                         >
                           <div className="flex flex-col min-w-0">
@@ -542,7 +542,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                         "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         isCur 
                           ? "bg-state-success/10 border-state-success/15 font-medium" 
-                          : "hover:bg-muted hover:text-fg-primary text-fg-secondary"
+                          : "hover:bg-muted hover:text-surface-900 text-fg-secondary"
                       )}
                     >
                       <div className="flex flex-col min-w-0">

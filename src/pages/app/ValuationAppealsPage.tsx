@@ -464,10 +464,10 @@ export const ValuationAppealsPage: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen bg-canvas text-fg-primary transition-colors"
+      className="min-h-screen bg-elevated text-fg-primary transition-colors"
     >
       {/* Top Banner & Navigation Header */}
-      <header className="border-b border-border-default bg-muted/80 px-4 py-4 backdrop-blur-md sm:px-6 lg:px-8">
+      <header className="border-b border-surface-200 bg-muted/80 px-4 py-4 backdrop-blur-md sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-500/15 text-primary-600 dark:text-primary-400">
@@ -509,7 +509,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   setSelectedProjectId(e.target.value);
                   setSavedDossierId(null);
                 }}
-                className="rounded-lg border border-border-default bg-elevated px-2.5 py-1.5 text-xs text-fg-primary min-h-[36px]"
+                className="rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary min-h-[36px]"
               >
                 {projects.length === 0 && (
                   <option value={selectedProjectId}>Default Workspace</option>
@@ -576,7 +576,7 @@ export const ValuationAppealsPage: React.FC = () => {
         {/* Parcel Selector & Quick Jump */}
         <section
           aria-labelledby="parcel-search-heading"
-          className="mb-6 rounded-2xl border border-border-default bg-muted/60 p-4 shadow-sm"
+          className="mb-6 rounded-2xl border border-surface-200 bg-muted/60 p-4 shadow-sm"
         >
           <h2 id="parcel-search-heading" className="text-sm font-semibold text-fg-primary mb-3">
             Select or Search Cadastre Parcel for Objection Analysis
@@ -594,7 +594,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Enter Erf number (e.g. 1029, 1423)..."
-                  className="w-full rounded-xl border border-border-default bg-elevated py-2 pl-9 pr-3 text-sm text-fg-primary placeholder:text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full rounded-xl border border-border-control bg-elevated py-2 pl-9 pr-3 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
               </div>
               <Button type="submit" size="sm" variant="primary" disabled={isSearching}>
@@ -689,7 +689,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     setProposedValuation(null);
                   }}
                   placeholder="e.g. 3200000"
-                  className="w-full rounded-xl border border-border-default bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full rounded-xl border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
               </div>
             </div>
@@ -701,7 +701,7 @@ export const ValuationAppealsPage: React.FC = () => {
         {/* Top Metric Cards: Anomaly Score, GV2022 vs GV2025, Savings */}
         <section aria-label="Key Valuation Metrics" className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Anomaly Severity Gauge */}
-          <div className="rounded-2xl border border-border-default bg-muted/60 p-4 shadow-sm">
+          <div className="rounded-2xl border border-surface-200 bg-muted/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-fg-secondary">
               <span>Anomaly Severity</span>
               <span
@@ -726,7 +726,7 @@ export const ValuationAppealsPage: React.FC = () => {
           </div>
 
           {/* GV2022 Historical Baseline */}
-          <div className="rounded-2xl border border-border-default bg-muted/60 p-4 shadow-sm">
+          <div className="rounded-2xl border border-surface-200 bg-muted/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-fg-secondary">
               <span>GV2022 Certified Roll</span>
               <Calendar className="h-3.5 w-3.5 text-fg-secondary" aria-hidden="true" />
@@ -740,7 +740,7 @@ export const ValuationAppealsPage: React.FC = () => {
           </div>
 
           {/* GV2025 Current Roll */}
-          <div className="rounded-2xl border border-border-default bg-muted/60 p-4 shadow-sm">
+          <div className="rounded-2xl border border-surface-200 bg-muted/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-fg-secondary">
               <span>GV2025 Current Roll</span>
               <span className="font-semibold text-state-error">+{analysis.percentageChange}% Spike</span>
@@ -773,7 +773,7 @@ export const ValuationAppealsPage: React.FC = () => {
           {/* Left Column: Property Facts & Statutory Grounds (7 cols) */}
           <section aria-labelledby="objection-grounds-heading" className="flex flex-col gap-6 lg:col-span-7">
             {/* Subject Property Profile */}
-            <div className="rounded-2xl border border-border-default bg-muted/60 p-5 shadow-sm">
+            <div className="rounded-2xl border border-surface-200 bg-muted/60 p-5 shadow-sm">
               <h2 className="text-base font-semibold text-fg-primary">
                 Subject Property Cadastral Facts
               </h2>
@@ -802,7 +802,7 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
 
             {/* MPRA Section 49 Statutory Grounds Checklist */}
-            <div className="rounded-2xl border border-border-default bg-muted/60 p-5 shadow-sm">
+            <div className="rounded-2xl border border-surface-200 bg-muted/60 p-5 shadow-sm">
               <div className="flex items-center justify-between">
                 <h2 id="objection-grounds-heading" className="text-base font-semibold text-fg-primary">
                   Statutory Grounds for Objection (MPRA Section 49)
@@ -822,14 +822,14 @@ export const ValuationAppealsPage: React.FC = () => {
                       className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-focus-ring ${
                         isChecked
                           ? 'border-primary-500/40 bg-primary-500/5 dark:border-primary-500/30 dark:bg-primary-500/10'
-                          : 'border-surface-200 bg-surface-50 hover:bg-muted/50'
+                          : 'border-surface-200 bg-surface-50 hover:bg-surface-200/50'
                       }`}
                     >
                       <input
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => handleToggleGround(ground.code)}
-                        className="mt-1 h-4 w-4 rounded border-border-default text-primary-600 focus:ring-focus-ring"
+                        className="mt-1 h-4 w-4 rounded border-border-control text-primary-600 focus:ring-focus-ring"
                       />
                       <div className="flex-1">
                         <div className="flex items-center justify-between">
@@ -849,7 +849,7 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
 
             {/* Comparable Sales Evidence Schedule */}
-            <div className="rounded-2xl border border-border-default bg-muted/60 p-5 shadow-sm">
+            <div className="rounded-2xl border border-surface-200 bg-muted/60 p-5 shadow-sm">
               <h2 id="verified-comparable-sales-heading" className="text-base font-semibold text-fg-primary">
                 Verified Comparable Market Sales Schedule
               </h2>
@@ -862,7 +862,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 wrapperClassName="mt-4"
                 className="w-full text-left text-xs text-fg-primary"
               >
-                <thead className="border-b border-border-default bg-muted/40 text-[11px] uppercase tracking-wider text-fg-secondary">
+                <thead className="border-b border-surface-200 bg-muted/40 text-[11px] uppercase tracking-wider text-fg-secondary">
                   <tr>
                     <TableHead className="h-auto px-0 py-2.5 pl-3 font-bold text-inherit">Erf & Address</TableHead>
                     <TableHead className="h-auto px-0 py-2.5 font-bold text-inherit">Date</TableHead>
@@ -871,9 +871,9 @@ export const ValuationAppealsPage: React.FC = () => {
                     <TableHead className="h-auto px-0 py-2.5 pr-3 font-bold text-inherit">Distance</TableHead>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border-default/60">
+                <tbody className="divide-y divide-surface-200/60">
                   {analysis.comparableEvidence.map((comp) => (
-                    <tr key={comp.id} className="hover:bg-muted/30">
+                    <tr key={comp.id} className="hover:bg-surface-200/30">
                       <td className="py-2.5 pl-3 font-medium text-fg-primary">
                         {comp.address} (Erf {comp.erfNumber})
                       </td>
@@ -895,7 +895,7 @@ export const ValuationAppealsPage: React.FC = () => {
           {/* Right Column: Interactive Proposed Value & Form Synthesis (5 cols) */}
           <section aria-labelledby="rate-simulation-heading" className="flex flex-col gap-6 lg:col-span-5">
             {/* Interactive Proposed Value & Savings Calculator */}
-            <div className="rounded-2xl border border-border-default bg-muted/60 p-5 shadow-sm">
+            <div className="rounded-2xl border border-surface-200 bg-muted/60 p-5 shadow-sm">
               <h2 id="rate-simulation-heading" className="text-base font-semibold text-fg-primary">
                 Proposed Valuation & Rate Impact Simulation
               </h2>
@@ -948,7 +948,7 @@ export const ValuationAppealsPage: React.FC = () => {
                         R {proposedRates.monthlyRatesZar.toLocaleString('en-ZA')} / mo
                       </span>
                     </div>
-                    <div className="my-1 border-t border-border-default/60 pt-1 flex justify-between font-bold text-primary-700 dark:text-primary-300">
+                    <div className="my-1 border-t border-surface-200/60 pt-1 flex justify-between font-bold text-primary-700 dark:text-primary-300">
                       <span>Monthly Relief Savings:</span>
                       <span>R {monthlySavingsZar.toLocaleString('en-ZA')} / mo</span>
                     </div>
@@ -962,7 +962,7 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
 
             {/* MPRA Form Selection & Generation Drawer */}
-            <div className="rounded-2xl border border-border-default bg-muted/60 p-5 shadow-sm">
+            <div className="rounded-2xl border border-surface-200 bg-muted/60 p-5 shadow-sm">
               <h2 className="text-base font-semibold text-fg-primary">
                 Objection Dossier Synthesis & Export
               </h2>
@@ -982,7 +982,7 @@ export const ValuationAppealsPage: React.FC = () => {
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_A_RESIDENTIAL'
                           ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-bold'
-                          : 'border-border-default bg-elevated text-surface-700 hover:bg-muted/50'
+                          : 'border-surface-200 bg-elevated text-surface-700 hover:bg-surface-200/50'
                       }`}
                     >
                       Form A: Residential
@@ -993,7 +993,7 @@ export const ValuationAppealsPage: React.FC = () => {
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_B_COMMERCIAL'
                           ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-bold'
-                          : 'border-border-default bg-elevated text-surface-700 hover:bg-muted/50'
+                          : 'border-surface-200 bg-elevated text-surface-700 hover:bg-surface-200/50'
                       }`}
                     >
                       Form B: Commercial
@@ -1010,7 +1010,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     rows={3}
                     value={motivationText}
                     onChange={(e) => setMotivationText(e.target.value)}
-                    className="w-full rounded-xl border border-border-default bg-elevated p-2.5 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full rounded-xl border border-border-control bg-elevated p-2.5 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                 </div>
 

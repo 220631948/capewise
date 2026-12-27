@@ -254,7 +254,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
   if (parcels.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center p-8 text-center bg-elevated rounded-xl border border-border-default">
+      <div className="flex flex-col items-center justify-center p-8 text-center bg-elevated rounded-xl border border-surface-200">
         <div className="w-12 h-12 rounded-full bg-primary-100 dark:bg-primary-950/60 flex items-center justify-center text-primary-500 mb-3">
           <Building2 className="w-6 h-6" />
         </div>
@@ -269,14 +269,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-full bg-canvas text-fg-primary overflow-hidden">
+    <div className="flex flex-col h-full bg-elevated text-fg-primary overflow-hidden">
       <Tabs
         value={activeTab}
         onValueChange={(value) => setActiveTab(value as 'bulk' | 'ai' | 'parcels')}
         className="flex flex-col flex-1 min-h-0"
       >
       {/* Studio Header */}
-      <div className="p-4 border-b border-border-default bg-muted/70">
+      <div className="p-4 border-b border-surface-200 bg-muted/70">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-primary-500 flex items-center justify-center text-fg-inverse shadow-sm">
@@ -297,7 +297,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             label="Clear site assembly"
             title="Clear Assembly"
             onClick={onClearAssembly}
-            className="text-fg-secondary hover:text-state-error hover:bg-muted"
+            className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
           />
         </div>
 
@@ -329,7 +329,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           <div className="space-y-4">
             {/* Quick Metric Highlights */}
             <div className="grid grid-cols-2 gap-2">
-              <div className="p-3 bg-muted/90 rounded-xl border border-border-default">
+              <div className="p-3 bg-muted/90 rounded-xl border border-surface-200">
                 <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                   Permissible GLA
                 </span>
@@ -345,7 +345,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 </div>
               </div>
 
-              <div className="p-3 bg-muted/90 rounded-xl border border-border-default">
+              <div className="p-3 bg-muted/90 rounded-xl border border-surface-200">
                 <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                   Residential Units
                 </span>
@@ -361,7 +361,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 </div>
               </div>
 
-              <div className="p-3 bg-muted/90 rounded-xl border border-border-default">
+              <div className="p-3 bg-muted/90 rounded-xl border border-surface-200">
                 <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                   Required Parking
                 </span>
@@ -377,7 +377,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 </div>
               </div>
 
-              <div className="p-3 bg-muted/90 rounded-xl border border-border-default">
+              <div className="p-3 bg-muted/90 rounded-xl border border-surface-200">
                 <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                   Projected GDV
                 </span>
@@ -394,7 +394,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             </div>
 
             {/* Rezoning Selector Card */}
-            <div className="p-4 bg-muted/60 rounded-xl border border-border-default space-y-3">
+            <div className="p-4 bg-muted/60 rounded-xl border border-surface-200 space-y-3">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-fg-primary">
                   Proposed Target Zoning
@@ -412,7 +412,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   setCustomHeight(null);
                   setCustomCoverage(null);
                 }}
-                className="w-full text-xs py-2 px-3 rounded-lg bg-elevated border border-border-default text-fg-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                className="w-full text-xs py-2 px-3 rounded-lg bg-elevated border border-border-control text-fg-primary focus:ring-2 focus:ring-primary-500 focus:outline-none"
               >
                 {AVAILABLE_ZONING_CODES.map((code) => (
                   <option key={code} value={code}>
@@ -422,7 +422,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </select>
 
               {/* Interactive Sliders */}
-              <div className="space-y-2.5 pt-2 border-t border-border-default">
+              <div className="space-y-2.5 pt-2 border-t border-surface-200">
                 <div>
                   <div className="flex justify-between text-xs mb-1">
                     <span className="text-fg-secondary">Floor Factor (FAR)</span>
@@ -487,7 +487,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
                   is3dEnvelopeActive
                     ? 'bg-primary-500 text-fg-inverse border-primary-600 shadow-sm'
-                    : 'bg-muted text-fg-primary border-border-default hover:bg-muted'
+                    : 'bg-muted text-fg-primary border-surface-300 hover:bg-surface-200'
                 }`}
               >
                 <Box className="w-4 h-4" />
@@ -514,7 +514,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         <TabsContent value="ai" className="mt-0">
           <div className="space-y-4">
             {!aiReport ? (
-              <div className="p-6 text-center bg-muted/60 rounded-xl border border-border-default">
+              <div className="p-6 text-center bg-muted/60 rounded-xl border border-surface-200">
                 <FileText className="w-8 h-8 text-fg-secondary mx-auto mb-2" />
                 <h4 className="text-xs font-bold text-fg-primary mb-1">
                   AI Planning Review Not Generated
@@ -534,7 +534,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             ) : (
               <div className="space-y-3">
                 {/* Feasibility Score Card */}
-                <div className="p-3 bg-muted/80 rounded-xl border border-border-default flex items-center justify-between">
+                <div className="p-3 bg-muted/80 rounded-xl border border-surface-200 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="w-11 h-11 rounded-xl bg-primary-100 dark:bg-primary-950/80 flex items-center justify-center text-primary-500 font-black text-lg border border-primary-200 dark:border-primary-800">
                       {aiReport.overallFeasibilityScore}
@@ -560,12 +560,12 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 </div>
 
                 {/* Commentary */}
-                <div className="p-3 bg-muted/50 rounded-xl border border-border-default text-xs leading-relaxed text-fg-primary">
+                <div className="p-3 bg-muted/50 rounded-xl border border-surface-200 text-xs leading-relaxed text-fg-primary">
                   {aiReport.summaryCommentary}
                 </div>
 
                 {/* Recommended Development Mix */}
-                <div className="p-3 bg-muted/50 rounded-xl border border-border-default space-y-2">
+                <div className="p-3 bg-muted/50 rounded-xl border border-surface-200 space-y-2">
                   <h5 className="text-[11px] font-bold text-fg-secondary uppercase tracking-wider">
                     Recommended Space Allocation
                   </h5>
@@ -595,7 +595,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   {aiReport.statutoryHurdles.map((hurdle, idx) => (
                     <div
                       key={idx}
-                      className="p-3 bg-muted/70 rounded-xl border border-border-default space-y-1.5"
+                      className="p-3 bg-muted/70 rounded-xl border border-surface-200 space-y-1.5"
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5">
@@ -640,7 +640,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             {parcels.map((parcel) => (
               <div
                 key={parcel.id}
-                className="p-3 bg-muted/70 rounded-xl border border-border-default flex items-center justify-between"
+                className="p-3 bg-muted/70 rounded-xl border border-surface-200 flex items-center justify-between"
               >
                 <div>
                   <div className="flex items-center gap-1.5">
@@ -661,7 +661,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   label={`Remove Erf ${parcel.erfNumber} from assembly`}
                   title="Remove Parcel"
                   onClick={() => onRemoveParcel(parcel.id)}
-                  className="text-fg-secondary hover:text-state-error hover:bg-muted"
+                  className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
                 />
               </div>
             ))}
@@ -671,7 +671,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       </Tabs>
 
       {/* Studio Footer Action Bar */}
-      <div className="p-3 border-t border-border-default bg-muted/90 flex items-center gap-2">
+      <div className="p-3 border-t border-surface-200 bg-muted/90 flex items-center gap-2">
         <button
           type="button"
           onClick={handleExportGeoJson}

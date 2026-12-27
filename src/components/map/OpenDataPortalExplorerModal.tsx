@@ -465,7 +465,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       ? 'Filter by title, Erf, zoning, valuation, trees, water billing...'
                       : 'Search live City of Cape Town ArcGIS Online FeatureServers...'
                   }
-                  className="w-full pl-10 pr-4 py-2 text-sm bg-elevated border border-surface-700/60 rounded-xl text-fg-primary placeholder:text-fg-secondary focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
+                  className="w-full pl-10 pr-4 py-2 text-sm bg-elevated border border-border-control rounded-xl text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
                 />
               </div>
               {activeTab === 'live-search' && (

@@ -177,7 +177,7 @@ const SortableTableHead = ({
               onClick={onSort}
               aria-label={sortLabel}
               className={cn(
-                "inline-flex flex-1 items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
+                "min-h-6 inline-flex flex-1 items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
                 buttonClassName
               )}
             >
@@ -191,7 +191,7 @@ const SortableTableHead = ({
             onClick={onSort}
             aria-label={sortLabel}
             className={cn(
-              "inline-flex w-full items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
+              "min-h-6 inline-flex w-full items-center gap-1.5 text-left font-inherit uppercase tracking-inherit cursor-pointer rounded px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset",
               buttonClassName
             )}
           >

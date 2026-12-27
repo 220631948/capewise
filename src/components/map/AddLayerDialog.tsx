@@ -50,6 +50,8 @@ import React, { useState, useRef } from 'react';
 import { Link } from 'react-router';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
+import { Checkbox } from '../ui/Checkbox';
+import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -138,7 +140,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
       <DialogContent
         size="sm"
         hideCloseButton
-        className="bg-canvas rounded-2xl shadow-2xl p-6 gap-0 text-fg-primary border-none overflow-hidden"
+        className="bg-elevated rounded-2xl shadow-2xl p-6 gap-0 text-fg-primary border-none overflow-hidden"
       >
         <div className="flex items-start justify-between mb-1">
           <DialogTitle className="text-xl font-bold tracking-tight">Add Map Layer</DialogTitle>
@@ -173,7 +175,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  value={label} 
                  onChange={e => setLabel(e.target.value)}
                  placeholder="e.g. Cadastre Overlay"
-                 className="h-10 bg-canvas border-border-default text-xs rounded-lg"
+                 className="h-10 bg-elevated border-surface-100 text-xs rounded-lg"
                />
             </div>
 
@@ -183,7 +185,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  value={url} 
                  onChange={e => setUrl(e.target.value)}
                  placeholder="https://example.com/data.geojson"
-                 className="h-10 bg-canvas border-border-default font-mono text-[10px] rounded-lg"
+                 className="h-10 bg-elevated border-surface-100 font-mono text-[10px] rounded-lg"
                />
             </div>
             
@@ -235,13 +237,14 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </button>
             ) : (
               <div className="bg-elevated border border-border-default p-4 rounded-xl relative">
-                <button 
+                <IconButton
+                  type="button"
+                  size="compact"
+                  icon={X}
+                  label="Remove selected file"
                   onClick={() => setUploadFile(null)}
-                  aria-label="Remove selected file"
-                  className="absolute top-2 right-2 inline-flex min-h-6 min-w-6 items-center justify-center p-1 bg-muted rounded-full text-fg-secondary hover:text-state-error shadow-sm border border-border-default"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+                  className="absolute top-2 right-2 bg-muted rounded-full text-fg-secondary hover:text-state-error shadow-sm border border-border-default"
+                />
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-10 h-10 bg-primary-500/10 text-primary-500 rounded-lg flex items-center justify-center shrink-0">
                     <FolderUp className="w-5 h-5" />
@@ -261,20 +264,20 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                    />
                 </div>
 
-                <label className="mt-3 flex min-h-6 min-w-6 items-start gap-2.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
+                <div className="mt-3 flex min-h-6 items-start gap-2.5 select-none">
+                  <Checkbox
+                    id="add-layer-enrich-coct"
                     checked={enrichWithCoct}
-                    onChange={(e) => setEnrichWithCoct(e.target.checked)}
-                    className="mt-0.5 rounded border-surface-300 text-primary-500 focus:ring-focus-ring"
+                    onCheckedChange={(checked) => setEnrichWithCoct(checked === true)}
+                    className="mt-0.5"
                   />
-                  <span className="text-[11px] text-fg-secondary leading-snug">
+                  <label htmlFor="add-layer-enrich-coct" className="min-h-6 text-[11px] text-fg-secondary leading-snug cursor-pointer">
                     <strong className="font-semibold">Enrich with CoCT cadastre &amp; zoning</strong>
                     <span className="block text-[10px] text-fg-secondary">
                       Runs an async spatial lookup in the background to attach erf numbers, zoning, and official addresses.
                     </span>
-                  </span>
-                </label>
+                  </label>
+                </div>
               </div>
             )}
             
@@ -332,7 +335,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
             {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{uploadError}</InlineAlert>}
 
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-border-default bg-muted/70 px-3 py-2 text-[11px] text-fg-secondary">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 bg-muted/70 px-3 py-2 text-[11px] text-fg-secondary">
               <span>Need live CoCT cadastre &amp; zoning enrichment?</span>
               <Link
                 to="/app/import"

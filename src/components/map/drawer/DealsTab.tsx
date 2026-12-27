@@ -474,7 +474,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                 value={selectedCompIndex}
                 onChange={(e) => setSelectedCompIndex(Number(e.target.value))}
                 aria-label="Select property to compare against"
-                className="text-xs bg-elevated border border-border-default rounded-lg px-2.5 py-1.5 font-mono font-medium min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="text-xs bg-elevated border border-border-control rounded-lg px-2.5 py-1.5 font-mono font-medium min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 {otherCompareParcels.map((p, idx) => (
                   <option key={p.id || idx} value={idx}>

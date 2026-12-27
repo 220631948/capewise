@@ -439,10 +439,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         size="2xl"
         hideCloseButton
         aria-label="Commercial Checkout"
-        className="max-h-[90vh] flex flex-col overflow-hidden bg-muted border-border-default rounded-xl shadow-2xl p-0 gap-0"
+        className="max-h-[90vh] flex flex-col overflow-hidden bg-muted border-surface-300 rounded-xl shadow-2xl p-0 gap-0"
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-border-default">
+        <div className="flex items-center justify-between p-4 border-b border-surface-200">
           <DialogTitle className="text-lg font-semibold text-fg-primary">
             Commercial Checkout
           </DialogTitle>
@@ -475,7 +475,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   {error.code === 'TOKEN_EXPIRED' || error.code === 'TOKEN_INVALID_OR_EXPIRED' ? (
                     <a
                       href={`/support/report-recovery${entitlement?.sealId ? `?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED` : '?reason=TOKEN_EXPIRED'}`}
-                      className="inline-flex items-center min-h-[44px] mt-2 px-3 rounded-lg border border-border-default bg-elevated text-xs font-semibold text-primary-600 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex items-center min-h-[44px] mt-2 px-3 rounded-lg border border-surface-300 bg-elevated text-xs font-semibold text-primary-600 hover:bg-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       Recover expired report link
                     </a>
@@ -535,7 +535,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             <div className="space-y-4">
               {/* Erf info — locked when launched from a selected map parcel, editable for guest self-serve */}
               {isParcelLocked ? (
-                <div className="flex items-center space-x-3 p-3 bg-elevated rounded-lg border border-border-default">
+                <div className="flex items-center space-x-3 p-3 bg-elevated rounded-lg border border-surface-200">
                   <Building2 className="w-5 h-5 text-fg-primary shrink-0" />
                   <div>
                     <p className="text-xs text-fg-primary/70">ERF Number</p>
@@ -544,7 +544,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   <p className="text-xs text-fg-primary/70">{selectedSuburb}</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-elevated rounded-lg border border-border-default">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-elevated rounded-lg border border-surface-200">
                   <div className="space-y-1">
                     <label
                       htmlFor="checkout-erf-number"
@@ -563,7 +563,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       required
                       aria-required="true"
                       placeholder="e.g. 1029 or 55443"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-default bg-muted text-fg-primary placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-muted text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
@@ -582,7 +582,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                         if (error) clearError();
                       }}
                       placeholder="e.g. Claremont or Camps Bay"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-default bg-muted text-fg-primary placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-muted text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                     />
                   </div>
                 </div>
@@ -605,7 +605,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   id="checkout-acknowledge"
                   checked={acknowledged}
                   onChange={(e) => setAcknowledged(e.target.checked)}
-                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-border-default rounded focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-border-control rounded focus-visible:ring-2 focus-visible:ring-primary-500"
                   aria-label={acknowledgementCopy}
                 />
                 <label
@@ -649,8 +649,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   className={`w-full min-h-[44px] px-3 rounded-lg border ${
                     error?.code === 'INVALID_BUYER_EMAIL'
                       ? 'border-state-error'
-                      : 'border-border-default'
-                  } bg-canvas text-fg-primary placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
+                      : 'border-border-control'
+                  } bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
                 />
                 <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-fg-secondary">
                   The payment provider sends your receipt here, and your download link is valid for 24 hours.
@@ -677,7 +677,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               </Button>
 
               {session && (
-                <div className="p-3 bg-elevated rounded-lg border border-border-default">
+                <div className="p-3 bg-elevated rounded-lg border border-surface-200">
                   <p className="text-xs text-fg-primary/70">Checkout Session</p>
                   <p className="text-sm font-medium text-fg-primary">
                     {session.sessionId} • R{session.amountZar}
@@ -760,7 +760,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-border-default bg-elevated">
+        <div className="p-4 border-t border-surface-200 bg-elevated">
           <p className="text-xs text-fg-primary/50">
             Payments processed through secure gateway. Entitlement tokens expire after 24 hours.
           </p>

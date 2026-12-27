@@ -256,7 +256,7 @@ export const TenantRoleEditPage: React.FC = () => {
                       type="checkbox"
                       checked={selectedPerms.includes(perm.id)}
                       onChange={() => togglePermission(perm.id)}
-                      className="mt-1 h-4 w-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
+                      className="mt-1 h-4 w-4 rounded border-border-control text-primary-600 focus:ring-primary-500"
                     />
                     <div className="flex-1 min-w-0">
                       <p className={cn("text-sm font-bold", selectedPerms.includes(perm.id) ? "text-primary-900" : "text-fg-primary")}>

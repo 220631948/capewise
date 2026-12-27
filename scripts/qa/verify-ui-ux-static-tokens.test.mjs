@@ -231,6 +231,50 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
+  test('verifies --border-control and --fg-placeholder contrast pairs and flags raw form controls using decorative borders or low-contrast placeholders', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RawFormControls.tsx'),
+        [
+          'export const BadForm = () => (',
+          '  <form className="border border-border-default">',
+          '    <input className="border border-surface-200 placeholder:text-surface-400" />',
+          '    <select className="border border-surface-300"><option>A</option></select>',
+          '    <textarea className="border border-border-default placeholder:text-surface-500" />',
+          '  </form>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for raw form controls with decorative borders or low-contrast placeholders');
+      assert.match(failRes.stdout, /PASS Light Mode: Control border on elevated/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Control border on muted/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Placeholder text on muted/);
+      assert.match(failRes.stdout, /Raw form control with decorative border or low-contrast placeholder .*:\s*5/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RawFormControls.tsx'),
+        [
+          'export const GoodForm = () => (',
+          '  <form className="border border-border-default">',
+          '    <input className="border border-border-control placeholder:text-fg-placeholder placeholder:opacity-100" />',
+          '    <select className="border border-border-control"><option>A</option></select>',
+          '    <textarea className="border border-border-control placeholder:text-fg-placeholder placeholder:opacity-100" />',
+          '  </form>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic control tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Raw form control with decorative border or low-contrast placeholder .*:\s*0/);
+    });
+  });
+
   test('verifies semantic role contrast pairs and fails closed on same-polarity surface pairings', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');

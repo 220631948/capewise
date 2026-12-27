@@ -240,7 +240,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           }}
           title="Export layer as GeoJSON"
           aria-label={`Export ${name} layer as GeoJSON`}
-          className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-muted text-fg-secondary hover:text-surface-700 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-surface-200 text-fg-secondary hover:text-surface-700 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Download className="h-3.5 w-3.5" />
         </button>
@@ -256,7 +256,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           "relative shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
           symbologyConfig
             ? "bg-primary-500/10 border border-primary-500/30 text-primary-500"
-            : "bg-transparent text-fg-secondary hover:text-surface-700 hover:bg-muted"
+            : "bg-transparent text-fg-secondary hover:text-surface-700 hover:bg-surface-100"
         )}
       >
         <Palette className="h-4 w-4" aria-hidden="true" />
@@ -620,7 +620,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             onClick={handleToggleGroup}
             aria-expanded={groupIsOpen}
             title={helperText}
-            className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer select-none hover:text-fg-secondary transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5"
+            className="min-h-6 flex items-center gap-2 flex-1 min-w-0 cursor-pointer select-none hover:text-fg-secondary transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5"
           >
             {icon}
             <span className="flex-1 min-w-0 line-clamp-3 leading-tight">{groupName}</span>
@@ -632,15 +632,15 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             </span>
             <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-fg-secondary ml-auto", groupIsOpen && "rotate-90")} />
           </button>
-          <button
+          <IconButton
             type="button"
-            onClick={handleBatchToggleGroup}
+            size="compact"
+            icon={isAllActive ? EyeOff : Eye}
+            label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
             title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
-            aria-label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
-            className="p-1 rounded border border-border-default hover:border-primary-300 text-fg-secondary hover:text-primary-600 bg-canvas shadow-2xs transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            {isAllActive ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
-          </button>
+            onClick={handleBatchToggleGroup}
+            className="rounded border border-surface-200 hover:border-primary-300 text-fg-secondary hover:text-primary-600 bg-elevated shadow-2xs"
+          />
         </div>
         {!searchTerm && (
           <p className="text-[10px] text-fg-primary mb-2 leading-tight px-1 ml-5 font-medium">
@@ -659,7 +659,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                 className={cn(
                   "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent hover:translate-x-0.5",
                   isActive
-                    ? "bg-canvas text-fg-primary border-border-default/50"
+                    ? "bg-elevated text-fg-primary border-surface-200/50"
                     : "hover:bg-surface-50 text-fg-primary",
                   isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
                 )}
@@ -712,7 +712,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                     <div className="flex items-center gap-1 mt-0.5">
                       {caps.supportsOffline && <span title="Supports Offline Cache"><WifiOff className="h-2.5 w-2.5 text-fg-secondary" /></span>}
                       {caps.supportsFiltering && <span title="Supports Municipality Filtering"><Filter className="h-2.5 w-2.5 text-fg-secondary" /></span>}
-                      {caps.geometryType && <span className="text-[11px] text-fg-primary px-1 border border-border-default rounded font-medium">{caps.geometryType}</span>}
+                      {caps.geometryType && <span className="text-[11px] text-fg-primary px-1 border border-surface-300 rounded font-medium">{caps.geometryType}</span>}
                     </div>
                   )}
                   {isSelected && (() => {
@@ -722,8 +722,8 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                     return (
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {lg.items.slice(0, 4).map((it: any, idx: number) => (
-                          <span key={idx} className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-border-default bg-canvas text-fg-primary">
-                            {it.color && <span className="w-2 h-2 rounded-sm shrink-0 border border-surface-900/10 dark:border-surface-100/10" style={{ backgroundColor: it.color }} />}
+                          <span key={idx} className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-surface-200 bg-elevated text-fg-primary">
+                            {it.color && <span className="w-2 h-2 rounded-sm shrink-0 border border-surface-900/10 dark:border-border-default/10" style={{ backgroundColor: it.color }} />}
                             {it.label}
                           </span>
                         ))}
@@ -782,7 +782,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
     return (
       <div
         className={cn(
-          "bg-canvas border-r border-border-default shadow-sm flex flex-col p-2",
+          "bg-elevated border-r border-surface-200 shadow-sm flex flex-col p-2",
           className,
         )}
       >
@@ -805,7 +805,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
   return (
     <div
       className={cn(
-        "w-full bg-canvas flex flex-col h-full z-10 transition-all",
+        "w-full bg-elevated flex flex-col h-full z-10 transition-all",
         className,
       )}
     >
@@ -858,7 +858,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             placeholder="Search layers..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-elevated border border-border-default/70 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-fg-primary"
+            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-elevated border border-border-control/70 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-fg-placeholder placeholder:opacity-100 text-fg-primary"
             aria-label="Search layers"
           />
           {searchTerm && (
@@ -876,13 +876,13 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
       <div id="layer-panel-body" className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-6">
         {/* Active Layers Section (Drag to Reorder) */}
         {!searchTerm && activeLayers.length > 0 && (
-          <section className="bg-canvas -mx-4 px-4 py-3 border-y border-border-default">
+          <section className="bg-elevated -mx-4 px-4 py-3 border-y border-surface-200">
              <button
                type="button"
                onClick={() => toggleSection('activeLayers')}
                aria-expanded={!collapsedSections.activeLayers}
                aria-controls="layer-panel-section-active-layers"
-               className="w-full min-h-6 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-fg-secondary mb-1 hover:text-surface-700 transition-colors"
+               className="min-h-6 w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-fg-secondary mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <Layers className="h-3.5 w-3.5" />
@@ -976,7 +976,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('municipalityFilter')}
                aria-expanded={!collapsedSections.municipalityFilter}
                aria-controls="layer-panel-section-municipality-filter"
-               className="w-full min-h-6 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-fg-secondary mb-1 hover:text-surface-700 transition-colors"
+               className="min-h-6 w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-fg-secondary mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <MapPin className="h-3.5 w-3.5" />
@@ -1003,7 +1003,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('basemaps')}
                aria-expanded={!collapsedSections.basemaps}
                aria-controls="layer-panel-section-basemaps"
-               className="w-full min-h-6 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-fg-secondary mb-1 hover:text-surface-700 transition-colors"
+               className="min-h-6 w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-fg-secondary mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <LayoutTemplate className="h-3.5 w-3.5" />
@@ -1026,7 +1026,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                      <div className="aspect-video bg-muted flex items-center justify-center bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
                        <LayoutTemplate className="h-4 w-4 text-fg-secondary" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-canvas/90 text-[10px] font-medium py-1 px-1 border-t border-border-default">
+                     <div className="absolute inset-x-0 bottom-0 bg-elevated/90 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
                        Roadmap
                      </div>
                    </button>
@@ -1041,7 +1041,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
                        <LayoutTemplate className="h-4 w-4 text-state-success relative z-10" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-canvas/90 text-fg-primary text-[10px] font-medium py-1 px-1 border-t border-border-default">
+                     <div className="absolute inset-x-0 bottom-0 bg-elevated/90 text-fg-primary text-[10px] font-medium py-1 px-1 border-t border-surface-200">
                        Terrain
                      </div>
                    </button>
@@ -1111,8 +1111,8 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              onClick={() => setMapTheme(t.id)}
                              aria-pressed={mapTheme === t.id}
                              className={cn(
-                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
-                                mapTheme === t.id ? "bg-inverse text-fg-inverse border-surface-800 shadow-sm" : "bg-canvas text-fg-secondary border-border-default hover:bg-muted"
+                                "min-h-6 flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
+                                mapTheme === t.id ? "bg-inverse text-fg-inverse border-surface-800 shadow-sm" : "bg-elevated text-fg-secondary border-surface-200 hover:bg-surface-100"
                              )}
                           >
                              {t.label}
@@ -1235,7 +1235,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  <Button 
                    variant="outline" 
                    size="sm" 
-                   className="w-full text-[10px] h-8 border-primary-500/30 bg-canvas hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
+                   className="w-full text-[10px] h-8 border-primary-500/30 bg-elevated hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
                    onClick={() => document.getElementById('geojson-import-input')?.click()}
                  >
                    <Plus className="w-3 h-3 mr-1" /> File
@@ -1243,7 +1243,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  <Button 
                    variant="outline" 
                    size="sm" 
-                   className="w-full text-[10px] h-8 border-primary-500/30 bg-canvas hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
+                   className="w-full text-[10px] h-8 border-primary-500/30 bg-elevated hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
                    onClick={() => {
                       setCustomGeoJsonUrl('');
                       setShowUrlImportModal(true);

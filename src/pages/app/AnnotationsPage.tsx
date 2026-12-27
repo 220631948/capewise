@@ -151,10 +151,10 @@ export const AnnotationsPage = () => {
              onChange={(e) => setSearchQuery(e.target.value)}
              placeholder="Search notes by subject, content, or project..."
              aria-label="Search notes by subject, content, or project"
-             className="w-full pl-10 pr-4 py-3 bg-elevated border border-border-default rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
+             className="w-full pl-10 pr-4 py-3 bg-elevated border border-border-control rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
           />
         </div>
-        <div className="flex items-center gap-1.5 p-1 bg-muted rounded-xl border border-border-default overflow-x-auto max-w-full scrollbar-none">
+        <div className="flex items-center gap-1.5 p-1 bg-muted rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none">
           {['all', 'drawing', 'map', 'saved-map'].map((type) => (
             <button
               key={type}
@@ -163,7 +163,7 @@ export const AnnotationsPage = () => {
                 "px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
                 filterType === type 
                   ? "bg-elevated text-fg-primary shadow-sm ring-1 ring-surface-200" 
-                  : "text-fg-secondary hover:text-fg-primary"
+                  : "text-fg-secondary hover:text-surface-700"
               )}
             >
               {type.replace('-', ' ')}
@@ -193,7 +193,7 @@ export const AnnotationsPage = () => {
       >
         {filteredAnnotations.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-             <div className="h-16 w-16 bg-elevated rounded-full flex items-center justify-center mb-4 border border-border-default">
+             <div className="h-16 w-16 bg-elevated rounded-full flex items-center justify-center mb-4 border border-surface-100">
                 <Search className="h-8 w-8 text-fg-inverse" />
              </div>
              <h2 className="text-lg font-semibold text-fg-primary">No matching notes</h2>

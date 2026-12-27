@@ -5215,7 +5215,7 @@ export const MapPage = () => {
 
   return (
     <MapWorkspaceProvider>
-      <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-canvas overflow-hidden">
+      <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-elevated overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
@@ -5346,7 +5346,7 @@ export const MapPage = () => {
                 Non-interactive, so it needs no touch target. */}
               <div
                 className={cn(
-                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-center gap-2 rounded-lg border border-border-default/70 bg-canvas/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] transition-[left] duration-300",
+                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-center gap-2 rounded-lg border border-surface-200/70 bg-elevated/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] transition-[left] duration-300",
                   !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
                 )}
               >
@@ -5501,7 +5501,7 @@ export const MapPage = () => {
                       <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                     </div>
                   ) : mapViewportLoadError ? (
-                    <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-muted p-6 text-center">
+                    <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-muted">
                       <p className="text-sm text-fg-primary">The interactive map could not load. Check your connection and try again.</p>
                       <button
                         type="button"
@@ -5793,7 +5793,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-elevated/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium min-h-6 px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              className="min-h-6 bg-elevated/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
               <span>ERF {m.erfNo}</span>
@@ -6927,7 +6927,7 @@ export const MapPage = () => {
                   {/* Vertical line */}
                   <div className="absolute h-8 w-0.5 bg-state-error shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
                   {/* Center circle */}
-                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-state-error bg-canvas/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
+                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-state-error bg-elevated/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
                   
                   {/* Coordinate Display Badge */}
                   <div className={cn(
@@ -7358,7 +7358,7 @@ export const MapPage = () => {
                 initial={{ y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -20, opacity: 0 }}
-                className="bg-canvas/95 backdrop-blur-md border border-border-default shadow-lg rounded-full px-5 py-2 text-xs font-bold text-fg-primary shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
+                className="bg-elevated/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-fg-primary shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
@@ -7437,7 +7437,7 @@ export const MapPage = () => {
           )}
 
           {baseMap === 'satellite' && (
-            <div className="bg-canvas/90 backdrop-blur border border-border-default shadow-sm rounded-md px-3 py-2 text-[10px] text-fg-primary shadow-md max-w-[280px] text-center pointer-events-auto">
+            <div className="bg-elevated/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-fg-primary shadow-md max-w-[280px] text-center pointer-events-auto">
                <strong className="block text-fg-primary mb-1">Satellite Imagery (Google Maps Platform)</strong>
                <p className="mb-1 leading-tight">Map Data &copy; Google</p>
                <p className="text-state-warning font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
@@ -7726,18 +7726,18 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
+              className="min-h-6 px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
             >
               Retry
             </button>
-            <button
+            <IconButton
               type="button"
+              size="compact"
+              icon={X}
+              label="Dismiss offline warning"
               onClick={() => setCctServerOffline(false)}
-              className="inline-flex min-h-6 min-w-6 items-center justify-center p-1 text-fg-secondary hover:text-white rounded-lg cursor-pointer"
-              aria-label="Dismiss offline warning"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+              className="text-fg-secondary hover:text-white hover:bg-surface-800"
+            />
           </div>
         </div>
       )}

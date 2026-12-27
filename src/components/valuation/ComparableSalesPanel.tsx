@@ -351,7 +351,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                   : 'Date filtering disabled: verified Deeds Office transfer dates are not yet available'
               }
               className={cn(
-                'w-full px-2.5 py-1.5 rounded-lg bg-elevated border border-border-default text-fg-primary min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                'w-full px-2.5 py-1.5 rounded-lg bg-elevated border border-border-control text-fg-primary min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 hasVerifiedTransferDates ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
               )}
               aria-label="Transaction recency filter"

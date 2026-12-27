@@ -194,7 +194,7 @@ export const TenantUsersPage: React.FC = () => {
   return (
     <div id="tenant-users-container" className="p-8 max-w-5xl mx-auto space-y-8 font-sans">
       {/* Top Header Panel Section */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 border-b border-border-default pb-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 border-b border-surface-100 pb-6">
         <div className="space-y-1">
           <h1 className="text-3xl font-extrabold text-fg-primary tracking-tight font-display flex items-center gap-2">
             <UserCheck className="w-8 h-8 text-primary-600" />
@@ -210,7 +210,7 @@ export const TenantUsersPage: React.FC = () => {
           {(tenant?.tier || tenant?.contactEmail) && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-fg-secondary">
               {tenant?.tier && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-border-default bg-muted font-semibold uppercase tracking-wide text-[10px]">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-surface-200 bg-muted font-semibold uppercase tracking-wide text-[10px]">
                   {tenant.tier} tenant
                 </span>
               )}
@@ -227,9 +227,9 @@ export const TenantUsersPage: React.FC = () => {
               )}
             </div>
           )}
-          <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-muted text-fg-primary text-xs border border-border-default">
+          <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-muted text-fg-primary text-xs border border-surface-200">
             <span className="font-semibold">Current Session Active Role:</span>
-            <span className="font-mono bg-elevated px-1.5 py-0.5 rounded border border-border-default font-bold uppercase text-[10px] text-primary-700">
+            <span className="font-mono bg-elevated px-1.5 py-0.5 rounded border border-surface-300 font-bold uppercase text-[10px] text-primary-700">
               {profile?.role || 'user'}
             </span>
             {isSuperAdmin && <span className="text-[10px] bg-state-error/10 text-state-error px-1 border border-state-error/20 rounded uppercase font-extrabold ml-1">Admin Override</span>}
@@ -261,7 +261,7 @@ export const TenantUsersPage: React.FC = () => {
         
         {/* Left Side: Filter Rails */}
         <div className="md:col-span-1 space-y-4">
-          <div className="bg-elevated p-5 rounded-2xl border border-border-default shadow-sm space-y-4">
+          <div className="bg-elevated p-5 rounded-2xl border border-surface-200 shadow-sm space-y-4">
             <h2 className="text-xs font-bold uppercase tracking-widest text-fg-secondary flex items-center gap-1.5">
               <Filter className="w-3.5 h-3.5" />
               Role Segregation
@@ -280,7 +280,7 @@ export const TenantUsersPage: React.FC = () => {
                     "w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-all cursor-pointer",
                     selectedRoleFilter === item.id 
                       ? "bg-primary-50 text-primary-700 font-bold" 
-                      : "text-fg-secondary hover:bg-muted hover:text-fg-primary"
+                      : "text-fg-secondary hover:bg-surface-50 hover:text-surface-900"
                   )}
                 >
                   <span>{item.label}</span>
@@ -319,13 +319,13 @@ export const TenantUsersPage: React.FC = () => {
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               aria-label="Search by full name, email alias, or user UID"
-              className="w-full pl-10 pr-4 py-3 rounded-xl bg-elevated border border-border-default text-sm outline-0 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 placeholder-surface-400 transition-all shadow-xs"
+              className="w-full pl-10 pr-4 py-3 rounded-xl bg-elevated border border-border-control text-sm outline-0 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 placeholder-surface-400 transition-all shadow-xs"
             />
           </div>
 
           {/* Members Table */}
-          <div className="bg-elevated rounded-2xl border border-border-default overflow-hidden shadow-sm">
-            <div className="px-6 py-4 bg-elevated border-b border-border-default flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center">
+          <div className="bg-elevated rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
+            <div className="px-6 py-4 bg-elevated border-b border-surface-200 flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center">
               <div>
                 <h2 className="text-xs font-bold uppercase tracking-widest text-fg-secondary">
                   Interactive Records ({filteredUsers.length} listed)
@@ -345,7 +345,7 @@ export const TenantUsersPage: React.FC = () => {
               <table className="w-full text-left border-collapse tabular-nums">
                 <caption className="sr-only">Tenant system users with security role, access state, activity period and database actions.</caption>
                 <thead>
-                  <tr className="border-b border-border-default text-[11px] uppercase tracking-wider text-fg-secondary bg-elevated font-mono font-bold">
+                  <tr className="border-b border-surface-200 text-[11px] uppercase tracking-wider text-fg-secondary bg-elevated font-mono font-bold">
                     <th scope="col" className="px-6 py-3.5">System Identifiers & Profile</th>
                     <th scope="col" className="px-6 py-3.5">Security Role</th>
                     <th scope="col" className="px-6 py-3.5">Access State</th>
@@ -353,7 +353,7 @@ export const TenantUsersPage: React.FC = () => {
                     <th scope="col" className="px-6 py-3.5 text-right">Database Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border-default">
+                <tbody className="divide-y divide-surface-100">
                   {filteredUsers.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-12 text-center text-fg-secondary text-sm">
@@ -368,7 +368,7 @@ export const TenantUsersPage: React.FC = () => {
                       const deleteAction = itemIds.action('delete');
                       const userLabel = u.fullName || u.email || u.uid;
                       return (
-                      <tr key={u.uid} className="hover:bg-muted transition-colors">
+                      <tr key={u.uid} className="hover:bg-surface-50 transition-colors">
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
                             <div className="w-9 h-9 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-xs uppercase shrink-0">
@@ -457,7 +457,7 @@ export const TenantUsersPage: React.FC = () => {
       </div>
 
       {canManage && (
-        <div className="pt-8 border-t border-border-default">
+        <div className="pt-8 border-t border-surface-200">
           <TenantInviteManager />
         </div>
       )}

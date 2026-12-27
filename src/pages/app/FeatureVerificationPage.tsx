@@ -386,7 +386,7 @@ export const FeatureVerificationPage: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 font-sans bg-inverse/20 rounded-3xl border border-border-default/50 backdrop-blur-md">
+    <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 font-sans bg-inverse/20 rounded-3xl border border-surface-200/50 backdrop-blur-md">
       {/* Header Banner */}
       <div className="bg-linear-to-r from-primary-900 via-primary-950 to-surface-900 text-white rounded-2xl p-6 sm:p-10 border border-primary-500/20 shadow-2xl relative overflow-hidden">
         <div className="absolute inset-x-0 bottom-0 top-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-10 pointer-events-none" />
@@ -432,7 +432,7 @@ export const FeatureVerificationPage: React.FC = () => {
           <TabsList
             variant="segmented"
             aria-label="Feature verification categories"
-            className="border-0 border-b border-border-default bg-transparent rounded-none p-0 pb-2 gap-2"
+            className="border-0 border-b border-surface-200 bg-transparent rounded-none p-0 pb-2 gap-2"
           >
             <TabsTrigger
               variant="segmented"
@@ -475,7 +475,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-elevated rounded-2xl border border-border-default shadow-sm p-6 space-y-4"
+                className="bg-elevated rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex items-start justify-between">
                   <div className="flex gap-3">
@@ -496,7 +496,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-elevated p-4 rounded-xl border border-border-default text-xs font-mono text-fg-primary">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-elevated p-4 rounded-xl border border-surface-200 text-xs font-mono text-fg-primary">
                   <div>
                     <p className="text-fg-secondary uppercase tracking-widest text-[9px] font-bold mb-1">WORKSPACE PROFILE</p>
                     <p><span className="text-fg-secondary">Name:</span> <strong className="text-fg-primary capitalize">{profile?.tenantId ? profile.tenantId.replace('tenant-', 'Precinct ') : 'Cape Town Intelligence Unified'}</strong></p>
@@ -509,7 +509,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-border-default pt-4">
+                <div className="flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-surface-100 pt-4">
                   <span className="text-xs text-fg-secondary">
                     Runs safety rules assert over direct Firestore boundaries.
                   </span>
@@ -555,7 +555,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-elevated rounded-2xl border border-border-default shadow-sm p-6 space-y-4"
+                className="bg-elevated rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
@@ -583,7 +583,7 @@ export const FeatureVerificationPage: React.FC = () => {
                         <button
                           key={p.bit}
                           onClick={() => toggleBit(p.value)}
-                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-muted border-border-default'}`}
+                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
                         >
                           <span className="text-[10px] font-mono font-bold text-primary-600 mb-1">
                             BIT {p.bit} (0x{p.value.toString(16).toUpperCase().padStart(2, '0')})
@@ -623,7 +623,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 border-t border-border-default pt-4">
+                <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
                   <button 
                     onClick={handleCompileRole}
                     className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
@@ -642,7 +642,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-elevated rounded-2xl border border-border-default shadow-sm p-6 space-y-4"
+                className="bg-elevated rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
@@ -659,9 +659,9 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 {auditLogs.length > 0 && (
-                  <div className="border border-border-default rounded-xl overflow-hidden divide-y divide-border-default text-xs">
+                  <div className="border border-surface-200 rounded-xl overflow-hidden divide-y divide-surface-100 text-xs">
                     {auditLogs.map((log, i) => (
-                      <div key={log.id || `audit-log-${i}`} className="p-4 bg-canvas/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono">
+                      <div key={log.id || `audit-log-${i}`} className="p-4 bg-elevated/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono">
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-primary-600 font-bold">{log.adminEmail}</span>
@@ -678,11 +678,11 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex justify-end gap-2 border-t border-border-default pt-4">
+                <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
                   <button 
                     onClick={runImpersonationAudit}
                     disabled={isAuditing}
-                    className="bg-elevated border border-border-default font-bold px-4 py-2 rounded-lg text-xs hover:bg-muted hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-fg-primary"
+                    className="bg-elevated border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-fg-primary"
                   >
                     {isAuditing ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -702,7 +702,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-elevated rounded-2xl border border-border-default shadow-sm p-6 space-y-4"
+                className="bg-elevated rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
@@ -728,7 +728,7 @@ export const FeatureVerificationPage: React.FC = () => {
                     value={osintQuery}
                     onChange={(e) => setOsintQuery(e.target.value)}
                     rows={2}
-                    className="w-full text-xs font-mono p-3 border border-border-default bg-elevated/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-fg-primary"
+                    className="w-full text-xs font-mono p-3 border border-border-control bg-elevated/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-fg-primary"
                   />
                 </div>
 
@@ -799,7 +799,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-elevated rounded-2xl border border-border-default shadow-sm p-6 space-y-6"
+                className="bg-elevated rounded-2xl border border-surface-200 shadow-sm p-6 space-y-6"
               >
                 <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
                   <div className="flex gap-3">
@@ -833,7 +833,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 {/* CHART INJECTIONS */}
-                <div className="h-64 border border-border-default bg-elevated rounded-xl overflow-hidden p-4 relative font-mono text-xs">
+                <div className="h-64 border border-surface-200 bg-elevated rounded-xl overflow-hidden p-4 relative font-mono text-xs">
                   <AccessibleChartContainer
                     label="Predictive analytics and temporal charting line chart"
                     summary={`Compares Baseline Model index and ${analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'} from ${PREDICTIVE_SURVEYS[0].year} to ${PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].year}, reaching ${analyticMode === 'precinct' ? PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].precinct : PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].commercial}% versus ${PREDICTIVE_SURVEYS[PREDICTIVE_SURVEYS.length - 1].baseline}% baseline.`}
@@ -896,7 +896,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   </AccessibleChartContainer>
                 </div>
 
-                <div className="bg-elevated rounded-xl p-4 border border-border-default text-xs text-fg-secondary flex gap-3">
+                <div className="bg-elevated rounded-xl p-4 border border-surface-200 text-xs text-fg-secondary flex gap-3">
                   <Info className="w-5 h-5 text-primary-500 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-bold text-fg-primary leading-none mb-1">Decadal Prediction (2020 - 2030)</p>
@@ -914,7 +914,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-elevated rounded-2xl border border-border-default shadow-sm p-6 space-y-4"
+                className="bg-elevated rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
                   <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
@@ -943,7 +943,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   <p className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary mt-4 block">
                     ORGANIZATION SYNC FEED
                   </p>
-                  <div className="border border-border-default divide-y divide-border-default rounded-xl bg-elevated text-xs">
+                  <div className="border border-surface-200 divide-y divide-surface-100 rounded-xl bg-elevated text-xs">
                     {collabFeed.map((feed, i) => (
                       <div key={`collab-feed-${feed}-${i}`} className="p-3 flex items-center justify-between font-mono">
                         <span className="text-fg-primary font-medium">{feed}</span>
@@ -955,7 +955,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 border-t border-border-default pt-4">
+                <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
                   <button 
                     onClick={() => {
                       setCollabFeed(prev => [
@@ -980,7 +980,7 @@ export const FeatureVerificationPage: React.FC = () => {
         <div className="lg:col-span-4 space-y-8">
           
           {/* Subsystem State Checklist */}
-          <div className="bg-elevated rounded-2xl border border-border-default shadow-sm p-6 space-y-4">
+          <div className="bg-elevated rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-widest text-fg-secondary flex items-center justify-between">
               State Synchronisation
               <Activity className="w-4 h-4 text-primary-500" />
@@ -994,7 +994,7 @@ export const FeatureVerificationPage: React.FC = () => {
               {Object.keys(checklist).map(key => {
                 const status = checklist[key];
                 return (
-                  <div key={key} className="flex items-center justify-between p-3 bg-elevated border border-border-default/60 rounded-xl">
+                  <div key={key} className="flex items-center justify-between p-3 bg-elevated border border-surface-200/60 rounded-xl">
                     <span className="text-fg-secondary capitalize text-[11px] font-bold">
                       {key.replace(/_/g, ' ')}
                     </span>

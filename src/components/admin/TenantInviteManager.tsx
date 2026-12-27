@@ -250,7 +250,7 @@ export const TenantInviteManager: React.FC = () => {
   return (
     <div id="tenant-invite-manager" className="space-y-6">
       {/* Top Banner / Heading */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border-default pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-200 pb-4">
         <div>
           <h2 className="text-xl font-bold text-fg-primary flex items-center gap-2">
             <Key className="w-5 h-5 text-primary-600" />
@@ -279,7 +279,7 @@ export const TenantInviteManager: React.FC = () => {
       )}
 
       {/* Creation Form Panel */}
-      <div className="bg-elevated rounded-2xl border border-border-default p-5 shadow-sm">
+      <div className="bg-elevated rounded-2xl border border-surface-200 p-5 shadow-sm">
         <h3 className="text-sm font-bold uppercase tracking-wider text-fg-primary flex items-center gap-2 mb-4">
           <UserPlus className="w-4 h-4 text-primary-600" />
           Generate New Organization Invitation
@@ -298,7 +298,7 @@ export const TenantInviteManager: React.FC = () => {
               id="invite-role-select"
               value={role}
               onChange={(e) => setRole(e.target.value as any)}
-              className="w-full text-xs rounded-lg border border-border-default bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full text-xs rounded-lg border border-border-control bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             >
               <option value="standard_user">Standard User (Analyst)</option>
               <option value="tenant_admin">Tenant Administrator</option>
@@ -320,7 +320,7 @@ export const TenantInviteManager: React.FC = () => {
               max="100"
               value={maxUses}
               onChange={(e) => setMaxUses(Math.max(1, parseInt(e.target.value, 10) || 1))}
-              className="w-full text-xs rounded-lg border border-border-default bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full text-xs rounded-lg border border-border-control bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
 
@@ -333,7 +333,7 @@ export const TenantInviteManager: React.FC = () => {
               id="invite-expires-in-hours-select"
               value={expiresInHours}
               onChange={(e) => setExpiresInHours(parseInt(e.target.value, 10))}
-              className="w-full text-xs rounded-lg border border-border-default bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full text-xs rounded-lg border border-border-control bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             >
               <option value="24">24 hours (1 day)</option>
               <option value="72">72 hours (3 days)</option>
@@ -353,7 +353,7 @@ export const TenantInviteManager: React.FC = () => {
               placeholder="analyst@domain.co.za"
               value={targetEmail}
               onChange={(e) => setTargetEmail(e.target.value)}
-              className="w-full text-xs rounded-lg border border-border-default bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full text-xs rounded-lg border border-border-control bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
 
@@ -369,7 +369,7 @@ export const TenantInviteManager: React.FC = () => {
                 placeholder="tenant_primary (leave blank for caller's default)"
                 value={targetTenantId}
                 onChange={(e) => setTargetTenantId(e.target.value)}
-                className="w-full text-xs rounded-lg border border-border-default bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500 font-mono"
+                className="w-full text-xs rounded-lg border border-border-control bg-elevated px-3 py-2 text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500 font-mono"
               />
             </div>
           )}
@@ -388,8 +388,8 @@ export const TenantInviteManager: React.FC = () => {
       </div>
 
       {/* Invites List Table */}
-      <div className="bg-elevated rounded-2xl border border-border-default shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-border-default flex items-center justify-between">
+      <div className="bg-elevated rounded-2xl border border-surface-200 shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-surface-200 flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-2">
             <Users className="w-4 h-4 text-fg-secondary" />
             Active & Historic Invitations ({invites.length})
@@ -402,7 +402,7 @@ export const TenantInviteManager: React.FC = () => {
             className="w-full text-left border-collapse text-xs"
           >
             <caption className="sr-only">Active and historic organization invitations</caption>
-            <thead className="bg-elevated border-b border-border-default text-fg-secondary font-semibold uppercase tracking-wider text-[11px]">
+            <thead className="bg-elevated border-b border-surface-200 text-fg-secondary font-semibold uppercase tracking-wider text-[11px]">
               <tr>
                 <th scope="col" className="px-4 py-3">Invite Code</th>
                 <th scope="col" className="px-4 py-3">Tenant</th>
@@ -414,7 +414,7 @@ export const TenantInviteManager: React.FC = () => {
                 <th scope="col" className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-default font-sans">
+            <tbody className="divide-y divide-surface-100 font-sans">
               {invites.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-8 text-center text-fg-secondary text-xs italic">
@@ -429,9 +429,9 @@ export const TenantInviteManager: React.FC = () => {
                   const isActive = inv.active && !isExpired && !isRevoked && !isExhausted;
 
                   return (
-                    <tr key={inv.code} className="hover:bg-muted/70 transition-colors">
+                    <tr key={inv.code} className="hover:bg-surface-50/70 transition-colors">
                       <td className="px-4 py-3 font-mono font-bold text-fg-primary">
-                        <span data-testid="invite-code-display" className="bg-muted px-2 py-0.5 rounded border border-border-default">
+                        <span data-testid="invite-code-display" className="bg-muted px-2 py-0.5 rounded border border-surface-200">
                           {inv.code}
                         </span>
                       </td>
@@ -476,7 +476,7 @@ export const TenantInviteManager: React.FC = () => {
                             Revoked
                           </span>
                         ) : isExpired ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-fg-secondary bg-muted px-2 py-0.5 rounded-full border border-border-default">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-fg-secondary bg-muted px-2 py-0.5 rounded-full border border-surface-200">
                             Expired
                           </span>
                         ) : (
@@ -496,7 +496,7 @@ export const TenantInviteManager: React.FC = () => {
                             label={copiedCode === inv.code ? `Copied invitation code ${inv.code}` : `Copy invitation code ${inv.code}`}
                             title="Copy invitation code"
                             onClick={() => handleCopy(inv.code)}
-                            className="hover:bg-muted text-fg-secondary"
+                            className="hover:bg-surface-200 text-fg-secondary"
                           />
                           {isActive && (
                             <IconButton

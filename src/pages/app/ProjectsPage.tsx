@@ -129,7 +129,7 @@ export const ProjectsPage = ({
                         type="button"
                         disabled={isCreating}
                         onClick={() => handleCreate(template.title)}
-                        className="flex flex-col items-start gap-1 rounded-xl border border-border-default bg-elevated hover:bg-muted p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
+                        className="flex flex-col items-start gap-1 rounded-xl border border-surface-200 bg-elevated hover:bg-surface-100 p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
                      >
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-primary">
                            <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
@@ -167,7 +167,7 @@ export const ProjectsPage = ({
             </div>
          </div>
 
-         <div className="flex flex-col md:flex-row gap-4 items-center bg-elevated p-4 rounded-xl border border-border-default shadow-sm">
+         <div className="flex flex-col md:flex-row gap-4 items-center bg-elevated p-4 rounded-xl border border-surface-200 shadow-sm">
             <div className="relative flex-1 w-full">
                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
                <label htmlFor="filter-projects-input" className="sr-only">Filter projects</label>
@@ -179,7 +179,7 @@ export const ProjectsPage = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter projects..."
                   aria-label="Filter projects"
-                  className="w-full pl-9 pr-4 py-2 bg-elevated border border-border-default rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-fg-primary"
+                  className="w-full pl-9 pr-4 py-2 bg-elevated border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-fg-primary"
                />
             </div>
             <div className="h-8 w-px bg-muted hidden md:block" />
@@ -195,7 +195,7 @@ export const ProjectsPage = ({
                   onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
                   placeholder="New project name"
                   aria-label="New project name"
-                  className="w-full md:w-48 px-3 py-2 bg-elevated border border-border-default rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-fg-primary"
+                  className="w-full md:w-48 px-3 py-2 bg-elevated border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-fg-primary"
                />
                <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-inverse text-white hover:bg-surface-800">
                   <Plus className="h-4 w-4 mr-2" />
@@ -225,7 +225,7 @@ export const ProjectsPage = ({
          >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                {filteredProjects.map((project) => (
-                  <Link key={project.id} to={`/app/projects/${project.id}`} className="group bg-elevated rounded-xl border border-border-default shadow-sm p-6 hover:shadow-md transition-shadow relative flex flex-col h-full">
+                  <Link key={project.id} to={`/app/projects/${project.id}`} className="group bg-elevated rounded-xl border border-surface-200 shadow-sm p-6 hover:shadow-md transition-shadow relative flex flex-col h-full">
                      <div className="flex justify-between items-start mb-2">
                         <div className="flex items-center gap-2">
                            <FolderKanban className="h-5 w-5 text-fg-secondary" />
@@ -249,7 +249,7 @@ export const ProjectsPage = ({
                         </div>
                      )}
 
-                     <div className="flex items-center justify-between text-xs font-medium border-t border-border-default pt-4 mt-auto">
+                     <div className="flex items-center justify-between text-xs font-medium border-t border-surface-100 pt-4 mt-auto">
                         <div className="flex gap-4 text-fg-secondary">
                            <span className="flex items-center gap-1.5" title="Linked Maps">
                               <MapPin className="h-3.5 w-3.5" />

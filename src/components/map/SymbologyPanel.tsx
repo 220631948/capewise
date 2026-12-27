@@ -854,7 +854,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
             <textarea
               value={localConfig.graduatedColoursConfig?.manualBreaks?.join(', ') || ''}
               onChange={e => handleClassificationChange({ manualBreaks: e.target.value.split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v)) })}
-              className="w-full min-h-[80px] p-2 text-xs bg-elevated border border-border-default rounded-lg font-mono outline-none focus:ring-1 focus:ring-primary-500"
+              className="w-full min-h-[80px] p-2 text-xs bg-elevated border border-border-control rounded-lg font-mono outline-none focus:ring-1 focus:ring-primary-500"
               placeholder="e.g., 100, 500, 1000, 5000, 10000"
             />
             <p className="text-[10px] text-fg-secondary">Enter upper bounds for each class. Number of values = number of classes.</p>

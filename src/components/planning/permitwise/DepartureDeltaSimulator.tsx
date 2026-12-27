@@ -46,6 +46,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { ErfRecord } from '@/types/spatial';
 import {
   DepartureDeltaService,
@@ -525,45 +526,49 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             Simulate Spatial Overlay Fatal Blockers (ADR-0025 Pre-Flight Gate):
           </span>
           <div className="flex flex-wrap gap-3">
-            <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs font-medium text-fg-secondary cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-fg-secondary">
+              <Checkbox
+                id="departure-sim-heritage"
                 checked={simHeritage}
-                onChange={(e) => setSimHeritage(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                onCheckedChange={(checked) => setSimHeritage(checked === true)}
               />
-              Grade 1/2 Heritage Site
-            </label>
+              <label htmlFor="departure-sim-heritage" className="min-h-6 inline-flex items-center cursor-pointer">
+                Grade 1/2 Heritage Site
+              </label>
+            </div>
 
-            <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs font-medium text-fg-secondary cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-fg-secondary">
+              <Checkbox
+                id="departure-sim-coastal"
                 checked={simCoastal}
-                onChange={(e) => setSimCoastal(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                onCheckedChange={(checked) => setSimCoastal(checked === true)}
               />
-              Coastal Hazard Setback
-            </label>
+              <label htmlFor="departure-sim-coastal" className="min-h-6 inline-flex items-center cursor-pointer">
+                Coastal Hazard Setback
+              </label>
+            </div>
 
-            <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs font-medium text-fg-secondary cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-fg-secondary">
+              <Checkbox
+                id="departure-sim-flood"
                 checked={simFlood}
-                onChange={(e) => setSimFlood(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                onCheckedChange={(checked) => setSimFlood(checked === true)}
               />
-              1:100yr Floodline Corridor
-            </label>
+              <label htmlFor="departure-sim-flood" className="min-h-6 inline-flex items-center cursor-pointer">
+                1:100yr Floodline Corridor
+              </label>
+            </div>
 
-            <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs font-medium text-fg-secondary cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex min-h-6 items-center gap-2 text-xs font-medium text-fg-secondary">
+              <Checkbox
+                id="departure-sim-road"
                 checked={simRoad}
-                onChange={(e) => setSimRoad(e.target.checked)}
-                className="rounded border-surface-300 text-primary-500 focus-ring"
+                onCheckedChange={(checked) => setSimRoad(checked === true)}
               />
-              Transport Road Reserve
-            </label>
+              <label htmlFor="departure-sim-road" className="min-h-6 inline-flex items-center cursor-pointer">
+                Transport Road Reserve
+              </label>
+            </div>
           </div>
         </div>
       </div>

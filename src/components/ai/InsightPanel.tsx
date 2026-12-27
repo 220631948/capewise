@@ -230,8 +230,8 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
   }, [refetch]);
 
   return (
-    <Card className="shadow-none border border-border-default bg-elevated overflow-hidden">
-      <div className="p-3 border-b border-border-default bg-elevated flex items-center justify-between">
+    <Card className="shadow-none border border-surface-200 bg-elevated overflow-hidden">
+      <div className="p-3 border-b border-surface-200 bg-elevated flex items-center justify-between">
         <h2 className="flex items-center gap-1.5 text-xs font-semibold text-primary-700 uppercase tracking-widest">
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
             AI Parcel Synthesis
@@ -250,7 +250,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
             value={engine}
             onChange={(e) => setEngine(e.target.value as 'gemini' | 'local')}
             aria-label="Select AI synthesis engine"
-            className="text-[10px] bg-muted border border-border-default rounded px-2 py-1 outline-none focus:border-primary-400 font-medium"
+            className="text-[10px] bg-muted border border-border-control rounded px-2 py-1 outline-none focus:border-primary-400 font-medium"
           >
             <option value="gemini">Gemini AI</option>
             <option value="local">Local Heuristic</option>

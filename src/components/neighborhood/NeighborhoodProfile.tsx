@@ -330,7 +330,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 setIsFixtureMode(true);
                 setErrorMessage(null);
               }}
-              className="inline-flex min-h-6 items-center target-min-24 text-xs font-semibold underline hover:no-underline"
+              className="min-h-6 text-xs font-semibold underline hover:no-underline"
             >
               Switch to Cape Town Fixture Mode and try again
             </button>
@@ -369,7 +369,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search amenities by name or address..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border-default bg-elevated text-fg-primary placeholder-surface-400 focus:outline-none focus:border-primary-500"
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500"
               />
             </div>
 
@@ -379,7 +379,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 type="button"
                 aria-pressed={selectedCategoryFilter === 'all'}
                 onClick={() => setSelectedCategoryFilter('all')}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
                     ? 'bg-primary-500 text-white border-primary-500'
                     : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'
@@ -393,7 +393,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   type="button"
                   aria-pressed={selectedCategoryFilter === cat.category}
                   onClick={() => setSelectedCategoryFilter(cat.category)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                  className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category
                       ? 'bg-primary-500 text-white border-primary-500'
                       : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'

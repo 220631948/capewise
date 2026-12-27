@@ -223,7 +223,7 @@ export function PipelineFunnel({
   });
   const maxVal = Math.max(...stageStats.map(s => s.value), 1);
   return (
-    <div className="bg-muted border border-border-default rounded-2xl p-4 backdrop-blur-xl">
+    <div className="bg-muted border border-surface-200 rounded-2xl p-4 backdrop-blur-xl">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
           <h2 className="text-xs font-bold uppercase tracking-widest text-fg-primary flex items-center gap-2">
@@ -244,7 +244,7 @@ export function PipelineFunnel({
           <div key={stg.id} className="flex flex-col items-center gap-1.5 flex-1 min-w-[72px]">
             <div className="w-full flex flex-col items-center">
               <span className="text-[10px] font-mono font-bold text-fg-primary">{count}</span>
-              <div className="mt-1 w-full rounded-t-lg bg-muted border border-border-default flex items-end justify-center overflow-hidden" style={{ height: '48px' }}>
+              <div className="mt-1 w-full rounded-t-lg bg-muted border border-surface-300 flex items-end justify-center overflow-hidden" style={{ height: '48px' }}>
                 <div className={cn('w-full transition-all', stg.bg, stg.border, 'border-t')} style={{ height: `${Math.max(8, (value / maxVal) * 44)}px` }} />
               </div>
             </div>
@@ -735,7 +735,7 @@ export default function DealsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-canvas text-fg-primary p-4 sm:p-6 md:p-8 transition-colors selection:bg-primary-500/30">
+    <div className="min-h-screen bg-elevated text-fg-primary p-4 sm:p-6 md:p-8 transition-colors selection:bg-primary-500/30">
       <a href="#deals-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-surface-900 focus:shadow-lg">Skip to deals content</a>
       <div className="max-w-[1700px] mx-auto space-y-6 sm:space-y-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-surface-200 pb-6">
@@ -749,11 +749,11 @@ export default function DealsPage() {
             <p className="text-xs sm:text-sm text-fg-primary font-light mt-1">City of Cape Town GV2025 · DMS 2015 zoning · CoCT rates (taxable×rate)/12 · MAP → TABLE → DETAIL → DEAL → EXPORT</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
-            <div className="flex items-center bg-muted border border-border-default rounded-xl p-1" role="group" aria-label="View mode">
+            <div className="flex items-center bg-muted border border-surface-200 rounded-xl p-1" role="group" aria-label="View mode">
               <button type="button" onClick={() => setViewMode('kanban')} aria-label="Switch to Kanban Board View" aria-pressed={viewMode==='kanban'} className={cn('min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', viewMode === 'kanban' ? 'bg-primary-600 text-white shadow-sm' : 'text-fg-secondary hover:text-surface-900')}><LayoutGrid className="h-3.5 w-3.5" aria-hidden /> Kanban</button>
               <button type="button" onClick={() => setViewMode('table')} aria-label="Switch to Tabular Grid View" aria-pressed={viewMode==='table'} className={cn('min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', viewMode === 'table' ? 'bg-primary-600 text-white shadow-sm' : 'text-fg-secondary hover:text-surface-900')}><TableIcon className="h-3.5 w-3.5" aria-hidden /> Tabular Grid</button>
             </div>
-            <Button variant="outline" onClick={() => fetchDeals()} className="border-border-default bg-muted text-fg-primary hover:bg-muted hover:text-surface-900 text-xs min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><RefreshCw className={cn('h-3.5 w-3.5 mr-1.5', isLoading && 'animate-spin')} aria-hidden /> Sync</Button>
+            <Button variant="outline" onClick={() => fetchDeals()} className="border-surface-300 bg-muted text-fg-primary hover:bg-surface-200 hover:text-surface-900 text-xs min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><RefreshCw className={cn('h-3.5 w-3.5 mr-1.5', isLoading && 'animate-spin')} aria-hidden /> Sync</Button>
             <Button onClick={() => setShowAddModal(true)} className="bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs min-h-[44px] px-3.5 rounded-xl shadow-lg shadow-primary-600/25 cursor-pointer border-0 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Plus className="h-4 w-4" aria-hidden /> + New Deal</Button>
           </div>
         </div>
@@ -799,10 +799,10 @@ export default function DealsPage() {
         )}
 
         <section aria-label="Pipeline metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-muted border border-border-default rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-fg-primary font-mono mb-2"><span>Total Pipeline Value</span><DollarSign className="h-4 w-4 text-state-success" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-fg-primary">{formatZar(totalPipelineValue)}</div><div className="text-[11px] text-state-success mt-1 font-mono flex items-center gap-1"><Sparkles className="h-3 w-3" aria-hidden /> Indexed to GV2025 Roll</div></div>
-          <div className="bg-muted border border-border-default rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-fg-primary font-mono mb-2"><span>Active Parcels Under Review</span><Building2 className="h-4 w-4 text-primary-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-fg-primary">{activeDealsCount} <span className="text-xs sm:text-sm font-normal text-fg-primary">Active</span></div><div className="text-[11px] text-fg-secondary mt-1 font-mono">Across Western Cape Metro · {filteredDeals.length} filtered</div></div>
-          <div className="bg-muted border border-border-default rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-fg-primary font-mono mb-2"><span>Average Acquisition Extent</span><TrendingUp className="h-4 w-4 text-primary-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-fg-primary">{formatZar(avgDealValue)}</div><div className="text-[11px] text-primary-400 mt-1 font-mono flex items-center gap-1"><ShieldCheck className="h-3 w-3" aria-hidden /> 100% Provenance Audit Trail</div></div>
-          <div className="bg-muted border border-border-default rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-fg-primary font-mono mb-2"><span>Average Projected Yield</span><Percent className="h-4 w-4 text-state-warning" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-fg-primary">{avgYield}% <span className="text-xs sm:text-sm font-normal text-fg-primary">Net Return</span></div><div className="text-[11px] text-state-warning mt-1 font-mono">Net of CoCT Rates & Services</div></div>
+          <div className="bg-muted border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-fg-primary font-mono mb-2"><span>Total Pipeline Value</span><DollarSign className="h-4 w-4 text-state-success" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-fg-primary">{formatZar(totalPipelineValue)}</div><div className="text-[11px] text-state-success mt-1 font-mono flex items-center gap-1"><Sparkles className="h-3 w-3" aria-hidden /> Indexed to GV2025 Roll</div></div>
+          <div className="bg-muted border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-fg-primary font-mono mb-2"><span>Active Parcels Under Review</span><Building2 className="h-4 w-4 text-primary-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-fg-primary">{activeDealsCount} <span className="text-xs sm:text-sm font-normal text-fg-primary">Active</span></div><div className="text-[11px] text-fg-secondary mt-1 font-mono">Across Western Cape Metro · {filteredDeals.length} filtered</div></div>
+          <div className="bg-muted border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-fg-primary font-mono mb-2"><span>Average Acquisition Extent</span><TrendingUp className="h-4 w-4 text-primary-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-fg-primary">{formatZar(avgDealValue)}</div><div className="text-[11px] text-primary-400 mt-1 font-mono flex items-center gap-1"><ShieldCheck className="h-3 w-3" aria-hidden /> 100% Provenance Audit Trail</div></div>
+          <div className="bg-muted border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-fg-primary font-mono mb-2"><span>Average Projected Yield</span><Percent className="h-4 w-4 text-state-warning" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-fg-primary">{avgYield}% <span className="text-xs sm:text-sm font-normal text-fg-primary">Net Return</span></div><div className="text-[11px] text-state-warning mt-1 font-mono">Net of CoCT Rates & Services</div></div>
         </section>
 
         <PipelineFunnel
@@ -811,17 +811,17 @@ export default function DealsPage() {
           isUsingFixtures={isUsingFixtures}
         />
 
-        <div id="deals-main" tabIndex={-1} className="flex flex-col gap-3 bg-muted p-3 rounded-2xl border border-border-default">
+        <div id="deals-main" tabIndex={-1} className="flex flex-col gap-3 bg-muted p-3 rounded-2xl border border-surface-200">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 flex-1 w-full min-w-0">
             <div className="relative flex-1 min-w-0">
               <Search className="h-4 w-4 text-fg-secondary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
-              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-muted border border-border-default text-fg-primary text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-secondary focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
+              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-muted border border-border-control text-fg-primary text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
             </div>
             <select
               value={selectedPriorityFilter}
               onChange={e => setSelectedPriorityFilter(e.target.value)}
               aria-label="Filter deals by priority"
-              className="min-h-[44px] bg-muted border border-border-default text-fg-primary text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
+              className="min-h-[44px] bg-muted border border-border-control text-fg-primary text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
             >
               <option value="ALL">All Priorities</option>
               <option value="High">High Priority</option>
@@ -842,9 +842,9 @@ export default function DealsPage() {
             <span id={`${dealsIdPrefix}-export-desc`} className="sr-only">
               {`Open deal export — ${enrichedDeals.length} total, ${filteredDeals.length} filtered`}
             </span>
-            <button type="button" onClick={handleExportDealsCsv} aria-label="Export as CSV" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-muted hover:bg-muted border border-border-default px-3 py-1.5 text-xs font-semibold text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden />CSV</button>
-            <button type="button" onClick={handleExportDealsGeoJson} aria-label="Export as GeoJSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-muted hover:bg-muted border border-border-default px-3 py-1.5 text-xs font-semibold text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><MapIcon className="h-3.5 w-3.5" aria-hidden />GeoJSON</button>
-            <button type="button" onClick={handleExportDealsJson} aria-label="Export as JSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-muted hover:bg-muted border border-border-default px-3 py-1.5 text-xs font-semibold text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden />JSON</button>
+            <button type="button" onClick={handleExportDealsCsv} aria-label="Export as CSV" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-muted hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden />CSV</button>
+            <button type="button" onClick={handleExportDealsGeoJson} aria-label="Export as GeoJSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-muted hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><MapIcon className="h-3.5 w-3.5" aria-hidden />GeoJSON</button>
+            <button type="button" onClick={handleExportDealsJson} aria-label="Export as JSON" className="hidden lg:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-muted hover:bg-surface-300 border border-surface-300 px-3 py-1.5 text-xs font-semibold text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden />JSON</button>
           </div>
           <div className="flex items-center gap-1.5 overflow-x-auto w-full pb-1 scrollbar-hide -mx-3 px-3" role="group" aria-label="Filter by stage">
             <button type="button" onClick={() => setSelectedStageFilter('ALL')} aria-pressed={selectedStageFilter === 'ALL'} className={cn('min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0', selectedStageFilter === 'ALL' ? 'bg-primary-600 text-white' : 'text-fg-secondary hover:text-surface-900 bg-muted')}>All ({enrichedDeals.length})</button>
@@ -888,10 +888,10 @@ export default function DealsPage() {
         {viewMode === 'table' && (
           <div className="space-y-3">
             {/* Grid Control Bar: Density, Column Visibility, Summary */}
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-muted border border-border-default rounded-2xl px-4 py-2.5 backdrop-blur-md">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-muted border border-surface-200 rounded-2xl px-4 py-2.5 backdrop-blur-md">
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-mono text-fg-secondary uppercase tracking-wider">Density:</span>
-                <div className="inline-flex rounded-xl bg-muted p-0.5 border border-border-default" role="group" aria-label="Row density">
+                <div className="inline-flex rounded-xl bg-muted p-0.5 border border-surface-200" role="group" aria-label="Row density">
                   <button
                     type="button"
                     onClick={() => setDensity('standard')}
@@ -925,7 +925,7 @@ export default function DealsPage() {
                     onClick={() => setIsColMenuOpen(v => !v)}
                     aria-describedby={`${dealsIdPrefix}-cols-desc`}
                     aria-expanded={isColMenuOpen}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-muted border border-border-default hover:border-surface-400 px-3 py-1.5 text-xs font-mono text-fg-primary hover:text-surface-900 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-muted border border-surface-200 hover:border-surface-400 px-3 py-1.5 text-xs font-mono text-fg-primary hover:text-surface-900 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <Columns3 className="h-3.5 w-3.5 text-primary-400" aria-hidden />
                     <span>Columns</span>
@@ -938,7 +938,7 @@ export default function DealsPage() {
                   </span>
 
                   {isColMenuOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-muted border border-border-default/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
+                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-muted border border-surface-300/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
                       <div className="flex items-center justify-between border-b border-surface-200 pb-2">
                         <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-fg-primary">Visible Columns</span>
                         <button
@@ -953,7 +953,7 @@ export default function DealsPage() {
                             assignee: true,
                             targetDate: true,
                           })}
-                          className="inline-flex min-h-6 items-center target-min-24 text-[10px] text-primary-400 hover:text-primary-300 font-mono"
+                          className="inline-flex items-center min-h-6 text-[10px] text-primary-400 hover:text-primary-300 font-mono"
                         >
                           Reset
                         </button>
@@ -1024,7 +1024,7 @@ export default function DealsPage() {
                         ? 'Centers the map on the first selected deal (single-parcel focus)'
                         : 'View selected deal on map'
                     }
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-muted hover:bg-muted text-fg-primary hover:text-surface-900 border border-border-default font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-muted hover:bg-surface-300 text-fg-primary hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <MapIcon className="h-3.5 w-3.5 text-primary-400" aria-hidden />{' '}
                     {selectedDealIds.size > 1 ? 'Locate First on Map' : 'View on Map'}
@@ -1032,7 +1032,7 @@ export default function DealsPage() {
                   <button
                     type="button"
                     onClick={() => setIsExportOpen(true)}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-muted hover:bg-muted text-fg-primary hover:text-surface-900 border border-border-default font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-muted hover:bg-surface-300 text-fg-primary hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <Download className="h-3.5 w-3.5 text-state-success" aria-hidden /> Export ({selectedDealIds.size})
                   </button>
@@ -1047,11 +1047,11 @@ export default function DealsPage() {
               </div>
             )}
 
-            <div className="bg-muted border border-border-default rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
+            <div className="bg-muted border border-surface-200 rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
               <div ref={tableScrollRef} data-scroll-padding-container="true" className="overflow-auto max-h-[70vh] scroll-pad-sticky-header">
                 <table className="w-full text-left text-xs tabular-nums">
                   <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
-                  <thead ref={tableHeaderRef} className="bg-muted border-b border-border-default text-fg-secondary font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
+                  <thead ref={tableHeaderRef} className="bg-muted border-b border-surface-200 text-fg-secondary font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
                     <tr>
                       <th scope="col" className="py-3 px-3 w-12 text-center">
                         <div className="flex items-center justify-center">
@@ -1230,7 +1230,7 @@ export default function DealsPage() {
                                 value={deal.stage}
                                 disabled={busyStageDealIds.has(deal.id)}
                                 onChange={e => handleSetDirectStage(deal.id, e.target.value as DealStage)}
-                                className="ml-2 bg-muted border border-border-default rounded px-1 py-0.5 text-[11px] text-fg-primary disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="ml-2 bg-muted border border-border-control rounded px-1 py-0.5 text-[11px] text-fg-primary disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label={`Move ${deal.projectName} stage`}
                               >
                                 <option value={deal.stage} disabled>{stg.badge}</option>

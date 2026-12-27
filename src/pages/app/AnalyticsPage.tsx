@@ -1069,7 +1069,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
   // Reusable Skeletons for simulated fetches
   const KpiSkeleton = () => (
-    <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm animate-pulse min-h-[128px] flex flex-col justify-between">
+    <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm animate-pulse min-h-[128px] flex flex-col justify-between">
       <div className="flex items-center justify-between">
         <div className="h-4 bg-muted rounded w-1/3" />
         <div className="w-8 h-8 bg-muted rounded-lg" />
@@ -1082,7 +1082,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
   );
 
   const ChartSkeleton = ({ title }: { title: string }) => (
-    <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm animate-pulse flex flex-col justify-between min-h-[352px]">
+    <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm animate-pulse flex flex-col justify-between min-h-[352px]">
       <div>
         <div className="h-5 bg-muted rounded w-2/3" />
         <div className="h-3 bg-muted rounded w-1/2 mt-2" />
@@ -1102,11 +1102,11 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
   );
 
   return (
-    <div id="analytics-page" className="flex-1 overflow-y-auto bg-canvas p-6 font-sans">
+    <div id="analytics-page" className="flex-1 overflow-y-auto bg-elevated p-6 font-sans">
       <div className="max-w-7xl mx-auto space-y-6 pb-12">
         
         {/* Header Block */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border-default pb-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-200 pb-5">
           <div>
             <div className="flex items-center gap-2">
               <span className="bg-primary-50 text-primary-700 text-xs font-mono py-1 px-2.5 rounded-sm uppercase tracking-wider font-semibold">Intelligence Dashboard</span>
@@ -1123,7 +1123,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           
           {/* Market Selector & Actions */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <div className="flex items-center gap-1.5 bg-elevated border border-border-default rounded-lg px-3 py-2 shadow-sm shrink-0 focus-within:ring-2 focus-within:ring-focus-ring focus-within:border-primary-500">
+            <div className="flex items-center gap-1.5 bg-elevated border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0 focus-within:ring-2 focus-within:ring-focus-ring focus-within:border-primary-500">
               <MapPin className="h-4 w-4 text-fg-secondary" />
               <label htmlFor="analytics-region-select" className="sr-only">Select Cape Town Metro Region</label>
               <select 
@@ -1146,7 +1146,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               size="sm"
               loading={isExporting}
               onClick={handleExportCSV}
-              className="flex items-center gap-1.5 text-xs bg-elevated text-fg-primary hover:bg-muted border border-border-default rounded-lg shadow-sm transition h-10 px-4 shrink-0"
+              className="flex items-center gap-1.5 text-xs bg-elevated text-fg-primary hover:bg-surface-50 border border-surface-200 rounded-lg shadow-sm transition h-10 px-4 shrink-0"
             >
               {!isExporting && <Download className="h-4 w-4" />} Export Report (CSV)
             </Button>
@@ -1238,7 +1238,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             </>
           ) : (
             <>
-              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm hover:shadow-md transition">
+              <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-fg-secondary font-semibold uppercase tracking-wider">Average Valuation</span>
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Coins className="h-4 w-4" /></div>
@@ -1256,7 +1256,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
               </div>
 
-              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm hover:shadow-md transition">
+              <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-fg-secondary font-semibold uppercase tracking-wider">Median Price / Sqm</span>
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Scaling className="h-4 w-4" /></div>
@@ -1270,7 +1270,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
               </div>
 
-              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm hover:shadow-md transition">
+              <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-fg-secondary font-semibold uppercase tracking-wider">Transaction Activity</span>
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Activity className="h-4 w-4" /></div>
@@ -1284,7 +1284,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
               </div>
 
-              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm hover:shadow-md transition">
+              <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-fg-secondary font-semibold uppercase tracking-wider">Local Affordability</span>
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><TrendingUp className="h-4 w-4" /></div>
@@ -1309,7 +1309,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           {isFetching ? (
             <ChartSkeleton title="Average Valuation Progression Trend" />
           ) : (
-            <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm flex flex-col justify-between">
+            <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-fg-primary tracking-tight font-display">Average Valuation Progression Trend (2020 - 2025)</h3>
@@ -1369,7 +1369,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           {isFetching ? (
             <ChartSkeleton title="Zoning Classification Share" />
           ) : (
-            <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm flex flex-col justify-between">
+            <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-fg-primary tracking-tight font-display">Zoning Classification Share</h3>
@@ -1412,7 +1412,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
                 <div className="space-y-3.5">
                   {currentData.zoningDistribution.map((zone) => (
-                    <div key={zone.name} className="flex items-center justify-between text-xs border-b border-border-default pb-2">
+                    <div key={zone.name} className="flex items-center justify-between text-xs border-b border-surface-50 pb-2">
                       <div className="flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: zone.color }} />
                         <span className="font-semibold text-fg-primary font-mono">{zone.name}</span>
@@ -1432,7 +1432,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           {isFetching ? (
             <ChartSkeleton title="Investment Segment Share" />
           ) : (
-            <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm flex flex-col justify-between">
+            <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-fg-primary tracking-tight font-display">Investment Segment Share (Property Type Distribution)</h3>
@@ -1492,7 +1492,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           {isFetching ? (
             <ChartSkeleton title="Sub-Market Valuation Benchmark" />
           ) : (
-            <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm flex flex-col justify-between">
+            <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-fg-primary tracking-tight font-display">Sub-Market Valuation Benchmark (Average Price By Area)</h3>
@@ -1544,8 +1544,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         </div>
 
         {/* Dynamic Affordability Price Tranches (Price Range Breakdown) */}
-        <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm">
-          <div className="flex items-center justify-between border-b border-border-default pb-3 mb-4">
+        <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm">
+          <div className="flex items-center justify-between border-b border-surface-100 pb-3 mb-4">
             <div>
               <h3 className="text-base font-bold text-fg-primary tracking-tight font-display">Commercial & Residential Price Tranche Distribution (Price Range Breakdown)</h3>
               <p className="text-xs text-fg-secondary">Inventory breakdown showing the distribution of active properties across market valuation bands.</p>
@@ -1556,7 +1556,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
             {isFetching ? (
               Array.from({ length: 5 }).map((_, idx) => (
-                <div key={idx} className="bg-elevated border border-border-default rounded-lg p-3.5 h-28 animate-pulse flex flex-col justify-between">
+                <div key={idx} className="bg-elevated border border-surface-100 rounded-lg p-3.5 h-28 animate-pulse flex flex-col justify-between">
                   <div className="h-3 bg-muted/50 rounded w-1/3" />
                   <div className="h-5 bg-muted/50 rounded w-2/3 mt-2" />
                   <div className="h-4 bg-muted rounded w-1/2 mt-3" />
@@ -1564,7 +1564,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               ))
             ) : (
               currentData.priceRangeBreakdown.map((tranche, i) => (
-                <div key={tranche.range} className="bg-elevated border border-border-default rounded-lg p-3.5 flex flex-col justify-between hover:bg-muted/50 transition">
+                <div key={tranche.range} className="bg-elevated border border-surface-100 rounded-lg p-3.5 flex flex-col justify-between hover:bg-surface-100/50 transition">
                   <span className="text-[10px] text-fg-secondary font-mono tracking-wider font-semibold uppercase">Band {i+1}</span>
                   <span className="text-sm font-bold text-fg-primary font-mono mt-1">{tranche.range}</span>
                   <div className="flex items-baseline gap-2 mt-2">
@@ -1587,7 +1587,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           {/* Decorative background grid */}
           <div className="absolute inset-0 bg-linear-to-br from-primary-500/[0.015] via-transparent to-transparent pointer-events-none" />
           
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-border-default pb-4 mb-4 relative z-10">
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-surface-100 pb-4 mb-4 relative z-10">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-primary-600 rounded-lg shrink-0 flex items-center justify-center text-white shadow-md shadow-primary-100 animate-pulse">
                 <Sparkles className="h-5 w-5" />
@@ -1644,7 +1644,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
             {/* Left Sidebar - Templates */}
             <div className="lg:col-span-4 space-y-4">
-              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm space-y-4">
+              <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center gap-2">
                   <span className="p-1 px-2 border border-primary-200 bg-primary-50 text-primary-700 text-[10px] font-mono rounded font-bold uppercase">Quick Templates</span>
                 </div>
@@ -1653,7 +1653,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   Select and run template spatial SQL queries targeting BigQuery OpenStreetMap public schemas.
                 </p>
 
-                <div className="space-y-2 pt-2 border-t border-border-default">
+                <div className="space-y-2 pt-2 border-t border-surface-100">
                   {ST_SQL_TEMPLATES.map((tmpl, idx) => (
                     <button
                       id={`bq-template-btn-${idx}`}
@@ -1666,7 +1666,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       className={`w-full text-left text-xs p-3 rounded-lg border transition-all font-medium flex flex-col gap-1 shadow-sm bg-elevated font-sans ${
                         selectedTemplateId === tmpl.id
                           ? 'border-primary-500 text-primary-700 ring-1 ring-primary-500/30'
-                          : 'border-border-default hover:border-primary-400 text-fg-primary hover:text-primary-700'
+                          : 'border-surface-200 hover:border-primary-400 text-fg-primary hover:text-primary-700'
                       }`}
                     >
                       <span className="font-bold">{tmpl.title}</span>
@@ -1711,10 +1711,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     aria-label="Allowlisted BigQuery SQL template preview (read-only)"
                     value={activeSqlTemplate.sql}
                     readOnly
-                    className="w-full min-h-[160px] p-4 bg-inverse text-primary-200 font-mono text-xs rounded-lg border border-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
+                    className="w-full min-h-[160px] p-4 bg-inverse text-primary-200 font-mono text-xs rounded-lg border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
                     spellCheck="false"
                   />
-                  <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-inverse/80 bg-inverse/80 px-2 py-0.5 rounded border border-surface-800">
+                  <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-secondary bg-inverse/80 px-2 py-0.5 rounded border border-surface-800">
                     READ-ONLY TEMPLATE
                   </div>
                 </div>
@@ -1738,7 +1738,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }
                     }}
                     aria-label="BigQuery result row limit"
-                    className="w-24 px-2.5 py-1.5 bg-inverse text-primary-200 font-mono text-xs rounded-md border border-surface-700 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                    className="w-24 px-2.5 py-1.5 bg-inverse text-primary-200 font-mono text-xs rounded-md border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50"
                   />
                 </div>
 
@@ -1776,14 +1776,14 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               {/* Query Results Section */}
-              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b border-border-default pb-3 font-sans">
+              <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between border-b border-surface-100 pb-3 font-sans">
                   <div className="space-y-0.5">
                     <h3 className="text-sm font-bold text-fg-primary font-sans">Query Results ({bqRows.length} rows returned)</h3>
                     <p className="text-[11px] text-fg-secondary font-sans">Direct tabular visualization of query schema assets.</p>
                   </div>
                   {bqRows.length > 0 && (
-                    <span className="text-[10px] font-mono bg-muted text-fg-secondary border border-border-default py-0.5 px-2.5 rounded font-bold">
+                    <span className="text-[10px] font-mono bg-muted text-fg-secondary border border-surface-200 py-0.5 px-2.5 rounded font-bold">
                       SUCCESS
                     </span>
                   )}
@@ -1795,11 +1795,11 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <p className="text-xs">No active results. Configure a query console prompt and execute the job.</p>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto border border-border-default rounded-lg">
+                  <div className="overflow-x-auto border border-surface-100 rounded-lg">
                     <table className="w-full text-left text-xs border-collapse font-sans tabular-nums">
                       <caption className="sr-only">BigQuery spatial results with OSM identifier, name, feature class, geometry preview and actions.</caption>
                       <thead>
-                        <tr className="bg-elevated border-b border-border-default font-bold text-fg-primary">
+                        <tr className="bg-elevated border-b border-surface-100 font-bold text-fg-primary">
                           <th scope="col" className="p-3">OSM ID</th>
                           <th scope="col" className="p-3">Name</th>
                           <th scope="col" className="p-3">Feature Class</th>
@@ -1807,9 +1807,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           <th scope="col" className="p-3 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-border-default text-fg-primary">
+                      <tbody className="divide-y divide-surface-100 text-fg-primary">
                         {bqRows.map((row, idx) => (
-                          <tr key={`osm-row-${row.osm_id || idx}`} className="hover:bg-muted/50 transition">
+                          <tr key={`osm-row-${row.osm_id || idx}`} className="hover:bg-surface-50/50 transition">
                             <td className="p-3 font-mono font-bold text-[11px] text-fg-secondary">{row.osm_id}</td>
                             <td className="p-3 font-bold text-fg-primary">{row.name}</td>
                             <td className="p-3 capitalize">
@@ -1834,7 +1834,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                                       variant: "info"
                                     });
                                   }}
-                                  className="text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
+                                  className="inline-flex items-center min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
                                 >
                                   Locate on Map
                                 </button>
@@ -1857,7 +1857,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
             {/* Left Sidebar - Configurations & Downloads */}
             <div className="lg:col-span-4 space-y-4">
-              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm space-y-4">
+              <div className="bg-elevated border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center gap-2">
                   <span className="p-1 px-2 border border-state-success-border bg-state-success-bg text-state-success text-[10px] font-mono rounded font-bold uppercase flex items-center gap-1">
                     <span className="h-1.5 w-1.5 rounded-full bg-state-success animate-pulse" />
@@ -1869,7 +1869,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   Configure local spatial parameters and generate fully-functioning Python and Jupyter Notebook scripts to parse property boundaries entirely offline, with <b>zero Gemini API token expense</b>.
                 </p>
 
-                <div className="space-y-4 pt-4 border-t border-border-default">
+                <div className="space-y-4 pt-4 border-t border-surface-100">
                   {/* Select Script Type */}
                   <div className="space-y-1.5 text-left">
                     <label htmlFor="analytics-python-template-select" className="text-xs font-bold text-fg-secondary font-sans">1. Select Spatial Operation Template</label>
@@ -1879,7 +1879,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       value={pythonTemplate}
                       onChange={(e) => setPythonTemplate(e.target.value)}
                       aria-label="Select Spatial Operation Template"
-                      className="w-full text-xs p-2.5 rounded-lg border border-border-default hover:border-primary-400 font-medium text-fg-primary bg-elevated focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-fg-primary bg-elevated focus:outline-none focus:ring-1 focus:ring-primary-500"
                     >
                       <option value="buffer">Proximity Radius Buffer (GeoPandas + Shapely)</option>
                       <option value="zoning">Zoning Risk Intersection (Overlay & Risk Analysis)</option>
@@ -1920,7 +1920,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         value={zoningCode}
                         onChange={(e) => setZoningCode(e.target.value)}
                         aria-label="Filter Zoning Class"
-                        className="w-full text-xs p-2.5 rounded-lg border border-border-default hover:border-primary-400 font-medium text-fg-primary bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
+                        className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-fg-primary bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
                       >
                         <option value="SR1">Single Residential (SR1) - Suburb Homes</option>
                         <option value="GR">General Residential (GR) - Townhouses & Apartments</option>
@@ -1948,14 +1948,14 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           value={priceLimit}
                           onChange={(e) => setPriceLimit(Number(e.target.value))}
                           aria-label="Target Valuation Limit in ZAR"
-                          className="w-full pl-7 pr-3 py-2.5 text-xs rounded-lg border border-border-default focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono text-fg-primary"
+                          className="w-full pl-7 pr-3 py-2.5 text-xs rounded-lg border border-border-control focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono text-fg-primary"
                         />
                       </div>
                     </div>
                   )}
                 </div>
 
-                <div className="space-y-2 pt-4 border-t border-border-default">
+                <div className="space-y-2 pt-4 border-t border-surface-100">
                   <h4 className="text-[11px] font-bold text-fg-secondary uppercase tracking-wider font-mono text-left">Operations Pipeline</h4>
                   <div className="grid grid-cols-2 gap-2 text-center">
                     <button
@@ -2031,7 +2031,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
                 {pythonSubTab === 'code' ? (
                   <div className="relative">
-                    <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-inverse/80 bg-inverse/80 px-2.5 py-1 rounded border border-surface-800">
+                    <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-secondary bg-inverse/80 px-2.5 py-1 rounded border border-surface-800">
                       python3
                     </div>
                     <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-inverse/80 text-state-success font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
@@ -2052,7 +2052,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     ) : (
                       <div className="space-y-1 animate-in fade-in duration-200">
                         {terminalLogs.map((log, idx) => {
-                          let color = "text-fg-inverse";
+                          let color = "text-surface-300";
                           if (log.startsWith("[SUCCESS]")) color = "text-state-success font-bold";
                           if (log.startsWith("[INFO]")) color = "text-primary-400";
                           if (log.startsWith("[STATUS]")) color = "text-state-warning animate-pulse";

@@ -300,12 +300,12 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20, scale: 0.98 }}
         transition={{ duration: 0.2, ease: 'easeOut' }}
-        className="fixed z-[var(--z-drawer,50)] bottom-6 right-6 w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-border-default/80 bg-canvas/95 shadow-2xl backdrop-blur-md overflow-hidden"
+        className="fixed z-[var(--z-drawer,50)] bottom-6 right-6 w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-surface-200/80 bg-elevated/95 shadow-2xl backdrop-blur-md overflow-hidden"
         role="region"
         aria-label="Spatial Suitability Studio & Cryptographic Dossier Center"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border-default bg-muted/60">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-surface-200 bg-muted/60">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-primary-500/15 border border-primary-500/30 flex items-center justify-center text-primary-500">
               <Sliders className="w-5 h-5" />
@@ -333,7 +333,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
             <button
               onClick={runEvaluation}
               disabled={isEvaluating}
-              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-muted/50 transition-colors"
+              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
               title="Recalculate suitability"
               aria-label="Recalculate suitability"
             >
@@ -341,7 +341,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
             </button>
             <button
               onClick={onClose}
-              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-muted/50 transition-colors"
+              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
               aria-label="Close suitability drawer"
             >
               <X className="w-5 h-5" />
@@ -350,7 +350,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         </div>
 
         {/* Tab Navigation */}
-        <div role="tablist" aria-label="Suitability studio sections" className="flex border-b border-border-default px-5 pt-2 bg-canvas">
+        <div role="tablist" aria-label="Suitability studio sections" className="flex border-b border-surface-200 px-5 pt-2 bg-elevated">
           {([
             { id: 'mcda', label: 'MCDA Studio' },
             { id: 'dossier', label: 'Cryptographic Dossier' },
@@ -402,9 +402,9 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
           {activeTab === 'mcda' && (
             <>
               {/* Scorecard Hero Banner */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 rounded-xl border border-border-default bg-muted/50">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 rounded-xl border border-surface-200 bg-muted/50">
                 {/* Composite Score */}
-                <div className="flex flex-col items-center justify-center p-3 rounded-lg bg-canvas border border-border-default/60 text-center">
+                <div className="flex flex-col items-center justify-center p-3 rounded-lg bg-elevated border border-surface-200/60 text-center">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
                     Suitability Index
                   </span>
@@ -426,7 +426,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                 </div>
 
                 {/* Projected Housing Yield */}
-                <div className="flex flex-col items-center justify-center p-3 rounded-lg bg-canvas border border-border-default/60 text-center">
+                <div className="flex flex-col items-center justify-center p-3 rounded-lg bg-elevated border border-surface-200/60 text-center">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
                     Projected Yield
                   </span>
@@ -442,7 +442,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                 </div>
 
                 {/* Zoning & Statutory Tax */}
-                <div className="flex flex-col justify-center p-3 rounded-lg bg-canvas border border-border-default/60 text-left">
+                <div className="flex flex-col justify-center p-3 rounded-lg bg-elevated border border-surface-200/60 text-left">
                   <div className="flex items-center justify-between text-xs mb-1">
                     <span className="text-fg-secondary">Zoning</span>
                     <span className="font-bold text-fg-primary uppercase">
@@ -476,7 +476,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </h3>
                   <button
                     onClick={handleResetWeights}
-                    className="inline-flex min-h-6 items-center target-min-24 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
+                    className="min-h-6 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
                   >
                     Reset Defaults
                   </button>
@@ -484,7 +484,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {/* Transit Proximity */}
-                  <div className="p-2.5 rounded-lg border border-border-default bg-canvas">
+                  <div className="p-2.5 rounded-lg border border-surface-200 bg-elevated">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
                       <span className="text-fg-primary flex items-center gap-1.5">
                         <Bus className="w-3.5 h-3.5 text-primary-500" />
@@ -505,7 +505,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </div>
 
                   {/* Zoning Compatibility */}
-                  <div className="p-2.5 rounded-lg border border-border-default bg-canvas">
+                  <div className="p-2.5 rounded-lg border border-surface-200 bg-elevated">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
                       <span className="text-fg-primary flex items-center gap-1.5">
                         <Building2 className="w-3.5 h-3.5 text-primary-500" />
@@ -526,7 +526,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </div>
 
                   {/* Environmental & Slope */}
-                  <div className="p-2.5 rounded-lg border border-border-default bg-canvas">
+                  <div className="p-2.5 rounded-lg border border-surface-200 bg-elevated">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
                       <span className="text-fg-primary flex items-center gap-1.5">
                         <TreePine className="w-3.5 h-3.5 text-primary-500" />
@@ -547,7 +547,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </div>
 
                   {/* Climate Hazard Risk */}
-                  <div className="p-2.5 rounded-lg border border-border-default bg-canvas">
+                  <div className="p-2.5 rounded-lg border border-surface-200 bg-elevated">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
                       <span className="text-fg-primary flex items-center gap-1.5">
                         <ShieldCheck className="w-3.5 h-3.5 text-primary-500" />
@@ -579,7 +579,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     {scoreData.breakdown.map((item, i) => (
                       <div
                         key={i}
-                        className="flex items-center justify-between p-2.5 rounded-lg border border-border-default/70 bg-muted/40 text-xs"
+                        className="flex items-center justify-between p-2.5 rounded-lg border border-surface-200/70 bg-muted/40 text-xs"
                       >
                         <div className="flex-1 pr-3">
                           <div className="flex items-center gap-2">
@@ -661,14 +661,14 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </p>
 
                     {/* SHA-256 Hash Box */}
-                    <div className="p-3 rounded-lg bg-muted border border-border-default">
+                    <div className="p-3 rounded-lg bg-muted border border-surface-200">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                           SHA-256 Digest
                         </span>
                         <button
                           onClick={handleCopyHash}
-                          className="flex min-h-6 items-center gap-1 target-min-24 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
+                          className="min-h-6 flex items-center gap-1 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
                         >
                           {copiedHash ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedHash ? 'Copied' : 'Copy Hash'}</span>
@@ -696,7 +696,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </div>
 
                   {/* PDF Download Trigger */}
-                  <div className="flex items-center justify-between p-4 rounded-xl border border-border-default bg-muted/50">
+                  <div className="flex items-center justify-between p-4 rounded-xl border border-surface-200 bg-muted/50">
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-lg bg-primary-500/15 text-primary-500 flex items-center justify-center">
                         <FileText className="w-5 h-5" />
@@ -759,7 +759,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     value={verifyInput}
                     onChange={(e) => setVerifyInput(e.target.value)}
                     placeholder="Enter SHA-256 hash or dossier ID"
-                    className="w-full px-3.5 py-2.5 text-xs font-mono rounded-lg border border-border-default bg-canvas text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full px-3.5 py-2.5 text-xs font-mono rounded-lg border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
                   />
                 </div>
 
@@ -779,7 +779,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     <button
                       type="button"
                       onClick={() => setVerifyInput(dossierResponse.sha256Digest)}
-                      className="inline-flex min-h-6 items-center target-min-24 text-xs text-primary-600 dark:text-primary-400 hover:underline"
+                      className="min-h-6 text-xs text-primary-600 dark:text-primary-400 hover:underline"
                     >
                       Use Active Dossier Hash
                     </button>

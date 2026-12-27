@@ -235,7 +235,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 value={siteName}
                 onChange={(e) => setSiteName(e.target.value)}
                 placeholder="e.g. Kloof Street Commercial Roof"
-                className="w-full px-3 py-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
@@ -249,7 +249,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 value={erfNumber}
                 onChange={(e) => setErfNumber(e.target.value)}
                 placeholder="e.g. ERF 8921"
-                className="w-full px-3 py-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -265,7 +265,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="e.g. 142 Bree Street, Cape Town"
-                className="w-full px-3 py-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
@@ -278,7 +278,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 type="text"
                 value={planeName}
                 onChange={(e) => setPlaneName(e.target.value)}
-                className="w-full px-3 py-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -295,7 +295,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 max={90}
                 value={pitchDegrees}
                 onChange={(e) => setPitchDegrees(e.target.value)}
-                className="w-full px-3 py-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
@@ -310,7 +310,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 max={360}
                 value={azimuthDegrees}
                 onChange={(e) => setAzimuthDegrees(e.target.value)}
-                className="w-full px-3 py-2 bg-elevated border border-border-default rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-elevated border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -324,7 +324,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
               rows={4}
               value={verticesText}
               onChange={(e) => setVerticesText(e.target.value)}
-              className="w-full px-3 py-2 bg-elevated border border-border-default rounded-lg text-xs font-mono text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full px-3 py-2 bg-elevated border border-border-control rounded-lg text-xs font-mono text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
@@ -416,7 +416,7 @@ export const SitesTab: React.FC = () => {
   return (
     <div className="flex flex-col gap-6 h-full">
       {/* Site Header */}
-      <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-border-default">
+      <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-surface-200">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="p-1.5 rounded-lg bg-state-warning/10 text-state-warning">
@@ -435,7 +435,7 @@ export const SitesTab: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted border border-border-default text-xs font-medium text-fg-primary">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted border border-surface-200 text-xs font-medium text-fg-primary">
             <Layers className="h-4 w-4 text-primary-600" aria-hidden="true" />
             <span>CRS:</span>
             <span className="font-semibold text-fg-primary">{selectedSite?.primaryCrs ?? 'EPSG:32734'}</span>
@@ -455,12 +455,12 @@ export const SitesTab: React.FC = () => {
       </header>
 
       {loading ? (
-        <div className="p-10 flex flex-col items-center justify-center gap-2 bg-elevated rounded-xl border border-border-default" role="status" aria-live="polite">
+        <div className="p-10 flex flex-col items-center justify-center gap-2 bg-elevated rounded-xl border border-surface-200" role="status" aria-live="polite">
           <Loader2 className="h-6 w-6 text-primary-600 animate-spin" aria-hidden="true" />
           <span className="text-xs text-fg-secondary">Loading workspace solar sites…</span>
         </div>
       ) : error ? (
-        <div className="p-10 flex flex-col items-center justify-center text-center gap-3 bg-elevated rounded-xl border border-border-default" role="alert">
+        <div className="p-10 flex flex-col items-center justify-center text-center gap-3 bg-elevated rounded-xl border border-surface-200" role="alert">
           <AlertCircle className="h-8 w-8 text-state-error" aria-hidden="true" />
           <div className="space-y-1 max-w-md">
             <p className="text-sm font-semibold text-fg-primary">Unable to load solar sites</p>
@@ -472,7 +472,7 @@ export const SitesTab: React.FC = () => {
           </Button>
         </div>
       ) : !selectedSite ? (
-        <div className="p-10 flex flex-col items-center justify-center text-center gap-3 bg-elevated rounded-xl border border-border-default">
+        <div className="p-10 flex flex-col items-center justify-center text-center gap-3 bg-elevated rounded-xl border border-surface-200">
           <Sun className="h-8 w-8 text-state-warning" aria-hidden="true" />
           <div className="space-y-1 max-w-md">
             <p className="text-sm font-semibold text-fg-primary">No saved solar sites yet</p>
@@ -511,7 +511,7 @@ export const SitesTab: React.FC = () => {
 
           {/* Site Metadata */}
           <section>
-            <Card className="bg-muted border-border-default shadow-sm">
+            <Card className="bg-muted border-surface-200 shadow-sm">
               <CardHeader className="pb-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
@@ -549,7 +549,7 @@ export const SitesTab: React.FC = () => {
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 text-xs gap-1 border-border-default"
+                  className="h-7 text-xs gap-1 border-surface-300"
                   onClick={() => setCaptureDialogOpen(true)}
                 >
                   <Plus className="h-3.5 w-3.5 text-primary-600" aria-hidden="true" />
@@ -568,7 +568,7 @@ export const SitesTab: React.FC = () => {
                       className={`w-full text-left p-3 rounded-lg border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                         isSelected
                           ? 'bg-muted border-primary-500 shadow-sm ring-1 ring-primary-500'
-                          : 'bg-muted border-border-default hover:border-surface-300'
+                          : 'bg-muted border-surface-200 hover:border-surface-300'
                       }`}
                     >
                       <div className="flex items-center justify-between">
@@ -590,7 +590,7 @@ export const SitesTab: React.FC = () => {
             {/* Capture Details */}
             <section className="lg:col-span-2 space-y-4 min-h-0 flex flex-col" aria-labelledby="capture-details-heading">
               {activeRoof ? (
-                <Card className="bg-muted border-border-default shadow-sm flex-1 min-h-0">
+                <Card className="bg-muted border-surface-200 shadow-sm flex-1 min-h-0">
                   <CardHeader>
                     <div className="flex items-center justify-between">
                       <div>
@@ -609,7 +609,7 @@ export const SitesTab: React.FC = () => {
                   <CardContent className="space-y-5 flex-1 min-h-0 overflow-y-auto">
                     {/* Metric Diagnostics Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
-                      <div className="p-3 rounded-lg bg-muted/60 border border-border-default">
+                      <div className="p-3 rounded-lg bg-muted/60 border border-surface-200">
                         <div className="text-[11px] text-fg-secondary flex items-center gap-1">
                           <Maximize2 className="h-3 w-3" aria-hidden="true" />
                           Area (Metric)
@@ -619,7 +619,7 @@ export const SitesTab: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="p-3 rounded-lg bg-muted/60 border border-border-default">
+                      <div className="p-3 rounded-lg bg-muted/60 border border-surface-200">
                         <div className="text-[11px] text-fg-secondary flex items-center gap-1">
                           <Sun className="h-3 w-3" aria-hidden="true" />
                           Pitch Angle
@@ -629,7 +629,7 @@ export const SitesTab: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="p-3 rounded-lg bg-muted/60 border border-border-default">
+                      <div className="p-3 rounded-lg bg-muted/60 border border-surface-200">
                         <div className="text-[11px] text-fg-secondary flex items-center gap-1">
                           <Compass className="h-3 w-3" aria-hidden="true" />
                           Azimuth
@@ -639,7 +639,7 @@ export const SitesTab: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="p-3 rounded-lg bg-muted/60 border border-border-default">
+                      <div className="p-3 rounded-lg bg-muted/60 border border-surface-200">
                         <div className="text-[11px] text-fg-secondary flex items-center gap-1">
                           <FileBadge className="h-3 w-3" aria-hidden="true" />
                           Linear Rings
@@ -668,7 +668,7 @@ export const SitesTab: React.FC = () => {
                   </CardContent>
                 </Card>
               ) : (
-                <div className="p-8 flex flex-col items-center justify-center bg-muted rounded-lg border border-border-default text-fg-secondary text-sm flex-1">
+                <div className="p-8 flex flex-col items-center justify-center bg-muted rounded-lg border border-surface-200 text-fg-secondary text-sm flex-1">
                   No rooftop capture selected.
                 </div>
               )}

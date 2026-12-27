@@ -140,7 +140,7 @@ export const RBACDiagnosticView: React.FC = () => {
           {isImpersonating && (
             <button 
               onClick={stopImpersonation}
-              className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase text-state-error bg-state-error-bg border border-state-error-border rounded-md hover:bg-state-error/15 transition-colors"
+              className="min-h-6 flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase text-state-error bg-state-error-bg border border-state-error-border rounded-md hover:bg-state-error/15 transition-colors"
             >
               <StopCircle className="w-3.5 h-3.5" /> Stop Session
             </button>

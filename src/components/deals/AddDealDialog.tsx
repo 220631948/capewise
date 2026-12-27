@@ -559,7 +559,7 @@ const AddDealDialogInner: React.FC<
                   id="modal-deal-stage"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as DealStage)}
-                  className="w-full bg-inverse border border-surface-700 rounded-md text-fg-inverse text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                  className="w-full bg-inverse border border-border-control rounded-md text-fg-inverse text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
                 >
                   {DEAL_STAGES_ORDERED.map((stg) => (
                     <option key={stg} value={stg}>
@@ -578,7 +578,7 @@ const AddDealDialogInner: React.FC<
                 id="modal-deal-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as DealPriority)}
-                className="w-full bg-inverse border border-surface-700 rounded-md text-fg-inverse text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className="w-full bg-inverse border border-border-control rounded-md text-fg-inverse text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
               >
                 <option value="High">High Priority</option>
                 <option value="Medium">Medium Priority</option>
@@ -745,7 +745,7 @@ const AddDealDialogInner: React.FC<
           </div>
 
           {/* Statutory Compliance Footer Banner */}
-          <div className="flex items-center gap-2 p-2 rounded-lg bg-inverse/60 border border-surface-800 text-[10px] text-fg-inverse/80">
+          <div className="flex items-center gap-2 p-2 rounded-lg bg-inverse/60 border border-surface-800 text-[10px] text-fg-secondary">
             <ShieldCheck className="w-3.5 h-3.5 text-primary-400 shrink-0" />
             <span>Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town sliding-tier formulas.</span>
           </div>

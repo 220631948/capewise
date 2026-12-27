@@ -40,6 +40,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Search, X, Check, ChevronDown, MapPin, Loader2 } from "lucide-react";
 import { useMunicipalityFilter } from "../../hooks/useMunicipalityFilter";
+import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "../../lib/utils";
 
 export const MunicipalitySelector: React.FC = () => {
@@ -82,8 +83,8 @@ export const MunicipalitySelector: React.FC = () => {
     <div className="relative w-full text-sm" ref={containerRef}>
       <div
         className={cn(
-          "flex items-center justify-between gap-1 w-full bg-canvas border rounded-md hover:bg-surface-50 transition-colors shadow-sm",
-          isOpen ? "border-state-error ring-2 ring-state-error" : "border-border-default"
+          "flex items-center justify-between w-full bg-elevated border rounded-md hover:bg-surface-50 transition-colors shadow-sm",
+          isOpen ? "border-state-error ring-2 ring-state-error" : "border-surface-200"
         )}
       >
         <button
@@ -108,23 +109,23 @@ export const MunicipalitySelector: React.FC = () => {
           />
         </button>
         {selectedMunicipality && (
-          <button
+          <IconButton
             type="button"
+            size="compact"
+            icon={X}
+            label="Clear municipality filter"
+            title="Clear Filter"
             onClick={() => {
               clearMunicipality();
             }}
-            className="mr-2 inline-flex min-h-6 min-w-6 items-center justify-center p-1 hover:bg-muted rounded-full transition-colors text-fg-secondary hover:text-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            title="Clear Filter"
-            aria-label="Clear municipality filter"
-          >
-            <X aria-hidden="true" className="w-3.5 h-3.5" />
-          </button>
+            className="ml-1 mr-2 rounded-full text-fg-secondary hover:text-surface-700 hover:bg-surface-200"
+          />
         )}
       </div>
 
       {isOpen && (
-        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-canvas border border-border-default shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
-          <div className="flex items-center px-2 border-b border-border-default bg-canvas focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
+        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-elevated border border-surface-200 shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+          <div className="flex items-center px-2 border-b border-surface-100 bg-elevated focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
             <Search className="w-4 h-4 text-fg-secondary mr-2 shrink-0" />
             <label htmlFor="municipality-search-input" className="sr-only">Search municipality</label>
             <input
@@ -133,7 +134,7 @@ export const MunicipalitySelector: React.FC = () => {
               type="text"
               aria-label="Search municipality"
               placeholder="Search municipality"
-              className="w-full py-2 bg-transparent outline-none text-fg-primary text-sm placeholder:text-fg-secondary"
+              className="w-full py-2 bg-transparent outline-none text-fg-primary text-sm placeholder:text-fg-placeholder placeholder:opacity-100"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               autoFocus
@@ -159,7 +160,7 @@ export const MunicipalitySelector: React.FC = () => {
                     role="option"
                     aria-selected={selectedMunicipality === muni}
                     className={cn(
-                      "flex w-full items-center justify-between px-3 py-2 cursor-pointer hover:bg-muted transition-colors text-left text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
+                      "flex w-full items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-100 transition-colors text-left text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
                       selectedMunicipality === muni && "bg-state-error-bg text-state-error font-medium"
                     )}
                     onClick={() => {
