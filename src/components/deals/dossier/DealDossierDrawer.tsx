@@ -651,7 +651,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleChecklistItem(item.id)}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
+                          className="mt-0.5 target-min-24 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
                           aria-label={`Toggle ${item.title}`}
                         >
                           {isVerified ? (

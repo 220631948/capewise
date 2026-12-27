@@ -614,7 +614,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                          return (
                            <label
                              key={source.sourceId}
-                             className={`flex items-center gap-3 ${isDisabled && !isSelected ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                             className={`inline-flex min-h-6 min-w-6 items-center gap-3 ${isDisabled && !isSelected ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
                            >
                               <input 
                                  id={`layer-pref-${source.sourceId}`}
@@ -631,7 +631,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                          );
                       })}
                       {legacyExtraLayers.map(layerId => (
-                         <label key={layerId} className="flex items-center gap-3 cursor-pointer">
+                         <label key={layerId} className="inline-flex min-h-6 min-w-6 items-center gap-3 cursor-pointer">
                             <input
                                id={`layer-pref-${layerId}`}
                                name={`layerPref_${layerId}`}

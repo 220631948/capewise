@@ -461,7 +461,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <button
                 type="button"
                 onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
+                className="flex min-h-6 items-center gap-1 target-min-24 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>
@@ -499,7 +499,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <button
                 type="button"
                 onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
+                className="flex min-h-6 items-center gap-1 target-min-24 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>

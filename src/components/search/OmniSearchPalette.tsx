@@ -1993,7 +1993,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     <button
                       type="button"
                       onClick={() => navigate('/sign-in')}
-                      className="mt-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
+                      className="mt-1 inline-flex min-h-6 items-center target-min-24 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
                     >
                       {erfAuthNotice}
                     </button>

@@ -381,7 +381,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 <button
                   type="button"
                   onClick={handleZoneNavigation}
-                  className="mt-2 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  className="mt-2 min-h-6 target-min-24 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   View full zone boundary on map →
                 </button>
@@ -876,7 +876,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             <button
               type="button"
               onClick={() => setPinnedScenarios([])}
-              className="text-xs font-medium text-surface-500 hover:text-state-error transition-colors cursor-pointer"
+              className="inline-flex min-h-6 items-center text-xs font-medium text-surface-500 hover:text-state-error transition-colors cursor-pointer"
             >
               Clear All
             </button>
