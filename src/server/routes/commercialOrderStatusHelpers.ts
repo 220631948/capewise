@@ -35,6 +35,8 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created for end-to-end checkout resilience and terminal
  *     webhook status persistence.
+ *   - 2026-12-27: Replaced explicit any types with structural Firestore
+ *     interfaces so ESLint stays within --max-warnings budget.
  *
  * AI AGENT NOTES:
  *   - Never include buyerEmail, uid, or raw Firestore fields in order status payloads.
@@ -49,6 +51,54 @@ import {
   type DossierProfile,
   type TerminalNonPaidOrderStatus,
 } from '../../shared/commercialCheckoutContract.ts';
+
+interface FirestoreDocSnapshotLike {
+  readonly exists: boolean;
+  data(): Record<string, unknown> | undefined;
+}
+
+interface FirestoreQueryDocSnapshotLike {
+  data(): Record<string, unknown>;
+}
+
+interface FirestoreQuerySnapshotLike {
+  readonly empty: boolean;
+  readonly docs: ReadonlyArray<FirestoreQueryDocSnapshotLike>;
+}
+
+interface FirestoreQueryLike {
+  limit(limit: number): {
+    get(): Promise<FirestoreQuerySnapshotLike>;
+  };
+}
+
+interface FirestoreDocRefLike {
+  get(): Promise<FirestoreDocSnapshotLike>;
+  set(data: Record<string, unknown>): unknown;
+}
+
+interface FirestoreTransactionLike<TDocRef> {
+  get(docRef: TDocRef): Promise<FirestoreDocSnapshotLike>;
+  set(docRef: TDocRef, data: Record<string, unknown>): unknown;
+}
+
+interface FirestoreCollectionLike<TDocRef extends FirestoreDocRefLike> {
+  doc(id: string): TDocRef;
+  where?(field: string, op: '==', value: unknown): FirestoreQueryLike;
+}
+
+export interface CommercialFirestoreDb<TDocRef extends FirestoreDocRefLike = FirestoreDocRefLike> {
+  collection(name: string): FirestoreCollectionLike<TDocRef>;
+  runTransaction?<T>(
+    updateFunction: (transaction: FirestoreTransactionLike<NoInfer<TDocRef>>) => Promise<T>
+  ): Promise<T>;
+}
+
+export interface CommercialReadonlyFirestoreDb {
+  collection(name: string): {
+    where(field: string, op: '==', value: unknown): FirestoreQueryLike;
+  };
+}
 
 export interface TerminalWebhookPersistInput {
   status: TerminalNonPaidOrderStatus;
@@ -83,8 +133,10 @@ export interface CommercialOrderStatusPayload {
  * Never overwrites an existing PAID or PROCESSING transaction, and never writes
  * entitlementToken, sealId, or buyerEmail.
  */
-export async function persistTerminalCommercialWebhookStatus(
-  db: any,
+export async function persistTerminalCommercialWebhookStatus<
+  TDocRef extends FirestoreDocRefLike = FirestoreDocRefLike,
+>(
+  db: CommercialFirestoreDb<TDocRef>,
   input: TerminalWebhookPersistInput
 ): Promise<TerminalWebhookPersistResult> {
   const pspReference = input.pspReference?.trim() || '';
@@ -101,7 +153,7 @@ export async function persistTerminalCommercialWebhookStatus(
     const bySession = await col.where('sessionId', '==', sessionId).limit(5).get();
     if (!bySession.empty && Array.isArray(bySession.docs)) {
       for (const doc of bySession.docs) {
-        const data = doc.data() as Record<string, unknown> | undefined;
+        const data = doc.data();
         const existingStatus = typeof data?.status === 'string' ? data.status.toUpperCase() : '';
         if (existingStatus === 'PAID' || existingStatus === 'PROCESSING') {
           return {
@@ -116,8 +168,8 @@ export async function persistTerminalCommercialWebhookStatus(
 
   const txRef = col.doc(docId);
   const writeTerminalRecord = async (
-    getDoc: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>,
-    setDoc: (payload: Record<string, unknown>) => Promise<unknown>
+    getDoc: () => Promise<FirestoreDocSnapshotLike>,
+    setDoc: (payload: Record<string, unknown>) => unknown
   ): Promise<TerminalWebhookPersistResult> => {
     const existingDoc = await getDoc();
     if (existingDoc.exists) {
@@ -155,7 +207,7 @@ export async function persistTerminalCommercialWebhookStatus(
   };
 
   if (typeof db.runTransaction === 'function') {
-    return db.runTransaction(async (transaction: any) =>
+    return db.runTransaction(async (transaction) =>
       writeTerminalRecord(
         () => transaction.get(txRef),
         (payload) => transaction.set(txRef, payload)
@@ -174,7 +226,7 @@ export async function persistTerminalCommercialWebhookStatus(
  * Returns entitlementToken, sealId, shortCode, and downloadUrl ONLY when status is PAID.
  */
 export async function resolveCommercialOrderStatus(
-  db: any,
+  db: CommercialReadonlyFirestoreDb,
   reference: string,
   lookupShortCode?: (sealId: string) => Promise<string | undefined>
 ): Promise<CommercialOrderStatusPayload> {
@@ -184,8 +236,8 @@ export async function resolveCommercialOrderStatus(
     .limit(1)
     .get();
 
-  const txData: Record<string, any> | null = !bySession.empty
-    ? (bySession.docs[0].data() as Record<string, any>)
+  const txData: Record<string, unknown> | null = !bySession.empty
+    ? bySession.docs[0].data()
     : null;
 
   if (!txData) {
