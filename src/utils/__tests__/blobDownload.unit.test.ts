@@ -43,7 +43,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveObjectURL } from 'node:buffer';
-import { downloadBlob } from '../blobDownload.ts';
+import { downloadBlob, downloadPdfBytes } from '../blobDownload.ts';
 
 interface StubAnchor {
   href: string;
@@ -245,4 +245,39 @@ test('downloadBlob works with minimal anchor stub and real Node URL.createObject
     globalThis.setTimeout = originalSetTimeout;
     if (anchor.href) URL.revokeObjectURL(anchor.href);
   }
+});
+
+test('downloadPdfBytes wraps PDF bytes (including subarray views) and defers URL revocation by 1000ms', async () => {
+  const createdBlobsCapture: Blob[] = [];
+
+  withDownloadEnv({}, ({ anchor, events, createdBlobs, revokedUrls, timers }) => {
+    const backing = new Uint8Array([0x00, 0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0xff]);
+    const pdfSlice = backing.subarray(1, 9); // "%PDF-1.7"
+
+    downloadPdfBytes(pdfSlice, 'capewise-heritage-screening-erf-1423.pdf');
+
+    assert.equal(createdBlobs.length, 1);
+    createdBlobsCapture.push(createdBlobs[0]);
+    assert.equal(createdBlobs[0].type, 'application/pdf');
+    assert.equal(anchor.attributes.download, 'capewise-heritage-screening-erf-1423.pdf');
+    assert.equal(anchor.style.display, 'none');
+    assert.deepEqual(events, [
+      'createObjectURL',
+      'createElement:a',
+      'setAttribute:download=capewise-heritage-screening-erf-1423.pdf',
+      'appendChild',
+      'click',
+      'removeChild',
+      'setTimeout:1000',
+    ]);
+    assert.deepEqual(revokedUrls, [], 'URL.revokeObjectURL must not be called synchronously');
+    assert.equal(timers.length, 1);
+    assert.equal(timers[0].delay, 1000);
+
+    timers[0].callback();
+    assert.deepEqual(revokedUrls, ['blob:capewise-test-1']);
+  });
+
+  assert.equal(createdBlobsCapture.length, 1);
+  assert.equal(await createdBlobsCapture[0].text(), '%PDF-1.7');
 });
