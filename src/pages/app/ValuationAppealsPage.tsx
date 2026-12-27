@@ -80,6 +80,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { StatusPill } from '@/components/ui/StatusPill';
 import { useToast } from '@/components/ui/useToast';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
@@ -638,9 +639,9 @@ export const ValuationAppealsPage: React.FC = () => {
             EPSG:4326 [{activeParcel.coordinates[0].toFixed(5)}, {activeParcel.coordinates[1].toFixed(5)}]
           </span>
           {savedDossierId && (
-            <span className="inline-flex items-center rounded-full bg-state-success/15 px-2.5 py-1 font-semibold text-state-success">
+            <StatusPill variant="success">
               Saved Appeal v{savedVersion}
-            </span>
+            </StatusPill>
           )}
         </div>
 

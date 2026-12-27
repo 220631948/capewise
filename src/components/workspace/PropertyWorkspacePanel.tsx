@@ -84,10 +84,35 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { Button, Badge } from '@/components/ui';
+import { InlineAlert, type InlineAlertVariant } from '@/components/ui/InlineAlert';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
+
+interface WorkspaceActionFeedbackProps {
+  variant: InlineAlertVariant;
+  title?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}
+
+const WorkspaceActionFeedback = ({
+  variant,
+  title,
+  className,
+  children,
+}: WorkspaceActionFeedbackProps) => (
+  <InlineAlert
+    variant={variant}
+    density="compact"
+    icon={false}
+    title={title}
+    className={className}
+  >
+    {children}
+  </InlineAlert>
+);
 
 interface PropertyWorkspacePanelProps {
   parcel: any;
@@ -1565,17 +1590,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.sheets && (
-              <div className="p-2 bg-state-success/10 text-state-success text-xs rounded border border-state-success/25">
-                <p className="font-medium mb-1">Spreadsheet Formatted!</p>
+              <WorkspaceActionFeedback variant="success" title="Spreadsheet Formatted!">
                 <a href={actionSuccess.sheets.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-success hover:underline">
-                  Open Tab <ExternalLink className="w-3 h-3" />
+                  Open Tab <ExternalLink className="w-3 h-3" aria-hidden="true" />
                 </a>
-              </div>
+              </WorkspaceActionFeedback>
             )}
             {actionError.sheets && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.sheets}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             <Button 
               onClick={handleExportSheet} 
@@ -1634,17 +1658,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.docs && (
-              <div className="p-2 bg-state-info/10 text-state-info text-xs rounded border border-state-info/25">
-                <p className="font-medium mb-1">Dossier Saved!</p>
-                <a href={actionSuccess.docs.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-info hover:underline">
-                  Open Document <ExternalLink className="w-3 h-3" />
+              <WorkspaceActionFeedback variant="success" title="Dossier Saved!">
+                <a href={actionSuccess.docs.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-success hover:underline">
+                  Open Document <ExternalLink className="w-3 h-3" aria-hidden="true" />
                 </a>
-              </div>
+              </WorkspaceActionFeedback>
             )}
             {actionError.docs && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.docs}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             <Button 
               onClick={handleExportDoc} 
@@ -1674,17 +1697,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.slides && (
-              <div className="p-2 bg-state-warning/10 text-state-warning text-xs rounded border border-state-warning/25">
-                <p className="font-medium mb-1">Slide Deck Created!</p>
-                <a href={actionSuccess.slides.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-warning hover:underline">
-                  Open Presentation <ExternalLink className="w-3 h-3" />
+              <WorkspaceActionFeedback variant="success" title="Slide Deck Created!">
+                <a href={actionSuccess.slides.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-success hover:underline">
+                  Open Presentation <ExternalLink className="w-3 h-3" aria-hidden="true" />
                 </a>
-              </div>
+              </WorkspaceActionFeedback>
             )}
             {actionError.slides && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.slides}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             <Button 
               onClick={handleExportSlide} 
@@ -1747,17 +1769,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.calendar && (
-              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-100">
-                <p className="font-medium mb-1">Assessment scheduled!</p>
-                <a href={actionSuccess.calendar.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
-                  Open Event <ExternalLink className="w-3 h-3" />
+              <WorkspaceActionFeedback variant="success" title="Assessment scheduled!">
+                <a href={actionSuccess.calendar.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-success hover:underline">
+                  Open Event <ExternalLink className="w-3 h-3" aria-hidden="true" />
                 </a>
-              </div>
+              </WorkspaceActionFeedback>
             )}
             {actionError.calendar && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.calendar}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             <Button 
               onClick={handleScheduleInspection} 
@@ -1787,20 +1808,23 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.meet && (
-              <div className="p-2 bg-state-success/10 text-state-success text-xs rounded border border-state-success/25 space-y-1.5 animate-in slide-in-from-top-1">
-                <p className="font-bold">Virtual Workspace Room Created</p>
-                <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success/25 rounded-lg">
+              <WorkspaceActionFeedback
+                variant="success"
+                title="Virtual Workspace Room Created"
+                className="animate-in slide-in-from-top-1"
+              >
+                <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success-border rounded-lg">
                   <span className="font-mono text-[10px] text-surface-900 select-all font-bold">{createdMeet?.code}</span>
                   <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-fg-on-primary bg-primary-fill hover:bg-primary-fill-hover px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
-                    Join Call <ExternalLink className="w-2.5 h-2.5" />
+                    Join Call <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                   </a>
                 </div>
-              </div>
+              </WorkspaceActionFeedback>
             )}
             {actionError.meet && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.meet}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             <Button 
               onClick={handleCreateInstantMeet} 
@@ -1830,14 +1854,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.tasks && (
-              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-200">
+              <WorkspaceActionFeedback variant="success">
                 <p className="font-medium">{actionSuccess.tasks.summary}</p>
-              </div>
+              </WorkspaceActionFeedback>
             )}
             {actionError.tasks && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.tasks}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             <Button 
               onClick={handleCreateTask} 
@@ -1898,14 +1922,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.gmail && (
-              <div className="p-2 bg-state-success/10 text-state-success text-xs rounded border border-state-success/25">
+              <WorkspaceActionFeedback variant="success">
                 <p className="font-medium">{actionSuccess.gmail.summary}</p>
-              </div>
+              </WorkspaceActionFeedback>
             )}
             {actionError.gmail && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.gmail}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             <Button 
               onClick={handleSendGmail} 
@@ -1935,17 +1959,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.forms && (
-              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-200">
-                <p className="font-medium mb-1">Checklist Form Generated!</p>
-                <a href={actionSuccess.forms.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
-                  Open Form Link <ExternalLink className="w-3 h-3" />
+              <WorkspaceActionFeedback variant="success" title="Checklist Form Generated!">
+                <a href={actionSuccess.forms.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-success hover:underline">
+                  Open Form Link <ExternalLink className="w-3 h-3" aria-hidden="true" />
                 </a>
-              </div>
+              </WorkspaceActionFeedback>
             )}
             {actionError.forms && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.forms}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             <Button 
               onClick={handleCreateForm} 
@@ -2057,9 +2080,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-2">
             {actionError.drive && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.drive}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             
             <div className="flex gap-2">
@@ -2097,9 +2120,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             
             {actionSuccess.drive && (
-              <div className="p-2 bg-state-success/10 text-state-success text-[10px] rounded border border-state-success/25 font-medium">
+              <WorkspaceActionFeedback variant="success" className="text-[10px] font-medium">
                 {actionSuccess.drive.summary}
-              </div>
+              </WorkspaceActionFeedback>
             )}
           </div>
         </div>
@@ -2166,9 +2189,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-2">
             {actionError.chat && (
-              <div className="p-2 bg-state-error/10 text-state-error text-xs rounded border border-state-error/25">
+              <WorkspaceActionFeedback variant="error">
                 {actionError.chat}
-              </div>
+              </WorkspaceActionFeedback>
             )}
             
             <Button 
@@ -2181,9 +2204,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </Button>
 
             {actionSuccess.chat && (
-              <div className="p-2 bg-state-success/10 text-state-success text-[10px] rounded border border-state-success/25 font-medium">
+              <WorkspaceActionFeedback variant="success" className="text-[10px] font-medium">
                 {actionSuccess.chat.summary}
-              </div>
+              </WorkspaceActionFeedback>
             )}
           </div>
         </div>

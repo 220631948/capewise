@@ -58,6 +58,7 @@ import {
   extractScaleFromQuery,
 } from '@/services/permitwise/ConsentPrerequisiteService';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import {
   Search,
   CheckCircle2,
@@ -436,19 +437,21 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       )}
 
       {evalError && (
-        <div className="p-3 rounded-xl border border-state-warning/30 bg-state-warning/10 text-xs text-state-warning space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-medium">
-              {evalError.isOffline ? (
-                <WifiOff className="w-4 h-4 text-state-warning shrink-0" />
-              ) : evalError.isUnauthorized ? (
-                <Lock className="w-4 h-4 text-state-warning shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
-              )}
-              <span>{evalError.message}</span>
-            </div>
-            {evalError.isUnauthorized ? (
+        <InlineAlert
+          variant="warning"
+          role="alert"
+          className="rounded-xl"
+          icon={
+            evalError.isOffline ? (
+              <WifiOff className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+            ) : evalError.isUnauthorized ? (
+              <Lock className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+            )
+          }
+          action={
+            evalError.isUnauthorized ? (
               <Button
                 size="sm"
                 variant="default"
@@ -463,49 +466,16 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 onClick={() => setRetryTrigger((prev) => prev + 1)}
                 className="flex items-center gap-1 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
               >
-                <RotateCcw className="w-3 h-3" /> Retry
+                <RotateCcw className="w-3 h-3" aria-hidden="true" /> Retry
               </button>
-            )}
-          </div>
+            )
+          }
+        >
+          <span className="font-medium block">{evalError.message}</span>
           {isSlowHint && (
-            <span className="text-[10px] font-mono text-surface-500 shrink-0">Slow response hint</span>
+            <span className="text-[10px] font-mono text-surface-500 shrink-0 block">Slow response hint</span>
           )}
-        </div>
-      )}
-
-      {evalError && (
-        <div className="p-3 rounded-xl border border-state-warning/30 bg-state-warning/10 text-xs text-state-warning space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-medium">
-              {evalError.isOffline ? (
-                <WifiOff className="w-4 h-4 text-state-warning shrink-0" />
-              ) : evalError.isUnauthorized ? (
-                <Lock className="w-4 h-4 text-state-warning shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
-              )}
-              <span>{evalError.message}</span>
-            </div>
-            {evalError.isUnauthorized ? (
-              <Button
-                size="sm"
-                variant="default"
-                onClick={() => navigate('/signin')}
-                className="text-[11px] h-7 px-3 bg-primary-500 hover:bg-primary-600 text-white shrink-0 cursor-pointer"
-              >
-                Sign In
-              </Button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" /> Retry
-              </button>
-            )}
-          </div>
-        </div>
+        </InlineAlert>
       )}
 
       {evalResult ? (

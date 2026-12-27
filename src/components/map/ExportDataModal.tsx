@@ -70,13 +70,13 @@ import {
   FileCode,
   Layers,
   Info,
-  CheckCircle2,
   MapPin,
   Compass,
   Lock,
   AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/blobDownload';
 import { Drawing } from '@/hooks/useDrawings';
@@ -361,13 +361,13 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         {/* Content */}
         <div className="p-6 space-y-5 overflow-y-auto flex-1">
           {successMsg && (
-            <div className="bg-state-success-bg border border-state-success-border text-state-success text-xs rounded-2xl p-4 flex gap-3 items-start animate-in slide-in-from-top-2">
-              <CheckCircle2 className="h-4 w-4 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
-              <div>
-                <p className="font-bold">System Export Generated</p>
-                <p className="text-[10px] mt-0.5 text-state-success">{successMsg}</p>
-              </div>
-            </div>
+            <InlineAlert
+              variant="success"
+              title="System Export Generated"
+              className="rounded-2xl p-4 gap-3 animate-in slide-in-from-top-2"
+            >
+              <p className="text-[10px] text-state-success">{successMsg}</p>
+            </InlineAlert>
           )}
 
           {/* Step 1: Select Scope */}

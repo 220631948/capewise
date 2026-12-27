@@ -40,7 +40,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ArrowLeft, Mail, Info, CreditCard, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Mail, Info, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { InlineAlert } from '@/components/ui/InlineAlert';
@@ -136,42 +136,45 @@ export const TenantAddUserPage: React.FC = () => {
       <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
         <form onSubmit={handleInvite} className="p-6 space-y-6">
           {inviteSentMessage && (
-            <div
-              className="bg-state-success-bg text-state-success p-4 rounded-xl text-sm border border-state-success-border flex items-start gap-3"
+            <InlineAlert
+              variant="success"
+              className="p-4 rounded-xl text-sm gap-3"
               data-testid="invite-sent-banner"
             >
-              <CheckCircle2 className="w-5 h-5 text-state-success shrink-0 mt-0.5" />
               <div className="space-y-2">
                 <p className="font-medium">{inviteSentMessage}</p>
                 <Button type="button" size="sm" variant="outline" onClick={() => navigate('/app/team')}>
                   Return to Team Directory
                 </Button>
               </div>
-            </div>
+            </InlineAlert>
           )}
 
           {seatLimitError && (
-            <div
-              className="bg-state-warning-bg text-state-warning p-4 rounded-xl text-sm border border-state-warning-border space-y-3"
+            <InlineAlert
+              variant="warning"
+              className="p-4 rounded-xl text-sm gap-3"
               data-testid="seat-limit-upgrade-banner"
             >
-              <p className="font-semibold">{seatLimitError.message}</p>
-              <div className="flex flex-wrap items-center gap-3">
-                <Link
-                  to={seatLimitError.upgradeUrl}
-                  data-testid="seat-limit-upgrade-link"
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  Upgrade Plan in Billing &amp; Plans
-                </Link>
-                {seatLimitError.maxUsers > 0 && (
-                  <span className="text-xs font-mono text-state-warning">
-                    Seats used: {seatLimitError.currentUsers} / {seatLimitError.maxUsers}
-                  </span>
-                )}
+              <div className="space-y-3">
+                <p className="font-semibold">{seatLimitError.message}</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    to={seatLimitError.upgradeUrl}
+                    data-testid="seat-limit-upgrade-link"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <CreditCard className="w-4 h-4" aria-hidden="true" />
+                    Upgrade Plan in Billing &amp; Plans
+                  </Link>
+                  {seatLimitError.maxUsers > 0 && (
+                    <span className="text-xs font-mono text-state-warning">
+                      Seats used: {seatLimitError.currentUsers} / {seatLimitError.maxUsers}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
+            </InlineAlert>
           )}
 
           {error && (

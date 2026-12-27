@@ -68,6 +68,7 @@ import {
 import { useMapFilters } from '@/hooks/useMapFilters';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import {
   mapFilterStore,
   useMapFilterStore,
@@ -371,7 +372,16 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Apply'}
             </Button>
           </div>
-          {aiError && <p className="text-[10px] text-state-error font-medium">{aiError}</p>}
+          {aiError && (
+            <InlineAlert
+              variant="error"
+              density="compact"
+              icon={false}
+              className="text-[10px] font-medium"
+            >
+              {aiError}
+            </InlineAlert>
+          )}
         </div>
 
         {/* Active Suburb & Zoning Watchlist Filters */}

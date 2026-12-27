@@ -85,4 +85,24 @@ describe('InlineAlert', () => {
     );
     assert.ok(customIconHtml.includes('data-custom-icon="yes"'));
   });
+
+  it('supports compact density, trailing action slot, and explicit role override', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        InlineAlert,
+        {
+          variant: 'warning',
+          density: 'compact',
+          role: 'alert',
+          action: React.createElement('button', { type: 'button' }, 'Retry'),
+        },
+        'Evaluation service unavailable.'
+      )
+    );
+    assert.match(html, /role="alert"/, 'explicit role="alert" override must be honored');
+    assert.match(html, /bg-state-warning-bg/);
+    assert.match(html, /px-2\.5 py-1\.5/, 'compact density must apply compact padding');
+    assert.ok(html.includes('Retry'), 'trailing action slot must render');
+    assert.ok(html.includes('Evaluation service unavailable.'));
+  });
 });

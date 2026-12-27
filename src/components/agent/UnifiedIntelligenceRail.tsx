@@ -704,9 +704,14 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                         {step.rationale}
                       </p>
                       {step.error && (
-                        <p className="text-[10px] text-state-error mt-1 bg-state-error/10 p-1.5 rounded">
+                        <InlineAlert
+                          variant="error"
+                          density="compact"
+                          icon={false}
+                          className="mt-1 p-1.5 text-[10px] rounded"
+                        >
                           {step.error}
-                        </p>
+                        </InlineAlert>
                       )}
                     </div>
                   </div>

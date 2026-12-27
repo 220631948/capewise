@@ -67,6 +67,7 @@ import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
 import { FirebaseAuthUsersTable } from '@/components/admin/FirebaseAuthUsersTable';
 import { UserAuthSqlMismatchPanel, MismatchReportResponse } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useToast } from '@/components/ui/useToast';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -240,13 +241,21 @@ export const SuperAdminUsersPage: React.FC = () => {
       </div>
 
       {syncMessage && (
-        <div className="p-3 bg-state-success-bg border border-state-success-border text-state-success text-xs rounded-lg flex items-center justify-between">
-          <div className="flex items-center gap-2 font-medium">
-            <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
-            <span>{syncMessage}</span>
-          </div>
-          <button onClick={() => setSyncMessage(null)} className="text-xs text-state-success hover:underline">Dismiss</button>
-        </div>
+        <InlineAlert
+          variant="success"
+          className="items-center"
+          action={
+            <button
+              type="button"
+              onClick={() => setSyncMessage(null)}
+              className="text-xs font-medium text-state-success hover:underline cursor-pointer"
+            >
+              Dismiss
+            </button>
+          }
+        >
+          <span className="font-medium">{syncMessage}</span>
+        </InlineAlert>
       )}
 
       {/* Control Panel */}

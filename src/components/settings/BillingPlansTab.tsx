@@ -501,28 +501,25 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
       {/* PayFast return banners */}
       {canManageBilling && billingReturnStatus === 'success' && (
-        <div className="p-4 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center gap-3 text-xs font-medium">
-          <Check className="w-4 h-4 text-state-success shrink-0" />
+        <InlineAlert variant="success" className="p-4 rounded-xl gap-3 font-medium">
           <span>
             Payment submitted via PayFast. Your subscription tier, seat limit, and monthly export quota update automatically once the ITN confirmation settles.
           </span>
-        </div>
+        </InlineAlert>
       )}
 
       {canManageBilling && billingReturnStatus === 'cancelled' && (
-        <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-center gap-3 text-xs font-medium">
-          <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
+        <InlineAlert variant="warning" className="p-4 rounded-xl gap-3 font-medium">
           <span>PayFast checkout was canceled. Your current workspace plan has not been changed.</span>
-        </div>
+        </InlineAlert>
       )}
 
       {canManageBilling && !pspConfigured && (
-        <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs">
-          <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
+        <InlineAlert variant="warning" className="p-4 rounded-xl gap-3">
           <span>
             PayFast checkout is currently in fail-closed mode because merchant credentials are not configured on this server. Plan upgrades require active PayFast credentials.
           </span>
-        </div>
+        </InlineAlert>
       )}
 
       {checkoutError && (

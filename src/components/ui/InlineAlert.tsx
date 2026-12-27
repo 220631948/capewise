@@ -47,7 +47,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const inlineAlertVariants = cva(
-  'flex items-start gap-2.5 rounded-lg border p-3 text-xs',
+  'flex items-start rounded-lg border',
   {
     variants: {
       variant: {
@@ -56,14 +56,20 @@ const inlineAlertVariants = cva(
         success: 'bg-state-success-bg border-state-success-border text-state-success',
         info: 'bg-state-info-bg border-state-info-border text-state-info',
       },
+      density: {
+        default: 'gap-2.5 p-3 text-xs',
+        compact: 'gap-2 px-2.5 py-1.5 text-xs',
+      },
     },
     defaultVariants: {
       variant: 'error',
+      density: 'default',
     },
   }
 );
 
 export type InlineAlertVariant = NonNullable<VariantProps<typeof inlineAlertVariants>['variant']>;
+export type InlineAlertDensity = NonNullable<VariantProps<typeof inlineAlertVariants>['density']>;
 
 const defaultIconMap: Record<InlineAlertVariant, React.ReactNode> = {
   error: <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" aria-hidden="true" />,
@@ -75,17 +81,22 @@ const defaultIconMap: Record<InlineAlertVariant, React.ReactNode> = {
 export interface InlineAlertProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   variant?: InlineAlertVariant;
+  density?: InlineAlertDensity;
   title?: React.ReactNode;
   /** Custom decorative icon element, or `false` to omit the icon. */
   icon?: React.ReactNode | false;
+  /** Optional trailing action slot (e.g. Dismiss, Retry, or Sign In button). */
+  action?: React.ReactNode;
   ref?: React.Ref<HTMLDivElement>;
 }
 
 export const InlineAlert = ({
   className,
   variant = 'error',
+  density = 'default',
   title,
   icon,
+  action,
   role,
   children,
   ref,
@@ -98,7 +109,7 @@ export const InlineAlert = ({
     <div
       ref={ref}
       role={resolvedRole}
-      className={cn(inlineAlertVariants({ variant }), className)}
+      className={cn(inlineAlertVariants({ variant, density }), className)}
       {...props}
     >
       {resolvedIcon}
@@ -106,6 +117,7 @@ export const InlineAlert = ({
         {title && <div className="font-semibold">{title}</div>}
         {children}
       </div>
+      {action && <div className="shrink-0 self-center">{action}</div>}
     </div>
   );
 };

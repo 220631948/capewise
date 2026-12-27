@@ -69,6 +69,7 @@ import type { MapRef } from "react-map-gl/maplibre";
 import { Ruler, Layers, X } from "lucide-react";
 import bbox from "@turf/bbox";
 import { cn } from "@/lib/utils";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
@@ -215,14 +216,20 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           onShareLinkClick={onShareLinkClick}
         />
         {lassoFeedback && (
-          <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center">
+          <StatusPill
+            variant="info"
+            className="px-3 font-medium shadow-sm backdrop-blur-md max-w-full text-center"
+          >
             {lassoFeedback}
-          </div>
+          </StatusPill>
         )}
         {isBufferPicking && (
-          <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md dark:text-state-warning max-w-full text-center">
+          <StatusPill
+            variant="warning"
+            className="px-3 font-bold shadow-sm backdrop-blur-md max-w-full text-center"
+          >
             Buffer picking: click map to set center • EPSG:4326 [lng, lat]
-          </div>
+          </StatusPill>
         )}
       </div>
 

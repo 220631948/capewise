@@ -38,6 +38,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { StatusPill } from '@/components/ui/StatusPill';
 import { useToast } from '@/components/ui/useToast';
 import {
   calculateStatutoryBulk,
@@ -596,9 +597,9 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           Parcel Source: {state.parcelProvenance}
         </span>
         {savedDossierId && (
-          <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-state-success/15 text-state-success">
+          <StatusPill variant="success">
             Persisted Dossier v{savedVersion}
-          </span>
+          </StatusPill>
         )}
       </div>
 

@@ -40,6 +40,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { StatusPill } from '@/components/ui/StatusPill';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
@@ -493,9 +494,9 @@ export const HeritagePage: React.FC = () => {
             EPSG:4326 [{result.coordinates[0].toFixed(5)}, {result.coordinates[1].toFixed(5)}]
           </span>
           {savedDossierId && (
-            <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-state-success/15 text-state-success">
+            <StatusPill variant="success">
               Saved Dossier v{savedVersion}
-            </span>
+            </StatusPill>
           )}
           {parcel?.isDemoFixture && (
             <span className="text-[11px] text-surface-500">
