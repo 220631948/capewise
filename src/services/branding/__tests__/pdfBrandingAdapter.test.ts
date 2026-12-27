@@ -17,6 +17,7 @@ import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
   CANONICAL_CAPEWISE_BRANDING,
   buildBrandedFilename,
+  isValidBrandingLogoUrl,
   resolveAccentColorHex,
   resolvePdfBranding,
   tryFetchLogoPngBytes,
@@ -187,6 +188,22 @@ describe('Shared PDF Branding Adapter', () => {
       fetchImpl: (async () => new Response('<html>not png</html>', { status: 200 })) as typeof fetch,
     });
     assert.equal(nonPngFetch, null);
+  });
+
+  it('isValidBrandingLogoUrl accepts only PNG data URLs or HTTPS URLs without credentials or non-standard ports', () => {
+    assert.equal(isValidBrandingLogoUrl(VALID_PNG_DATA_URL), true);
+    assert.equal(isValidBrandingLogoUrl('https://cdn.example.com/logo.png'), true);
+    assert.equal(isValidBrandingLogoUrl('https://cdn.example.com:443/logo.png'), true);
+
+    assert.equal(isValidBrandingLogoUrl('http://cdn.example.com/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('http://127.0.0.1:8080/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://user:pass@cdn.example.com/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://user@cdn.example.com/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://cdn.example.com:8443/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('javascript:alert(1)'), false);
+    assert.equal(isValidBrandingLogoUrl('data:image/svg+xml;base64,PHN2Zz4='), false);
+    assert.equal(isValidBrandingLogoUrl(''), false);
+    assert.equal(isValidBrandingLogoUrl(null), false);
   });
 
   it('pdfGenerator renders Enterprise white-label branding and falls back cleanly when logo fails', async () => {

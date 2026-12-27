@@ -78,6 +78,7 @@ import { checkTariffStaleness } from './tariffStalenessMonitor';
 import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
+import { createSafeServerLogoFetch } from '../../server/http/brandingLogoFetch';
 import {
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
@@ -99,6 +100,8 @@ export interface SolarReportHandlerDeps {
    * preserving the `{ success: false, error, code }` contract exactly.
    */
   errorHandler: (res: any, err: any) => void;
+  /** Optional override for server-side logo fetch (defaults to SSRF-hardened fetch). */
+  logoFetchImpl?: typeof fetch;
 }
 
 /**
@@ -107,6 +110,7 @@ export interface SolarReportHandlerDeps {
 export function createSolarDossierHandler(
   deps: SolarReportHandlerDeps
 ): (req: any, res: any) => Promise<void> {
+  const safeLogoFetch = deps.logoFetchImpl ?? createSafeServerLogoFetch();
   return async (req: any, res: any): Promise<void> => {
     try {
       const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
@@ -221,6 +225,7 @@ export function createSolarDossierHandler(
         generatedByUserId,
         assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE,
         ...(resolvedBranding ? { branding: resolvedBranding } : {}),
+        logoFetchImpl: safeLogoFetch,
       });
 
       res.json({

@@ -66,6 +66,7 @@ import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
 } from '../../services/branding/pdfBrandingAdapter.ts';
+import { createSafeServerLogoFetch } from '../http/brandingLogoFetch.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
@@ -88,10 +89,12 @@ export interface PlanningDossierDependencies {
   planningError: (res: any, err: any) => void;
   resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
+  logoFetchImpl?: typeof fetch;
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
   const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
+  const safeLogoFetch = deps.logoFetchImpl ?? createSafeServerLogoFetch();
   return async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
@@ -195,6 +198,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
         maxWidth: 34,
         maxHeight: 34,
+        fetchImpl: safeLogoFetch,
       });
       let headerTextX = margin;
       if (embeddedLogo) {

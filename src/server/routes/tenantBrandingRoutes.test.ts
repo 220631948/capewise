@@ -220,16 +220,31 @@ describe('Tenant Branding API Routes (/api/tenants/branding)', () => {
     });
     const baseUrl = await startBrandingApp({ db });
 
-    const badLogoRes = await fetch(`${baseUrl}/api/tenants/branding`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        agencyName: 'Agency',
-        logoUrl: 'javascript:alert(1)',
-      }),
-    });
-    assert.equal(badLogoRes.status, 400);
-    assert.equal(((await badLogoRes.json()) as any).code, 'INVALID_LOGO_URL');
+    const rejectedLogoUrls = [
+      'javascript:alert(1)',
+      'http://cdn.example.com/logo.png',
+      'http://127.0.0.1:8080/redirect-logo',
+      'https://127.0.0.1/logo.png',
+      'https://169.254.169.254/latest/meta-data',
+      'https://[::1]/logo.png',
+      'https://[::ffff:127.0.0.1]/logo.png',
+      'https://user:pass@cdn.example.com/logo.png',
+      'https://cdn.example.com:8443/logo.png',
+      'https://app.localhost/logo.png',
+      'https://metadata.google.internal/logo.png',
+    ];
+    for (const logoUrl of rejectedLogoUrls) {
+      const badLogoRes = await fetch(`${baseUrl}/api/tenants/branding`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          agencyName: 'Agency',
+          logoUrl,
+        }),
+      });
+      assert.equal(badLogoRes.status, 400, `Expected 400 for logoUrl=${logoUrl}`);
+      assert.equal(((await badLogoRes.json()) as any).code, 'INVALID_LOGO_URL');
+    }
 
     const badHexRes = await fetch(`${baseUrl}/api/tenants/branding`, {
       method: 'PUT',

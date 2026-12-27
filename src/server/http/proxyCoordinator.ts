@@ -225,18 +225,164 @@ export function validateProxyTargetUrl(
   return { ok: true, parsedUrl };
 }
 
-export function isPrivateIpAddress(address: string, family: number): boolean {
+function parseIpv4Octets(address: string): [number, number, number, number] | null {
+  const parts = address.split('.');
+  if (parts.length !== 4) return null;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const num = Number(part);
+    if (!Number.isInteger(num) || num < 0 || num > 255) return null;
+    octets.push(num);
+  }
+  return [octets[0], octets[1], octets[2], octets[3]];
+}
+
+function isPrivateIpv4Octets([a, b, c]: [number, number, number, number]): boolean {
   return (
-    address.startsWith('10.') ||
-    address.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(address) ||
-    address === '127.0.0.1' ||
-    address === '::1' ||
-    address.startsWith('169.254.') || // link-local
-    address.startsWith('100.64.') || // CGNAT
-    (family === 6 && address.startsWith('fc00:')) || // ULA
-    (family === 6 && address.startsWith('fe80:')) // link-local IPv6
+    a === 0 || // 0.0.0.0/8 unspecified ("this" network)
+    a === 10 || // 10.0.0.0/8 RFC 1918
+    (a === 100 && b >= 64 && b <= 127) || // 100.64.0.0/10 CGNAT (RFC 6598)
+    a === 127 || // 127.0.0.0/8 loopback
+    (a === 169 && b === 254) || // 169.254.0.0/16 link-local / cloud metadata
+    (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12 RFC 1918
+    (a === 192 && b === 168) || // 192.168.0.0/16 RFC 1918
+    (a === 192 && b === 0 && c === 0) || // 192.0.0.0/24 IETF protocol assignments
+    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 benchmarking
+    a >= 224 // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
   );
+}
+
+function expandIpv6ToHextets(rawAddress: string): number[] | null {
+  let addr = rawAddress.trim().toLowerCase();
+  if (addr.startsWith('[') && addr.endsWith(']')) {
+    addr = addr.slice(1, -1);
+  }
+  const zoneIdx = addr.indexOf('%');
+  if (zoneIdx !== -1) {
+    addr = addr.slice(0, zoneIdx);
+  }
+  if (!addr) return null;
+
+  // Convert embedded dotted-quad IPv4 suffix (e.g. ::ffff:127.0.0.1) to two hex hextets
+  const lastColon = addr.lastIndexOf(':');
+  if (lastColon !== -1 && addr.slice(lastColon + 1).includes('.')) {
+    const ipv4Octets = parseIpv4Octets(addr.slice(lastColon + 1));
+    if (!ipv4Octets) return null;
+    const hi = ((ipv4Octets[0] << 8) | ipv4Octets[1]).toString(16);
+    const lo = ((ipv4Octets[2] << 8) | ipv4Octets[3]).toString(16);
+    addr = `${addr.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const doubleColonParts = addr.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const segments = side.split(':');
+    const out: number[] = [];
+    for (const seg of segments) {
+      if (!/^[0-9a-f]{1,4}$/.test(seg)) return null;
+      out.push(parseInt(seg, 16));
+    }
+    return out;
+  };
+
+  if (doubleColonParts.length === 1) {
+    const groups = parseSide(doubleColonParts[0]);
+    return groups && groups.length === 8 ? groups : null;
+  }
+
+  const left = parseSide(doubleColonParts[0]);
+  const right = parseSide(doubleColonParts[1]);
+  if (!left || !right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+export function isPrivateIpAddress(address: string, family?: number): boolean {
+  if (typeof address !== 'string') return true;
+  let normalized = address.trim().toLowerCase();
+  if (normalized.startsWith('[') && normalized.endsWith(']')) {
+    normalized = normalized.slice(1, -1);
+  }
+  if (!normalized) return true;
+
+  const inferredFamily = family ?? (normalized.includes(':') ? 6 : 4);
+  if (inferredFamily === 4 && !normalized.includes(':')) {
+    const octets = parseIpv4Octets(normalized);
+    if (!octets) return true; // fail closed on unparseable IPv4
+    return isPrivateIpv4Octets(octets);
+  }
+
+  const h = expandIpv6ToHextets(normalized);
+  if (!h) return true; // fail closed on unparseable IPv6
+
+  const allZeroPrefix6 =
+    h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0;
+  // :: (unspecified) and ::1 (loopback)
+  if (allZeroPrefix6 && h[6] === 0 && (h[7] === 0 || h[7] === 1)) {
+    return true;
+  }
+  // ::ffff:0:0/96 IPv4-mapped IPv6
+  if (
+    h[0] === 0 &&
+    h[1] === 0 &&
+    h[2] === 0 &&
+    h[3] === 0 &&
+    h[4] === 0 &&
+    h[5] === 0xffff
+  ) {
+    const mappedIpv4: [number, number, number, number] = [
+      (h[6] >> 8) & 0xff,
+      h[6] & 0xff,
+      (h[7] >> 8) & 0xff,
+      h[7] & 0xff,
+    ];
+    return isPrivateIpv4Octets(mappedIpv4);
+  }
+  // ::/96 deprecated IPv4-compatible IPv6
+  if (allZeroPrefix6) {
+    const compatIpv4: [number, number, number, number] = [
+      (h[6] >> 8) & 0xff,
+      h[6] & 0xff,
+      (h[7] >> 8) & 0xff,
+      h[7] & 0xff,
+    ];
+    return isPrivateIpv4Octets(compatIpv4);
+  }
+  // 64:ff9b::/96 NAT64 well-known prefix
+  if (
+    h[0] === 0x0064 &&
+    h[1] === 0xff9b &&
+    h[2] === 0 &&
+    h[3] === 0 &&
+    h[4] === 0 &&
+    h[5] === 0
+  ) {
+    const nat64Ipv4: [number, number, number, number] = [
+      (h[6] >> 8) & 0xff,
+      h[6] & 0xff,
+      (h[7] >> 8) & 0xff,
+      h[7] & 0xff,
+    ];
+    return isPrivateIpv4Octets(nat64Ipv4);
+  }
+  // fc00::/7 Unique Local Addresses (fc00:: - fdff::)
+  if ((h[0] & 0xfe00) === 0xfc00) {
+    return true;
+  }
+  // fe80::/10 Link-local (fe80:: - febf::) and fec0::/10 deprecated site-local
+  if ((h[0] & 0xffc0) === 0xfe80 || (h[0] & 0xffc0) === 0xfec0) {
+    return true;
+  }
+  // ff00::/8 Multicast
+  if ((h[0] & 0xff00) === 0xff00) {
+    return true;
+  }
+
+  return false;
 }
 
 export const ALLOWED_JSON_MEDIA_TYPES: ReadonlySet<string> = new Set([

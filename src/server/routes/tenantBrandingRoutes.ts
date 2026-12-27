@@ -38,10 +38,10 @@
 import type { RequestHandler } from 'express';
 import { TenantBrandingStore } from '../../services/branding/TenantBrandingStore.ts';
 import {
-  isValidBrandingLogoUrl,
   normalizeHexColor,
   resolveAccentColorHex,
 } from '../../services/branding/pdfBrandingAdapter.ts';
+import { isSafeServerBrandingLogoUrl } from '../http/brandingLogoFetch.ts';
 import { isTenantEnterpriseEligible } from '../../services/branding/enterpriseEligibility.ts';
 import type { TenantBrandingConfig } from '../../services/branding/types.ts';
 
@@ -171,9 +171,9 @@ export function createSaveTenantBrandingHandler(
 
       const rawLogoUrl =
         typeof body.logoUrl === 'string' ? body.logoUrl.trim() : '';
-      if (rawLogoUrl && !isValidBrandingLogoUrl(rawLogoUrl)) {
+      if (rawLogoUrl && !isSafeServerBrandingLogoUrl(rawLogoUrl)) {
         return res.status(400).json({
-          error: 'Logo URL must be a valid http(s) URL.',
+          error: 'Logo URL must be a valid public HTTPS URL or PNG data URL.',
           code: 'INVALID_LOGO_URL',
         });
       }

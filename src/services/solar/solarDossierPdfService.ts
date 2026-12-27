@@ -69,6 +69,7 @@ import {
   resolvePdfBranding,
   tryFetchLogoPngBytes,
 } from '../branding/pdfBrandingAdapter';
+import { createSafeServerLogoFetch } from '../../server/http/brandingLogoFetch';
 import type {
   BrandingResolutionInput,
   ResolvedPdfBranding,
@@ -102,6 +103,8 @@ export interface SolarDossierPdfOptions {
   assumptionsNotice?: string;
   /** Optional tenant white-label branding configuration. */
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** Optional SSRF-safe fetch implementation for branding logos. */
+  logoFetchImpl?: typeof fetch;
 }
 
 export interface SolarDossierPdfResult {
@@ -194,6 +197,7 @@ async function buildSolarDossierPdfDocument(
     const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
       maxWidth: 36,
       maxHeight: 36,
+      fetchImpl: options.logoFetchImpl,
     });
     let headerTextX = MARGIN;
     if (embeddedLogo) {
@@ -440,17 +444,28 @@ export async function generateDossierPdf(
   dossier: SolarScreeningDossier,
   options: SolarDossierPdfOptions
 ): Promise<SolarDossierPdfResult> {
+  const logoFetchImpl = options.logoFetchImpl ?? createSafeServerLogoFetch();
   const baseResolved = resolvePdfBranding(options.branding ?? null);
-  const prefetchedLogoBytes =
+  const shouldPrefetchLogo = Boolean(
     baseResolved.isWhiteLabeled && !baseResolved.logoPngBytes && baseResolved.logoUrl
-      ? await tryFetchLogoPngBytes(baseResolved.logoUrl)
-      : baseResolved.logoPngBytes ?? null;
+  );
+  const prefetchedLogoBytes = shouldPrefetchLogo
+    ? await tryFetchLogoPngBytes(baseResolved.logoUrl, { fetchImpl: logoFetchImpl })
+    : baseResolved.logoPngBytes ?? null;
   const resolvedBranding: ResolvedPdfBranding = {
     ...baseResolved,
     logoPngBytes: prefetchedLogoBytes,
   };
+  if (shouldPrefetchLogo) {
+    // Avoid a duplicate fetch inside embedBrandingLogoInPdf when prefetch returned null
+    delete resolvedBranding.logoUrl;
+  }
 
-  const pdfDoc = await buildSolarDossierPdfDocument(dossier, options, resolvedBranding);
+  const pdfDoc = await buildSolarDossierPdfDocument(
+    dossier,
+    { ...options, logoFetchImpl },
+    resolvedBranding
+  );
   const pdfBytes = await pdfDoc.save();
 
   if (options.tier === 'SEALED') {

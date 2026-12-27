@@ -108,7 +108,11 @@ export function isValidBrandingLogoUrl(value?: string | null): value is string {
   }
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (parsed.protocol !== 'https:') return false;
+    if (!parsed.hostname) return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port !== '' && parsed.port !== '443') return false;
+    return true;
   } catch {
     return false;
   }

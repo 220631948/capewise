@@ -67,18 +67,21 @@ import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
 } from '../../services/branding/pdfBrandingAdapter.ts';
+import { createSafeServerLogoFetch } from '../http/brandingLogoFetch.ts';
 
 export interface ValuationAppealPacketDependencies {
   getDb: () => any;
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
   planningError: (res: any, err: any) => void;
+  logoFetchImpl?: typeof fetch;
 }
 
 export function createValuationAppealPacketHandler(
   deps: ValuationAppealPacketDependencies
 ): RequestHandler {
   const { getDb, sanitizeAgentText, clampInt, planningError } = deps;
+  const safeLogoFetch = deps.logoFetchImpl ?? createSafeServerLogoFetch();
   return async (req, res) => {
       try {
         const rawTenantId = (req as any).auth?.identity?.tenantId;
@@ -192,6 +195,7 @@ export function createValuationAppealPacketHandler(
         const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
           maxWidth: 38,
           maxHeight: 38,
+          fetchImpl: safeLogoFetch,
         });
         let p1HeaderX = margin;
         if (embeddedLogo) {
