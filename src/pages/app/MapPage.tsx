@@ -5428,7 +5428,7 @@ export const MapPage = () => {
                     <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                       <AlertTriangle className="h-5 w-5" />
                     </div>
-                    <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
+                    <h2 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h2>
                     <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
@@ -5472,7 +5472,7 @@ export const MapPage = () => {
                       hardware acceleration to restore the interactive MapLibre canvas.
                     </p>
                     <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                      <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
+                      <h3 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h3>
                       <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
                         <li>Ensure hardware acceleration is enabled in your browser settings.</li>
                         <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
@@ -7272,7 +7272,9 @@ export const MapPage = () => {
              {mapsAuthError && (
                <InlineAlert
                  variant="error"
-                 title={<h4 className="text-xs font-bold text-state-error">Google Maps Authorization Issue</h4>}
+                 title="Google Maps Authorization Issue"
+                 titleAs="h2"
+                 titleClassName="text-xs font-bold text-state-error"
                  className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
                >
                  <p className="text-[10px] text-state-error mt-1 leading-relaxed">

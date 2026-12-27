@@ -1224,7 +1224,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       <Lock className="w-4 h-4 text-state-success" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-state-success">Workspace Data Isolation</h4>
+                      <h3 className="text-xs font-bold text-state-success">Workspace Data Isolation</h3>
                       <p className="text-[11px] text-state-success leading-relaxed mt-0.5">
                         Organization boundaries are enforced at the server level so members can only view and manage records belonging to their workspace.
                       </p>

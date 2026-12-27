@@ -85,4 +85,47 @@ describe('InlineAlert', () => {
     );
     assert.ok(customIconHtml.includes('data-custom-icon="yes"'));
   });
+
+  it('renders title as a div by default and supports titleAs heading tags (h2, h3, h4) and titleClassName', () => {
+    const defaultHtml = renderToStaticMarkup(
+      React.createElement(
+        InlineAlert,
+        { variant: 'error', title: 'Default Title', titleClassName: 'text-xs font-bold' },
+        'Error body'
+      )
+    );
+    assert.match(defaultHtml, /role="alert"/);
+    assert.match(defaultHtml, /<div class="[^"]*font-bold[^"]*">Default Title<\/div>/);
+    assert.doesNotMatch(defaultHtml, /<h[1-6]/, 'default titleAs must not render a heading element');
+
+    for (const tag of ['h2', 'h3', 'h4'] as const) {
+      const errorHtml = renderToStaticMarkup(
+        React.createElement(
+          InlineAlert,
+          { variant: 'error', title: `Error ${tag}`, titleAs: tag, titleClassName: 'text-state-error' },
+          'Alert detail'
+        )
+      );
+      assert.match(errorHtml, /role="alert"/, `${tag} error alert must keep role="alert"`);
+      assert.match(
+        errorHtml,
+        new RegExp(`<${tag} class="[^"]*font-semibold[^"]*text-state-error[^"]*">Error ${tag}</${tag}>`),
+        `titleAs="${tag}" must render <${tag}> with merged titleClassName`
+      );
+
+      const statusHtml = renderToStaticMarkup(
+        React.createElement(
+          InlineAlert,
+          { variant: 'warning', title: `Status ${tag}`, titleAs: tag },
+          'Status detail'
+        )
+      );
+      assert.match(statusHtml, /role="status"/, `${tag} warning alert must keep role="status"`);
+      assert.match(
+        statusHtml,
+        new RegExp(`<${tag} class="font-semibold">Status ${tag}</${tag}>`),
+        `titleAs="${tag}" must render <${tag}> for status variants`
+      );
+    }
+  });
 });

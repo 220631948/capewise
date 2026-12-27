@@ -492,7 +492,7 @@ export const ComparePage = () => {
 
             {hasBookmarks && (
               <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
-                <h3 className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</h3>
+                <h2 className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</h2>
                 <p className="text-sm text-state-success">
                   Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.
                 </p>

@@ -32,6 +32,9 @@
  *   Output: Accessible inline alert/status banner element
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Narrowed `title` prop to `string` and added optional
+ *     `titleAs?: 'div' | 'h2' | 'h3' | 'h4'` (default `'div'`) and
+ *     `titleClassName` to prevent arbitrary JSX heading injection.
  *   - 2026-12-24: Created shared InlineAlert primitive to replace silent
  *     conditional inline error and status banners across the application.
  *
@@ -64,6 +67,7 @@ const inlineAlertVariants = cva(
 );
 
 export type InlineAlertVariant = NonNullable<VariantProps<typeof inlineAlertVariants>['variant']>;
+export type InlineAlertTitleTag = 'div' | 'h2' | 'h3' | 'h4';
 
 const defaultIconMap: Record<InlineAlertVariant, React.ReactNode> = {
   error: <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" aria-hidden="true" />,
@@ -75,7 +79,11 @@ const defaultIconMap: Record<InlineAlertVariant, React.ReactNode> = {
 export interface InlineAlertProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   variant?: InlineAlertVariant;
-  title?: React.ReactNode;
+  title?: string;
+  /** Semantic element used to render `title`. Defaults to `'div'` to avoid breaking page heading outlines. */
+  titleAs?: InlineAlertTitleTag;
+  /** Optional utility classes merged onto the `title` element. */
+  titleClassName?: string;
   /** Custom decorative icon element, or `false` to omit the icon. */
   icon?: React.ReactNode | false;
   ref?: React.Ref<HTMLDivElement>;
@@ -85,6 +93,8 @@ export const InlineAlert = ({
   className,
   variant = 'error',
   title,
+  titleAs = 'div',
+  titleClassName,
   icon,
   role,
   children,
@@ -93,6 +103,7 @@ export const InlineAlert = ({
 }: InlineAlertProps) => {
   const resolvedRole = role ?? (variant === 'error' ? 'alert' : 'status');
   const resolvedIcon = icon === false ? null : (icon ?? defaultIconMap[variant]);
+  const TitleTag = titleAs;
 
   return (
     <div
@@ -103,7 +114,7 @@ export const InlineAlert = ({
     >
       {resolvedIcon}
       <div className="min-w-0 flex-1 space-y-1">
-        {title && <div className="font-semibold">{title}</div>}
+        {title && <TitleTag className={cn('font-semibold', titleClassName)}>{title}</TitleTag>}
         {children}
       </div>
     </div>

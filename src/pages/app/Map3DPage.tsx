@@ -257,9 +257,9 @@ export const Map3DPage: React.FC = () => {
           </div>
           
           <div className="space-y-2">
-            <h2 className="text-xl font-bold tracking-tight text-surface-900 font-display">
+            <h1 className="text-xl font-bold tracking-tight text-surface-900 font-display">
               SuperAdmin 3D Map Barrier Mode
-            </h2>
+            </h1>
             <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
               System Invariant Enforced
             </p>
@@ -360,13 +360,13 @@ export const Map3DPage: React.FC = () => {
                 <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/20 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                   <AlertTriangle className="h-5 w-5 animate-pulse" />
                 </div>
-                <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL2 Not Supported</h3>
+                <h2 className="text-sm font-bold text-surface-900 mb-2">WebGL2 Not Supported</h2>
                 <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
                   Photorealistic 3D rendering of Cape Town and the Western Cape requires WebGL2. 
                   Your current browser or sandbox platform does not support WebGL2 graphics acceleration.
                 </p>
                 <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                  <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
+                  <h3 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h3>
                   <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
                     <li>Use major modern desktop browsers (Chrome, Safari, Firefox, Edge)</li>
                     <li>Ensure hardware acceleration is enabled in browser settings</li>

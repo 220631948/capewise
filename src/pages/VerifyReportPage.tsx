@@ -266,7 +266,9 @@ export const VerifyReportPage: React.FC = () => {
         {error && (
           <InlineAlert
             variant="error"
-            title={<h3 className="font-semibold text-state-error">Seal Not Registered</h3>}
+            title="Seal Not Registered"
+            titleAs="h2"
+            titleClassName="font-semibold text-state-error"
             icon={<ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
             className="rounded-xl p-5 gap-4"
           >
