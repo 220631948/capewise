@@ -10,7 +10,7 @@
  *
  * RESPONSIBILITIES:
  *   - Registers @vitejs/plugin-react and @tailwindcss/vite.
- *   - Builds to dist/ with esbuild minification (sourcemaps off).
+ *   - Builds to dist/ with esbuild minification (hidden sourcemaps for Sentry upload).
  *   - Splits vendor dependencies into named chunks via rollupOptions.manualChunks:
  *       vendor-react : react, react-dom, react-router, scheduler
  *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
@@ -86,6 +86,8 @@
  *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
  *     code-split per route (keeping 40+ authenticated workspace/routeManifest
  *     icons out of the eager `/` landing preload graph).
+ *   - 2026-12-27: Enabled `build.sourcemap: 'hidden'` so production client builds
+ *     emit `.map` files for Sentry upload without exposing sourceMappingURL comments.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -234,7 +236,7 @@ export default defineConfig(() => {
     build: {
       outDir: 'dist',
       assetsDir: 'assets',
-      sourcemap: false,
+      sourcemap: 'hidden',
       minify: 'esbuild',
       // maplibre-gl minified is ~1 MB by itself — unavoidable without upstream changes.
       // Raise the warning limit so only truly oversized app chunks surface.

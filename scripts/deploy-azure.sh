@@ -11,6 +11,7 @@
 #   - Assemble a lean deployment zip via scripts/package-azure-artifact.sh
 #     (dist/server.cjs, package.json, public/data/suburb-choropleth.geojson,
 #     and optional firebase-applet-config.json)
+#   - Sync SENTRY_RELEASE and SENTRY_ENVIRONMENT to Azure App Service settings
 #   - Deploy artifact via Azure CLI webapp deploy
 #   - Run post-deploy smoke test to verify live health and API proxy
 #
@@ -30,6 +31,16 @@ ZIP_PATH=".deploy/azure/azure-app.zip"
 NO_BUILD=false
 SKIP_SMOKE=false
 
+SENTRY_ENVIRONMENT="${SENTRY_ENVIRONMENT:-production}"
+if [ -z "${SENTRY_RELEASE:-}" ]; then
+  GIT_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
+  if [ -n "${GIT_SHA}" ]; then
+    SENTRY_RELEASE="capewise@${GIT_SHA}"
+  else
+    SENTRY_RELEASE="capewise@local"
+  fi
+fi
+
 for arg in "$@"; do
   case $arg in
     --no-build)
@@ -47,6 +58,8 @@ echo "===================================================="
 echo "CAPEWISE AZURE APP SERVICE DEPLOYMENT"
 echo "Target WebApp:        ${APP_NAME}"
 echo "Resource Group:       ${RESOURCE_GROUP}"
+echo "Sentry Release:       ${SENTRY_RELEASE}"
+echo "Sentry Environment:   ${SENTRY_ENVIRONMENT}"
 echo "Timestamp:            $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 echo "===================================================="
 
@@ -79,8 +92,7 @@ bash "$(dirname "$0")/package-azure-artifact.sh" "${ZIP_PATH}"
 ZIP_SIZE_MB=$(du -m "${ZIP_PATH}" | cut -f1)
 echo "    Package ready: ${ZIP_PATH} (~${ZIP_SIZE_MB} MB)"
 
-# 4. Deploy to Azure App Service
-echo "==> 4. Deploying to Azure App Service (${APP_NAME})..."
+# 4. Sync Sentry App Settings & Deploy to Azure App Service
 # ZipDeploy POSTs the zip body to https://<app>.scm.azurewebsites.net.
 # This environment exports HTTP(S)_PROXY at a local intercepting proxy
 # (mitm CA via NODE_EXTRA_CA_CERTS). The `az` CLI is Python and honours
@@ -90,6 +102,18 @@ echo "==> 4. Deploying to Azure App Service (${APP_NAME})..."
 # legitimately reset the socket before the upload begins.
 export no_proxy=".azurewebsites.net,.scm.azurewebsites.net,.blob.core.windows.net,.azure.com,.management.azure.com,.login.microsoftonline.com,.vault.azure.net,.core.windows.net,${no_proxy:-localhost,127.0.0.1,::1}"
 export NO_PROXY="$no_proxy"
+
+echo "==> 4. Syncing Sentry App Settings (${SENTRY_RELEASE}, ${SENTRY_ENVIRONMENT})..."
+az webapp config appsettings set \
+  --resource-group "${RESOURCE_GROUP}" \
+  --name "${APP_NAME}" \
+  --settings \
+    "SENTRY_RELEASE=${SENTRY_RELEASE}" \
+    "SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT}" \
+  --output none
+echo "    Sentry App Settings updated on ${APP_NAME}."
+
+echo "==> 5. Deploying to Azure App Service (${APP_NAME})..."
 
 MAX_ATTEMPTS=5
 attempt=1
@@ -110,9 +134,9 @@ done
 
 echo "    Deployment command finished successfully."
 
-# 5. Verify what actually landed, then smoke test
+# 6. Verify what actually landed, then smoke test
 if [ "$SKIP_SMOKE" = false ]; then
-  echo "==> 5. Verifying the deployed artifact..."
+  echo "==> 6. Verifying the deployed artifact..."
   # A zip deploy can report success while the worker keeps serving a previous
   # build, and OneDeploy can also partially extract. The choropleth route only
   # exists in builds that ship the suburb routes, so requiring a JSON answer
@@ -135,10 +159,10 @@ if [ "$SKIP_SMOKE" = false ]; then
   fi
   echo "    Deployed binary confirmed serving the packaged artifact."
 
-  echo "==> 6. Running post-deployment health & proxy smoke test..."
+  echo "==> 7. Running post-deployment health & proxy smoke test..."
   npx tsx scripts/smoke-test-deployment.ts
 else
-  echo "==> 5. Skipping smoke test (--skip-smoke set)."
+  echo "==> 6. Skipping smoke test (--skip-smoke set)."
 fi
 
 echo "===================================================="

@@ -21,7 +21,8 @@
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - ./.github/actions/run-gates (ESLint + npm run typecheck)
-#   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
+#   - azure/login@v2, azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
+#   - getsentry/action-release@v3 (optional when SENTRY_AUTH_TOKEN is configured)
 #
 # DATA FLOW:
 #   Input:
@@ -39,6 +40,10 @@
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2026-12-27: deploy_azure authenticates via Azure OIDC (id-token: write) to
+#     sync SENTRY_RELEASE/SENTRY_ENVIRONMENT App Settings before ZipDeploy, and
+#     deploy_azure/deploy_firebase inject Sentry debug IDs and upload hidden
+#     source maps when SENTRY_AUTH_TOKEN is configured.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
@@ -99,6 +104,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,8 +125,58 @@ jobs:
           VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
 
+      - name: Check Sentry upload configuration
+        id: sentry_auth
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -n "${SENTRY_AUTH_TOKEN}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "SENTRY_AUTH_TOKEN not set; skipping Sentry release and source map upload."
+          fi
+
+      - name: Inject debug IDs and upload source maps to Sentry
+        if: ${{ steps.sentry_auth.outputs.configured == 'true' }}
+        uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ferdi-fd
+          SENTRY_PROJECT: capewise
+        with:
+          release: capewise@${{ github.sha }}
+          environment: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
+          sourcemaps: ./dist
+          inject: true
+          finalize: true
+          set_commits: skip
+
       - name: Package Azure App Service Zip
         run: bash scripts/package-azure-artifact.sh azure-app.zip
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sync Sentry App Settings on Azure App Service
+        shell: bash
+        env:
+          SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
+          SENTRY_RELEASE: capewise@${{ github.sha }}
+        run: |
+          set -euo pipefail
+          az webapp config appsettings set \
+            --resource-group capewise-storage-rg \
+            --name capewise-fd-dev-api \
+            --settings \
+              "SENTRY_RELEASE=${SENTRY_RELEASE}" \
+              "SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT}" \
+            --output none
 
       - name: Deploy to Azure WebApp
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
@@ -149,6 +207,34 @@ jobs:
           VITE_SENTRY_ENVIRONMENT: ${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}
           VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
+
+      - name: Check Sentry upload configuration
+        id: sentry_auth
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -n "${SENTRY_AUTH_TOKEN}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "SENTRY_AUTH_TOKEN not set; skipping Sentry client source map upload."
+          fi
+
+      - name: Inject debug IDs and upload client source maps to Sentry
+        if: ${{ steps.sentry_auth.outputs.configured == 'true' }}
+        uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ferdi-fd
+          SENTRY_PROJECT: capewise
+        with:
+          release: capewise@${{ github.sha }}
+          environment: ${{ vars.VITE_SENTRY_ENVIRONMENT || vars.SENTRY_ENVIRONMENT || 'production' }}
+          sourcemaps: ./dist/assets
+          inject: true
+          finalize: true
+          set_commits: skip
 
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0

@@ -1,8 +1,8 @@
 <!--
 FILE: docs/operations/error-tracking.md
 PURPOSE: Operations or runbook document.
-LAST-VERIFIED: 2026-12-26
-CHANGE NOTES: Updated Section 7 with end-to-end React 19 / Express 5 Sentry configuration, release/environment env vars, localhost opt-in, CI/CD wiring, and verification steps.
+LAST-VERIFIED: 2026-12-27
+CHANGE NOTES: Updated Section 7 with Azure OIDC secrets for App Settings sync, hidden source map uploads via Sentry debug IDs, and release-manifest.json runtime configuration for standalone release tarballs.
 -->
 
 # Front-End Error Interception & Centralized Logging Specification
@@ -169,14 +169,32 @@ CapeWise uses a centralized full-stack Sentry deployment under organization `fer
 - **Environment Variables (all strictly optional when unset):**
   - Server (Azure App Service Application Settings / runtime env):
     - `SENTRY_DSN` — Server ingest DSN (falls back to `VITE_SENTRY_DSN` if set in shared dev env)
-    - `SENTRY_ENVIRONMENT` — Explicit environment override (defaults to `NODE_ENV` or `development`)
-    - `SENTRY_RELEASE` — Explicit release override (defaults to `capewise@<short-sha>` from `GITHUB_SHA` / `WEBSITE_COMMIT_ID` / `SCM_COMMIT_ID`, or `capewise@dev`)
+    - `SENTRY_ENVIRONMENT` — Explicit environment override (defaults to `NODE_ENV` or `development`); synced automatically to `capewise-fd-dev-api` (`capewise-storage-rg`) by `.github/workflows/deploy-production.yml` and `scripts/deploy-azure.sh`
+    - `SENTRY_RELEASE` — Explicit release override (defaults to `capewise@<short-sha>` from `GITHUB_SHA` / `WEBSITE_COMMIT_ID` / `SCM_COMMIT_ID`, or `capewise@dev`); synced automatically to `capewise-fd-dev-api` as `capewise@<commit-sha>` prior to ZipDeploy so `dist/server.cjs` stays environment-agnostic
   - Client (Vite build-time env via `.github/workflows/deploy-production.yml` and `.github/workflows/release.yml`):
     - `VITE_SENTRY_DSN` — Public client ingest DSN (GitHub Secret `VITE_SENTRY_DSN`)
     - `VITE_SENTRY_ENVIRONMENT` — Explicit environment override (GitHub Variable `VITE_SENTRY_ENVIRONMENT`, defaults to Vite `MODE`)
     - `VITE_SENTRY_RELEASE` — Explicit release override (CI injects `capewise@<github.sha>` or `capewise@<tag>`, defaults to `capewise@dev`)
     - `VITE_SENTRY_ENABLE_DEV` — Set to `true` to opt into sending client events from `localhost` / `127.0.0.1` (disabled by default on local hosts)
     - `VITE_DISABLE_SENTRY` — Set to `true` to force-disable client Sentry on any host
+- **CI/CD Secrets & Source Map Pipeline:**
+  - **Azure OIDC Secrets (required for `.github/workflows/deploy-production.yml` `deploy_azure`):**
+    - `AZURE_CLIENT_ID` — Entra ID App Registration / Managed Identity client ID with federated OIDC credentials for this repository and `Website Contributor` access on `capewise-fd-dev-api` (`capewise-storage-rg`)
+    - `AZURE_TENANT_ID` — Azure Entra ID tenant ID
+    - `AZURE_SUBSCRIPTION_ID` — Target Azure subscription ID
+    - `deploy_azure` requests `id-token: write`, authenticates with `azure/login`, syncs `SENTRY_RELEASE` and `SENTRY_ENVIRONMENT` to Azure App Settings via `az webapp config appsettings set`, and then runs ZipDeploy followed by the post-deploy smoke test (`smoke_test`).
+  - **Sentry Source Map Upload (`SENTRY_AUTH_TOKEN`):**
+    - Production client builds (`vite.config.ts`) emit hidden source maps (`sourcemap: 'hidden'`) under `dist/assets/`, and server builds (`esbuild --sourcemap`) emit `dist/server.cjs.map`.
+    - When `SENTRY_AUTH_TOKEN` is configured in GitHub Secrets, both `.github/workflows/deploy-production.yml` and `.github/workflows/release.yml` inject Sentry debug IDs, create and finalize the release, and upload client and server source maps to organization `ferdi-fd`, project `capewise`.
+    - Private `.map` files are never publicly deployed: `firebase.json` ignores `**/*.map`, `scripts/package-azure-artifact.sh` excludes `dist/server.cjs.map` and strips trailing `//# sourceMappingURL=` comments, and `.github/workflows/release.yml` excludes `*.map` from `capewise-<tag>.tar.gz`.
+- **Standalone Release Tarball Runtime Configuration (`capewise-<tag>.tar.gz`):**
+  - Release tarballs built by `.github/workflows/release.yml` keep `dist/server.cjs` environment-agnostic and do not embed `SENTRY_RELEASE` or `SENTRY_ENVIRONMENT`.
+  - When deploying or running a standalone release archive, export `SENTRY_RELEASE` from `release-manifest.json` (alongside `SENTRY_ENVIRONMENT` and `SENTRY_DSN`) before starting the server:
+    ```bash
+    export SENTRY_RELEASE="capewise@$(node -p "require('./release-manifest.json').tag")"
+    export SENTRY_ENVIRONMENT="production"
+    npm run start
+    ```
 - **Data Scrubbing:** Strict POPIA scrubbing via `beforeSend` hooks:
   - Strips API keys (`AIzaSy...`, `sk-...`, Bearer tokens)
   - Redacts SA 13-digit IDs, emails, phone numbers
