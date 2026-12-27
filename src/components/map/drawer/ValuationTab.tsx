@@ -216,7 +216,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         </div>
 
         <div className="flex flex-wrap items-baseline gap-2 pt-1">
-          <span className="tabular-nums font-mono text-base font-bold text-surface-900 dark:text-surface-50">
+          <span className="tabular-nums font-mono text-base font-bold text-fg-primary">
             Municipal: {feature.lastValuation || feature.landValue ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}` : '—'}
           </span>
           <span className="text-surface-400">·</span>
@@ -245,7 +245,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             </div>
             <div className="min-w-0">
               <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">Fixed Utility Tariffs:</span>
-              <span className="tabular-nums font-mono font-bold text-surface-800 dark:text-surface-200 text-sm whitespace-nowrap">
+              <span className="tabular-nums font-mono font-bold text-fg-primary text-sm whitespace-nowrap">
                 {postSapoaRates?.totalFixedUtilitiesInclVatZar != null
                   ? `R ${postSapoaRates.totalFixedUtilitiesInclVatZar.toLocaleString()} / mo`
                   : 'Pending Annexure 6 PDF'}
@@ -287,7 +287,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         </div>
 
         {/* Statutory MPRA Lifecycle & Rates Policy Disclosure */}
-        <div className="mt-2 pt-2 border-t border-primary-500/15 text-[11px] text-surface-600 dark:text-surface-400 space-y-1">
+        <div className="mt-2 pt-2 border-t border-primary-500/15 text-[11px] text-fg-secondary space-y-1">
           <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
             <span>Valuation Date: <strong>1 July 2025 (GV2025)</strong></span>
             <span>Rates Period: <strong>1 July 2026 – 30 June 2027</strong></span>
@@ -330,8 +330,8 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Historical Valuation Trend Chart */}
       {memoizedValuationTrends && memoizedValuationTrends.length > 0 && (
-        <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-2 shadow-xs">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-2 shadow-xs">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
             Valuation History & Trends
           </h4>
           <ValuationTrendChart data={memoizedValuationTrends} />
@@ -340,8 +340,8 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Transaction Timeline & Anomalies */}
       {memoizedTransactionHistory && memoizedTransactionHistory.length > 0 && (
-        <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
             Transaction History
           </h4>
           <TransactionTimeline transactions={memoizedTransactionHistory} />
@@ -355,11 +355,11 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Comparable Sales CMA Filter Toolbar & Live Cadastre Results */}
       <div
-        className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs"
+        className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs"
         data-testid="cma-studio-card"
       >
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300 flex items-center gap-1.5">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5">
             <Filter className="h-3.5 w-3.5 text-primary-500" aria-hidden="true" />
             Comparable Sales (CMA Studio)
           </h4>
@@ -380,7 +380,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               id="cma-radius-km"
               value={compRadiusKm}
               onChange={(e) => setCompRadiusKm(Number(e.target.value))}
-              className="w-full min-w-0 text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="w-full min-w-0 text-xs tabular-nums font-mono bg-muted border border-border-default rounded-lg px-2.5 py-1.5 min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value={0.5}>0.5 km</option>
               <option value={1.0}>1.0 km</option>
@@ -395,7 +395,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               id="cma-zoning-match"
               value={compZoningMatchOnly ? 'exact' : 'any'}
               onChange={(e) => setCompZoningMatchOnly(e.target.value === 'exact')}
-              className="w-full min-w-0 text-xs font-sans bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="w-full min-w-0 text-xs font-sans bg-muted border border-border-default rounded-lg px-2.5 py-1.5 min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value="any">Any Zoning</option>
               <option value="exact">Exact Zoning</option>
@@ -416,7 +416,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               }
               aria-describedby={!hasVerifiedTransferDates ? 'cma-date-window-hint' : undefined}
               className={cn(
-                'w-full min-w-0 text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                'w-full min-w-0 text-xs tabular-nums font-mono bg-muted border border-border-default rounded-lg px-2.5 py-1.5 min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 hasVerifiedTransferDates ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
               )}
             >
@@ -428,7 +428,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         </div>
 
         {!hasVerifiedTransferDates && (
-          <p id="cma-date-window-hint" className="text-[10px] text-surface-500 dark:text-surface-400">
+          <p id="cma-date-window-hint" className="text-[10px] text-fg-secondary">
             Date window is disabled until verified Deeds Office transfer dates are available.
           </p>
         )}
@@ -436,19 +436,19 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         {/* CMA Summary Metrics */}
         {hasValidComparableCoords && (
           <div className="grid grid-cols-3 gap-2 pt-1">
-            <div className="rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/80 p-2.5 min-w-0">
+            <div className="rounded-lg bg-muted/80 border border-border-default/80 p-2.5 min-w-0">
               <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Comparables</span>
-              <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
+              <span className="tabular-nums font-mono text-sm font-bold text-fg-primary">
                 {compSummary.comparableCount}
               </span>
             </div>
-            <div className="rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/80 p-2.5 min-w-0">
+            <div className="rounded-lg bg-muted/80 border border-border-default/80 p-2.5 min-w-0">
               <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Median ZAR/m²</span>
               <span className="tabular-nums font-mono text-sm font-bold text-primary-700 dark:text-primary-300 whitespace-nowrap">
                 {compSummary.medianPricePerSqm != null ? `R ${compSummary.medianPricePerSqm.toLocaleString()}` : '—'}
               </span>
             </div>
-            <div className="rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-surface-200/80 dark:border-surface-700/80 p-2.5 min-w-0">
+            <div className="rounded-lg bg-muted/80 border border-border-default/80 p-2.5 min-w-0">
               <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Roll Variance</span>
               <span
                 className={cn(
@@ -470,14 +470,14 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* Ranked Comparable Parcels List */}
         {!hasValidComparableCoords ? (
-          <div className="rounded-lg bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 p-3 text-xs text-surface-500 dark:text-surface-400 flex items-center gap-2">
+          <div className="rounded-lg bg-muted/60 border border-border-default p-3 text-xs text-fg-secondary flex items-center gap-2">
             <AlertCircle className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
             <span>Valid parcel coordinates are required to locate nearby cadastre comparables.</span>
           </div>
         ) : comparables.length === 0 ? (
-          <div className="rounded-lg bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 p-4 text-center space-y-2">
+          <div className="rounded-lg bg-muted/60 border border-border-default p-4 text-center space-y-2">
             <AlertCircle className="h-4 w-4 text-state-warning mx-auto" aria-hidden="true" />
-            <p className="text-xs font-medium text-surface-700 dark:text-surface-300">
+            <p className="text-xs font-medium text-fg-secondary">
               {isLoadingComparables || isHydratingRemoteComparables
                 ? 'Searching nearby cadastre parcels...'
                 : 'No comparable parcels matched the current radius and zoning filters.'}
@@ -499,29 +499,29 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               <button
                 type="button"
                 onClick={() => handleSelectComparable(comp)}
-                className="w-full min-h-[44px] p-3 rounded-lg bg-surface-100/90 dark:bg-surface-800/70 border border-surface-200/80 dark:border-surface-700/80 hover:border-primary-500/50 hover:bg-surface-100 dark:hover:bg-surface-800 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring space-y-1.5"
+                className="w-full min-h-[44px] p-3 rounded-lg bg-muted/90 border border-border-default/80 hover:border-primary-500/50 hover:bg-muted text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring space-y-1.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate">
+                      <span className="text-xs font-bold text-fg-primary truncate">
                         ERF {comp.erfNumber}
                       </span>
-                      <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-200">
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-muted text-fg-secondary">
                         {comp.zoningCode || comp.zoning}
                       </span>
                       <span className="text-[10px] font-mono text-primary-700 dark:text-primary-300 font-semibold">
                         {comp.score}% match
                       </span>
                     </div>
-                    <p className="text-[11px] text-surface-600 dark:text-surface-400 truncate mt-0.5">
+                    <p className="text-[11px] text-fg-secondary truncate mt-0.5">
                       {comp.displayLabel}
                     </p>
                   </div>
 
                   <div className="text-right shrink-0 space-y-0.5">
                     <div className="flex items-center justify-end gap-1">
-                      <span className="tabular-nums font-mono text-xs font-bold text-surface-900 dark:text-surface-100 whitespace-nowrap">
+                      <span className="tabular-nums font-mono text-xs font-bold text-fg-primary whitespace-nowrap">
                         {formatZar(comp.valuationZar)}
                       </span>
                       <ConfidenceBadge
@@ -536,7 +536,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-surface-200/60 dark:border-surface-700/60 text-[10px] text-surface-500 dark:text-surface-400">
+                <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-border-default/60 text-[10px] text-fg-secondary">
                   <div className="flex items-center gap-2.5 flex-wrap tabular-nums font-mono">
                     <span className="inline-flex items-center gap-0.5">
                       <MapPin className="h-3 w-3 text-primary-500" aria-hidden="true" />
@@ -569,7 +569,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         )}
 
         {isHydratingRemoteComparables && (
-          <p className="text-[10px] font-mono text-surface-500 dark:text-surface-400">
+          <p className="text-[10px] font-mono text-fg-secondary">
             Hydrating additional CoCT spatial neighbors...
           </p>
         )}
@@ -577,10 +577,10 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* SARS Section 13quat UDZ Tax Depreciation Studio */}
       {udzEligibility && (
-        <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
+        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
           <div className="flex items-center gap-2">
             <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
               SARS Section 13quat UDZ Tax Studio
             </h4>
           </div>
