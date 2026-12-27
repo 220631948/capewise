@@ -39,6 +39,8 @@
  *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Replaced color-only unread alert dots with StatusBadge
+ *     ("Unread" / "Read") pills pairing semantic tokens with distinct icons.
  *   - 2026-12-24: Delegated deferred Undo deletes to DestructiveActionContext
  *     (DEFAULT_UNDO_DELAY_MS = Infinity; commits on toast close lifecycle or
  *     unmount flush, WCAG 2.2 SC 2.2.1 G198).
@@ -63,14 +65,14 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { IconButton } from '@/components/ui/IconButton';
 import { useWatchlists, type Watchlist, type WatchlistFilters } from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ToggleButton } from '@/components/ui/ToggleButton';
-import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
@@ -487,7 +489,7 @@ export const WatchlistsPage = ({
                     value={newWatchlist.zoning}
                     aria-label="Zoning"
                     onChange={(e) => setNewWatchlist({...newWatchlist, zoning: e.target.value})}
-                    className="flex h-10 w-full rounded-md border border-surface-200 bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <option value="">Any zoning</option>
                     {customZoningValue && (
@@ -570,31 +572,32 @@ export const WatchlistsPage = ({
                          )}
                        </div>
                        <div className="flex items-center gap-1">
-                         <button
+                         <IconButton
                            type="button"
+                           size="compact"
+                           icon={Pencil}
+                           label={`Edit watchlist ${wl.name}`}
                            onClick={() => handleStartEdit(wl)}
-                           aria-label={`Edit watchlist ${wl.name}`}
-                           className="p-1 text-surface-400 hover:text-primary-600 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                         >
-                           <Pencil className="h-4 w-4" aria-hidden="true" />
-                         </button>
-                         <ToggleButton
-                           variant="unstyled"
-                           pressed={Boolean(wl.alertsEnabled)}
-                           onClick={() => handleToggleAlerts(wl)}
-                           aria-label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
-                           className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                         >
-                           {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}
-                         </ToggleButton>
-                         <button 
+                           className="text-surface-400 hover:text-primary-600 rounded"
+                         />
+                         <IconButton
                            type="button"
-                           onClick={() => handleDeleteWatchlist({ id: wl.id, name: wl.name })} 
-                           aria-label={`Delete watchlist ${wl.name}`}
-                           className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                         >
-                           <Trash2 className="h-4 w-4" />
-                         </button>
+                           size="compact"
+                           icon={Bell}
+                           label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
+                           aria-pressed={Boolean(wl.alertsEnabled)}
+                           onClick={() => handleToggleAlerts(wl)}
+                           iconClassName={wl.alertsEnabled ? 'text-state-error' : undefined}
+                           className="text-surface-400 hover:text-state-error rounded"
+                         />
+                         <IconButton
+                           type="button"
+                           size="compact"
+                           icon={Trash2}
+                           label={`Delete watchlist ${wl.name}`}
+                           onClick={() => handleDeleteWatchlist({ id: wl.id, name: wl.name })}
+                           className="text-surface-400 hover:text-state-error rounded"
+                         />
                        </div>
                      </div>
                      <div className="space-y-1 text-xs text-surface-500">
@@ -654,12 +657,13 @@ export const WatchlistsPage = ({
                        !log.read ? "bg-state-error-bg border-state-error-border" : "bg-surface-50 border-surface-200"
                      )}>
                         <div>
-                          <div className="flex items-center gap-2 mb-1">
-                             {!log.read && (
-                               <Badge variant="destructive" className="px-2 py-0 text-[11px] font-semibold">
-                                 Unread
-                               </Badge>
-                             )}
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                             <StatusBadge
+                               state={!log.read ? 'destructive' : 'neutral'}
+                               size="sm"
+                             >
+                               {!log.read ? 'Unread' : 'Read'}
+                             </StatusBadge>
                              <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                           </div>
                           <h3 id={itemIds.headingId} className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>

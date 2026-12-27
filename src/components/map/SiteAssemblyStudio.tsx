@@ -413,7 +413,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   setCustomHeight(null);
                   setCustomCoverage(null);
                 }}
-                className="w-full text-xs py-2 px-3 rounded-lg bg-surface-50 border border-surface-300 text-surface-900 focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                className="w-full text-xs py-2 px-3 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus:ring-2 focus:ring-primary-500 focus:outline-none"
               >
                 {AVAILABLE_ZONING_CODES.map((code) => (
                   <option key={code} value={code}>

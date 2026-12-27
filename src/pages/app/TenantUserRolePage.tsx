@@ -158,7 +158,7 @@ export const TenantUserRolePage: React.FC = () => {
       <div>
         <button 
           onClick={() => navigate('/app/team')}
-          className="flex items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
+          className="flex min-h-6 items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Team

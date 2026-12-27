@@ -731,7 +731,7 @@ export const FeatureVerificationPage: React.FC = () => {
                     value={osintQuery}
                     onChange={(e) => setOsintQuery(e.target.value)}
                     rows={2}
-                    className="w-full text-xs font-mono p-3 border border-surface-200 bg-surface-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
+                    className="w-full text-xs font-mono p-3 border border-border-control bg-surface-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
                   />
                 </div>
 

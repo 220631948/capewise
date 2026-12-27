@@ -322,7 +322,7 @@ export const TenantUsersPage: React.FC = () => {
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               aria-label="Search by full name, email alias, or user UID"
-              className="w-full pl-10 pr-4 py-3 rounded-xl bg-surface-50 border border-surface-200 text-sm outline-0 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 placeholder-surface-400 transition-all shadow-xs"
+              className="w-full pl-10 pr-4 py-3 rounded-xl bg-surface-50 border border-border-control text-sm outline-0 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 placeholder-surface-400 transition-all shadow-xs"
             />
           </div>
 
@@ -337,7 +337,7 @@ export const TenantUsersPage: React.FC = () => {
               {(canManageRoles(profile?.role)) && (
                 <button 
                   onClick={() => navigate('/app/roles')}
-                  className="text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 rounded"
+                  className="min-h-6 text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 rounded"
                 >
                   <Shield className="w-3.5 h-3.5" /> Define Roles & Access Models
                 </button>

@@ -1714,7 +1714,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     aria-label="Allowlisted BigQuery SQL template preview (read-only)"
                     value={activeSqlTemplate.sql}
                     readOnly
-                    className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
+                    className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
                     spellCheck="false"
                   />
                   <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-400 bg-surface-900/80 px-2 py-0.5 rounded border border-surface-800">
@@ -1741,7 +1741,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }
                     }}
                     aria-label="BigQuery result row limit"
-                    className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-surface-700 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                    className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50"
                   />
                 </div>
 
@@ -1837,7 +1837,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                                       variant: "info"
                                     });
                                   }}
-                                  className="text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
+                                  className="inline-flex items-center min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
                                 >
                                   Locate on Map
                                 </button>
@@ -1882,7 +1882,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       value={pythonTemplate}
                       onChange={(e) => setPythonTemplate(e.target.value)}
                       aria-label="Select Spatial Operation Template"
-                      className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none focus:ring-1 focus:ring-primary-500"
                     >
                       <option value="buffer">Proximity Radius Buffer (GeoPandas + Shapely)</option>
                       <option value="zoning">Zoning Risk Intersection (Overlay & Risk Analysis)</option>
@@ -1923,7 +1923,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         value={zoningCode}
                         onChange={(e) => setZoningCode(e.target.value)}
                         aria-label="Filter Zoning Class"
-                        className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
+                        className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
                       >
                         <option value="SR1">Single Residential (SR1) - Suburb Homes</option>
                         <option value="GR">General Residential (GR) - Townhouses & Apartments</option>
@@ -1951,7 +1951,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           value={priceLimit}
                           onChange={(e) => setPriceLimit(Number(e.target.value))}
                           aria-label="Target Valuation Limit in ZAR"
-                          className="w-full pl-7 pr-3 py-2.5 text-xs rounded-lg border border-surface-200 focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono text-surface-800"
+                          className="w-full pl-7 pr-3 py-2.5 text-xs rounded-lg border border-border-control focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono text-surface-800"
                         />
                       </div>
                     </div>

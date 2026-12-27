@@ -44,8 +44,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
-import { Button, Card, Input, Textarea, Badge } from '@/components/ui';
-import { DisclosureButton } from '@/components/ui/DisclosureButton';
+import { Button, Card, IconButton, Input, Textarea, Badge } from '@/components/ui';
 import { ToggleButton } from '@/components/ui/ToggleButton';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
@@ -222,7 +221,7 @@ const SortableTaskItem = ({
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as 'low' | 'medium' | 'high')}
                 aria-label="Edit task priority"
-                className="w-full text-xs bg-surface-50 border border-surface-200 rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
+                className="w-full text-xs bg-surface-50 border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
               >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
@@ -265,14 +264,15 @@ const SortableTaskItem = ({
     >
       <div className="flex items-start gap-3 w-full">
         {!isSubtask && subtaskCount > 0 && (
-          <DisclosureButton
-            expanded={isExpanded}
+          <IconButton
+            type="button"
+            size="compact"
+            icon={isExpanded ? ChevronDown : ChevronRight}
+            label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
+            aria-expanded={isExpanded}
             onClick={onToggleExpand}
-            aria-label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
-            className="mt-1 p-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600 transition-colors"
-          >
-            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          </DisclosureButton>
+            className="mt-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600"
+          />
         )}
         
         <div
@@ -585,7 +585,7 @@ export const TasksPage = () => {
                     value={newTaskPriority}
                     onChange={(e) => setNewTaskPriority(e.target.value as 'low' | 'medium' | 'high')}
                     aria-label="New task priority"
-                    className="w-full text-sm bg-surface-50 border border-surface-200 rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                    className="w-full text-sm bg-surface-50 border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -664,7 +664,7 @@ export const TasksPage = () => {
           <div className="flex items-center gap-2 mt-2 lg:mt-0">
              <span className="text-[10px] font-bold uppercase tracking-widest text-surface-400 whitespace-nowrap">Sort:</span>
              <select 
-               className="text-[11px] font-medium bg-surface-50 border border-surface-200 rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="text-[11px] font-medium bg-surface-50 border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
                value={sortBy}
                onChange={(e) => setSortBy(e.target.value as 'order' | 'priority' | 'dueDate')}
              >

@@ -194,7 +194,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
       role="toolbar"
       aria-label="Spatial Action Bar"
       className={cn(
-        'relative inline-flex items-center gap-1 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 p-1.5 shadow-xl backdrop-blur-md transition-colors duration-200',
+        'relative inline-flex items-center gap-1 rounded-xl border border-border-default/70 bg-elevated/85 p-1.5 shadow-xl backdrop-blur-md transition-colors duration-200',
         className
       )}
     >
@@ -210,7 +210,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               selectionMode !== 'single'
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-                : 'text-surface-700 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-surface-100'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
             )}
             title={`Active selection: ${getSelectLabel()}`}
           >
@@ -227,10 +227,10 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             aria-label="More selection modes"
             className={cn(
               'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-r-md px-2 py-2 transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring border-l border-surface-200/70 dark:border-surface-700/60',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring border-l border-border-default/70',
               selectMenuOpen
-                ? 'bg-surface-200 dark:bg-surface-800 text-surface-900 dark:text-surface-100'
-                : 'text-surface-500 hover:bg-surface-100 hover:text-surface-900 dark:hover:bg-surface-800 dark:hover:text-surface-100'
+                ? 'bg-muted text-fg-primary'
+                : 'text-surface-500 hover:bg-muted hover:text-fg-primary'
             )}
           >
             <ChevronDown className="w-3.5 h-3.5" />
@@ -245,7 +245,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.96 }}
               transition={{ duration: 0.15 }}
-              className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[190px] rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/95 dark:bg-surface-900/95 p-1.5 shadow-xl backdrop-blur-md"
+              className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[190px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
             >
               <ToggleButton
                 variant="unstyled"
@@ -258,7 +258,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   selectionMode === 'single'
                     ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                    : 'text-fg-secondary hover:bg-muted'
                 )}
               >
                 <MousePointer2 className="w-4 h-4 shrink-0" />
@@ -278,7 +278,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   selectionMode === 'multi'
                     ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                    : 'text-fg-secondary hover:bg-muted'
                 )}
               >
                 <Users className="w-4 h-4 shrink-0" />
@@ -298,7 +298,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   selectionMode === 'box'
                     ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                    : 'text-fg-secondary hover:bg-muted'
                 )}
               >
                 <Square className="w-4 h-4 shrink-0" />
@@ -318,7 +318,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   selectionMode === 'lasso'
                     ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                    : 'text-fg-secondary hover:bg-muted'
                 )}
               >
                 <Hexagon className="w-4 h-4 shrink-0" />
@@ -334,7 +334,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     onSelectByCircle();
                     setSelectMenuOpen(false);
                   }}
-                  className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
+                  className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <CircleDot className="w-4 h-4 shrink-0" />
                   <div className="flex flex-col text-left">
@@ -345,14 +345,14 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               )}
               {onOpenQueryBuilder && (
                 <>
-                  <div className="my-1 h-px bg-surface-200 dark:bg-surface-700" role="separator" />
+                  <div className="my-1 h-px bg-muted" role="separator" />
                   <button
                     type="button"
                     onClick={() => {
                       onOpenQueryBuilder();
                       setSelectMenuOpen(false);
                     }}
-                    className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
+                    className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <Filter className="w-4 h-4 shrink-0" />
                     <div className="flex flex-col text-left">
@@ -374,7 +374,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     isAttributeTableOpen
                       ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                      : 'text-fg-secondary hover:bg-muted'
                   )}
                 >
                   <Table2 className="w-4 h-4 shrink-0" />
@@ -410,7 +410,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               onClick={onClearSelection}
               aria-label="Clear spatial selection"
               title="Clear selection"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-surface-400 hover:bg-surface-100 hover:text-surface-800 dark:hover:bg-surface-800 dark:hover:text-surface-200 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-surface-400 hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -418,7 +418,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
         )}
       </AnimatePresence>
 
-      <div className="h-5 w-px bg-surface-200/70 dark:bg-surface-700/60 my-auto" aria-hidden="true" />
+      <div className="h-5 w-px bg-muted/70 my-auto" aria-hidden="true" />
 
       {/* 2. Drawing Tools Button & Menu */}
       {onDrawModeChange && (
@@ -436,7 +436,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               isDrawingActive
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-                : 'text-surface-700 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-surface-100'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
             )}
             title="Drawing tools"
           >
@@ -453,7 +453,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 4, scale: 0.96 }}
                 transition={{ duration: 0.15 }}
-                className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[180px] rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/95 dark:bg-surface-900/95 p-1.5 shadow-xl backdrop-blur-md"
+                className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[180px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
               >
                 <ToggleButton
                   variant="unstyled"
@@ -466,7 +466,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     drawMode === 'point'
                       ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                      : 'text-fg-secondary hover:bg-muted'
                   )}
                 >
                   <CircleDot className="w-4 h-4 shrink-0 text-primary-500" />
@@ -483,7 +483,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     drawMode === 'line'
                       ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                      : 'text-fg-secondary hover:bg-muted'
                   )}
                 >
                   <PenTool className="w-4 h-4 shrink-0 text-primary-500" />
@@ -500,7 +500,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     drawMode === 'polygon'
                       ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                      : 'text-fg-secondary hover:bg-muted'
                   )}
                 >
                   <Hexagon className="w-4 h-4 shrink-0 text-primary-500" />
@@ -517,7 +517,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     drawMode === 'square' || drawMode === 'rectangle'
                       ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                      : 'text-fg-secondary hover:bg-muted'
                   )}
                 >
                   <Square className="w-4 h-4 shrink-0 text-primary-500" />
@@ -541,7 +541,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isBufferActive
               ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-              : 'text-surface-700 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-surface-100'
+              : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
           )}
         >
           <Layers className="w-4 h-4 shrink-0" />
@@ -561,7 +561,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isMeasuring
               ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-              : 'text-surface-700 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-surface-100'
+              : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
           )}
         >
           <Ruler className="w-4 h-4 shrink-0" />
@@ -572,7 +572,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
       {/* 5. Share Map View Link */}
       {onShareLinkClick && (
         <>
-          <div className="h-5 w-px bg-surface-200 dark:bg-surface-700 mx-0.5" aria-hidden="true" />
+          <div className="h-5 w-px bg-muted mx-0.5" aria-hidden="true" />
           <button
             type="button"
             onClick={onShareLinkClick}

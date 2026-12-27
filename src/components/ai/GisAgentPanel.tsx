@@ -371,7 +371,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="e.g. Highlight Cape Town Station and perform a 500m buffer suitability analysis..."
-            className="w-full text-xs p-3 rounded-lg border border-surface-200 focus:ring-2 focus:ring-primary-500/50 min-h-[80px] resize-none"
+            className="w-full text-xs p-3 rounded-lg border border-border-control focus:ring-2 focus:ring-primary-500/50 min-h-[80px] resize-none"
           />
         </div>
 

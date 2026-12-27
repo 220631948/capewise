@@ -182,9 +182,9 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   };
 
   return (
-    <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 dark:bg-surface-900 select-none', className)}>
+    <div className={cn('flex h-full w-full overflow-hidden bg-elevated select-none', className)}>
       {/* 48px Ultra-Slim Discovery Rail */}
-      <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shrink-0 z-[var(--z-rail,30)] text-surface-900 dark:text-surface-100">
+      <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-elevated/90 backdrop-blur-md border-r border-border-default/70 shrink-0 z-[var(--z-rail,30)] text-fg-primary">
         {/* Top: Logo & Tool Switchers */}
         <div className="flex flex-col items-center gap-1 w-full">
           {/* Brand Logo Mark */}
@@ -209,7 +209,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
               'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               activeTool === 'layers' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
             )}
           >
             <Layers className="w-5 h-5" />
@@ -227,7 +227,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                 'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
                 activeTool === 'filters' && isExpanded
                   ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                  : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+                  : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
               )}
             >
               <SlidersHorizontal className="w-5 h-5" />
@@ -246,7 +246,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                 'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
                 activeTool === 'bookmarks' && isExpanded
                   ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                  : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+                  : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
               )}
             >
               <Bookmark className="w-5 h-5" />
@@ -265,14 +265,14 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                 'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
                 activeTool === 'projects' && isExpanded
                   ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                  : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+                  : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
               )}
             >
               <FolderKanban className="w-5 h-5" />
             </button>
           )}
 
-          <div className="w-6 h-px bg-surface-200 dark:bg-surface-700 my-1" aria-hidden="true" />
+          <div className="w-6 h-px bg-muted my-1" aria-hidden="true" />
 
           {/* Full Workspace Menu Trigger */}
           <button
@@ -286,7 +286,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             }}
             title="All Workspace Pages"
             aria-label="All Workspace Pages"
-            className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
+            className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -301,7 +301,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
               'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               location.pathname.startsWith('/app/dashboard')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
             )}
           >
             <LayoutDashboard className="w-5 h-5" />
@@ -316,7 +316,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
               'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               location.pathname.startsWith('/app/planning')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
             )}
           >
             <Building2 className="w-5 h-5" />
@@ -331,7 +331,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
               'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               location.pathname.startsWith('/app/appeals')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
             )}
           >
             <Scale className="w-5 h-5" />
@@ -346,7 +346,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
               'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               location.pathname.startsWith('/app/library')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
-                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
             )}
           >
             <Library className="w-5 h-5" />
@@ -367,7 +367,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             }}
             title={isExpanded ? 'Collapse Panel' : 'Expand Panel'}
             aria-label={isExpanded ? 'Collapse Discovery Panel' : 'Expand Discovery Panel'}
-            className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
+            className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
           >
             {isExpanded ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
           </DisclosureButton>
@@ -376,10 +376,10 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
 
       {/* Expandable Tool Content Drawer */}
       {isExpanded && (
-        <div id="left-discovery-rail-drawer" className="flex-1 h-full flex flex-col min-w-0 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shadow-xl overflow-hidden">
+        <div id="left-discovery-rail-drawer" className="flex-1 h-full flex flex-col min-w-0 bg-elevated/85 backdrop-blur-md border-r border-border-default/70 shadow-xl overflow-hidden">
           {/* Header */}
-          <div className="px-3.5 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between bg-surface-50/90 dark:bg-surface-900/90 shrink-0 h-13">
-            <h2 className="text-xs font-semibold text-surface-900 dark:text-surface-100 font-display truncate">
+          <div className="px-3.5 py-2 border-b border-border-default/70 flex items-center justify-between bg-elevated/90 shrink-0 h-13">
+            <h2 className="text-xs font-semibold text-fg-primary font-display truncate">
               {getToolTitle()}
             </h2>
             <button
@@ -391,7 +391,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                   setInternalExpanded(false);
                 }
               }}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring transition-colors"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring transition-colors"
               aria-label="Close pane"
               title="Close pane"
             >

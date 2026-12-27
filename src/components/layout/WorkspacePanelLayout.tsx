@@ -396,7 +396,7 @@ export const WorkspaceResizeHandle: React.FC<WorkspaceResizeHandleProps> = ({
       {/* Visible centered divider track */}
       <div
         className={cn(
-          'w-px h-full bg-surface-200 dark:bg-surface-800 transition-colors duration-150 group-hover:bg-primary-500/50 group-data-[separator=active]:bg-primary-500 group-data-[separator=active]:w-1',
+          'w-px h-full bg-muted transition-colors duration-150 group-hover:bg-primary-500/50 group-data-[separator=active]:bg-primary-500 group-data-[separator=active]:w-1',
           disabled && 'hidden'
         )}
       />
@@ -870,7 +870,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             <div className="hidden lg:flex w-72 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
           </>
         )}
-        <div className="flex-1 h-full bg-surface-100 dark:bg-surface-900" />
+        <div className="flex-1 h-full bg-muted" />
       </div>
     );
   }
@@ -906,7 +906,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               aria-modal={leftSnap !== 'peek'}
               aria-label="Discovery & Intelligence"
               className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                "relative w-full max-w-lg mx-auto bg-elevated shadow-2xl rounded-t-2xl border-t border-border-default transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
                 SNAP_HEIGHTS[leftSnap]
               )}
             >
@@ -935,14 +935,14 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               >
                 <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
               </div>
-              <div className="flex items-center justify-between px-3 pb-2 border-b border-surface-200 dark:border-surface-800 shrink-0">
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
+              <div className="flex items-center justify-between px-3 pb-2 border-b border-border-default shrink-0">
+                <span className="text-xs font-bold text-fg-primary uppercase tracking-wider font-display">
                   Discovery & Intelligence
                 </span>
                 <button
                   type="button"
                   onClick={closeLeftSheetAndRestoreFocus}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close discovery panel"
                 >
                   <X className="w-5 h-5" />
@@ -971,7 +971,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               data-panel-id="layer-panel"
               data-snap={layerSnap}
               className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                "relative w-full max-w-lg mx-auto bg-elevated shadow-2xl rounded-t-2xl border-t border-border-default transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
                 SNAP_HEIGHTS[layerSnap]
               )}
             >
@@ -999,14 +999,14 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               >
                 <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
               </div>
-              <div className="flex items-center justify-between px-3 pb-2 border-b border-surface-200 dark:border-surface-800 shrink-0">
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
+              <div className="flex items-center justify-between px-3 pb-2 border-b border-border-default shrink-0">
+                <span className="text-xs font-bold text-fg-primary uppercase tracking-wider font-display">
                   Property Intelligence
                 </span>
                 <DisclosureButton
                   expanded={Boolean(isLayerOpen)}
                   onClick={onToggleLayer}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close layers"
                 >
                   <X className="w-5 h-5" />
@@ -1036,7 +1036,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               data-panel-id="detail-drawer"
               data-snap={mobileSnap}
               className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                "relative w-full max-w-lg mx-auto bg-elevated shadow-2xl rounded-t-2xl border-t border-border-default transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
                 SNAP_HEIGHTS[mobileSnap]
               )}
             >
@@ -1091,7 +1091,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                   setLeftSnap(leftSnap === 'peek' ? 'mid' : leftSnap);
                   effectiveToggleLeft?.();
                 }}
-                className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-lg text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-elevated border border-border-default shadow-lg text-xs font-semibold text-fg-secondary hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Open discovery panel"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -1102,7 +1102,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               <DisclosureButton
                 expanded={Boolean(isLayerOpen)}
                 onClick={onToggleLayer}
-                className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-lg text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-elevated border border-border-default shadow-lg text-xs font-semibold text-fg-secondary hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Open layer panel"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -1147,7 +1147,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             panelRef={activeLeftPanelRef}
             onResize={handleLeftResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 transition-colors',
+              'h-full flex flex-col overflow-hidden bg-elevated border-border-default transition-colors',
               leftCollapsed ? 'border-r-0' : 'border-r',
               isDraggingHandle && 'pointer-events-none'
             )}
@@ -1174,7 +1174,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           <Panel
             id="map-viewport"
             minSize="30%"
-            className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
+            className="relative h-full flex-1 flex flex-col overflow-hidden bg-muted"
           >
             <div data-panel-id="map-viewport" className="relative h-full w-full overflow-hidden">
               {mapViewportContent}
@@ -1222,7 +1222,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                           }),
                       },
                     ]}
-                    className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                    className="shadow-md backdrop-blur-sm bg-elevated/90"
                   />
                 </div>
               )}
@@ -1260,7 +1260,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                           }),
                       },
                     ]}
-                    className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                    className="shadow-md backdrop-blur-sm bg-elevated/90"
                   />
                 </div>
               )}
@@ -1276,7 +1276,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     if (!effectiveLeftOpen) effectiveToggleLeft?.();
                     triggerMapResize();
                   }}
-                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-elevated/90 text-fg-secondary hover:text-primary-600 border border-border-default shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Expand Discovery Rail"
                   aria-label="Expand Discovery Rail"
                 >
@@ -1305,8 +1305,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             panelRef={activeDetailDrawerRef}
             onResize={handleDetailResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors min-w-[320px] md:min-w-[360px] lg:min-w-[400px]',
-              detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
+              'h-full flex flex-col overflow-hidden bg-elevated shadow-xl transition-colors min-w-[320px] md:min-w-[360px] lg:min-w-[400px]',
+              detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-border-default',
               isDraggingHandle && 'pointer-events-none'
             )}
           >
@@ -1376,8 +1376,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             panelRef={activeLayerPanelRef}
             onResize={handleLayerResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 transition-colors',
-              layerCollapsed ? 'border-r-0' : 'border-r border-surface-200 dark:border-surface-800',
+              'h-full flex flex-col overflow-hidden bg-elevated transition-colors',
+              layerCollapsed ? 'border-r-0' : 'border-r border-border-default',
               isDraggingHandle && 'pointer-events-none'
             )}
           >
@@ -1402,7 +1402,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           <Panel
             id="map-viewport"
             minSize="30%"
-            className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
+            className="relative h-full flex-1 flex flex-col overflow-hidden bg-muted"
           >
             <div className="relative h-full w-full overflow-hidden">
               {mapViewportContent}
@@ -1449,7 +1449,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                             }),
                         },
                       ]}
-                      className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                      className="shadow-md backdrop-blur-sm bg-elevated/90"
                     />
                   )}
                   {!layerCollapsed && (
@@ -1485,7 +1485,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                             }),
                         },
                       ]}
-                      className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                      className="shadow-md backdrop-blur-sm bg-elevated/90"
                     />
                   )}
                 </div>
@@ -1524,7 +1524,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                           }),
                       },
                     ]}
-                    className="shadow-md backdrop-blur-sm bg-surface-50/90 dark:bg-surface-900/90"
+                    className="shadow-md backdrop-blur-sm bg-elevated/90"
                   />
                 </div>
               )}
@@ -1556,7 +1556,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     triggerMapResize();
                   }}
                   className={cn(
-                    "absolute top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "absolute top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-elevated/90 text-fg-secondary hover:text-primary-600 border border-border-default shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     sidebarCollapsed ? "left-12" : "left-2"
                   )}
                   title="Expand Property Intelligence Panel"
@@ -1587,8 +1587,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             panelRef={activeDetailDrawerRef}
             onResize={handleDetailResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors min-w-[320px] md:min-w-[360px] lg:min-w-[400px]',
-              detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
+              'h-full flex flex-col overflow-hidden bg-elevated shadow-xl transition-colors min-w-[320px] md:min-w-[360px] lg:min-w-[400px]',
+              detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-border-default',
               isDraggingHandle && 'pointer-events-none'
             )}
           >
