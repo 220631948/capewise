@@ -29,16 +29,16 @@
  *
  * DEPENDENCIES:
  *   - @/types/spatial (ErfRecord)
- *   - @/utils/municipalRatesCalculator (calculateDualModelMunicipalRates)
- *   - @/utils/dmsZoningRightsMapper (mapDmsZoningRights)
- *   - @/services/dossierStatutoryConstants (provenance disclaimer, license, and cadastral source)
- *   - @/services/ZoningEnvelopeMassingService (calculateStatutoryBulk)
- *   - @/services/reports/browserSealDigest (computeCanonicalPayloadDigestAsync, computeArtifactDigestAsync, deriveShortCode)
+ *   - @/services/ZoningEnvelopeMassingService (calculateStatutoryBulk, getDmsZoningParams)
+ *   - @/services/reports/browserSealDigest (computeArtifactDigestAsync)
+ *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
- *   - 2026-12-27: Delegated dual-model municipal rates math, DMS 2015 zoning
- *     rights mapping, and statutory provenance constants to shared pure helpers
- *     (municipalRatesCalculator.ts, dmsZoningRightsMapper.ts, dossierStatutoryConstants.ts).
+ *   - 2026-12-27: Delegated base dossier construction (dual-model rates, SAPOA judicial
+ *     notice, DMS 2015 zoning rights, canonical SHA-256 sealing, statutory provenance) to
+ *     src/utils/feasibilityDossierBuilder.ts (which composes municipalRatesCalculator.ts,
+ *     dmsZoningRightsMapper.ts, and dossierStatutoryConstants.ts) while keeping
+ *     TIER_2_FEASIBILITY enrichment here.
  *   - 2026-12-25: Switched SHA-256 sealing from Node-only ReportSealEngine.ts to
  *     browser-safe Web Crypto helpers in browserSealDigest.ts so Vite client bundles
  *     do not import node:crypto.
@@ -55,20 +55,9 @@
  */
 
 import { ErfRecord } from '@/types/spatial';
-import { calculateDualModelMunicipalRates } from '@/utils/municipalRatesCalculator';
-import { mapDmsZoningRights } from '@/utils/dmsZoningRightsMapper';
-import {
-  DOSSIER_CADASTRAL_SOURCE,
-  DOSSIER_DATA_LICENSE_ATTRIBUTION,
-  DOSSIER_PROVENANCE_STATUTORY_DISCLAIMER,
-} from '@/services/dossierStatutoryConstants';
-import { calculateStatutoryBulk } from '@/services/ZoningEnvelopeMassingService';
-import {
-  computeCanonicalPayloadDigestAsync,
-  computeArtifactDigestAsync,
-  deriveShortCode,
-} from '@/services/reports/browserSealDigest';
-import type { CanonicalSealPayload } from '@/services/reports/types';
+import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { computeArtifactDigestAsync } from '@/services/reports/browserSealDigest';
+import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -198,37 +187,9 @@ export class FeasibilityDossierService {
       (feature.properties as Record<string, unknown> | undefined)?.currentValuationZar ||
       0
     );
-    const hasValuation = rawValuation > 0;
 
     const generatedIso = options?.fixedTimestamp ?? new Date().toISOString();
     const dossierId = `DOS-${erf}-${Date.now().toString(36).toUpperCase()}`;
-
-    // 1. Municipal Rates Calculation (Dual-Model Engine)
-    const municipalRates = calculateDualModelMunicipalRates({
-      valuationZar: rawValuation,
-      zoningCode,
-      includeUnvaluedExplanatoryNote: true,
-    });
-
-    // 2. Statutory Zoning Rights Table
-    const { zoningResolved, zoning, baseParams } = mapDmsZoningRights(zoningCode);
-
-    // 3. Canonical Payload Serialization & SHA-256 Sealing (POPIA Separable Identity)
-    const canonicalPayload = {
-      erf,
-      extentM2,
-      zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
-      sg26Code,
-      valuationZar: hasValuation ? rawValuation : 0,
-      profile,
-      generatedAt: generatedIso,
-      tenantId: options?.tenantId || 'public',
-    };
-
-    const seal = await computeCanonicalPayloadDigestAsync(
-      canonicalPayload as unknown as CanonicalSealPayload
-    );
-    const shortCode = deriveShortCode(seal);
 
     // PBI-042: When PDF artefact bytes are provided, compute pdfBinarySha256 over
     // the final PDF bytes (seal-after-PDF ordering). When omitted, the canonical
@@ -238,31 +199,25 @@ export class FeasibilityDossierService {
       pdfBinarySha256 = await computeArtifactDigestAsync(options.pdfBytes);
     }
 
-    // 4. Assemble Dossier Base
-    const payload: FeasibilityDossierPayload = {
-      dossierId,
-      dossierProfile: profile,
+    // 1-4. Delegate base payload assembly (rates, zoning rights, canonical SHA-256 seal, provenance)
+    const payload = await buildBaseFeasibilityDossierPayload({
+      erfNumber: erf,
+      sg26Code,
+      suburb,
+      municipality,
+      extentM2,
+      zoningCode,
+      municipalValuationZar: rawValuation,
+      profile,
+      tenantId: options?.tenantId || 'public',
       generatedAt: generatedIso,
-      property: {
-        erfNumber: erf,
-        sg26Code,
-        suburb,
-        municipality,
-        extentM2,
-        address: feature.address,
-        registeredOwner: 'Private Individual (POPIA Protected)',
-      },
-      municipalRates,
-      zoning,
-      legalAndProvenance: {
-        cryptographicSealSha256: seal,
-        shortCode,
-        statutoryDisclaimer: DOSSIER_PROVENANCE_STATUTORY_DISCLAIMER,
-        dataLicenseAttribution: DOSSIER_DATA_LICENSE_ATTRIBUTION,
-        cadastralSource: DOSSIER_CADASTRAL_SOURCE,
-        ...(pdfBinarySha256 ? { pdfBinarySha256 } : {}),
-      },
-    };
+      dossierId,
+      address: feature.address,
+      pdfBinarySha256,
+      includeUnvaluedExplanatoryNote: true,
+    });
+
+    const zoningResolved = payload.zoning.code !== 'UNAVAILABLE';
 
     // 5. Profile-Specific Field Aggregation
     if (profile === 'TIER_2_FEASIBILITY') {
@@ -276,6 +231,7 @@ export class FeasibilityDossierService {
 
       payload.statutoryEnvelope = zoningResolved
         ? (() => {
+            const baseParams = getDmsZoningParams(zoningCode);
             const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
             return {
               permissibleHeightM: bulk.maxPermissibleHeightMeters,

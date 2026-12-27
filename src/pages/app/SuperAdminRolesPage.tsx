@@ -74,7 +74,7 @@ export const SuperAdminRolesPage: React.FC = () => {
   return (
     <div id="superadmin-roles-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
+        <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
           Identity Matrices & Role Access Control Schemes
         </h1>
         <p className="text-surface-500 text-xs mt-1">
@@ -84,25 +84,25 @@ export const SuperAdminRolesPage: React.FC = () => {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {roles.map((role) => (
-          <div key={role.id} className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-surface-200 dark:border-surface-900">
+          <div key={role.id} className="p-5 rounded-xl bg-elevated border border-border-default shadow-md space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border-default">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center text-state-success shrink-0">
+                <div className="w-8 h-8 rounded bg-elevated border border-border-default flex items-center justify-center text-state-success shrink-0">
                   <Shield className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="font-semibold text-surface-900 dark:text-surface-300 text-xs">{role.name}</h2>
+                  <h2 className="font-semibold text-fg-primary text-xs">{role.name}</h2>
                   <span className="font-mono text-[11px] uppercase text-surface-400 dark:text-surface-500 tracking-widest block mt-0.5">
                     ID: {role.id}
                   </span>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-300">
+              <span className="px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold bg-elevated border border-border-default text-fg-secondary">
                 {role.scope}
               </span>
             </div>
 
-            <p className="text-surface-600 dark:text-surface-400 text-xs leading-relaxed">
+            <p className="text-fg-secondary text-xs leading-relaxed">
               {role.desc}
             </p>
 
@@ -112,7 +112,7 @@ export const SuperAdminRolesPage: React.FC = () => {
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {role.permissions.map((p) => (
-                  <span key={p} className="px-2 py-0.5 text-[10px] font-mono rounded bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-400 border border-surface-100 dark:border-surface-800/65">
+                  <span key={p} className="px-2 py-0.5 text-[10px] font-mono rounded bg-elevated text-fg-secondary border border-border-default">
                     {p}
                   </span>
                 ))}

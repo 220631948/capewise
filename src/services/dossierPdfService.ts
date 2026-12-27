@@ -29,14 +29,16 @@
  *   - DossierPdfOptions
  *
  * DEPENDENCIES:
- *   - pdf-lib (PDFDocument, rgb, StandardFonts)
- *   - @/services/permitwise/FeasibilityDossierService (FeasibilityDossierPayload)
+ *   - pdf-lib (PDFDocument, rgb, StandardFonts — dynamically imported)
+ *   - @/services/permitwise/FeasibilityDossierService (type-only: FeasibilityDossierPayload)
+ *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
- *   - 2026-12-27: Replaced inline rates math, DMS 2015 zoning mapping, statutory
- *     provenance strings, and sha256HexBrowserSafe with pure helpers
- *     (municipalRatesCalculator.ts, dmsZoningRightsMapper.ts,
- *     dossierStatutoryConstants.ts) and browserSealDigest.ts.
+ *   - 2026-12-27: Delegated buildLocalTier1FallbackPayload to the pure browser-safe
+ *     buildBaseFeasibilityDossierPayload helper in src/utils/feasibilityDossierBuilder.ts
+ *     (which composes municipalRatesCalculator.ts, dmsZoningRightsMapper.ts,
+ *     dossierStatutoryConstants.ts, and browserSealDigest.ts) and removed the duplicated
+ *     rates/zoning/sealing logic and local sha256HexBrowserSafe.
  *   - 2026-12-25: Removed runtime FeasibilityDossierService import so browser
  *     bundles never pull ReportSealEngine or node:crypto; buildDossierPdfDocument
  *     now delegates to POST /api/permitwise/parcels/:sg26/dossier/compile in browsers.
@@ -54,13 +56,7 @@
 
 import type { PDFPage, PDFFont, RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
-import { calculateDualModelMunicipalRates } from '@/utils/municipalRatesCalculator';
-import { mapDmsZoningRights } from '@/utils/dmsZoningRightsMapper';
-import {
-  computeCanonicalPayloadDigestAsync,
-  deriveShortCode,
-} from '@/services/reports/browserSealDigest';
-import type { CanonicalSealPayload } from '@/services/reports/types';
+import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
   embedBrandingLogoInPdf,
@@ -70,12 +66,7 @@ import type {
   BrandingResolutionInput,
   ResolvedPdfBranding,
 } from '@/services/branding/types';
-import {
-  DOSSIER_CADASTRAL_SOURCE,
-  DOSSIER_DATA_LICENSE_ATTRIBUTION,
-  DOSSIER_PROVENANCE_STATUTORY_DISCLAIMER,
-  DOSSIER_STATUTORY_DISCLAIMER,
-} from '@/services/dossierStatutoryConstants';
+import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
 
@@ -957,57 +948,18 @@ async function buildLocalTier1FallbackPayload(
   const zoningCode = String(options.zoningCode ?? 'SR1').toUpperCase().trim();
   const extentM2 = Number(options.extentM2) || 540;
   const rawValuation = Number(options.municipalValuationZar ?? 0);
-  const hasValuation = rawValuation > 0;
-  const sg26Code = `ERF-${erf}`;
-  const generatedIso = new Date().toISOString();
-  const dossierId = `DOS-${erf}-${Date.now().toString(36).toUpperCase()}`;
 
-  const municipalRates = calculateDualModelMunicipalRates({
-    valuationZar: rawValuation,
+  return buildBaseFeasibilityDossierPayload({
+    erfNumber: erf,
+    sg26Code: `ERF-${erf}`,
+    suburb,
+    extentM2,
     zoningCode,
+    municipalValuationZar: rawValuation,
+    profile: 'TIER_1_FACTUAL',
+    tenantId: 'public',
     includeUnvaluedExplanatoryNote: false,
   });
-
-  const { zoningResolved, zoning } = mapDmsZoningRights(zoningCode);
-
-  const canonicalPayload = {
-    erf,
-    extentM2,
-    generatedAt: generatedIso,
-    profile: 'TIER_1_FACTUAL',
-    sg26Code,
-    tenantId: 'public',
-    valuationZar: hasValuation ? rawValuation : 0,
-    zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
-  };
-
-  const seal = await computeCanonicalPayloadDigestAsync(
-    canonicalPayload as unknown as CanonicalSealPayload
-  );
-  const shortCode = deriveShortCode(seal);
-
-  return {
-    dossierId,
-    dossierProfile: 'TIER_1_FACTUAL',
-    generatedAt: generatedIso,
-    property: {
-      erfNumber: erf,
-      sg26Code,
-      suburb,
-      municipality: 'City of Cape Town',
-      extentM2,
-      registeredOwner: 'Private Individual (POPIA Protected)',
-    },
-    municipalRates,
-    zoning,
-    legalAndProvenance: {
-      cryptographicSealSha256: seal,
-      shortCode,
-      statutoryDisclaimer: DOSSIER_PROVENANCE_STATUTORY_DISCLAIMER,
-      dataLicenseAttribution: DOSSIER_DATA_LICENSE_ATTRIBUTION,
-      cadastralSource: DOSSIER_CADASTRAL_SOURCE,
-    },
-  };
 }
 
 /**
