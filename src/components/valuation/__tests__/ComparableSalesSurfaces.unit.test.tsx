@@ -15,6 +15,10 @@
  *   - Verify changing Radius / Zoning Match updates displayed count and rows
  *   - Verify clicking a comparable row dispatches map:center-on-feature
  *   - Verify Null Island rejection and empty-state rendering with widen action
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-27: Dynamically import ComparableSalesPanel and ValuationTab after withDom()
+ *     and bind MutationObserver so @radix-ui/utils evaluates canUseDOM=true.
  * ============================================================
  */
 
@@ -28,8 +32,6 @@ import {
   forceInMemoryFallback,
   hydrateCadastreRecords,
 } from '@/services/offlineCadastreService';
-import { ComparableSalesPanel } from '../ComparableSalesPanel';
-import { ValuationTab } from '@/components/map/drawer/ValuationTab';
 
 const GREEN_POINT_PARCELS = [
   {
@@ -87,6 +89,9 @@ async function withDom(run: (dom: JSDOM, container: HTMLElement) => Promise<void
   const prevCustomEvent = globalThis.CustomEvent;
   const prevEvent = globalThis.Event;
   const prevHTMLElement = globalThis.HTMLElement;
+  const prevElement = globalThis.Element;
+  const prevNode = globalThis.Node;
+  const prevMutationObserver = globalThis.MutationObserver;
   const prevFetch = globalThis.fetch;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
 
@@ -96,6 +101,9 @@ async function withDom(run: (dom: JSDOM, container: HTMLElement) => Promise<void
   (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
   (globalThis as Record<string, unknown>).Event = dom.window.Event;
   (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
+  (globalThis as Record<string, unknown>).Element = dom.window.Element;
+  (globalThis as Record<string, unknown>).Node = dom.window.Node;
+  (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
   // Stub fetch so remote FeatureServer fallback resolves cleanly with empty features in unit tests
   (globalThis as Record<string, unknown>).fetch = async () =>
@@ -116,6 +124,9 @@ async function withDom(run: (dom: JSDOM, container: HTMLElement) => Promise<void
     (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
     (globalThis as Record<string, unknown>).Event = prevEvent;
     (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+    (globalThis as Record<string, unknown>).Element = prevElement;
+    (globalThis as Record<string, unknown>).Node = prevNode;
+    (globalThis as Record<string, unknown>).MutationObserver = prevMutationObserver;
     (globalThis as Record<string, unknown>).fetch = prevFetch;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
     dom.window.close();
@@ -131,7 +142,10 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
 
   it('ComparableSalesPanel renders Green Point neighbors without Retreat mocks or Demo badge, shows provenance, and dispatches map:center-on-feature', async () => {
     await withDom(async (dom, container) => {
-      const { createRoot } = await import('react-dom/client');
+      const [{ ComparableSalesPanel }, { createRoot }] = await Promise.all([
+        import('../ComparableSalesPanel'),
+        import('react-dom/client'),
+      ]);
       const root = createRoot(container);
 
       const dispatched: unknown[] = [];
@@ -200,7 +214,10 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
 
   it('ComparableSalesPanel rejects Null Island [0, 0] without falling back to Retreat or R 3,100,000', async () => {
     await withDom(async (_dom, container) => {
-      const { createRoot } = await import('react-dom/client');
+      const [{ ComparableSalesPanel }, { createRoot }] = await Promise.all([
+        import('../ComparableSalesPanel'),
+        import('react-dom/client'),
+      ]);
       const root = createRoot(container);
 
       try {
@@ -233,7 +250,10 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
 
   it('ValuationTab updates comparable count/rows when Radius or Zoning Match changes and disables Window select without Deeds dates', async () => {
     await withDom(async (dom, container) => {
-      const { createRoot } = await import('react-dom/client');
+      const [{ ValuationTab }, { createRoot }] = await Promise.all([
+        import('@/components/map/drawer/ValuationTab'),
+        import('react-dom/client'),
+      ]);
       const root = createRoot(container);
 
       const dispatched: unknown[] = [];

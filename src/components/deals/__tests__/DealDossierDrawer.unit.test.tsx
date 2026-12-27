@@ -30,6 +30,7 @@
  *   Output: assertions on rendered buttons, toast notifications, and boolean return values
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Dynamically import DealDossierDrawer after setupDom() so @radix-ui/utils evaluates canUseDOM=true.
  *   - 2026-12-25: Created unit tests for DealDossierDrawer stage mutation guards and single-owner toasts.
  *
  * AI AGENT NOTES:
@@ -40,10 +41,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { act, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
 import { runDirectStageUpdate } from '../dealStageMutation';
 import { useToast } from '@/components/ui/useToast';
 import { DealMutationError } from '@/hooks/useDeals';
@@ -136,6 +135,10 @@ function findStageButtons(doc: Document) {
 
 test('DealDossierDrawer + DealsPage stage handler emits exactly one success toast and blocks duplicate clicks while in flight', async () => {
   const { dom, container, cleanup } = setupDom();
+  const [{ DealDossierDrawer }, { createRoot }] = await Promise.all([
+    import('../dossier/DealDossierDrawer'),
+    import('react-dom/client'),
+  ]);
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
@@ -238,6 +241,10 @@ test('DealDossierDrawer + DealsPage stage handler emits exactly one success toas
 
 test('DealDossierDrawer + DealsPage stage handler emits only destructive Update Failed toast when updateDealStage rejects', async () => {
   const { dom, container, cleanup } = setupDom();
+  const [{ DealDossierDrawer }, { createRoot }] = await Promise.all([
+    import('../dossier/DealDossierDrawer'),
+    import('react-dom/client'),
+  ]);
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];

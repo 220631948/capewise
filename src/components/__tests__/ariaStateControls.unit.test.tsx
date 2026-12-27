@@ -32,6 +32,8 @@
  *   Output: Test assertions verifying live ARIA state exposure
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Bind MutationObserver in setupDom() and defer Radix-backed component
+ *     imports until after JSDOM setup so @radix-ui/utils evaluates canUseDOM=true.
  *   - 2026-12-26: Updated LayerPanel switch contract assertions to verify shared
  *     Radix Switch primitive usage (`checked={showProjectPulse}` /
  *     `checked={showSuburbChoropleth}`) and added JSDOM Switch `role="switch"` /
@@ -46,11 +48,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import { AmenityCategoryCard } from '@/components/neighborhood/AmenityCategory';
-import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
-import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
-import { UnifiedIntelligenceRail } from '@/components/agent/UnifiedIntelligenceRail';
-import { Switch } from '@/components/ui/Switch';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { ALLOWED_RADII, DEFAULT_RADIUS, type CategorySummary } from '@/types/neighborhood';
@@ -76,6 +73,7 @@ function setupDom(): {
     SVGElement: globalThis.SVGElement,
     Event: globalThis.Event,
     CustomEvent: globalThis.CustomEvent,
+    MutationObserver: globalThis.MutationObserver,
     ResizeObserver: globalThis.ResizeObserver,
     IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
   };
@@ -90,6 +88,7 @@ function setupDom(): {
   Object.defineProperty(globalThis, 'SVGElement', { value: win.SVGElement, configurable: true });
   Object.defineProperty(globalThis, 'Event', { value: win.Event, configurable: true });
   Object.defineProperty(globalThis, 'CustomEvent', { value: win.CustomEvent, configurable: true });
+  Object.defineProperty(globalThis, 'MutationObserver', { value: win.MutationObserver, configurable: true });
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
   class MockResizeObserver {
@@ -118,6 +117,7 @@ function setupDom(): {
       Object.defineProperty(globalThis, 'SVGElement', { value: prev.SVGElement, configurable: true });
       Object.defineProperty(globalThis, 'Event', { value: prev.Event, configurable: true });
       Object.defineProperty(globalThis, 'CustomEvent', { value: prev.CustomEvent, configurable: true });
+      Object.defineProperty(globalThis, 'MutationObserver', { value: prev.MutationObserver, configurable: true });
       Object.defineProperty(globalThis, 'ResizeObserver', { value: prev.ResizeObserver, configurable: true });
       (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
     },
@@ -179,6 +179,7 @@ describe('In-place ARIA state attributes (WCAG 2.2 SC 4.1.2)', () => {
       places: [place],
     };
 
+    const { AmenityCategoryCard } = await import('@/components/neighborhood/AmenityCategory');
     const container = await renderElement(
       React.createElement(AmenityCategoryCard, { summary, defaultExpanded: false })
     );
@@ -200,6 +201,7 @@ describe('In-place ARIA state attributes (WCAG 2.2 SC 4.1.2)', () => {
   });
 
   it('NeighborhoodProfile updates aria-pressed on radius selector buttons', async () => {
+    const { NeighborhoodProfile } = await import('@/components/neighborhood/NeighborhoodProfile');
     const container = await renderElement(
       React.createElement(NeighborhoodProfile, {
         feature: {
@@ -231,6 +233,7 @@ describe('In-place ARIA state attributes (WCAG 2.2 SC 4.1.2)', () => {
   });
 
   it('FutureValuationMLPanel updates aria-pressed on model, horizon, and scenario selectors', async () => {
+    const { FutureValuationMLPanel } = await import('@/components/property/FutureValuationMLPanel');
     const container = await renderElement(
       React.createElement(FutureValuationMLPanel, {
         currentValuation: 3_500_000,
@@ -372,6 +375,7 @@ describe('In-place ARIA state attributes (WCAG 2.2 SC 4.1.2)', () => {
     }) as typeof fetch;
 
     try {
+      const { UnifiedIntelligenceRail } = await import('@/components/agent/UnifiedIntelligenceRail');
       const container = await renderElement(
         React.createElement(UnifiedIntelligenceRail, {
           isOpen: true,
@@ -416,6 +420,7 @@ describe('In-place ARIA state attributes (WCAG 2.2 SC 4.1.2)', () => {
   });
 
   it('Switch primitive exposes role="switch" and updates aria-checked on toggle', async () => {
+    const { Switch } = await import('@/components/ui/Switch');
     const SwitchHarness = () => {
       const [checked, setChecked] = React.useState(false);
       return React.createElement(Switch, {
