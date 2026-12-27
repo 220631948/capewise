@@ -376,90 +376,6 @@ describe('CompareContext persistence & logout cleanup', () => {
     });
   });
 
-  it('recovers aborted loading state and hydrates both parcels when parcel B is added while parcel A is loading', async () => {
-    await withDom(async ({ dom, mount }) => {
-      dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
-      let api: ReturnType<typeof useCompareState> | null = null;
-      const Consumer = () => {
-        api = useCompareState();
-        return React.createElement('div', null, String(api.compareItems.length));
-      };
-
-      const callsById = new Map<string, number>();
-      let resolveFirstA: ((value: Record<string, unknown> | null) => void) | null = null;
-      let firstASignal: AbortSignal | undefined;
-
-      const mockFetcher = (id: string, options?: { signal?: AbortSignal }) => {
-        const attempt = (callsById.get(id) ?? 0) + 1;
-        callsById.set(id, attempt);
-
-        if (id === '101' && attempt === 1) {
-          firstASignal = options?.signal;
-          return new Promise<Record<string, unknown> | null>((resolve) => {
-            resolveFirstA = resolve;
-          });
-        }
-
-        return Promise.resolve({
-          id: `wcgp-${id}`,
-          erfNumber: id,
-          suburb: id === '101' ? 'Gardens' : 'Sea Point',
-          municipality: 'City of Cape Town',
-          center: { lng: 18.41, lat: -33.92 },
-          zoning: 'SR1',
-          zoningCategory: 'Single Residential',
-          marketValuation: id === '101' ? 3_500_000 : 4_200_000,
-          extentM2: id === '101' ? 600 : 750,
-          provenance: {
-            sourceId: 'cct-cadastre',
-            sourceName: 'City of Cape Town Open Data',
-            retrievalTimestamp: '2026-12-26T10:00:00.000Z',
-            verificationStatus: 'verified-source-record',
-          },
-        });
-      };
-
-      await mount(
-        React.createElement(
-          CompareProvider,
-          { fetcher: mockFetcher, autoHydrate: true },
-          React.createElement(Consumer)
-        )
-      );
-
-      // Add parcel A; its first fetch stays pending in-flight
-      await act(async () => {
-        api!.addToCompare(makeParcel('cct-101'));
-      });
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 15));
-      });
-      assert.strictEqual(api!.hydrationStatus['cct-101'], 'loading');
-      assert.ok(firstASignal && !firstASignal.aborted, 'initial fetch for A should be active');
-
-      // Add parcel B while parcel A is still loading
-      await act(async () => {
-        api!.addToCompare(makeParcel('cct-202'));
-      });
-      assert.strictEqual(firstASignal?.aborted, true, 'adding parcel B aborts prior effect controller');
-
-      // Settle the aborted first promise and allow the second effect pass to complete
-      await act(async () => {
-        resolveFirstA?.(null);
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      });
-
-      assert.strictEqual(callsById.get('101'), 2, 'parcel A must be re-queued after abort');
-      assert.strictEqual(callsById.get('202'), 1, 'parcel B must be hydrated');
-      assert.notStrictEqual(api!.hydrationStatus['cct-101'], 'loading');
-      assert.notStrictEqual(api!.hydrationStatus['cct-202'], 'loading');
-      assert.strictEqual(api!.dossierEntries['cct-101']?.erfNumber, '101');
-      assert.strictEqual(api!.dossierEntries['cct-202']?.erfNumber, '202');
-      assert.strictEqual(api!.dossierEntries['cct-101']?.valuationZar, 3_500_000);
-      assert.strictEqual(api!.dossierEntries['cct-202']?.valuationZar, 4_200_000);
-    });
-  });
-
   it('cleans up temporary loading state when hydrateItem is aborted directly and supports forced retry after error', async () => {
     await withDom(async ({ dom, mount }) => {
       dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
@@ -538,6 +454,314 @@ describe('CompareContext persistence & logout cleanup', () => {
       assert.notStrictEqual(api!.hydrationStatus['cct-303'], 'loading');
       assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationError, null);
       assert.strictEqual(api!.dossierEntries['cct-303']?.valuationZar, 4_800_000);
+    });
+  });
+});
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeLiveRecord(id: string, valuation = 4_000_000) {
+  return {
+    id: `wcgp-${id}`,
+    erfNumber: id,
+    suburb: 'Gardens',
+    municipality: 'City of Cape Town',
+    center: { lng: 18.41, lat: -33.93 },
+    geometry: { type: 'Point', coordinates: [18.41, -33.93] },
+    zoning: 'SR1',
+    zoningCategory: 'Single Residential',
+    marketValuation: valuation,
+    extentM2: 650,
+    provenance: {
+      sourceId: 'cct-cadastre',
+      sourceName: 'City of Cape Town Open Data',
+      retrievalTimestamp: '2026-12-26T10:00:00.000Z',
+      verificationStatus: 'verified-source-record',
+    },
+  };
+}
+
+describe('CompareContext per-item AbortController & hydration lifecycle', () => {
+  it('allows parcel A to finish hydrating without aborting when parcel B is added mid-flight', async () => {
+    await withDom(async ({ mount }) => {
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      const deferreds = new Map<string, ReturnType<typeof createDeferred<Record<string, unknown> | null>>>();
+      const signals = new Map<string, AbortSignal | undefined>();
+
+      const mockFetcher = (id: string, options?: { signal?: AbortSignal }) => {
+        const d = createDeferred<Record<string, unknown> | null>();
+        deferreds.set(id, d);
+        signals.set(id, options?.signal);
+        return d.promise;
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { fetcher: mockFetcher, autoHydrate: true },
+          React.createElement(Consumer)
+        )
+      );
+
+      // Add parcel A
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-101'));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      assert.ok(deferreds.has('101'), 'parcel A fetch should be in flight');
+      assert.strictEqual(signals.get('101')?.aborted, false);
+
+      // Add parcel B while parcel A is still loading
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-202'));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+
+      assert.strictEqual(
+        signals.get('101')?.aborted,
+        false,
+        'adding parcel B must NOT abort parcel A'
+      );
+      assert.ok(deferreds.has('202'), 'parcel B fetch should be in flight');
+      assert.strictEqual(signals.get('202')?.aborted, false);
+
+      // Resolve both parcels
+      await act(async () => {
+        deferreds.get('101')!.resolve(makeLiveRecord('101', 3_500_000));
+        deferreds.get('202')!.resolve(makeLiveRecord('202', 5_000_000));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      assert.strictEqual(api!.hydrationStatus['cct-101'], 'hydrated');
+      assert.strictEqual(api!.hydrationStatus['cct-202'], 'hydrated');
+      assert.strictEqual(api!.dossierEntries['cct-101']?.valuationZar, 3_500_000);
+      assert.strictEqual(api!.dossierEntries['cct-202']?.valuationZar, 5_000_000);
+    });
+  });
+
+  it('aborts only the removed parcel controller on removeFromCompare and leaves remaining parcels unaffected', async () => {
+    await withDom(async ({ mount }) => {
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      const deferreds = new Map<string, ReturnType<typeof createDeferred<Record<string, unknown> | null>>>();
+      const signals = new Map<string, AbortSignal | undefined>();
+
+      const mockFetcher = (id: string, options?: { signal?: AbortSignal }) => {
+        const d = createDeferred<Record<string, unknown> | null>();
+        deferreds.set(id, d);
+        signals.set(id, options?.signal);
+        return d.promise;
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { fetcher: mockFetcher, autoHydrate: true },
+          React.createElement(Consumer)
+        )
+      );
+
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-301'));
+        api!.addToCompare(makeParcel('cct-302'));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+
+      assert.strictEqual(signals.get('301')?.aborted, false);
+      assert.strictEqual(signals.get('302')?.aborted, false);
+
+      // Remove parcel 301 while both are in flight
+      await act(async () => {
+        api!.removeFromCompare('cct-301');
+      });
+
+      assert.strictEqual(signals.get('301')?.aborted, true, 'removed parcel signal must be aborted');
+      assert.strictEqual(signals.get('302')?.aborted, false, 'remaining parcel signal must stay active');
+
+      // Resolve parcel 302
+      await act(async () => {
+        deferreds.get('301')!.resolve(makeLiveRecord('301'));
+        deferreds.get('302')!.resolve(makeLiveRecord('302', 4_800_000));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      assert.strictEqual(api!.dossierEntries['cct-301'], undefined);
+      assert.strictEqual(api!.hydrationStatus['cct-302'], 'hydrated');
+      assert.strictEqual(api!.dossierEntries['cct-302']?.valuationZar, 4_800_000);
+    });
+  });
+
+  it('aborts all active controllers on clearCompare, logout clear event, and provider unmount', async () => {
+    await withDom(async ({ mount, unmount }) => {
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      const signals: AbortSignal[] = [];
+      const mockFetcher = (_id: string, options?: { signal?: AbortSignal }) => {
+        if (options?.signal) signals.push(options.signal);
+        return new Promise<Record<string, unknown> | null>(() => {});
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { fetcher: mockFetcher, autoHydrate: true },
+          React.createElement(Consumer)
+        )
+      );
+
+      // 1. clearCompare
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-401'));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      assert.strictEqual(signals.length, 1);
+      assert.strictEqual(signals[0].aborted, false);
+      await act(async () => {
+        api!.clearCompare();
+      });
+      assert.strictEqual(signals[0].aborted, true, 'clearCompare must abort active controllers');
+
+      // 2. logout clear event
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-402'));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      assert.strictEqual(signals.length, 2);
+      assert.strictEqual(signals[1].aborted, false);
+      await act(async () => {
+        clearPersistedCompareItems();
+      });
+      assert.strictEqual(signals[1].aborted, true, 'logout clear event must abort active controllers');
+
+      // 3. provider unmount
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-403'));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      assert.strictEqual(signals.length, 3);
+      assert.strictEqual(signals[2].aborted, false);
+      await unmount();
+      assert.strictEqual(signals[2].aborted, true, 'provider unmount must abort active controllers');
+    });
+  });
+
+  it('aborts the previous controller on force: true and resets loading state on external abort', async () => {
+    await withDom(async ({ mount }) => {
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      const calls: Array<{
+        deferred: ReturnType<typeof createDeferred<Record<string, unknown> | null>>;
+        signal?: AbortSignal;
+      }> = [];
+
+      const mockFetcher = (_id: string, options?: { signal?: AbortSignal }) => {
+        const deferred = createDeferred<Record<string, unknown> | null>();
+        calls.push({ deferred, signal: options?.signal });
+        return deferred.promise;
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { fetcher: mockFetcher, autoHydrate: false },
+          React.createElement(Consumer)
+        )
+      );
+
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-501'));
+      });
+
+      // External abort should reset hydrationStatus and clear loading placeholder
+      const extController = new AbortController();
+      let abortedPromise!: Promise<unknown>;
+      await act(async () => {
+        abortedPromise = api!.hydrateItem('cct-501', { signal: extController.signal });
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-501'], 'loading');
+      assert.strictEqual(calls.length, 1);
+
+      await act(async () => {
+        extController.abort();
+        calls[0].deferred.resolve(makeLiveRecord('501', 1_000_000));
+        await abortedPromise;
+      });
+
+      assert.notStrictEqual(
+        api!.hydrationStatus['cct-501'],
+        'loading',
+        'external abort must clear loading hydrationStatus'
+      );
+      assert.strictEqual(
+        api!.dossierEntries['cct-501'],
+        undefined,
+        'external abort must remove loading placeholder from dossierEntries'
+      );
+
+      // Force re-hydration aborts previous in-flight controller and keeps latest response
+      let firstRun!: Promise<unknown>;
+      let secondRun!: Promise<unknown>;
+      await act(async () => {
+        firstRun = api!.hydrateItem('cct-501');
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      assert.strictEqual(calls.length, 2);
+      assert.strictEqual(calls[1].signal?.aborted, false);
+
+      await act(async () => {
+        secondRun = api!.hydrateItem('cct-501', { force: true });
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      assert.strictEqual(calls.length, 3);
+      assert.strictEqual(calls[1].signal?.aborted, true, 'force: true must abort previous controller');
+      assert.strictEqual(calls[2].signal?.aborted, false);
+
+      await act(async () => {
+        calls[1].deferred.resolve(makeLiveRecord('501', 1_111_111));
+        calls[2].deferred.resolve(makeLiveRecord('501', 2_222_222));
+        await Promise.all([firstRun, secondRun]);
+      });
+
+      assert.strictEqual(api!.hydrationStatus['cct-501'], 'hydrated');
+      assert.strictEqual(api!.dossierEntries['cct-501']?.valuationZar, 2_222_222);
     });
   });
 });

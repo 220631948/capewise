@@ -2,10 +2,9 @@
  * ============================================================
  * FILE: src/components/compare/__tests__/AIComparisonSummary.unit.test.tsx
  * PURPOSE:
- *   Unit tests for AIComparisonSummary auto-invalidation on parcel,
- *   hydration status, and scenario weight changes, Regenerate action
- *   visibility, PII scrubbing preservation, and out-of-order response
- *   guarding via monotonic requestIdRef.
+ *   Unit tests for AIComparisonSummary deterministic dossier fingerprinting,
+ *   stale summary detection, persistent Regenerate control, request cancellation
+ *   via AbortController, and out-of-order response suppression.
  *
  * HARNESS: jsdom + React createRoot + act (node:test).
  * ============================================================
@@ -15,25 +14,34 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import { AIComparisonSummary } from '../AIComparisonSummary';
+import { AIComparisonSummary, buildDossierFingerprint } from '../AIComparisonSummary';
 import { geminiService } from '@/services/geminiService';
 import {
   assembleComparisonDossier,
   normalizeParcelToDossierEntry,
   type ComparisonDossier,
-  type ComparisonDossierEntry,
   type ScenarioWeights,
 } from '@/services/comparisonDossierService';
 import type { CompareItem } from '@/contexts/CompareContext';
 
-function makeItem(id: string, erf: string, valuationZar: number, extentM2: number): CompareItem {
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeItem(id: string, valuationZar: number, extentM2: number): CompareItem {
   return {
     id,
     type: 'parcel',
-    title: `Erf ${erf}`,
+    title: `Erf ${id.replace(/^cct-/i, '')}`,
     projectId: null,
     data: {
-      erfNumber: erf,
+      erfNumber: id.replace(/^cct-/i, ''),
       suburb: 'Gardens',
       zoning: 'SR1',
       extentM2,
@@ -42,23 +50,18 @@ function makeItem(id: string, erf: string, valuationZar: number, extentM2: numbe
   };
 }
 
-function makeDossier(
-  items: CompareItem[],
-  weights: ScenarioWeights,
-  statusOverrides?: Record<string, ComparisonDossierEntry['hydrationStatus']>
-): ComparisonDossier {
-  const entriesMap: Record<string, ComparisonDossierEntry> = {};
-  for (const item of items) {
-    const status = statusOverrides?.[item.id] ?? 'hydrated';
-    entriesMap[item.id] = normalizeParcelToDossierEntry(item, null, status, null);
-  }
-  return assembleComparisonDossier(items, entriesMap, weights);
+function makeDossier(items: CompareItem[], weights: ScenarioWeights): ComparisonDossier {
+  const entriesById = Object.fromEntries(
+    items.map((item) => [item.id, normalizeParcelToDossierEntry(item, null, 'hydrated', null)])
+  );
+  return assembleComparisonDossier(items, entriesById, weights);
 }
 
 async function withDom(
   fn: (ctx: {
     container: HTMLElement;
     render: (element: React.ReactElement) => Promise<void>;
+    unmount: () => Promise<void>;
   }) => Promise<void>
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -83,8 +86,14 @@ async function withDom(
     });
   };
 
+  const unmount = async () => {
+    await act(async () => {
+      root.unmount();
+    });
+  };
+
   try {
-    await fn({ container, render });
+    await fn({ container, render, unmount });
   } finally {
     await act(async () => {
       root.unmount();
@@ -96,156 +105,208 @@ async function withDom(
   }
 }
 
-describe('AIComparisonSummary invalidation, regenerate, and stale-response guarding', () => {
-  it('generates insight with PII scrubbing, shows Regenerate button, and clears insight on weight or parcel changes', async () => {
-    const origGenerateText = geminiService.generateText;
-    const origScrub = geminiService.scrubParcelData;
-    let scrubCalls = 0;
+describe('AIComparisonSummary staleness detection and request cancellation', () => {
+  it('computes a deterministic fingerprint that changes when parcels, hydration status, fields, or weights change', () => {
+    const items = [makeItem('cct-101', 3_000_000, 600), makeItem('cct-202', 4_500_000, 900)];
+    const baseWeights: ScenarioWeights = { extent: 4, affordability: 3, evidence: 3 };
+    const dossierA = makeDossier(items, baseWeights);
+    const dossierB = makeDossier(items, baseWeights);
 
-    geminiService.scrubParcelData = ((parcel: Parameters<typeof geminiService.scrubParcelData>[0]) => {
-      scrubCalls += 1;
-      return origScrub.call(geminiService, parcel);
-    }) as typeof geminiService.scrubParcelData;
+    const fpA = buildDossierFingerprint(dossierA.entries, dossierA.weights);
+    const fpB = buildDossierFingerprint(dossierB.entries, dossierB.weights);
+    assert.strictEqual(fpA, fpB, 'identical inputs must produce identical fingerprints');
 
-    geminiService.generateText = (async () => 'Initial underwriting comparison summary.') as typeof geminiService.generateText;
+    const weightChanged = buildDossierFingerprint(dossierA.entries, {
+      extent: 5,
+      affordability: 1,
+      evidence: 3,
+    });
+    assert.notStrictEqual(fpA, weightChanged, 'weight change must change fingerprint');
 
-    try {
-      await withDom(async ({ container, render }) => {
-        const itemsA = [
-          makeItem('cct-1', '101', 3_000_000, 600),
-          makeItem('cct-2', '202', 4_500_000, 850),
-        ];
-        const dossier1 = makeDossier(itemsA, { extent: 4, affordability: 3, evidence: 3 });
+    const statusChangedEntries = dossierA.entries.map((entry, idx) =>
+      idx === 0 ? { ...entry, hydrationStatus: 'error' as const } : entry
+    );
+    assert.notStrictEqual(
+      fpA,
+      buildDossierFingerprint(statusChangedEntries, dossierA.weights),
+      'hydrationStatus change must change fingerprint'
+    );
 
-        await render(React.createElement(AIComparisonSummary, { items: itemsA, dossier: dossier1 }));
-
-        const genBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          (b.textContent ?? '').includes('Generate Insight')
-        );
-        assert.ok(genBtn, 'must show Generate Insight button initially');
-
-        await act(async () => {
-          genBtn!.click();
-        });
-
-        assert.strictEqual(scrubCalls, 2, 'must scrub every parcel via geminiService.scrubParcelData');
-        assert.ok(
-          (container.textContent ?? '').includes('Initial underwriting comparison summary.'),
-          'must render generated insight'
-        );
-        const regenBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          (b.textContent ?? '').includes('Regenerate')
-        );
-        assert.ok(regenBtn, 'must display Regenerate button once insight is present');
-
-        // Changing scenario weights clears stale insight and restores Generate Insight button
-        const dossierWeightChanged = makeDossier(itemsA, { extent: 1, affordability: 5, evidence: 3 });
-        await render(
-          React.createElement(AIComparisonSummary, { items: itemsA, dossier: dossierWeightChanged })
-        );
-
-        assert.strictEqual(
-          (container.textContent ?? '').includes('Initial underwriting comparison summary.'),
-          false,
-          'weight change must clear stale AI summary immediately'
-        );
-        const restoredBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          (b.textContent ?? '').includes('Generate Insight')
-        );
-        assert.ok(restoredBtn, 'Generate Insight button must reappear after weight change');
-
-        // Generate again, then swap a parcel and confirm insight clears again
-        await act(async () => {
-          restoredBtn!.click();
-        });
-        assert.ok((container.textContent ?? '').includes('Initial underwriting comparison summary.'));
-
-        const itemsSwapped = [
-          makeItem('cct-1', '101', 3_000_000, 600),
-          makeItem('cct-3', '303', 2_800_000, 500),
-        ];
-        const dossierSwapped = makeDossier(itemsSwapped, { extent: 1, affordability: 5, evidence: 3 });
-        await render(
-          React.createElement(AIComparisonSummary, { items: itemsSwapped, dossier: dossierSwapped })
-        );
-
-        assert.strictEqual(
-          (container.textContent ?? '').includes('Initial underwriting comparison summary.'),
-          false,
-          'parcel swap must clear stale AI summary immediately'
-        );
-      });
-    } finally {
-      geminiService.generateText = origGenerateText;
-      geminiService.scrubParcelData = origScrub;
-    }
+    const parcelChanged = makeDossier(
+      [makeItem('cct-101', 3_000_000, 600), makeItem('cct-303', 4_500_000, 900)],
+      baseWeights
+    );
+    assert.notStrictEqual(
+      fpA,
+      buildDossierFingerprint(parcelChanged.entries, parcelChanged.weights),
+      'parcel ID change must change fingerprint'
+    );
   });
 
-  it('ignores out-of-order responses after inputs change mid-flight or after a newer request completes', async () => {
-    const origGenerateText = geminiService.generateText;
-    const pendingResolvers: Array<(value: string) => void> = [];
+  it('shows a stale notice and keeps Regenerate visible after weights or parcels change without auto-fetching', async () => {
+    await withDom(async ({ container, render }) => {
+      const originalGenerateText = geminiService.generateText;
+      const originalScrub = geminiService.scrubParcelData;
+      let generateCalls = 0;
+      let scrubCalls = 0;
 
-    geminiService.generateText = (() =>
-      new Promise<string>((resolve) => {
-        pendingResolvers.push(resolve);
-      })) as typeof geminiService.generateText;
+      geminiService.scrubParcelData = ((parcel: Parameters<typeof geminiService.scrubParcelData>[0]) => {
+        scrubCalls += 1;
+        return originalScrub.call(geminiService, parcel);
+      }) as typeof geminiService.scrubParcelData;
 
-    try {
-      await withDom(async ({ container, render }) => {
-        const items = [
-          makeItem('cct-1', '101', 3_000_000, 600),
-          makeItem('cct-2', '202', 4_500_000, 850),
-        ];
-        const dossier1 = makeDossier(items, { extent: 4, affordability: 3, evidence: 3 });
+      geminiService.generateText = async () => {
+        generateCalls += 1;
+        return `Underwriting summary #${generateCalls}`;
+      };
 
-        await render(React.createElement(AIComparisonSummary, { items, dossier: dossier1 }));
+      try {
+        const items = [makeItem('cct-101', 3_000_000, 600), makeItem('cct-202', 4_500_000, 900)];
+        const initialDossier = makeDossier(items, { extent: 4, affordability: 3, evidence: 3 });
 
-        // Start request #1 (stays pending)
-        const genBtn1 = Array.from(container.querySelectorAll('button')).find((b) =>
-          (b.textContent ?? '').includes('Generate Insight')
+        await render(
+          React.createElement(AIComparisonSummary, { items, dossier: initialDossier })
         );
-        await act(async () => {
-          genBtn1!.click();
-        });
-        assert.strictEqual(pendingResolvers.length, 1);
 
-        // Change weights while request #1 is in flight -> resets loading & invalidates request #1
-        const dossier2 = makeDossier(items, { extent: 5, affordability: 1, evidence: 2 });
-        await render(React.createElement(AIComparisonSummary, { items, dossier: dossier2 }));
-
-        // Start request #2 under the new weights
-        const genBtn2 = Array.from(container.querySelectorAll('button')).find((b) =>
-          (b.textContent ?? '').includes('Generate Insight')
+        const generateBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Generate Insight')
         );
-        assert.ok(genBtn2, 'Generate Insight button must be available after mid-flight input change');
-        await act(async () => {
-          genBtn2!.click();
-        });
-        assert.strictEqual(pendingResolvers.length, 2);
-
-        // Resolve request #2 first (newer), then resolve request #1 (stale, out-of-order)
-        await act(async () => {
-          pendingResolvers[1]('Fresh summary for updated weights.');
-          await Promise.resolve();
-        });
-        assert.ok((container.textContent ?? '').includes('Fresh summary for updated weights.'));
+        assert.ok(generateBtn, 'initial button must say Generate Insight');
 
         await act(async () => {
-          pendingResolvers[0]('Stale summary from superseded request.');
-          await Promise.resolve();
+          generateBtn!.click();
         });
-        assert.ok(
-          (container.textContent ?? '').includes('Fresh summary for updated weights.'),
-          'newer summary must remain displayed'
+
+        assert.strictEqual(generateCalls, 1);
+        assert.ok(scrubCalls >= 2, 'must scrub parcel data before building prompt');
+        assert.ok(container.textContent?.includes('Underwriting summary #1'));
+
+        // Regenerate button stays visible after first insight
+        const regenerateBtnBeforeStale = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Regenerate')
         );
+        assert.ok(regenerateBtnBeforeStale, 'Regenerate button must remain visible after generating');
         assert.strictEqual(
-          (container.textContent ?? '').includes('Stale summary from superseded request.'),
-          false,
-          'out-of-order response from earlier request must not overwrite state'
+          container.querySelector('[role="status"]'),
+          null,
+          'no stale notice while dossier matches generated fingerprint'
         );
-      });
-    } finally {
-      geminiService.generateText = origGenerateText;
-    }
+
+        // Update scenario weights -> stale notice must appear without auto-calling Gemini
+        const updatedDossier = makeDossier(items, { extent: 5, affordability: 1, evidence: 2 });
+        await render(
+          React.createElement(AIComparisonSummary, { items, dossier: updatedDossier })
+        );
+
+        assert.strictEqual(
+          generateCalls,
+          1,
+          'changing weights must NOT automatically trigger Gemini API calls'
+        );
+        const staleBanner = container.querySelector('[role="status"]');
+        assert.ok(staleBanner, 'must render stale notice when weights change');
+        assert.ok(
+          /out of date/i.test(staleBanner!.textContent ?? ''),
+          'stale notice must explain the summary is out of date'
+        );
+        assert.ok(
+          container.textContent?.includes('Underwriting summary #1'),
+          'existing summary must remain readable while stale'
+        );
+
+        // Clicking Regenerate refreshes the summary and clears the stale notice
+        const regenerateBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Regenerate')
+        );
+        assert.ok(regenerateBtn);
+        await act(async () => {
+          regenerateBtn!.click();
+        });
+
+        assert.strictEqual(generateCalls, 2);
+        assert.ok(container.textContent?.includes('Underwriting summary #2'));
+        assert.strictEqual(
+          container.querySelector('[role="status"]'),
+          null,
+          'stale notice must clear after regenerating with current dossier'
+        );
+      } finally {
+        geminiService.generateText = originalGenerateText;
+        geminiService.scrubParcelData = originalScrub;
+      }
+    });
+  });
+
+  it('aborts the prior in-flight request on regenerate and ignores out-of-order responses', async () => {
+    await withDom(async ({ container, render, unmount }) => {
+      const originalGenerateText = geminiService.generateText;
+      const requests: Array<{
+        deferred: ReturnType<typeof createDeferred<string | null>>;
+        signal?: AbortSignal;
+      }> = [];
+
+      geminiService.generateText = async (_prompt, _sys, signal) => {
+        const deferred = createDeferred<string | null>();
+        requests.push({ deferred, signal });
+        return deferred.promise;
+      };
+
+      try {
+        const items = [makeItem('cct-101', 3_000_000, 600), makeItem('cct-202', 4_500_000, 900)];
+        const dossier = makeDossier(items, { extent: 4, affordability: 3, evidence: 3 });
+
+        await render(React.createElement(AIComparisonSummary, { items, dossier }));
+
+        // Trigger first request
+        const firstBtn = container.querySelector('button')!;
+        await act(async () => {
+          firstBtn.click();
+        });
+        assert.strictEqual(requests.length, 1);
+        assert.strictEqual(requests[0].signal?.aborted, false);
+
+        // Trigger second request while first is still pending
+        const secondBtn = container.querySelector('button')!;
+        await act(async () => {
+          secondBtn.click();
+        });
+        assert.strictEqual(requests.length, 2);
+        assert.strictEqual(
+          requests[0].signal?.aborted,
+          true,
+          'second request must abort the first in-flight AbortSignal'
+        );
+        assert.strictEqual(requests[1].signal?.aborted, false);
+
+        // Resolve second request first, then resolve stale first request late
+        await act(async () => {
+          requests[1].deferred.resolve('Latest fresh summary');
+          await Promise.resolve();
+        });
+        await act(async () => {
+          requests[0].deferred.resolve('Stale superseded summary');
+          await Promise.resolve();
+        });
+
+        assert.ok(container.textContent?.includes('Latest fresh summary'));
+        assert.ok(!container.textContent?.includes('Stale superseded summary'));
+
+        // Trigger a third request and unmount -> must abort signal
+        await act(async () => {
+          container.querySelector('button')!.click();
+        });
+        assert.strictEqual(requests.length, 3);
+        assert.strictEqual(requests[2].signal?.aborted, false);
+
+        await unmount();
+        assert.strictEqual(
+          requests[2].signal?.aborted,
+          true,
+          'unmounting must abort any in-flight AI request'
+        );
+      } finally {
+        geminiService.generateText = originalGenerateText;
+      }
+    });
   });
 });

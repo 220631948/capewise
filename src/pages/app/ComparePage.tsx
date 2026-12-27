@@ -45,7 +45,8 @@
  *     "Insufficient data", never hallucinated scores.
  *   - 2026-12-26: Unified around canonical ComparisonDossier snapshot,
  *     weight-preserving share URLs, and multi-format export dialog (CSV/GeoJSON/PDF).
- *   - 2026-12-26: Wired per-column retry via `hydrateItem(id, { force: true })`.
+ *   - 2026-12-26: Wired per-column and scenario-weighting retry controls via
+ *     `hydrateItem` and `hydrateAllItems`.
  *
  * AI AGENT NOTES:
  *   - CompareItemType union drives both icons and LiveCompareColumn behavior
@@ -70,9 +71,11 @@ import {
   Link2,
   Download,
   Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
@@ -215,6 +218,7 @@ export const ComparePage = () => {
     removeFromCompare,
     clearCompare,
     hydrateItem,
+    hydrateAllItems,
   } = useCompareState();
   const { projects } = useProjects();
   const { toast } = useToast();
@@ -350,6 +354,37 @@ export const ComparePage = () => {
       (hydrationStatus[item.id] === 'loading' ||
         entryById.get(item.id)?.hydrationStatus === 'loading')
   );
+
+  const failedParcelIds = useMemo(
+    () =>
+      compareItems
+        .filter((item) => {
+          if (item.type !== 'parcel') return false;
+          const status = hydrationStatus[item.id] ?? entryById.get(item.id)?.hydrationStatus;
+          if (status === 'loading') return false;
+          const entryError = entryById.get(item.id)?.hydrationError;
+          return status === 'error' || Boolean(entryError);
+        })
+        .map((item) => item.id),
+    [compareItems, hydrationStatus, entryById]
+  );
+
+  const handleRetryParcel = useCallback(
+    (id: string) => {
+      void hydrateItem(id, { force: true });
+    },
+    [hydrateItem]
+  );
+
+  const handleRetryFailedParcels = useCallback(() => {
+    if (failedParcelIds.length === 0) return;
+    const totalParcels = compareItems.filter((item) => item.type === 'parcel').length;
+    if (failedParcelIds.length === totalParcels) {
+      void hydrateAllItems({ force: true });
+      return;
+    }
+    void Promise.all(failedParcelIds.map((id) => hydrateItem(id, { force: true })));
+  }, [compareItems, failedParcelIds, hydrateAllItems, hydrateItem]);
 
   const handleExportDossier = useCallback(
     async (format: CompareExportFormat) => {
@@ -558,6 +593,27 @@ export const ComparePage = () => {
                       Insufficient data to rank: add at least 2 parcels with extent or valuation.
                     </p>
                   )}
+                  {failedParcelIds.length > 0 && (
+                    <InlineAlert variant="error" className="mt-3 items-center">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span>
+                          {failedParcelIds.length === 1
+                            ? '1 parcel failed to load live municipal data.'
+                            : `${failedParcelIds.length} parcels failed to load live municipal data.`}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleRetryFailedParcels}
+                          className="h-7 px-2.5 text-xs"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                          {failedParcelIds.length === 1 ? 'Retry Failed Parcel' : 'Retry Failed Parcels'}
+                        </Button>
+                      </div>
+                    </InlineAlert>
+                  )}
                 </section>
               ) : (
                 <p
@@ -589,7 +645,7 @@ export const ComparePage = () => {
                     getIcon={getIcon}
                     getProjectName={getProjectName}
                     onRemove={removeFromCompare}
-                    onRetry={(id) => void hydrateItem(id, { force: true })}
+                    onRetry={handleRetryParcel}
                   />
                 ))}
 

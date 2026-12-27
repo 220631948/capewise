@@ -41,8 +41,8 @@
  *   - 2026-12-26: Removed component-local `getLiveErfRecordById` fetches and
  *     hardcoded `null` Permitted Uses; now renders directly from
  *     `ComparisonDossierEntry` including DMS 2015 rules and computed rates.
- *   - 2026-12-26: Added optional `onRetry` callback and Retry button alongside
- *     parcel hydration errors.
+ *   - 2026-12-26: Added optional `onRetry` callback and accessible error notice
+ *     with Retry control when parcel loading fails.
  *
  * AI AGENT NOTES:
  *   - Do not reintroduce local `getLiveErfRecordById` calls here; hydration
@@ -59,6 +59,7 @@ import {
   type ScenarioScore,
 } from '@/services/comparisonDossierService';
 import { Button, ProvenanceCard, Skeleton } from '@/components/ui';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import type { NormalizedCompareParcelData } from '@/utils/compareParcelData';
 
 export interface LiveCompareColumnProps {
@@ -123,7 +124,8 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   }, [suppliedEntry, liveDataProp, item]);
 
   const isLoading = isLoadingProp ?? entry.hydrationStatus === 'loading';
-  const hasHydrationError = Boolean(entry.hydrationError) || entry.hydrationStatus === 'error';
+  const hasHydrationError =
+    !isLoading && (entry.hydrationStatus === 'error' || Boolean(entry.hydrationError));
   const isHydratedLive =
     entry.type === 'parcel' &&
     (entry.hydrationStatus === 'hydrated' || entry.hydrationStatus === 'partial') &&
@@ -174,6 +176,25 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
           <Skeleton className="h-24 w-full" />
         ) : (
           <>
+            {hasHydrationError && (
+              <InlineAlert variant="error" className="p-2.5 text-xs">
+                <p className="leading-snug">
+                  {entry.hydrationError || 'Unable to load live municipal parcel record.'}
+                </p>
+                {onRetry && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onRetry(item.id)}
+                    className="mt-1.5 h-7 px-2.5 text-xs"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                    Retry
+                  </Button>
+                )}
+              </InlineAlert>
+            )}
             <DataRow label="Identifier" value={valueOrDefault(entry.erfNumber || entry.id)} />
             <DataRow
               label="Location Context"
@@ -265,55 +286,12 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
             {entry.valuationBand && (
               <DataRow label="CoCT Valuation Band" value={entry.valuationBand} />
             )}
-            {hasHydrationError && (
-              <div className="flex flex-col gap-2 pt-2 border-t border-surface-200">
-                <p className="text-xs text-state-error">
-                  {entry.hydrationError || 'Unable to load live municipal record.'}
-                </p>
-                {onRetry && (
-                  <div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onRetry(item.id)}
-                      itemContext={entry.title}
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                      Retry
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
           </>
         ) : (
-          <div className="flex flex-col gap-2">
-            <DataRow
-              label="Market Status"
-              value={
-                entry.hydrationError
-                  ? `Partial data: ${entry.hydrationError}`
-                  : entry.hydrationStatus === 'error'
-                    ? 'Unable to load live municipal record.'
-                    : 'No market valuation available from source.'
-              }
-            />
-            {hasHydrationError && onRetry && (
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onRetry(item.id)}
-                  itemContext={entry.title}
-                >
-                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  Retry
-                </Button>
-              </div>
-            )}
-          </div>
+          <DataRow
+            label="Market Status"
+            value={entry.hydrationError ? `Partial data: ${entry.hydrationError}` : 'No market valuation available from source.'}
+          />
         )}
       </ComparisonCard>
 

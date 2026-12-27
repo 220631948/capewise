@@ -140,7 +140,7 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
     assert.ok(!text.includes('Retry'), 'must not render Retry button when there is no hydration error');
   });
 
-  it('renders error message and invokes onRetry when Retry button is clicked after failed hydration', async () => {
+  it('renders an error notice and Retry button when hydration fails and invokes onRetry(id) on click', async () => {
     const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
       url: 'http://localhost/app/compare',
     });
@@ -158,38 +158,13 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
     const root = createRoot(container);
 
     const retriedIds: string[] = [];
-    const failedEntry = {
-      id: 'cct-555',
-      type: 'parcel' as const,
-      title: 'ERF 555',
-      projectId: null,
-      notes: null,
-      hydrationStatus: 'error' as const,
-      hydrationError: 'Municipal service timeout',
-      erfNumber: '555',
-      address: null,
-      suburb: null,
-      allotmentArea: null,
-      municipality: null,
-      center: null,
-      geometry: null,
-      extentM2: null,
-      valuationZar: null,
-      monthlyRatesZar: null,
-      totalMonthlyUtilityEstimateZar: null,
-      valuationBand: null,
-      zoningCode: null,
-      zoningName: null,
-      zoningCategory: null,
-      zoningScheme: null,
-      dmsRules: null,
-      provenance: {
-        sourceId: 'unverified-stub',
-        sourceName: 'Pending live municipal lookup',
-        retrievedAt: '2026-12-26T10:00:00.000Z',
-        verificationStatus: 'unverified',
-      },
-    };
+    const { normalizeParcelToDossierEntry } = await import('@/services/comparisonDossierService');
+    const failedEntry = normalizeParcelToDossierEntry(
+      baseItem,
+      null,
+      'error',
+      'Municipal ArcGIS endpoint timed out.'
+    );
 
     try {
       await act(async () => {
@@ -203,27 +178,29 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
               getIcon: mockIcon,
               getProjectName: mockProjectName,
               onRemove: noopRemove,
-              onRetry: (id) => {
-                retriedIds.push(id);
-              },
+              onRetry: (id: string) => retriedIds.push(id),
             })
           )
         );
       });
 
-      const text = container.textContent ?? '';
-      assert.ok(text.includes('Municipal service timeout'), 'must display hydration error message');
+      const alertEl = container.querySelector('[role="alert"]');
+      assert.ok(alertEl, 'must render an accessible alert banner on hydration error');
+      assert.ok(
+        alertEl!.textContent?.includes('Municipal ArcGIS endpoint timed out.'),
+        'must surface the hydrationError message'
+      );
 
       const retryButton = (
         Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]
-      ).find((btn) => (btn.textContent ?? '').includes('Retry'));
-      assert.ok(retryButton, 'must render a Retry button on failed hydration');
+      ).find((btn) => btn.textContent?.includes('Retry'));
+      assert.ok(retryButton, 'must render a Retry button when onRetry is provided');
 
       await act(async () => {
         retryButton!.click();
       });
 
-      assert.deepStrictEqual(retriedIds, ['cct-555'], 'clicking Retry must invoke onRetry with item.id');
+      assert.deepStrictEqual(retriedIds, ['cct-555']);
     } finally {
       await act(async () => {
         root.unmount();
