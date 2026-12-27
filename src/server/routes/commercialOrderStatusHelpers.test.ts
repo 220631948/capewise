@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { describe, it } from 'node:test';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { isValidOrderLookupToken } from '../../services/commercial/PaymentGatewayService.ts';
 import {
   isTerminalNonPaidOrderStatus,
@@ -99,7 +100,13 @@ function mountCommercialTestApp(
     return res.json(payload);
   });
 
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  const testWebhookLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  app.post('/api/commercial/webhook/payment', testWebhookLimiter, async (req, res) => {
     const rawBody = (req.body || {}) as Record<string, unknown>;
     const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
     const pspReference = String(rawBody.pf_payment_id || rawBody.pspReference || rawBody.m_payment_id || '').trim();
