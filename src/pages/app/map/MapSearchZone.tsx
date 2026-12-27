@@ -98,7 +98,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
             "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap",
             showSpatialBuilder
               ? "bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40 ring-1 ring-primary-500/30"
-              : "bg-surface-50/90 dark:bg-surface-900/90 text-surface-800 dark:text-surface-200 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400"
+              : "bg-elevated/90 text-fg-primary border-border-default/70 hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
           )}
         >
           <Sparkles className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
@@ -106,7 +106,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
         </button>
 
         {isToolActive && (
-          <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 overflow-x-auto sm:overflow-visible scrollbar-none">
+          <div className="flex items-center gap-2 bg-elevated/85 backdrop-blur-md border border-border-default/70 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 overflow-x-auto sm:overflow-visible scrollbar-none">
             <div className="flex items-center gap-3 px-2 py-1 animate-in fade-in zoom-in-95 duration-200">
               <div className="flex items-center gap-2 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400">
                 {activePrimaryTool === "draw" && <PenTool className="w-4 h-4" />}
@@ -118,13 +118,13 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               {/* Injected Tool Actions (Draw controls, Buffer radius slider, etc.) */}
               {children}
 
-              <div className="h-4 w-px bg-surface-200/70 dark:bg-surface-700/60" />
+              <div className="h-4 w-px bg-muted/70" />
 
               {/* Exit Tool Mode Button */}
               <button
                 type="button"
                 onClick={() => setActivePrimaryTool("none")}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-surface-400 hover:text-fg-secondary hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Exit Tool Mode"
                 title="Exit Tool Mode (Escape)"
               >

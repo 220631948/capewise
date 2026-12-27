@@ -206,7 +206,7 @@ export const SuperAdminUsersPage: React.FC = () => {
     <div id="superadmin-users-page-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
+          <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
             CapeWise User Identity & Access (Global View)
           </h1>
           <p className="text-surface-500 text-xs mt-1">
@@ -229,7 +229,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           <button
             onClick={fetchUsersAndDiagnostics}
             disabled={loading}
-            className="p-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             title="Sync Profiles: reload users and diagnostics"
             aria-label="Sync Profiles: reload users and diagnostics"
           >
@@ -245,12 +245,12 @@ export const SuperAdminUsersPage: React.FC = () => {
             <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
             <span>{syncMessage}</span>
           </div>
-          <button onClick={() => setSyncMessage(null)} className="text-xs text-state-success hover:underline">Dismiss</button>
+          <button onClick={() => setSyncMessage(null)} className="inline-flex min-h-6 items-center target-min-24 text-xs text-state-success hover:underline">Dismiss</button>
         </div>
       )}
 
       {/* Control Panel */}
-      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 focus-within:border-state-success shadow-xs transition-all">
+      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-elevated border border-border-default focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="admin-users-search-input" className="sr-only">Filter platform users by name, email, tenant, or role</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
@@ -261,22 +261,22 @@ export const SuperAdminUsersPage: React.FC = () => {
           value={search}
           onChange={e => setSearch(e.target.value)}
           aria-label="Filter platform users by name, email, tenant, or role"
-          className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-fg-primary outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
       </div>
 
       {/* Users table — fixed-height scroll region: rows arrive async (16 today), and an
           unbounded table pushed every panel below it down by ~1.3k px (CLS 0.84). */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md overflow-hidden">
+      <div className="p-5 rounded-xl bg-elevated border border-border-default shadow-md overflow-hidden">
         <div
           className="overflow-auto h-[min(60vh,520px)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           tabIndex={0}
           role="region"
           aria-label="Platform users directory, scrollable"
         >
-          <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
+          <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Platform users with organization, role integrity status and administrative actions.</caption>
-            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-3 px-4">User Details</th>
                 <th scope="col" className="py-3 px-4">Organization / Tenant</th>
@@ -284,10 +284,10 @@ export const SuperAdminUsersPage: React.FC = () => {
                 <th scope="col" className="py-3 px-4 text-right">Administrative Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
+            <tbody className="divide-y divide-border-default">
               {loading ? (
                 Array.from({ length: 6 }).map((_, i) => (
-                  <tr key={`loading-skeleton-${i}`} className="border-b border-surface-100 dark:border-surface-900">
+                  <tr key={`loading-skeleton-${i}`} className="border-b border-border-default">
                     <td className="py-4 px-4">
                       <div className="flex items-center gap-2.5">
                         <Skeleton className="w-8 h-8 rounded-full shrink-0" />
@@ -353,7 +353,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                       className={`transition-colors ${
                         hasInconsistency 
                           ? 'bg-state-warning/5 dark:bg-state-warning/10 hover:bg-state-warning/10 border-l-4 border-l-state-warning' 
-                          : 'hover:bg-surface-50 dark:hover:bg-surface-900/10'
+                          : 'hover:bg-muted/10'
                       }`}
                     >
                       <td className="py-4 px-4">
@@ -361,12 +361,12 @@ export const SuperAdminUsersPage: React.FC = () => {
                           <div className={`w-8 h-8 rounded-full border flex items-center justify-center font-bold shrink-0 uppercase text-xs ${
                             hasInconsistency
                               ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
-                              : 'bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-400'
+                              : 'bg-elevated border-border-default text-fg-secondary'
                           }`}>
                             {user.fullName?.charAt(0) || user.email?.charAt(0) || 'U'}
                           </div>
                           <div className="flex flex-col min-w-0">
-                            <span className="font-semibold text-surface-900 dark:text-surface-300 truncate text-xs flex items-center gap-1.5">
+                            <span className="font-semibold text-fg-primary truncate text-xs flex items-center gap-1.5">
                               {user.fullName}
                               {hasInconsistency && (
                                 <span title="Role or identity mismatch detected across stores">
@@ -381,7 +381,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                           </div>
                         </div>
                       </td>
-                      <td className="py-4 px-4 text-surface-700 dark:text-surface-300">
+                      <td className="py-4 px-4 text-fg-secondary">
                         <div className="flex items-center gap-1.5">
                           <Building className="w-3.5 h-3.5 text-surface-400 dark:text-surface-600 shrink-0" />
                           <span className="font-medium text-xs truncate max-w-[200px]" title={user.tenantName || user.tenantId}>
@@ -440,7 +440,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                               hasInconsistency
                                 ? 'bg-state-warning-bg hover:bg-state-warning/20 text-state-warning border-state-warning-border shadow-xs'
-                                : 'bg-surface-50 dark:bg-surface-900 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-800'
+                                : 'bg-elevated hover:bg-muted text-fg-secondary border-border-default'
                             }`}
                             title={`Sync roles for ${user.email}: reconcile Auth custom claims, SQL users, and Firestore`}
                             aria-label={syncingUid === user.id ? `Syncing... roles for ${user.email}` : `Sync Roles for ${user.email}`}
@@ -456,7 +456,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
                               disabled={impingUid === user.id}
-                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-surface-700 dark:text-surface-300 rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-fg-secondary rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                               title={`Impersonate user ${user.email}`}
                               aria-label={impingUid === user.id ? `Loading... impersonate ${user.email}` : `Impersonate user ${user.email}`}
                             >
