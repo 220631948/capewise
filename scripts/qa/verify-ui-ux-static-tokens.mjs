@@ -29,6 +29,10 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added WCAG 2.2 SC 1.4.3 semantic role contrast pairs across
+ *     bg-canvas, bg-elevated, and bg-muted in both :root and .dark, plus
+ *     fail-closed static/AST checks rejecting dark:(state:)*bg-surface-{700,800,900},
+ *     dark:(state:)*text-surface-{50,100,200}, and same-polarity surface bg/text pairings.
  *   - 2026-12-25: Added fail-closed check for deprecated Tailwind CSS v3
  *     utility aliases (bg-gradient-to-*, flex-shrink-*, flex-grow*).
  *   - 2026-12-24: Added .dark and .public-editorial status token contrast checks
@@ -151,8 +155,30 @@ function surfaces(tokens, theme) {
 
 const light = surfaces(rootTokens, ':root');
 const dark = surfaces(darkTokens, '.dark');
-const primaryLight = themeTokens['color-primary-600'];
+const primaryLight = rootTokens['color-primary-600'] ?? themeTokens['color-primary-600'];
 const primaryDark = themeTokens['color-primary-400'];
+
+const semanticSurfaceRoles = ['bg-canvas', 'bg-elevated', 'bg-muted'];
+const semanticRolePairs = [
+  ...semanticSurfaceRoles.flatMap((surfaceKey) => [
+    [`Light Mode Semantic: Primary text (fg-primary on ${surfaceKey})`, rootTokens['fg-primary'], rootTokens[surfaceKey], 4.5],
+    [`Light Mode Semantic: Secondary text (fg-secondary on ${surfaceKey})`, rootTokens['fg-secondary'], rootTokens[surfaceKey], 4.5],
+    [`Light Mode Semantic: Action link (primary-600 on ${surfaceKey})`, primaryLight, rootTokens[surfaceKey], 4.5],
+    [`Light Mode Semantic: Success text (state-success on ${surfaceKey})`, rootTokens['state-success'], rootTokens[surfaceKey], 4.5],
+    [`Light Mode Semantic: Warning text (state-warning on ${surfaceKey})`, rootTokens['state-warning'], rootTokens[surfaceKey], 4.5],
+    [`Light Mode Semantic: Error text (state-error on ${surfaceKey})`, rootTokens['state-error'], rootTokens[surfaceKey], 4.5],
+    [`Light Mode Semantic: Info text (state-info on ${surfaceKey})`, rootTokens['state-info'], rootTokens[surfaceKey], 4.5],
+  ]),
+  ...semanticSurfaceRoles.flatMap((surfaceKey) => [
+    [`Dark Mode Semantic: Primary text (fg-primary on ${surfaceKey})`, darkTokens['fg-primary'], darkTokens[surfaceKey], 4.5],
+    [`Dark Mode Semantic: Secondary text (fg-secondary on ${surfaceKey})`, darkTokens['fg-secondary'], darkTokens[surfaceKey], 4.5],
+    [`Dark Mode Semantic: Action link (primary-400 on ${surfaceKey})`, primaryDark, darkTokens[surfaceKey], 4.5],
+    [`Dark Mode Semantic: Success text (state-success on ${surfaceKey})`, darkTokens['state-success'], darkTokens[surfaceKey], 4.5],
+    [`Dark Mode Semantic: Warning text (state-warning on ${surfaceKey})`, darkTokens['state-warning'], darkTokens[surfaceKey], 4.5],
+    [`Dark Mode Semantic: Error text (state-error on ${surfaceKey})`, darkTokens['state-error'], darkTokens[surfaceKey], 4.5],
+    [`Dark Mode Semantic: Info text (state-info on ${surfaceKey})`, darkTokens['state-info'], darkTokens[surfaceKey], 4.5],
+  ]),
+];
 
 const pairs = [
   ['Light Mode: Body text (surface-900 on surface-50)', light['900'], light['50'], 4.5],
@@ -202,6 +228,7 @@ const pairs = [
   ['Public Editorial: Warning text on subtle bg (color-state-warning on color-state-warning-bg over bg-elevated)', editorialTokens['color-state-warning'], editorialTokens['color-state-warning-bg'], 4.5, editorialTokens['bg-elevated']],
   ['Public Editorial: Error text on subtle bg (color-state-error on color-state-error-bg over bg-elevated)', editorialTokens['color-state-error'], editorialTokens['color-state-error-bg'], 4.5, editorialTokens['bg-elevated']],
   ['Public Editorial: Info text on subtle bg (color-state-info on color-state-info-bg over bg-elevated)', editorialTokens['color-state-info'], editorialTokens['color-state-info-bg'], 4.5, editorialTokens['bg-elevated']],
+  ...semanticRolePairs,
 ];
 
 console.log('\n1. Contrast of the documented token pairs (WCAG 2.2 AA):');
@@ -247,6 +274,10 @@ const RAW_CHROMATIC_PALETTES =
   'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|violet|purple|fuchsia|pink|rose';
 const DEPRECATED_TAILWIND_V3_RE =
   /(?<![a-zA-Z0-9_-])(?:bg-gradient-to-[a-z0-9-]*|flex-shrink-[a-z0-9[\]._-]*|flex-grow(?:-[a-z0-9[\]._-]+)?(?![a-zA-Z0-9_:-]))/g;
+const DARK_DOUBLE_INVERTED_BG_RE =
+  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*bg-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
+const DARK_DOUBLE_INVERTED_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200)(?:\/\d{1,3})?\b/g;
 const findings = {
   forbiddenPalette: [],
   rawChromaticPalette: [],
@@ -256,6 +287,9 @@ const findings = {
   iconA11y: [],
   stateOpacityContrast: [],
   deprecatedTailwindV3: [],
+  darkDoubleInvertedBg: [],
+  darkDoubleInvertedText: [],
+  samePolaritySurfacePairing: [],
   surface950: [],
   whiteBlack: [],
 };
@@ -304,6 +338,66 @@ const STATE_SOLID_OR_HIGH_OPACITY_BG_RE =
   /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-state-(?:success|warning|error|info)(?:-solid(?:\/\d{1,3})?\b|\/(?:2[5-9]|[3-9]\d|100)\b|(?![a-zA-Z0-9_/-]))/;
 const TEXT_COLOR_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:[a-z-]+:)*text-(?:state-(?:success|warning|error|info)|surface-\d{2,3}|fg-[a-z-]+|primary-\d{2,3}|accent-[a-z]+-\d{2,3}|white|black|current|inherit|muted)(?:\/\d{1,3})?\b/;
+const OPAQUE_LIGHT_SURFACE_BG_RE =
+  /(?<![a-zA-Z0-9_:-])bg-surface-(?:50|100|200)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
+const OPAQUE_DARK_SURFACE_BG_RE =
+  /(?<![a-zA-Z0-9_:-])bg-surface-(?:700|800|900)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
+const LIGHT_SURFACE_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])text-surface-(?:50|100|200)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const DARK_SURFACE_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])text-surface-(?:700|800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const ANY_BG_CLASS_RE =
+  /(?<![a-zA-Z0-9_:-])bg-(?:canvas|elevated|muted|inverse|primary|surface|state|white|black|transparent|linear|radial|conic|\[)/;
+
+function collectClassSegments(node) {
+  const segments = [];
+  const walkExpr = (n) => {
+    if (!n) return;
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) {
+      segments.push(n.text);
+      return;
+    }
+    if (ts.isTemplateExpression(n)) {
+      segments.push(n.head.text);
+      for (const span of n.templateSpans) {
+        walkExpr(span.expression);
+        segments.push(span.literal.text);
+      }
+      return;
+    }
+    if (ts.isJsxExpression(n)) {
+      walkExpr(n.expression);
+      return;
+    }
+    ts.forEachChild(n, walkExpr);
+  };
+  walkExpr(node);
+  return segments;
+}
+
+function getUnconditionalBgSurfacePolarity(initializer) {
+  let staticText = '';
+  if (ts.isStringLiteral(initializer)) {
+    staticText = initializer.text;
+  } else if (ts.isJsxExpression(initializer) && initializer.expression) {
+    const expr = initializer.expression;
+    if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+      staticText = expr.text;
+    } else if (ts.isCallExpression(expr)) {
+      staticText = expr.arguments
+        .filter((a) => ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a))
+        .map((a) => a.text)
+        .join(' ');
+    }
+  }
+  if (!staticText) return null;
+  const lightBg = staticText.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
+  if (lightBg) return { polarity: 'light', token: lightBg };
+  const darkBg = staticText.match(OPAQUE_DARK_SURFACE_BG_RE)?.[0];
+  if (darkBg) return { polarity: 'dark', token: darkBg };
+  if (ANY_BG_CLASS_RE.test(staticText)) return { polarity: 'other', token: null };
+  return null;
+}
 
 function scanAst(rel, raw, filePath) {
   const sourceFile = ts.createSourceFile(
@@ -313,25 +407,78 @@ function scanAst(rel, raw, filePath) {
     true,
     /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
-  const checkClassNameStateOpacity = (openingNode, jsxChildren = []) => {
+  const checkClassNameContracts = (openingNode, jsxChildren = [], inheritedBg = null) => {
     const classAttr = openingNode.attributes.properties.find(
       (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
     );
-    if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) return;
-    const text = stripComments(classAttr.initializer.getText(sourceFile));
-    if (!STATE_SOLID_OR_HIGH_OPACITY_BG_RE.test(text)) return;
-    const hasTextClass = TEXT_COLOR_CLASS_RE.test(text);
-    const hasTextChildren = jsxChildren.some(childrenNameTheButton);
-    if (hasTextClass || hasTextChildren) {
-      const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
-      const bgMatch = text.match(STATE_SOLID_OR_HIGH_OPACITY_BG_RE)?.[0] ?? 'bg-state-*';
-      const fgMatch = text.match(TEXT_COLOR_CLASS_RE)?.[0] ?? 'text children';
-      findings.stateOpacityContrast.push(`${rel}:${line} (${bgMatch} + ${fgMatch})`);
+    if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) {
+      return inheritedBg;
     }
+    const text = stripComments(classAttr.initializer.getText(sourceFile));
+    const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
+
+    if (STATE_SOLID_OR_HIGH_OPACITY_BG_RE.test(text)) {
+      const hasTextClass = TEXT_COLOR_CLASS_RE.test(text);
+      const hasTextChildren = jsxChildren.some(childrenNameTheButton);
+      if (hasTextClass || hasTextChildren) {
+        const bgMatch = text.match(STATE_SOLID_OR_HIGH_OPACITY_BG_RE)?.[0] ?? 'bg-state-*';
+        const fgMatch = text.match(TEXT_COLOR_CLASS_RE)?.[0] ?? 'text children';
+        findings.stateOpacityContrast.push(`${rel}:${line} (${bgMatch} + ${fgMatch})`);
+      }
+    }
+
+    const segments = collectClassSegments(classAttr.initializer);
+    let flaggedOnElement = false;
+    for (const seg of segments) {
+      const lightBg = seg.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
+      const lightText = seg.match(LIGHT_SURFACE_TEXT_RE)?.[0];
+      if (lightBg && lightText) {
+        findings.samePolaritySurfacePairing.push(`${rel}:${line} (${lightBg} + ${lightText})`);
+        flaggedOnElement = true;
+      }
+      const darkBg = seg.match(OPAQUE_DARK_SURFACE_BG_RE)?.[0];
+      const darkText = seg.match(DARK_SURFACE_TEXT_RE)?.[0];
+      if (darkBg && darkText) {
+        findings.samePolaritySurfacePairing.push(`${rel}:${line} (${darkBg} + ${darkText})`);
+        flaggedOnElement = true;
+      }
+    }
+
+    const ownBg = getUnconditionalBgSurfacePolarity(classAttr.initializer);
+    const hasAnyOwnBg = segments.some((seg) => ANY_BG_CLASS_RE.test(seg));
+    const tagName = openingNode.tagName.getText(sourceFile);
+    const isDecorativeSelfClosing =
+      ts.isJsxSelfClosingElement(openingNode) && !['input', 'textarea', 'Input', 'Textarea'].includes(tagName);
+    if (!flaggedOnElement && !hasAnyOwnBg && !isDecorativeSelfClosing && inheritedBg && inheritedBg.polarity !== 'other') {
+      for (const seg of segments) {
+        if (inheritedBg.polarity === 'light') {
+          const lightText = seg.match(LIGHT_SURFACE_TEXT_RE)?.[0];
+          if (lightText) {
+            findings.samePolaritySurfacePairing.push(
+              `${rel}:${line} (inherited ${inheritedBg.token} + ${lightText})`
+            );
+            break;
+          }
+        } else if (inheritedBg.polarity === 'dark') {
+          const darkText = seg.match(DARK_SURFACE_TEXT_RE)?.[0];
+          if (darkText) {
+            findings.samePolaritySurfacePairing.push(
+              `${rel}:${line} (inherited ${inheritedBg.token} + ${darkText})`
+            );
+            break;
+          }
+        }
+      }
+    }
+
+    if (ownBg) return ownBg;
+    if (hasAnyOwnBg) return { polarity: 'other', token: null };
+    return inheritedBg;
   };
-  const visit = (node) => {
+
+  const visit = (node, inheritedBg = null) => {
     if (ts.isJsxElement(node)) {
-      checkClassNameStateOpacity(node.openingElement, node.children);
+      const nextBg = checkClassNameContracts(node.openingElement, node.children, inheritedBg);
       if (node.openingElement.tagName.getText(sourceFile) === 'button') {
         const labelled = node.openingElement.attributes.properties.some(
           (attr) =>
@@ -342,12 +489,17 @@ function scanAst(rel, raw, filePath) {
           findings.iconA11y.push(`${rel}:${line}`);
         }
       }
+      for (const child of node.children) {
+        visit(child, nextBg);
+      }
+      return;
     } else if (ts.isJsxSelfClosingElement(node)) {
-      checkClassNameStateOpacity(node);
+      checkClassNameContracts(node, [], inheritedBg);
+      return;
     }
-    ts.forEachChild(node, visit);
+    ts.forEachChild(node, (child) => visit(child, inheritedBg));
   };
-  visit(sourceFile);
+  visit(sourceFile, null);
 }
 
 for (const filePath of files) {
@@ -393,6 +545,12 @@ for (const filePath of files) {
   for (const m of content.matchAll(DEPRECATED_TAILWIND_V3_RE)) {
     findings.deprecatedTailwindV3.push(`${rel}: ${m[0]}`);
   }
+  for (const m of content.matchAll(DARK_DOUBLE_INVERTED_BG_RE)) {
+    findings.darkDoubleInvertedBg.push(`${rel}: ${m[0]}`);
+  }
+  for (const m of content.matchAll(DARK_DOUBLE_INVERTED_TEXT_RE)) {
+    findings.darkDoubleInvertedText.push(`${rel}: ${m[0]}`);
+  }
 
   scanAst(rel, raw, filePath);
 }
@@ -422,6 +580,9 @@ gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
 gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-*)', findings.stateOpacityContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
+gatesFailed += report('Dark-mode double-inverted surface background (use bg-canvas / bg-elevated / bg-muted instead of dark:bg-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
+gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
+gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
 
