@@ -172,8 +172,8 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
 
   if (!parcel) {
     return (
-      <div className={cn('rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900', className)}>
-        <p className="text-sm font-medium text-surface-700 dark:text-surface-200">No parcel selected</p>
+      <div className={cn('rounded-xl border border-border-default bg-elevated p-4', className)}>
+        <p className="text-sm font-medium text-fg-secondary">No parcel selected</p>
         <p className="mt-1 text-xs text-surface-500">Select a parcel to see registry-resolved overlays.</p>
       </div>
     );
@@ -183,11 +183,11 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
     <div className={cn('space-y-2', className)} role="region" aria-label="Parcel overlays from registry">
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-surface-500">
         <Layers className="h-3 w-3" aria-hidden /> Relevant overlays · MAP_LAYER_REGISTRY
-        <span className="ml-1 rounded-full border border-surface-200 bg-surface-50 px-1.5 py-0.5 text-[9px] font-mono dark:border-surface-700 dark:bg-surface-800">~{MAP_LAYER_REGISTRY.length} layers</span>
+        <span className="ml-1 rounded-full border border-border-default bg-elevated px-1.5 py-0.5 text-[9px] font-mono">~{MAP_LAYER_REGISTRY.length} layers</span>
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {overlays.map(o => (
-          <div key={o.key} className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+          <div key={o.key} className="rounded-lg border border-border-default bg-elevated/40 px-3 py-2.5">
             <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-surface-500">
               {o.label}
               <span
@@ -202,7 +202,7 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
                 {o.isLive ? 'LIVE' : 'DEMO'}
               </span>
             </p>
-            <p className="mt-1 text-xs font-semibold leading-tight text-surface-900 dark:text-surface-100">{o.value}</p>
+            <p className="mt-1 text-xs font-semibold leading-tight text-fg-primary">{o.value}</p>
             <p className="text-[11px] text-surface-500">{(o as unknown as { hint?: string }).hint ?? o.registryName}</p>
             <p className="mt-1 flex items-center gap-1 text-[10px] font-mono text-surface-400">
               <Info className="h-3 w-3" aria-hidden />
@@ -212,7 +212,7 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
         ))}
       </div>
       <p className="text-[11px] leading-relaxed text-surface-500">
-        Overlays resolved from <span className="font-mono font-semibold text-surface-700 dark:text-surface-300">MAP_LAYER_REGISTRY</span> canonical ids. DEMO items are deterministic by erf hash and labelled explicitly; LIVE requires verified source geometry.
+        Overlays resolved from <span className="font-mono font-semibold text-fg-secondary">MAP_LAYER_REGISTRY</span> canonical ids. DEMO items are deterministic by erf hash and labelled explicitly; LIVE requires verified source geometry.
       </p>
     </div>
   );

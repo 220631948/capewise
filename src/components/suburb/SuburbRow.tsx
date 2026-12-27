@@ -75,8 +75,8 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
   const mapHref = `/app/map?allotmentArea=${encodeURIComponent(suburb.suburb)}`;
 
   return (
-    <tr className="hover:bg-surface-100/50 dark:hover:bg-surface-800/50 transition-colors">
-      <td className="py-1.5 px-4 font-medium text-surface-900 dark:text-surface-100">
+    <tr className="hover:bg-muted/50 transition-colors">
+      <td className="py-1.5 px-4 font-medium text-fg-primary">
         <SafeRouterLink
           to={areaHref}
           className="inline-flex items-center gap-1.5 min-h-[44px] py-2 font-medium text-primary-700 dark:text-primary-400 hover:text-primary-800 dark:hover:text-primary-300 hover:underline rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
@@ -85,7 +85,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
           <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
         </SafeRouterLink>
       </td>
-      <td className="py-3 px-4 tabular-nums font-mono text-surface-700 dark:text-surface-300">
+      <td className="py-3 px-4 tabular-nums font-mono text-fg-secondary">
         <div className="flex items-center gap-2">
           {suburb.medianValueZar != null ? `R ${suburb.medianValueZar.toLocaleString()}` : <span className="text-surface-400 italic">—</span>}
           <span
@@ -100,7 +100,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
           </span>
         </div>
       </td>
-      <td className="py-3 px-4 tabular-nums font-mono text-surface-700 dark:text-surface-300">
+      <td className="py-3 px-4 tabular-nums font-mono text-fg-secondary">
         <div className="flex items-center gap-2">
           {suburb.zarPerSqm != null ? `R ${Math.round(suburb.zarPerSqm).toLocaleString()}` : <span className="text-surface-400 italic">—</span>}
           <span
@@ -115,7 +115,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
           </span>
         </div>
       </td>
-      <td className="py-3 px-4 tabular-nums font-mono text-surface-700 dark:text-surface-300">
+      <td className="py-3 px-4 tabular-nums font-mono text-fg-secondary">
         <div className="flex items-center gap-2">
           {suburb.propertyCount.toLocaleString()}
           <span
@@ -134,7 +134,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
         <SafeRouterLink
           to={mapHref}
           aria-label={`View on map: ${suburb.suburb}`}
-          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-xs font-medium text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-700 dark:hover:text-primary-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 dark:hover:text-primary-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
         >
           <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>View on map</span>

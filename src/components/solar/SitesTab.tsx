@@ -235,7 +235,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 value={siteName}
                 onChange={(e) => setSiteName(e.target.value)}
                 placeholder="e.g. Kloof Street Commercial Roof"
-                className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
@@ -249,7 +249,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 value={erfNumber}
                 onChange={(e) => setErfNumber(e.target.value)}
                 placeholder="e.g. ERF 8921"
-                className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -265,7 +265,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="e.g. 142 Bree Street, Cape Town"
-                className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
@@ -278,7 +278,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 type="text"
                 value={planeName}
                 onChange={(e) => setPlaneName(e.target.value)}
-                className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -295,7 +295,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 max={90}
                 value={pitchDegrees}
                 onChange={(e) => setPitchDegrees(e.target.value)}
-                className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
@@ -310,7 +310,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 max={360}
                 value={azimuthDegrees}
                 onChange={(e) => setAzimuthDegrees(e.target.value)}
-                className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -324,7 +324,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
               rows={4}
               value={verticesText}
               onChange={(e) => setVerticesText(e.target.value)}
-              className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-xs font-mono text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-xs font-mono text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 

@@ -172,13 +172,13 @@ export const MapCanvasInlineControls: React.FC<{
   );
   const isTilted = Math.abs(bearing) > 0.5 || pitch > 0.5;
   return (
-    <div className="flex flex-col gap-1.5 rounded-2xl bg-surface-50/95 dark:bg-surface-900/95 border border-surface-200 dark:border-surface-800 shadow-xl backdrop-blur-md p-1.5">
+    <div className="flex flex-col gap-1.5 rounded-2xl bg-elevated/95 border border-border-default shadow-xl backdrop-blur-md p-1.5">
       <div className="flex flex-col gap-1">
         <button
           onClick={() => handleZoom(1)}
           aria-label="Zoom in"
           title="Zoom in"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
         >
           <span className="text-lg font-mono leading-none">+</span>
         </button>
@@ -186,12 +186,12 @@ export const MapCanvasInlineControls: React.FC<{
           onClick={() => handleZoom(-1)}
           aria-label="Zoom out"
           title="Zoom out"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors"
         >
           <span className="text-lg font-mono leading-none">−</span>
         </button>
       </div>
-      <div className="h-px bg-surface-200 dark:bg-surface-800 mx-1" />
+      <div className="h-px bg-muted mx-1" />
       <button
         onClick={onResetNorth}
         aria-label={isTilted ? `Reset north, current ${Math.round(((bearing % 360) + 360) % 360)} degrees` : 'North is up'}
@@ -200,7 +200,7 @@ export const MapCanvasInlineControls: React.FC<{
           'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors',
           isTilted
             ? 'bg-primary-500/15 border-primary-500/40 text-primary-600 dark:text-primary-400 hover:bg-primary-500/20'
-            : 'bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800'
+            : 'bg-elevated border-border-default text-fg-secondary hover:bg-muted'
         )}
       >
         <Compass className="h-4 w-4" style={{ transform: `rotate(${-bearing}deg)` }} />
@@ -210,7 +210,7 @@ export const MapCanvasInlineControls: React.FC<{
           onClick={onLocate}
           aria-label="Locate me"
           title="Locate me"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors"
         >
           <Crosshair className="h-4 w-4" />
         </button>
@@ -220,7 +220,7 @@ export const MapCanvasInlineControls: React.FC<{
           onClick={onToggleFullscreen}
           aria-label="Toggle fullscreen"
           title="Toggle fullscreen"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors"
         >
           <Maximize2 className="h-4 w-4" />
         </button>
@@ -370,16 +370,16 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-default bg-elevated/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
         >
           <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
-          <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
+          <span className="text-xs font-medium text-fg-secondary">
             {loadingLayers.length > 0
               ? `Loading ${loadingLayers.length} layer${loadingLayers.length > 1 ? 's' : ''}…`
               : 'Preparing map canvas…'}
           </span>
           {loadingLayers[0] && (loadingLayers[0][1].loaded ?? 0) > 0 && (
-            <span className="rounded-full bg-surface-100 dark:bg-surface-800 px-2 py-0.5 text-[10px] font-mono font-semibold text-surface-600 dark:text-surface-300">
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-mono font-semibold text-fg-secondary">
               {loadingLayers[0][1].loaded}
               {loadingLayers[0][1].total ? ` / ${loadingLayers[0][1].total}` : ''}
             </span>
@@ -391,16 +391,16 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
       {activeError && !isAnyLoading && (
         <div
           role="alert"
-          className="pointer-events-auto absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 px-3.5 py-2.5 shadow-xl"
+          className="pointer-events-auto absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-elevated px-3.5 py-2.5 shadow-xl"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-state-error-bg">
             <AlertTriangle className="h-4 w-4 text-state-error" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold leading-tight text-surface-900 dark:text-surface-50">
+            <p className="text-xs font-semibold leading-tight text-fg-primary">
               Layer failed to load
             </p>
-            <p className="truncate text-[11px] leading-tight text-surface-600 dark:text-surface-400">
+            <p className="truncate text-[11px] leading-tight text-fg-secondary">
               {activeError[0]}: {activeError[1].error}
             </p>
           </div>
@@ -415,7 +415,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
               // Nudge map to re-trigger load listeners
               window.dispatchEvent(new Event('map:retry-layer'));
             }}
-            className="shrink-0 gap-1.5 border-surface-200 dark:border-surface-800 text-xs"
+            className="shrink-0 gap-1.5 border-border-default text-xs"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Retry
@@ -428,9 +428,9 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-default bg-elevated/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
         >
-          <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
+          <span className="text-xs font-medium text-fg-secondary">
             Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
           </span>
         </div>
@@ -440,10 +440,10 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
       {isEmpty && (
         <div
           data-overlay-id="map-empty-state"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-surface-200/90 dark:border-surface-800/90 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-lg backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-border-default/90 bg-elevated/95 px-4 py-2 shadow-lg backdrop-blur-md max-w-[calc(100vw-2rem)]"
         >
           <Layers className="h-4 w-4 text-primary-500 shrink-0" />
-          <span className="text-xs font-medium text-surface-700 dark:text-surface-300">
+          <span className="text-xs font-medium text-fg-secondary">
             {emptyTitle ?? 'Basemap mode • Enable layers in Property Intelligence panel'}
           </span>
         </div>

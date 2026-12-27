@@ -40,6 +40,9 @@
  *     Visual attribution tags and layer management events
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Migrated container, header, chips, provenance button, and metadata drawer
+ *     to semantic tokens (bg-elevated/95, bg-muted, text-fg-primary, text-fg-secondary,
+ *     border-border-default), fixing 1.05:1 light-mode contrast on header/drawer copy.
  *    - 2026-11-29 (unslop pass 8): the header status dot is no longer an animate-ping
  *     ring - the bar reports loaded layers, not live telemetry, so the ping stayed
  *     on permanently (M12). Outer and chip transitions name the property they
@@ -140,16 +143,16 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
       role="region"
       aria-label="Active Map Layer Provenance and Statutory Attributions"
     >
-      <div className="bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200/60 dark:border-surface-300/60 rounded-lg shadow-xl overflow-hidden max-w-xl text-xs text-surface-900">
+      <div className="bg-elevated/95 backdrop-blur-md border border-border-default rounded-lg shadow-xl overflow-hidden max-w-xl text-xs text-fg-primary">
         {/* Compact Header Bar */}
-        <div className="flex items-center justify-between px-3 py-1.5 gap-2 border-b border-surface-800">
+        <div className="flex items-center justify-between px-3 py-1.5 gap-2 border-b border-border-default">
           <div className="flex items-center gap-2 min-w-0">
             <span className="relative inline-flex rounded-full h-2 w-2 bg-state-success"></span>
-            <span className="font-semibold text-surface-100 flex items-center gap-1.5 truncate">
-              <Layers className="w-3.5 h-3.5 text-primary-400" />
+            <span className="font-semibold text-fg-primary flex items-center gap-1.5 truncate">
+              <Layers className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
               <span>{activeLayers.length} Active Spatial {activeLayers.length === 1 ? 'Layer' : 'Layers'}</span>
             </span>
-            <span className="text-surface-400 text-[10px] hidden sm:inline">
+            <span className="text-fg-secondary text-[10px] hidden sm:inline">
               (EPSG:4326 WGS84)
             </span>
           </div>
@@ -157,7 +160,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setShowProvenanceModal(true)}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-800 hover:bg-surface-700 text-[10px] text-surface-200 hover:text-white transition-colors border border-surface-700/80"
+              className="min-h-6 flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted hover:bg-muted/80 text-[10px] text-fg-primary transition-colors border border-border-default"
               title="View statutory data provenance and legal licenses"
             >
               <ShieldCheck className="w-3 h-3 text-state-success" />
@@ -172,7 +175,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               title={isExpanded ? 'Collapse attribution details' : 'Expand attribution details'}
               aria-expanded={isExpanded}
               onClick={() => setIsExpanded(!isExpanded)}
-              className="hover:bg-surface-800 text-surface-300 hover:text-surface-100"
+              className="hover:bg-muted text-fg-secondary hover:text-fg-primary"
             />
           </div>
         </div>
@@ -189,8 +192,8 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                 className={cn(
                   'flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-colors',
                   isSelected
-                    ? 'bg-surface-800 border-primary-500/60 text-surface-100'
-                    : 'bg-surface-800/60 border-surface-700/60 text-surface-300 hover:border-surface-600'
+                    ? 'bg-muted border-primary-500/60 text-fg-primary'
+                    : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40'
                 )}
               >
                 <button
@@ -200,7 +203,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     setSelectedLayerId(layer.id);
                     if (!isExpanded) setIsExpanded(true);
                   }}
-                  className="flex items-center gap-1.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-6 flex items-center gap-1.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
@@ -226,7 +229,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   onClick={() => {
                     onRemoveLayer(layer.id);
                   }}
-                  className="rounded hover:bg-surface-700/80 text-surface-400 hover:text-state-error ml-0.5"
+                  className="rounded hover:bg-muted text-fg-secondary hover:text-state-error ml-0.5"
                   title={`Remove ${layer.title} layer`}
                   label={`Remove ${layer.title} layer`}
                 />
@@ -243,16 +246,16 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.15 }}
-              className="border-t border-surface-200 dark:border-surface-300 p-3 bg-surface-50/60 dark:bg-surface-100/60 space-y-2.5"
+              className="border-t border-border-default p-3 bg-canvas/80 space-y-2.5"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h4 className="font-semibold text-surface-100 text-xs flex items-center gap-1.5">
+                  <h4 className="font-semibold text-fg-primary text-xs flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
                     <span>{selectedLayer.title}</span>
                   </h4>
-                  <p className="text-[11px] text-surface-400 mt-0.5">
-                    Attribution: <span className="text-surface-200">{selectedLayer.attribution}</span>
+                  <p className="text-[11px] text-fg-secondary mt-0.5">
+                    Attribution: <span className="text-fg-primary">{selectedLayer.attribution}</span>
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
@@ -267,24 +270,24 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-[10px] bg-surface-100/60 p-2 rounded border border-surface-200">
+              <div className="grid grid-cols-2 gap-2 text-[10px] bg-muted/60 p-2 rounded border border-border-default">
                 <div>
-                  <span className="text-surface-600 block">Licensing Policy:</span>
-                  <span className="text-surface-900 font-medium truncate block">
+                  <span className="text-fg-secondary block">Licensing Policy:</span>
+                  <span className="text-fg-primary font-medium truncate block">
                     {selectedLayer.license || 'City of Cape Town Open Data Policy'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-surface-600 block">Coordinate Reference System:</span>
-                  <span className="text-surface-900 font-mono">EPSG:4326 (WGS84)</span>
+                  <span className="text-fg-secondary block">Coordinate Reference System:</span>
+                  <span className="text-fg-primary font-mono">EPSG:4326 (WGS84)</span>
                 </div>
               </div>
 
               {/* Opacity slider if callback supported */}
               {onUpdateOpacity && (
                 <div className="flex items-center justify-between gap-3 pt-1">
-                  <span className="text-[11px] text-surface-400 flex items-center gap-1">
-                    <Sliders className="w-3 h-3 text-surface-300" />
+                  <span className="text-[11px] text-fg-secondary flex items-center gap-1">
+                    <Sliders className="w-3 h-3 text-fg-secondary" />
                     Layer Opacity
                   </span>
                   <input
@@ -297,7 +300,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     className="w-32 h-6 py-2.5 bg-transparent cursor-pointer accent-primary-500"
                     aria-label={`Adjust opacity for ${selectedLayer.title}`}
                   />
-                  <span className="text-[10px] text-surface-300 font-mono w-8 text-right">
+                  <span className="text-[10px] text-fg-secondary font-mono w-8 text-right">
                     {Math.round((selectedLayer.opacity ?? 0.35) * 100)}%
                   </span>
                 </div>

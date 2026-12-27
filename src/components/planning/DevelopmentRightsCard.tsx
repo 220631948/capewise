@@ -225,14 +225,14 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
     <section
       role="region"
       aria-label="Statutory Development Rights"
-      className={`rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/60 p-4 shadow-sm space-y-4 ${className}`}
+      className={`rounded-xl border border-border-default bg-elevated/60 p-4 shadow-sm space-y-4 ${className}`}
     >
       {/* Zone A: Header (Zoning + Category + HPOZ Status) */}
-      <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-surface-200 dark:border-surface-800">
+      <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-border-default">
         <div>
           <div className="flex items-center gap-2">
             <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-            <h4 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+            <h4 className="text-sm font-bold text-fg-primary">
               Statutory Development Rights (DMS 2015)
             </h4>
           </div>
@@ -240,11 +240,11 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <span className="font-mono text-xs font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 px-2 py-0.5 rounded border border-primary-500/20">
               {devRights.zoningCode}
             </span>
-            <span className="text-xs text-surface-600 dark:text-surface-400">
+            <span className="text-xs text-fg-secondary">
               {devRights.zoningCategory}
             </span>
             <span className="text-xs text-surface-400 dark:text-surface-500">•</span>
-            <span className="text-xs font-mono text-surface-600 dark:text-surface-400">
+            <span className="text-xs font-mono text-fg-secondary">
               {devRights.erfAreaSqm.toLocaleString()} m²
             </span>
           </div>
@@ -282,11 +282,11 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             </div>
           ) : heritage?.verdict === 'OUTSIDE_MAPPED_EXTENT' || heritage?.status === 'clear' ? (
             <div
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-border-default bg-muted text-fg-secondary text-xs font-semibold"
               title="Outside mapped HPOZ extent. Note: Section 34 NHRA 60-year structure demolition protection applies province-wide."
               data-testid="hpoz-badge-outside"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-surface-500 dark:text-surface-400 shrink-0" />
+              <ShieldCheck className="w-3.5 h-3.5 text-fg-secondary shrink-0" />
               <span>Outside Mapped HPOZ</span>
               <ConfidenceBadge
                 tier={DataConfidenceTier.VERIFIED}
@@ -296,7 +296,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             </div>
           ) : (
             <div
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400 text-xs"
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-border-default bg-muted text-fg-secondary text-xs"
               data-testid="hpoz-badge-unavailable"
             >
               <Landmark className="w-3.5 h-3.5 shrink-0" />
@@ -311,11 +311,11 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
       </div>
 
       {/* Section 34 NHRA Structure Age & Heritage Screener */}
-      <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/40 dark:bg-surface-800/30 space-y-2.5">
+      <div className="p-3 rounded-lg border border-border-default bg-muted/40 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Landmark className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
-            <span className="text-xs font-bold uppercase tracking-wider text-surface-800 dark:text-surface-200">
+            <span className="text-xs font-bold uppercase tracking-wider text-fg-primary">
               NHRA Section 34 Structure Screener
             </span>
           </div>
@@ -327,7 +327,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         <div className="flex flex-wrap items-center gap-3">
           <label
             htmlFor="heritage-construction-year-input"
-            className="text-xs text-surface-700 dark:text-surface-300 font-medium"
+            className="text-xs text-fg-secondary font-medium"
           >
             Construction Year:
           </label>
@@ -341,7 +341,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               value={yearInputStr}
               onChange={(e) => handleInputChange(e.target.value)}
               onBlur={handleInputBlur}
-              className="w-28 px-2.5 py-1 text-xs font-mono rounded border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
+              className="w-28 px-2.5 py-1 text-xs font-mono rounded border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-1 focus:ring-primary-500"
             />
             {effectiveYear && effectiveYear <= new Date().getFullYear() && (
               <span className="text-xs text-surface-500 font-mono">
@@ -358,7 +358,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               heritage.section34.section34Triggered
                 ? 'bg-state-warning-bg border border-state-warning-border text-state-warning'
                 : heritage.section34.source === 'user-entered'
-                ? 'bg-surface-200/50 dark:bg-surface-800/50 border border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300'
+                ? 'bg-muted/50 border border-border-default text-fg-secondary'
                 : 'bg-primary-500/10 border border-primary-500/20 text-primary-900 dark:text-primary-200'
             }`}
           >
@@ -378,7 +378,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 </p>
                 <p className="text-[11px] opacity-90">{heritage.section34.advisoryNotice}</p>
                 {heritage.section34.source === 'user-entered' && (
-                  <span className="inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-300 mt-1">
+                  <span className="inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-fg-secondary mt-1">
                     Source: User-Entered
                   </span>
                 )}
@@ -410,23 +410,23 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
 
           {/* Key Metric Chips Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+            <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
                 <Maximize2 className="w-3 h-3 text-primary-500" />
                 Max Footprint
               </span>
-              <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+              <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.secondaryDwelling.maxFootprintSqm} m²
               </p>
               <span className="text-[10px] text-surface-400">Statutory 120m² Cap</span>
             </div>
 
-            <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+            <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
                 <Ruler className="w-3 h-3 text-primary-500" />
                 Max Height
               </span>
-              <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+              <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.secondaryDwelling.maxHeightRoofM}m
               </p>
               <span className="text-[10px] text-surface-400">
@@ -434,12 +434,12 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               </span>
             </div>
 
-            <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+            <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
                 <Car className="w-3 h-3 text-primary-500" />
                 Parking Bays
               </span>
-              <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+              <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.parkingStandard.secondaryDwellingBays} bay(s)
               </p>
               <span className="text-[10px] text-surface-400">
@@ -447,12 +447,12 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               </span>
             </div>
 
-            <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+            <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
                 <Building2 className="w-3 h-3 text-primary-500" />
                 Site Coverage
               </span>
-              <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+              <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.coveragePct}%
               </p>
               <span className="text-[10px] text-surface-400">
@@ -468,7 +468,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 variant="ghost"
                 size="sm"
                 onClick={() => setShowConditions(!showConditions)}
-                className="w-full min-h-[44px] justify-between text-xs text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-800 px-3 cursor-pointer"
+                className="w-full min-h-[44px] justify-between text-xs text-fg-secondary hover:text-fg-primary hover:bg-muted px-3 cursor-pointer"
                 aria-expanded={showConditions}
                 aria-controls="statutory-conditions-list"
               >
@@ -485,7 +485,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               {showConditions && (
                 <ul
                   id="statutory-conditions-list"
-                  className="mt-2 space-y-1.5 text-xs text-surface-600 dark:text-surface-400 pl-4 list-disc bg-surface-100/60 dark:bg-surface-800/50 p-3 rounded-lg border border-surface-200 dark:border-surface-800"
+                  className="mt-2 space-y-1.5 text-xs text-fg-secondary pl-4 list-disc bg-muted/60 p-3 rounded-lg border border-border-default"
                 >
                   {devRights.secondaryDwelling.conditions.map((condition, idx) => (
                     <li key={idx} className="leading-relaxed">
@@ -503,41 +503,41 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
       {isCommercialOrMixed && devRights.commercialBulk && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+            <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
                 Max GFA Bulk
               </span>
-              <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+              <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.commercialBulk.maxPermissibleGfaSqm.toLocaleString()} m²
               </p>
               <span className="text-[10px] text-surface-400">Floor space limit</span>
             </div>
 
-            <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+            <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
                 Floor Factor
               </span>
-              <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+              <p className="text-sm font-bold text-fg-primary mt-0.5">
                 FAR {devRights.commercialBulk.floorFactor.toFixed(1)}
               </p>
               <span className="text-[10px] text-surface-400">Bulk multiplier</span>
             </div>
 
-            <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+            <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
                 Height Limit
               </span>
-              <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+              <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.commercialBulk.maxHeightM}m
               </p>
               <span className="text-[10px] text-surface-400">To top of roof</span>
             </div>
 
-            <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+            <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
                 Coverage
               </span>
-              <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+              <p className="text-sm font-bold text-fg-primary mt-0.5">
                 {devRights.coveragePct}%
               </p>
               <span className="text-[10px] text-surface-400">
@@ -556,7 +556,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 {devRights.commercialBulk.primaryUses.map((use, idx) => (
                   <span
                     key={idx}
-                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-200/70 dark:bg-surface-800 text-surface-800 dark:text-surface-200 border border-surface-300 dark:border-surface-700"
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted/70 text-fg-primary border border-border-default"
                   >
                     {use}
                   </span>
@@ -570,11 +570,11 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
       {/* Fallback for General / Other Zones */}
       {!isResidential && !isCommercialOrMixed && (
         <div className="grid grid-cols-2 gap-2">
-          <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+          <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
             <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
               Coverage Ceiling
             </span>
-            <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+            <p className="text-sm font-bold text-fg-primary mt-0.5">
               {devRights.coveragePct}%
             </p>
             <span className="text-[10px] text-surface-400">
@@ -582,11 +582,11 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             </span>
           </div>
 
-          <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40">
+          <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
             <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
               Max GFA
             </span>
-            <p className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+            <p className="text-sm font-bold text-fg-primary mt-0.5">
               {devRights.maxGfaSqm.toLocaleString()} m²
             </p>
             <span className="text-[10px] text-surface-400">Total floor area</span>
@@ -595,26 +595,26 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
       )}
 
       {/* Zone C: Setbacks Breakdown */}
-      <div className="pt-2 border-t border-surface-200 dark:border-surface-800">
+      <div className="pt-2 border-t border-border-default">
         <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-2">
           Statutory Boundary Setbacks
         </span>
         <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="p-2 rounded-lg bg-surface-100/40 dark:bg-surface-800/30 border border-surface-200 dark:border-surface-800">
+          <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
             <span className="text-[10px] text-surface-500 block">Street Setback</span>
-            <span className="text-xs font-bold font-mono text-surface-900 dark:text-surface-100">
+            <span className="text-xs font-bold font-mono text-fg-primary">
               {devRights.setbacks.streetSetbackM.toFixed(1)}m
             </span>
           </div>
-          <div className="p-2 rounded-lg bg-surface-100/40 dark:bg-surface-800/30 border border-surface-200 dark:border-surface-800">
+          <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
             <span className="text-[10px] text-surface-500 block">Common Boundary</span>
-            <span className="text-xs font-bold font-mono text-surface-900 dark:text-surface-100">
+            <span className="text-xs font-bold font-mono text-fg-primary">
               {devRights.setbacks.commonSetbackM.toFixed(1)}m
             </span>
           </div>
-          <div className="p-2 rounded-lg bg-surface-100/40 dark:bg-surface-800/30 border border-surface-200 dark:border-surface-800">
+          <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
             <span className="text-[10px] text-surface-500 block">Rear Boundary</span>
-            <span className="text-xs font-bold font-mono text-surface-900 dark:text-surface-100">
+            <span className="text-xs font-bold font-mono text-fg-primary">
               {devRights.setbacks.rearSetbackM.toFixed(1)}m
             </span>
           </div>

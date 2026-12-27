@@ -206,7 +206,7 @@ export const ReportRecoveryPage: React.FC = () => {
               value={buyerEmail}
               onChange={(e) => setBuyerEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full min-h-[44px] rounded-xl border border-surface-700 bg-surface-950 px-4 text-sm text-surface-50 placeholder:text-surface-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-4 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
           </div>
 
@@ -224,7 +224,7 @@ export const ReportRecoveryPage: React.FC = () => {
               value={sealId}
               onChange={(e) => setSealId(e.target.value)}
               placeholder="CW-A1B2C3D4 or 64-character SHA-256 seal ID"
-              className="w-full min-h-[44px] rounded-xl border border-surface-700 bg-surface-950 px-4 font-mono text-sm text-surface-50 placeholder:text-surface-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-950 px-4 font-mono text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
           </div>
 

@@ -160,7 +160,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Filter drawings & notes..."
           aria-label="Filter project drawings and annotations"
-          className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-surface-200 bg-surface-100 text-xs text-surface-900 placeholder:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+          className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-border-control bg-surface-100 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
         />
       </div>
 

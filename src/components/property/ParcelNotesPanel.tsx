@@ -135,16 +135,16 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
 
   if (!parcel) {
     return (
-      <div className={cn('rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900', className)}>
+      <div className={cn('rounded-xl border border-border-default bg-elevated p-4', className)}>
         <p className="text-sm text-surface-500">No parcel selected.</p>
       </div>
     );
   }
 
   return (
-    <div className={cn('rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900 space-y-3', className)} role="region" aria-label="Parcel notes and activity">
+    <div className={cn('rounded-xl border border-border-default bg-elevated p-4 space-y-3', className)} role="region" aria-label="Parcel notes and activity">
       <div className="flex items-center justify-between">
-        <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-200">
+        <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-fg-secondary">
           <MessageSquare className="h-3.5 w-3.5 text-primary-600" aria-hidden />
           Notes & Activity
           {isDemo && (
@@ -164,13 +164,13 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
       </div>
 
       {relatedDeal?.notes && (
-        <div className="max-h-[120px] overflow-auto rounded-lg border border-surface-200 bg-surface-50 p-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+        <div className="max-h-[120px] overflow-auto rounded-lg border border-border-default bg-elevated/40 p-2.5">
           <p className="text-[11px] font-bold uppercase tracking-widest text-surface-500">Linked deal notes</p>
-          <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-surface-700 dark:text-surface-300">{String(relatedDeal.notes).slice(0, 800)}</p>
+          <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-fg-secondary">{String(relatedDeal.notes).slice(0, 800)}</p>
         </div>
       )}
 
-      <label htmlFor="parcel-notes-textarea" className="block text-xs font-semibold text-surface-700 dark:text-surface-300">
+      <label htmlFor="parcel-notes-textarea" className="block text-xs font-semibold text-fg-secondary">
         Next action / analyst note
       </label>
       <Textarea
@@ -178,13 +178,13 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
         value={draft}
         onChange={e => setDraft(e.target.value)}
         placeholder={relatedDeal ? `Add note to ${relatedDeal.projectName}… (e.g. “Site visit booked 2026-09-10, confirm zoning compliance, run CoCT rates audit” )` : 'Add parcel note… (will persist as annotation until a deal is created)'}
-        className="min-h-[88px] bg-surface-50 border-surface-200 text-surface-900 placeholder:text-surface-400 dark:bg-surface-900 dark:border-surface-700 dark:text-surface-100 min-h-[44px]"
+        className="min-h-[88px] bg-elevated border-border-default text-fg-primary placeholder:text-surface-400 min-h-[44px]"
         aria-label="Parcel next-action notes"
       />
 
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] text-surface-500">
-          Persists via <span className="font-mono font-semibold text-surface-700 dark:text-surface-300">useDeals.updateDeal</span> when linked, else{' '}
+          Persists via <span className="font-mono font-semibold text-fg-secondary">useDeals.updateDeal</span> when linked, else{' '}
           <span className="font-mono font-semibold">useAnnotations</span>. TenantId carried by hook.
         </p>
         <Button

@@ -51,7 +51,7 @@ const Breadcrumb = ({
 Breadcrumb.displayName = "Breadcrumb";
 
 const BreadcrumbList = ({ className, ref, ...props }: React.ComponentProps<"ol">) => (
-  <ol ref={ref} className={cn("flex flex-wrap items-center gap-1.5 break-words text-sm text-surface-600 dark:text-surface-300 sm:gap-2.5", className)} {...props} />
+  <ol ref={ref} className={cn("flex flex-wrap items-center gap-1.5 break-words text-sm text-fg-secondary sm:gap-2.5", className)} {...props} />
 );
 BreadcrumbList.displayName = "BreadcrumbList";
 
@@ -67,12 +67,12 @@ const BreadcrumbLink = ({
   ...props
 }: React.ComponentProps<"a"> & { asChild?: boolean }) => {
   const Comp = asChild ? Slot : "a";
-  return <Comp ref={ref} className={cn("inline-flex min-h-[44px] items-center transition-colors hover:text-surface-900 dark:hover:text-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:rounded-sm", className)} {...props} />;
+  return <Comp ref={ref} className={cn("inline-flex min-h-[44px] items-center transition-colors hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:rounded-sm", className)} {...props} />;
 };
 BreadcrumbLink.displayName = "BreadcrumbLink";
 
 const BreadcrumbPage = ({ className, ref, ...props }: React.ComponentProps<"span">) => (
-  <span ref={ref} role="link" aria-disabled="true" aria-current="page" className={cn("font-medium text-surface-900 dark:text-surface-50", className)} {...props} />
+  <span ref={ref} role="link" aria-disabled="true" aria-current="page" className={cn("font-medium text-fg-primary", className)} {...props} />
 );
 BreadcrumbPage.displayName = "BreadcrumbPage";
 
