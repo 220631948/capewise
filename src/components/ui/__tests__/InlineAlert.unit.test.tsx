@@ -31,7 +31,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { InlineAlert } from '@/components/ui/InlineAlert';
-import { InlineAlert as BarrelInlineAlert } from '@/components/ui';
+import { InlineAlert as BarrelInlineAlert, HeadingSection } from '@/components/ui';
 
 describe('InlineAlert', () => {
   it('is re-exported from the UI barrel index', () => {
@@ -104,5 +104,54 @@ describe('InlineAlert', () => {
     assert.match(html, /px-2\.5 py-1\.5/, 'compact density must apply compact padding');
     assert.ok(html.includes('Retry'), 'trailing action slot must render');
     assert.ok(html.includes('Evaluation service unavailable.'));
+  });
+
+  it('renders title as a div by default and as the active SectionHeading level when titleAsHeading is true', () => {
+    const defaultHtml = renderToStaticMarkup(
+      React.createElement(
+        HeadingSection,
+        null,
+        React.createElement(InlineAlert, { variant: 'error', title: 'Plain Title' }, 'Body text')
+      )
+    );
+    assert.match(defaultHtml, /<div class="font-semibold">Plain Title<\/div>/);
+    assert.doesNotMatch(defaultHtml, /<h[1-6]\b/);
+
+    const h2Html = renderToStaticMarkup(
+      React.createElement(
+        HeadingSection,
+        null,
+        React.createElement(
+          InlineAlert,
+          {
+            variant: 'error',
+            title: 'Nested H2 Alert',
+            titleAsHeading: true,
+            titleClassName: 'text-xs font-bold',
+          },
+          'Error details'
+        )
+      )
+    );
+    assert.match(h2Html, /role="alert"/);
+    assert.match(h2Html, /<h2 class="text-xs font-bold">Nested H2 Alert<\/h2>/);
+
+    const h3Html = renderToStaticMarkup(
+      React.createElement(
+        HeadingSection,
+        null,
+        React.createElement(
+          HeadingSection,
+          null,
+          React.createElement(
+            InlineAlert,
+            { variant: 'warning', title: 'Nested H3 Notice', titleAsHeading: true },
+            'Warning details'
+          )
+        )
+      )
+    );
+    assert.match(h3Html, /role="status"/);
+    assert.match(h3Html, /<h3 class="font-semibold">Nested H3 Notice<\/h3>/);
   });
 });
