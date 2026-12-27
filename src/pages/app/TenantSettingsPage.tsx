@@ -53,6 +53,7 @@
  *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
  *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
  *   - 2026-12-26: Marked fixed bottom action bar with data-fixed-bottom-bar="true" so AppLayout's scroll container applies bottom scroll-padding clearance on non-billing tabs (WCAG 2.2 SC 2.4.11).
+ *   - 2026-12-26: Decoupled branding hydration from loadTenantData so GET /api/tenants/branding is authoritative, added Remove logo control, gated Custom Report Disclaimer on Enterprise + whiteLabeling, refreshed branding on subscription changes, and applied distinct semantic brand-preset swatch tokens.
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
@@ -142,6 +143,14 @@ interface ProfileSyncWarningState {
     tenantName: string;
     workspaceType?: 'organization';
   };
+}
+
+interface BrandingSnapshot {
+  themeAccent: string;
+  whiteLabeling: boolean;
+  logoUrl: string;
+  customDisclaimer: string;
+  enterpriseEligible: boolean | null;
 }
 
 const MAX_LOGO_SIZE_BYTES = 200 * 1024;
@@ -243,6 +252,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [persistedLogoUrl, setPersistedLogoUrl] = useState<string>('');
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
+  const [removingLogo, setRemovingLogo] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [customDisclaimer, setCustomDisclaimer] = useState(DEFAULT_TENANT_SETTINGS.customDisclaimer);
   const [enterpriseEligible, setEnterpriseEligible] = useState<boolean | null>(null);
@@ -259,11 +269,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [keyToRevoke, setKeyToRevoke] = useState<ApiKey | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const isMountedRef = useRef(true);
+  const tenantRef = useRef<Tenant | null>(null);
+  const savedBrandingRef = useRef<BrandingSnapshot | null>(null);
+  const brandingHydratedFromApiRef = useRef(false);
+  const brandingFallbackNeededRef = useRef(false);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const logoReaderRequestIdRef = useRef(0);
 
   // Maps Ingress Diagnostics state
   const [mapsEvents, setMapsEvents] = useState<MapsDiagnosticEvent[]>([]);
 
-  const applyTenantSettingsToForm = useCallback((t: Tenant | null) => {
+  const applyNonBrandingTenantSettings = useCallback((t: Tenant | null) => {
     const resolved = resolveTenantSettings(t);
     setOrgName(resolved.name);
     setPrimaryDomain(resolved.primaryDomain);
@@ -274,17 +290,28 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setPasswordExpiration(resolved.passwordExpiration);
     setSessionTimeout(resolved.sessionTimeout);
     setAuditLogEnabled(resolved.auditLogEnabled);
-    setThemeAccent(resolved.themeAccent);
-    setWhiteLabeling(resolved.whiteLabeling);
     setDefaultZoom(resolved.defaultZoom);
-    setPersistedLogoUrl(resolved.logoUrl);
-    setLogoPreview(resolved.logoUrl || null);
-    setCustomDisclaimer(resolved.customDisclaimer);
-    if (t?.tier === 'enterprise') {
-      setEnterpriseEligible(true);
-    } else if (t?.tier) {
-      setEnterpriseEligible(false);
-    }
+  }, []);
+
+  const applyBrandingSnapshotToForm = useCallback((snapshot: BrandingSnapshot) => {
+    setThemeAccent(snapshot.themeAccent);
+    setWhiteLabeling(snapshot.whiteLabeling);
+    setPersistedLogoUrl(snapshot.logoUrl);
+    setLogoPreview(snapshot.logoUrl || null);
+    setCustomDisclaimer(snapshot.customDisclaimer);
+    setEnterpriseEligible(snapshot.enterpriseEligible);
+  }, []);
+
+  const buildTenantBrandingFallback = useCallback((t: Tenant | null): BrandingSnapshot => {
+    const resolved = resolveTenantSettings(t);
+    return {
+      themeAccent: resolved.themeAccent,
+      whiteLabeling: resolved.whiteLabeling,
+      logoUrl: resolved.logoUrl,
+      customDisclaimer: resolved.customDisclaimer,
+      enterpriseEligible:
+        t?.tier === 'enterprise' ? true : t?.tier ? false : null,
+    };
   }, []);
 
   const resolveIdToken = useCallback(async (): Promise<string | null> => {
@@ -352,8 +379,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       try {
         const t = await loadTenant(profile.tenantId);
         if (!isMountedRef.current) return;
+        tenantRef.current = t;
         setTenant(t);
-        applyTenantSettingsToForm(t);
+        applyNonBrandingTenantSettings(t);
+        if (brandingFallbackNeededRef.current && !brandingHydratedFromApiRef.current) {
+          const fallback = buildTenantBrandingFallback(t);
+          savedBrandingRef.current = fallback;
+          applyBrandingSnapshotToForm(fallback);
+        }
       } catch (e: unknown) {
         console.error("Error loading tenant", e);
         if (!isMountedRef.current) return;
@@ -361,6 +394,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           e instanceof Error && e.message
             ? e.message
             : 'Unable to load organization settings. Please retry.';
+        tenantRef.current = null;
         setTenant(null);
         setLoadError(message);
       }
@@ -368,17 +402,36 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     if (isMountedRef.current) {
       setLoading(false);
     }
-  }, [profile?.tenantId, loadTenant, applyTenantSettingsToForm]);
+  }, [
+    profile?.tenantId,
+    loadTenant,
+    applyNonBrandingTenantSettings,
+    buildTenantBrandingFallback,
+    applyBrandingSnapshotToForm,
+  ]);
 
   const loadTenantBranding = useCallback(async () => {
     if (!profile?.tenantId) return;
+
+    const applyFallbackIfAvailable = () => {
+      brandingFallbackNeededRef.current = true;
+      if (!brandingHydratedFromApiRef.current && tenantRef.current && isMountedRef.current) {
+        const fallback = buildTenantBrandingFallback(tenantRef.current);
+        savedBrandingRef.current = fallback;
+        applyBrandingSnapshotToForm(fallback);
+      }
+    };
+
     let idToken: string | null = null;
     try {
       idToken = await resolveIdToken();
     } catch {
       idToken = null;
     }
-    if (!idToken) return;
+    if (!idToken) {
+      applyFallbackIfAvailable();
+      return;
+    }
 
     try {
       const res = await fetch('/api/tenants/branding', {
@@ -387,32 +440,50 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           Authorization: `Bearer ${idToken}`,
         },
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        applyFallbackIfAvailable();
+        return;
+      }
       const data = await res.json().catch(() => null);
-      if (!isMountedRef.current || !data?.branding) return;
+      if (!isMountedRef.current) return;
+      if (!data?.branding) {
+        applyFallbackIfAvailable();
+        return;
+      }
 
-      if (typeof data.enterpriseEligible === 'boolean') {
-        setEnterpriseEligible(data.enterpriseEligible);
-      }
-      if (!data.isDefault) {
-        if (typeof data.branding.themeAccent === 'string' && data.branding.themeAccent) {
-          setThemeAccent(data.branding.themeAccent);
-        }
-        if (typeof data.branding.whiteLabeling === 'boolean') {
-          setWhiteLabeling(data.branding.whiteLabeling);
-        }
-        if (typeof data.branding.logoUrl === 'string' && data.branding.logoUrl) {
-          setPersistedLogoUrl(data.branding.logoUrl);
-          setLogoPreview(data.branding.logoUrl);
-        }
-        if (typeof data.branding.customDisclaimer === 'string') {
-          setCustomDisclaimer(data.branding.customDisclaimer);
-        }
-      }
+      const snapshot: BrandingSnapshot = {
+        themeAccent:
+          typeof data.branding.themeAccent === 'string' && data.branding.themeAccent
+            ? data.branding.themeAccent
+            : DEFAULT_TENANT_SETTINGS.themeAccent,
+        whiteLabeling:
+          typeof data.branding.whiteLabeling === 'boolean'
+            ? data.branding.whiteLabeling
+            : DEFAULT_TENANT_SETTINGS.whiteLabeling,
+        logoUrl:
+          typeof data.branding.logoUrl === 'string' ? data.branding.logoUrl : '',
+        customDisclaimer:
+          typeof data.branding.customDisclaimer === 'string'
+            ? data.branding.customDisclaimer
+            : DEFAULT_TENANT_SETTINGS.customDisclaimer,
+        enterpriseEligible:
+          typeof data.enterpriseEligible === 'boolean' ? data.enterpriseEligible : null,
+      };
+
+      brandingHydratedFromApiRef.current = true;
+      brandingFallbackNeededRef.current = false;
+      savedBrandingRef.current = snapshot;
+      applyBrandingSnapshotToForm(snapshot);
     } catch {
       // Non-fatal: fall back to tenant document branding fields
+      applyFallbackIfAvailable();
     }
-  }, [profile?.tenantId, resolveIdToken]);
+  }, [
+    profile?.tenantId,
+    resolveIdToken,
+    buildTenantBrandingFallback,
+    applyBrandingSnapshotToForm,
+  ]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -475,6 +546,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
       const effectiveWhiteLabeling =
         enterpriseEligible === false ? false : whiteLabeling;
+      const effectiveCustomDisclaimer =
+        enterpriseEligible === false ? '' : trimmedDisclaimer;
 
       const settingsPatch: Partial<Tenant> = {
         name: trimmedName,
@@ -490,7 +563,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         whiteLabeling: effectiveWhiteLabeling,
         defaultZoom,
         ...(effectiveLogoUrl || tenant?.logoUrl ? { logoUrl: effectiveLogoUrl } : {}),
-        ...(trimmedDisclaimer || tenant?.customDisclaimer ? { customDisclaimer: trimmedDisclaimer } : {}),
+        ...(effectiveCustomDisclaimer || tenant?.customDisclaimer ? { customDisclaimer: effectiveCustomDisclaimer } : {}),
       };
 
       await saveTenant(profile.tenantId, settingsPatch);
@@ -502,6 +575,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         idToken = null;
       }
 
+      let resolvedEnterpriseEligible = enterpriseEligible;
       if (idToken) {
         const brandingRes = await fetch('/api/tenants/branding', {
           method: 'PUT',
@@ -515,21 +589,40 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             primaryColorHex: resolveAccentColorHex(themeAccent),
             logoUrl: effectiveLogoUrl,
             whiteLabeling: effectiveWhiteLabeling,
-            customDisclaimer: trimmedDisclaimer,
+            customDisclaimer: effectiveCustomDisclaimer,
           }),
         });
         const brandingData = await brandingRes.json().catch(() => ({}));
         if (!brandingRes.ok) {
           throw new Error(brandingData.error || 'Failed to persist workspace branding.');
         }
+        if (typeof brandingData.enterpriseEligible === 'boolean') {
+          resolvedEnterpriseEligible = brandingData.enterpriseEligible;
+          setEnterpriseEligible(brandingData.enterpriseEligible);
+        }
       }
 
+      logoReaderRequestIdRef.current += 1;
       setPersistedLogoUrl(effectiveLogoUrl);
       setLogoPreview(effectiveLogoUrl || null);
       setPendingLogoFile(null);
       setLogoError(null);
+      if (logoInputRef.current) {
+        logoInputRef.current.value = '';
+      }
+      savedBrandingRef.current = {
+        themeAccent,
+        whiteLabeling: effectiveWhiteLabeling,
+        logoUrl: effectiveLogoUrl,
+        customDisclaimer: effectiveCustomDisclaimer,
+        enterpriseEligible: resolvedEnterpriseEligible,
+      };
       invalidateTenantBrandingCache();
-      setTenant((prev) => (prev ? { ...prev, ...settingsPatch } : prev));
+      setTenant((prev) => {
+        const next = prev ? { ...prev, ...settingsPatch } : prev;
+        tenantRef.current = next;
+        return next;
+      });
       setSuccessMsg('Workspace configurations saved successfully.');
       try {
         await updateProfile({ tenantName: trimmedName });
@@ -775,14 +868,117 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       return;
     }
 
+    const requestId = ++logoReaderRequestIdRef.current;
     setPendingLogoFile(file);
     const reader = new FileReader();
     reader.onloadend = () => {
-      if (isMountedRef.current && typeof reader.result === 'string') {
+      if (
+        isMountedRef.current &&
+        logoReaderRequestIdRef.current === requestId &&
+        typeof reader.result === 'string'
+      ) {
         setLogoPreview(reader.result);
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleRemoveLogo = async () => {
+    setLogoError(null);
+    setErrorMsg(null);
+    logoReaderRequestIdRef.current += 1;
+
+    if (pendingLogoFile) {
+      setPendingLogoFile(null);
+      setLogoPreview(persistedLogoUrl || null);
+      if (logoInputRef.current) {
+        logoInputRef.current.value = '';
+      }
+      return;
+    }
+
+    if (!persistedLogoUrl) {
+      setLogoPreview(null);
+      if (logoInputRef.current) {
+        logoInputRef.current.value = '';
+      }
+      return;
+    }
+
+    if (!profile?.tenantId) return;
+
+    setRemovingLogo(true);
+    try {
+      let idToken: string | null = null;
+      try {
+        idToken = await resolveIdToken();
+      } catch {
+        idToken = null;
+      }
+
+      if (!idToken) {
+        throw new Error('Authentication session expired. Sign in again to remove the organization logo.');
+      }
+
+      const effectiveAgencyName = orgName.trim() || tenant?.name?.trim() || 'Organization';
+      const effectiveWhiteLabeling =
+        enterpriseEligible === false ? false : whiteLabeling;
+      const effectiveCustomDisclaimer =
+        enterpriseEligible === false ? '' : customDisclaimer.trim();
+
+      const res = await fetch('/api/tenants/branding', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          agencyName: effectiveAgencyName,
+          themeAccent,
+          primaryColorHex: resolveAccentColorHex(themeAccent),
+          logoUrl: '',
+          whiteLabeling: effectiveWhiteLabeling,
+          customDisclaimer: effectiveCustomDisclaimer,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to remove organization logo.');
+      }
+      if (!isMountedRef.current) return;
+
+      setPersistedLogoUrl('');
+      setLogoPreview(null);
+      setPendingLogoFile(null);
+      if (logoInputRef.current) {
+        logoInputRef.current.value = '';
+      }
+      savedBrandingRef.current = {
+        ...(savedBrandingRef.current ?? {
+          themeAccent,
+          whiteLabeling: effectiveWhiteLabeling,
+          customDisclaimer: effectiveCustomDisclaimer,
+          enterpriseEligible,
+        }),
+        logoUrl: '',
+      };
+      setTenant((prev) => {
+        const next = prev ? { ...prev, logoUrl: '' } : prev;
+        tenantRef.current = next;
+        return next;
+      });
+      invalidateTenantBrandingCache();
+      setSuccessMsg('Organization logo removed.');
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      const message = err instanceof Error ? err.message : 'Failed to remove organization logo.';
+      setLogoError(message);
+      setErrorMsg(message);
+    } finally {
+      if (isMountedRef.current) {
+        setRemovingLogo(false);
+      }
+    }
   };
 
   const resetChanges = () => {
@@ -790,10 +986,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   };
 
   const handleResetConfirm = () => {
-    applyTenantSettingsToForm(tenant);
+    logoReaderRequestIdRef.current += 1;
+    applyNonBrandingTenantSettings(tenant);
+    if (savedBrandingRef.current) {
+      applyBrandingSnapshotToForm(savedBrandingRef.current);
+    } else {
+      applyBrandingSnapshotToForm(buildTenantBrandingFallback(tenant));
+    }
     setPendingLogoFile(null);
     setLogoError(null);
     setErrorMsg(null);
+    if (logoInputRef.current) {
+      logoInputRef.current.value = '';
+    }
     toast({
       title: "Changes Discarded",
       description: "Form reset to saved status.",
@@ -1553,21 +1758,21 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     </label>
                     <div className="grid grid-cols-4 gap-2">
                       {[
-                        { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
-                        { id: 'teal', name: 'Teal Lagoon', class: 'bg-state-success-solid border-state-success-border' },
-                        { id: 'emerald', name: 'Bio Emerald', class: 'bg-state-success-solid border-state-success-border' },
-                        { id: 'slate', name: 'Raw Slate', class: 'bg-surface-800 border-surface-200' }
+                        { id: 'indigo', name: 'Indigo Core', class: 'bg-brand-preset-indigo border-brand-preset-indigo/30' },
+                        { id: 'teal', name: 'Teal Lagoon', class: 'bg-brand-preset-teal border-brand-preset-teal/30' },
+                        { id: 'emerald', name: 'Bio Emerald', class: 'bg-brand-preset-emerald border-brand-preset-emerald/30' },
+                        { id: 'slate', name: 'Raw Slate', class: 'bg-brand-preset-slate border-brand-preset-slate/30' }
                       ].map((preset) => (
                         <button
                           key={preset.id}
                           type="button"
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
-                            p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-surface-50 hover:bg-surface-50
+                            p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-surface-50
                             ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-50/10' : 'border-surface-200'}
                           `}
                         >
-                          <div className={`w-5 h-5 rounded-full ${preset.class}`} />
+                          <div className={`w-5 h-5 rounded-full border ${preset.class}`} />
                           <span className="text-[10px] font-bold text-surface-800 leading-relaxed truncate max-w-full">{preset.name}</span>
                         </button>
                       ))}
@@ -1591,17 +1796,31 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         )}
                       </div>
                       <div className="space-y-1.5">
-                        <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
-                          <Upload className="w-3 h-3 mr-1.5" />
-                          Upload PNG
-                          <input 
-                            type="file" 
-                            accept="image/png" 
-                            onChange={handleLogoUpload} 
-                            aria-label="Upload PNG Brand Icon"
-                            className="hidden" 
-                          />
-                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
+                            <Upload className="w-3 h-3 mr-1.5" />
+                            Upload PNG
+                            <input
+                              ref={logoInputRef}
+                              type="file"
+                              accept="image/png"
+                              onChange={handleLogoUpload}
+                              aria-label="Upload PNG Brand Icon"
+                              className="hidden"
+                            />
+                          </label>
+                          {(logoPreview || pendingLogoFile) && (
+                            <button
+                              type="button"
+                              disabled={removingLogo || saving}
+                              onClick={() => { void handleRemoveLogo(); }}
+                              className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-state-error bg-state-error-bg rounded-lg cursor-pointer hover:bg-state-error/15 transition shadow-xs border border-state-error-border disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              <Trash2 className="w-3 h-3 mr-1.5" />
+                              {removingLogo ? 'Removing...' : 'Remove logo'}
+                            </button>
+                          )}
+                        </div>
                         <p className="text-[11px] text-surface-500 max-w-xs leading-normal">
                           PNG only, max size 200KB. Saved to workspace storage when you click Save Configurations.
                         </p>
@@ -1677,11 +1896,16 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     maxLength={500}
                     value={customDisclaimer}
                     onChange={(e) => setCustomDisclaimer(e.target.value)}
+                    disabled={enterpriseEligible === false || !whiteLabeling}
                     placeholder="Optional agency confidentiality or advisory notice appended to white-label PDF reports."
-                    className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-xs text-surface-800 outline-none focus:ring-1 focus:ring-primary-500"
+                    className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-xs text-surface-800 outline-none focus:ring-1 focus:ring-primary-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                   <p className="text-[11px] text-surface-500">
-                    Displayed alongside mandatory municipal and statutory compliance notices on Enterprise white-label exports.
+                    {enterpriseEligible === false
+                      ? 'Requires an active Enterprise plan and Remove CapeWise Branding to include a custom disclaimer on exported PDFs.'
+                      : !whiteLabeling
+                        ? 'Enable Remove CapeWise Branding above to customize the disclaimer appended to white-label PDF reports.'
+                        : 'Displayed alongside mandatory municipal and statutory compliance notices on Enterprise white-label exports.'}
                   </p>
                 </div>
             </TabsContent>
@@ -1696,7 +1920,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 onSubscriptionChanged={async () => {
                   if (profile?.tenantId) {
                     const refreshed = await loadTenant(profile.tenantId);
-                    if (refreshed) setTenant(refreshed);
+                    if (refreshed) {
+                      tenantRef.current = refreshed;
+                      setTenant(refreshed);
+                    }
+                    await loadTenantBranding();
                   }
                 }}
               />

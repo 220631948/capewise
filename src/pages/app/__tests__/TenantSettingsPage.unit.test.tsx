@@ -16,6 +16,10 @@ import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import { ProfileContext, type ProfileContextValue } from '@/contexts/useProfile';
 import type { Tenant } from '@/lib/tenancy';
+import {
+  fetchActiveTenantBranding,
+  invalidateTenantBrandingCache,
+} from '@/services/branding/clientBranding';
 
 function LocationProbe() {
   const loc = useLocation();
@@ -45,6 +49,7 @@ const mockProfileValue: ProfileContextValue = {
 };
 
 interface TestHarnessOptions {
+  loadTenant?: (tenantId: string) => Promise<Tenant | null>;
   saveTenant?: (tenantId: string, data: Partial<Tenant>) => Promise<void>;
   updateProfile?: ProfileContextValue['updateProfile'];
   getIdToken?: () => Promise<string | null>;
@@ -158,7 +163,7 @@ async function withTenantSettingsDom(
                   React.Fragment,
                   null,
                   React.createElement(TenantSettingsPage, {
-                    loadTenant: async () => tenant,
+                    loadTenant: options.loadTenant ?? (async () => tenant),
                     saveTenant: options.saveTenant,
                     getIdToken: options.getIdToken,
                     uploadLogo: options.uploadLogo,
@@ -866,5 +871,402 @@ describe('TenantSettingsPage', () => {
     } finally {
       globalThis.fetch = prevFetch;
     }
+  });
+
+  it('preserves branding and subscription-derived enterpriseEligible when GET /api/tenants/branding resolves before loadTenant', async () => {
+    // Stale Firestore tenant document has tier: 'standard' and default/empty branding
+    const staleTenantDoc: Tenant = {
+      id: 'tenant-race-1',
+      name: 'Cape Metro Valuers',
+      ownerId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      maxUsers: 50,
+      currentUsers: 8,
+      status: 'active',
+      tier: 'standard',
+      themeAccent: 'indigo',
+      whiteLabeling: false,
+      logoUrl: '',
+      customDisclaimer: '',
+    };
+
+    let resolveSlowTenant!: (value: Tenant | null) => void;
+    const slowTenantPromise = new Promise<Tenant | null>((resolve) => {
+      resolveSlowTenant = resolve;
+    });
+
+    const apiLogoUrl = 'https://firebasestorage.googleapis.com/v0/b/capewise/o/tenants%2Ftenant-race-1%2Fbranding%2Flogo.png?alt=media';
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url === '/api/keys' && method === 'GET') {
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/api/tenants/branding' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            isDefault: false,
+            enterpriseEligible: true,
+            branding: {
+              agencyName: 'Cape Metro Valuers',
+              themeAccent: 'teal',
+              primaryColorHex: '#0d9488',
+              logoUrl: apiLogoUrl,
+              whiteLabeling: true,
+              customDisclaimer: 'Authoritative API disclaimer.',
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      await withTenantSettingsDom(
+        staleTenantDoc,
+        async ({ container }) => {
+          // GET /api/tenants/branding has already resolved; now resolve slow Firestore loadTenant
+          await act(async () => {
+            resolveSlowTenant(staleTenantDoc);
+            await flushMicrotasks();
+          });
+
+          const img = container.querySelector('img[alt="Organization brand logo"]') as HTMLImageElement | null;
+          assert.ok(img, 'saved API logo must not be overwritten by slow loadTenant');
+          assert.equal(img.getAttribute('src'), apiLogoUrl);
+
+          const whiteLabelSwitch = container.querySelector(
+            'button[role="switch"][aria-label="Remove CapeWise Branding"]'
+          ) as HTMLButtonElement | null;
+          assert.ok(whiteLabelSwitch, 'Remove CapeWise Branding switch must render');
+          assert.equal(whiteLabelSwitch.disabled, false, 'subscription-derived enterpriseEligible=true must survive slow tenant.tier=standard');
+          assert.equal(whiteLabelSwitch.getAttribute('aria-checked'), 'true');
+
+          const disclaimerEl = container.querySelector('#tenant-custom-disclaimer') as HTMLTextAreaElement;
+          assert.ok(disclaimerEl, 'custom disclaimer textarea must render');
+          assert.equal(disclaimerEl.disabled, false);
+          assert.equal(disclaimerEl.value, 'Authoritative API disclaimer.');
+
+          const tealBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Teal Lagoon')
+          );
+          assert.ok(tealBtn?.className.includes('border-primary-600'), 'Teal Lagoon accent must remain selected');
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          loadTenant: () => slowTenantPromise,
+          getIdToken: async () => 'test-id-token',
+          profileOverrides: { tenantId: 'tenant-race-1' },
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('removes unsaved pending logo locally and removes saved logo via PUT /api/tenants/branding while clearing branding cache', async () => {
+    const savedLogoUrl = 'https://firebasestorage.googleapis.com/v0/b/capewise/o/tenants%2Ftenant-rm-1%2Fbranding%2Flogo.png?alt=media';
+    const tenant: Tenant = {
+      id: 'tenant-rm-1',
+      name: 'Table Bay Estates',
+      ownerId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      maxUsers: 25,
+      currentUsers: 3,
+      status: 'active',
+      tier: 'enterprise',
+      themeAccent: 'emerald',
+      whiteLabeling: true,
+      logoUrl: savedLogoUrl,
+    };
+
+    let currentLogoUrl = savedLogoUrl;
+    let getBrandingCount = 0;
+    const putBodies: Array<Record<string, unknown>> = [];
+    const prevFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url === '/api/keys' && method === 'GET') {
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/api/tenants/branding' && method === 'GET') {
+        getBrandingCount += 1;
+        return new Response(
+          JSON.stringify({
+            success: true,
+            isDefault: false,
+            enterpriseEligible: true,
+            branding: {
+              agencyName: 'Table Bay Estates',
+              themeAccent: 'emerald',
+              primaryColorHex: '#059669',
+              logoUrl: currentLogoUrl,
+              whiteLabeling: true,
+              customDisclaimer: '',
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url === '/api/tenants/branding' && method === 'PUT') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        putBodies.push(body);
+        if (typeof body.logoUrl === 'string') {
+          currentLogoUrl = body.logoUrl;
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            enterpriseEligible: true,
+            branding: {
+              agencyName: 'Table Bay Estates',
+              themeAccent: 'emerald',
+              primaryColorHex: '#059669',
+              logoUrl: currentLogoUrl,
+              whiteLabeling: true,
+              customDisclaimer: '',
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      invalidateTenantBrandingCache();
+      // Prime client branding cache so we can verify Remove logo invalidates it
+      const cachedBefore = await fetchActiveTenantBranding({
+        getIdToken: async () => 'test-id-token',
+      });
+      assert.equal(cachedBefore.logoUrl, savedLogoUrl);
+      const getCountAfterPrime = getBrandingCount;
+
+      await withTenantSettingsDom(
+        tenant,
+        async ({ dom, container }) => {
+          // 1. Upload an unsaved pending PNG, then click Remove logo -> clears locally without PUT
+          const fileInput = container.querySelector('input[aria-label="Upload PNG Brand Icon"]') as HTMLInputElement;
+          const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+          const pendingFile = new dom.window.File([pngBytes], 'draft.png', { type: 'image/png' });
+          Object.defineProperty(fileInput, 'files', { value: [pendingFile], configurable: true });
+          await act(async () => {
+            fileInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+            await flushMicrotasks();
+          });
+          assert.ok(container.textContent?.includes('Ready to upload: draft.png'));
+
+          const removeBtn1 = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Remove logo')
+          ) as HTMLButtonElement | undefined;
+          assert.ok(removeBtn1, 'Remove logo button must render when pending logo exists');
+
+          await act(async () => {
+            removeBtn1.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+          assert.equal(putBodies.length, 0, 'removing unsaved pending logo must not call PUT /api/tenants/branding');
+          assert.ok(!container.textContent?.includes('Ready to upload: draft.png'));
+          const restoredImg = container.querySelector('img[alt="Organization brand logo"]') as HTMLImageElement | null;
+          assert.equal(restoredImg?.getAttribute('src'), savedLogoUrl, 'removing pending logo restores saved logo preview');
+
+          // 2. Click Remove logo again to remove the saved logo -> calls PUT with logoUrl: ""
+          const removeBtn2 = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Remove logo')
+          ) as HTMLButtonElement | undefined;
+          assert.ok(removeBtn2, 'Remove logo button must render when saved logo exists');
+
+          await act(async () => {
+            removeBtn2.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(putBodies.length, 1, 'removing saved logo must call PUT /api/tenants/branding once');
+          assert.equal(putBodies[0].logoUrl, '', 'PUT payload must clear logoUrl to empty string');
+          assert.equal(
+            Boolean(container.querySelector('img[alt="Organization brand logo"]')),
+            false,
+            'logo preview <img> must be cleared after removal'
+          );
+          const removeBtnAfter = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Remove logo')
+          );
+          assert.equal(Boolean(removeBtnAfter), false, 'Remove logo button must hide once no logo exists');
+
+          // 3. Verify client branding cache was invalidated and re-fetches empty logoUrl
+          const afterRemoveCount = getBrandingCount;
+          const refetched = await fetchActiveTenantBranding({
+            getIdToken: async () => 'test-id-token',
+          });
+          assert.ok(
+            getBrandingCount > afterRemoveCount && getBrandingCount > getCountAfterPrime,
+            'fetchActiveTenantBranding must re-fetch after cache invalidation'
+          );
+          assert.equal(refetched.logoUrl, undefined, 'refetched branding must have no logoUrl');
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          getIdToken: async () => 'test-id-token',
+          profileOverrides: { tenantId: 'tenant-rm-1' },
+        }
+      );
+    } finally {
+      invalidateTenantBrandingCache();
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('disables #tenant-custom-disclaimer when enterpriseEligible is false or whiteLabeling is false, and enables it when both are true', async () => {
+    const baseTenant: Tenant = {
+      id: 'tenant-gate-1',
+      name: 'Peninsula Valuations',
+      ownerId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      maxUsers: 10,
+      currentUsers: 2,
+      status: 'active',
+      tier: 'standard',
+    };
+
+    const prevFetch = globalThis.fetch;
+    let mockEnterpriseEligible = false;
+    let mockWhiteLabeling = false;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url === '/api/keys' && method === 'GET') {
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/api/tenants/branding' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            isDefault: false,
+            enterpriseEligible: mockEnterpriseEligible,
+            branding: {
+              agencyName: 'Peninsula Valuations',
+              themeAccent: 'indigo',
+              primaryColorHex: '#0284c7',
+              logoUrl: '',
+              whiteLabeling: mockWhiteLabeling,
+              customDisclaimer: '',
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      // Case 1: enterpriseEligible === false -> disabled
+      mockEnterpriseEligible = false;
+      mockWhiteLabeling = false;
+      await withTenantSettingsDom(
+        baseTenant,
+        async ({ container }) => {
+          const disclaimerEl = container.querySelector('#tenant-custom-disclaimer') as HTMLTextAreaElement;
+          assert.ok(disclaimerEl);
+          assert.equal(disclaimerEl.disabled, true, 'must be disabled when enterpriseEligible === false');
+          assert.ok(
+            container.textContent?.includes('Requires an active Enterprise plan'),
+            'must show Enterprise plan requirement helper copy'
+          );
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          getIdToken: async () => 'test-id-token',
+          profileOverrides: { tenantId: 'tenant-gate-1' },
+        }
+      );
+
+      // Case 2: enterpriseEligible === true, whiteLabeling === false -> disabled; toggling on enables it
+      mockEnterpriseEligible = true;
+      mockWhiteLabeling = false;
+      await withTenantSettingsDom(
+        { ...baseTenant, tier: 'enterprise' },
+        async ({ dom, container }) => {
+          const disclaimerEl = container.querySelector('#tenant-custom-disclaimer') as HTMLTextAreaElement;
+          assert.ok(disclaimerEl);
+          assert.equal(disclaimerEl.disabled, true, 'must be disabled when whiteLabeling === false');
+
+          const switchBtn = container.querySelector(
+            'button[role="switch"][aria-label="Remove CapeWise Branding"]'
+          ) as HTMLButtonElement;
+          assert.ok(switchBtn);
+          assert.equal(switchBtn.disabled, false);
+
+          await act(async () => {
+            switchBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(disclaimerEl.disabled, false, 'must be enabled when both enterpriseEligible and whiteLabeling are true');
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          getIdToken: async () => 'test-id-token',
+          profileOverrides: { tenantId: 'tenant-gate-1' },
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('renders distinct semantic brand preset swatch classes for Teal Lagoon and Bio Emerald', async () => {
+    const tenant: Tenant = {
+      id: 'tenant-swatch-1',
+      name: 'Cape Analysts',
+      ownerId: 'user-1',
+      createdAt: null,
+      maxUsers: 50,
+      currentUsers: 4,
+      status: 'active',
+    };
+
+    await withTenantSettingsDom(
+      tenant,
+      async ({ container }) => {
+        const findSwatchClass = (label: string): string => {
+          const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes(label)
+          );
+          assert.ok(btn, `${label} button must render`);
+          const swatch = btn.querySelector('div');
+          assert.ok(swatch, `${label} swatch circle must render`);
+          return swatch.className;
+        };
+
+        const indigoClass = findSwatchClass('Indigo Core');
+        const tealClass = findSwatchClass('Teal Lagoon');
+        const emeraldClass = findSwatchClass('Bio Emerald');
+        const slateClass = findSwatchClass('Raw Slate');
+
+        assert.ok(indigoClass.includes('bg-brand-preset-indigo'));
+        assert.ok(tealClass.includes('bg-brand-preset-teal'));
+        assert.ok(emeraldClass.includes('bg-brand-preset-emerald'));
+        assert.ok(slateClass.includes('bg-brand-preset-slate'));
+        assert.notEqual(tealClass, emeraldClass, 'Teal Lagoon and Bio Emerald must have distinct swatch classes');
+      },
+      {
+        initialEntry: '/app/settings?tab=customization',
+      }
+    );
   });
 });

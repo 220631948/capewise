@@ -242,4 +242,84 @@ describe('Tenant Branding API Routes (/api/tenants/branding)', () => {
     assert.equal(badHexRes.status, 400);
     assert.equal(((await badHexRes.json()) as any).code, 'INVALID_PRIMARY_COLOR');
   });
+
+  it('PUT rejects non-empty customDisclaimer for non-Enterprise tenants with 403 ENTERPRISE_REQUIRED', async () => {
+    const db = createInMemoryFirestore({
+      tenants: { 'tenant-std': { name: 'Standard Realty', tier: 'standard' } },
+      subscriptions: { 'tenant-std': { tenantId: 'tenant-std', planId: 'pro', status: 'active' } },
+    });
+    const baseUrl = await startBrandingApp({
+      db,
+      identity: { uid: 'user-1', tenantId: 'tenant-std', role: 'tenant_admin', isSuperAdmin: false },
+    });
+
+    const res = await fetch(`${baseUrl}/api/tenants/branding`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        agencyName: 'Standard Realty',
+        themeAccent: 'teal',
+        whiteLabeling: false,
+        customDisclaimer: 'Confidential agency notice.',
+      }),
+    });
+    assert.equal(res.status, 403);
+    const json: any = await res.json();
+    assert.equal(json.code, 'ENTERPRISE_REQUIRED');
+  });
+
+  it('PUT allows super_admin override for customDisclaimer on non-Enterprise tenants and allows Enterprise admins to clear disclaimer and logoUrl with whiteLabeling=false', async () => {
+    const db = createInMemoryFirestore({
+      tenants: {
+        'tenant-std': { name: 'Standard Realty', tier: 'standard' },
+        'tenant-ent': {
+          name: 'Enterprise Realty',
+          tier: 'enterprise',
+          logoUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/logo.png',
+          customDisclaimer: 'Old notice',
+        },
+      },
+      subscriptions: {
+        'tenant-std': { tenantId: 'tenant-std', planId: 'pro', status: 'active' },
+        'tenant-ent': { tenantId: 'tenant-ent', planId: 'enterprise', status: 'active' },
+      },
+    });
+
+    const superAdminUrl = await startBrandingApp({
+      db,
+      identity: { uid: 'super-1', tenantId: 'tenant-std', role: 'super_admin', isSuperAdmin: true },
+    });
+    const superRes = await fetch(`${superAdminUrl}/api/tenants/branding`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        agencyName: 'Standard Realty',
+        whiteLabeling: false,
+        customDisclaimer: 'Super admin override notice.',
+      }),
+    });
+    assert.equal(superRes.status, 200);
+    const superJson: any = await superRes.json();
+    assert.equal(superJson.branding.customDisclaimer, 'Super admin override notice.');
+
+    const entUrl = await startBrandingApp({
+      db,
+      identity: { uid: 'ent-1', tenantId: 'tenant-ent', role: 'tenant_admin', isSuperAdmin: false },
+    });
+    const clearRes = await fetch(`${entUrl}/api/tenants/branding`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        agencyName: 'Enterprise Realty',
+        whiteLabeling: false,
+        logoUrl: '',
+        customDisclaimer: '',
+      }),
+    });
+    assert.equal(clearRes.status, 200);
+    const clearJson: any = await clearRes.json();
+    assert.equal(clearJson.branding.logoUrl, '');
+    assert.equal(clearJson.branding.customDisclaimer, '');
+    assert.equal(clearJson.branding.whiteLabeling, false);
+  });
 });

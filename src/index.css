@@ -75,6 +75,8 @@
  *   - 2026-12-26: Added WCAG 2.2 SC 2.4.11 / Technique C43 global scroll-padding CSS custom
  *     properties (--scroll-padding-top/bottom/sticky-header/project-header/bottom-bar/frozen-cols),
  *     applied scroll-padding-top/bottom to html, and added reusable scroll-pad-* utilities.
+ *   - 2026-12-26: Added semantic tenant brand preset tokens (--color-brand-preset-indigo/teal/emerald/slate)
+ *     in @theme aligned with THEME_ACCENT_HEX_MAP in src/services/branding/pdfBrandingAdapter.ts.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -146,6 +148,12 @@
   /* Fynbos botanical accents */
   --color-fynbos-green: #15803d;
   --color-fynbos-gold: #ca8a04;
+
+  /* Tenant branding accent presets (aligned with THEME_ACCENT_HEX_MAP in pdfBrandingAdapter.ts) */
+  --color-brand-preset-indigo: #0284c7;
+  --color-brand-preset-teal: #0d9488;
+  --color-brand-preset-emerald: #059669;
+  --color-brand-preset-slate: #334155;
 
   /*
    * Zoning categorical ramp (LPD / OI-2, 2026-11-29). The sanctioned set has no

@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created unified tenant branding API endpoints.
+ *   - 2026-12-26: Enforced Enterprise eligibility (403 ENTERPRISE_REQUIRED) for non-empty
+ *     customDisclaimer submissions while preserving super-admin overrides.
  * ============================================================
  */
 
@@ -179,6 +181,10 @@ export function createSaveTenantBrandingHandler(
       }
 
       const requestedWhiteLabeling = body.whiteLabeling === true;
+      const customDisclaimer =
+        typeof body.customDisclaimer === 'string'
+          ? sanitizeAgentText(body.customDisclaimer, 500).trim()
+          : '';
       const enterpriseEligible = await isTenantEnterpriseEligible(db, tenantId);
       const isSuperAdmin = Boolean((req as any).auth?.identity?.isSuperAdmin);
 
@@ -189,10 +195,12 @@ export function createSaveTenantBrandingHandler(
         });
       }
 
-      const customDisclaimer =
-        typeof body.customDisclaimer === 'string'
-          ? sanitizeAgentText(body.customDisclaimer, 500).trim()
-          : '';
+      if (customDisclaimer.length > 0 && !enterpriseEligible && !isSuperAdmin) {
+        return res.status(403).json({
+          error: 'Custom report disclaimers require an active Enterprise plan.',
+          code: 'ENTERPRISE_REQUIRED',
+        });
+      }
 
       const nowIso = new Date().toISOString();
       const updatedByUserId =
