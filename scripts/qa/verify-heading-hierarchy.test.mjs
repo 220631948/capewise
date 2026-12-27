@@ -333,7 +333,7 @@ test('ProjectDetailPage renders h1 in not-found branch and has sequential headin
   assert.deepStrictEqual(notFoundErrors, [], notFoundErrors.join('\n'));
 
   // Validate each tab independently with the main page <h1>
-  const tabs = ['overview', 'evidence'];
+  const tabs = ['overview', 'evidence', 'findings', 'reports'];
   for (const tabValue of tabs) {
     const tabNode = findJsxElementByAttr(ast, 'value', tabValue);
     assert.ok(tabNode, `ProjectDetailPage.tsx must render TabsContent value="${tabValue}"`);
