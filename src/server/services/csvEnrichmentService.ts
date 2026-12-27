@@ -36,6 +36,9 @@
  *   Output: ordered EnrichedRowResult[] with geometry, zoning, status, provenance
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Preserved bounded original geometry on failed and ambiguous
+ *     GIS rows in buildFailedResult and enrichSingleGisFeature so failed GIS
+ *     features remain retryable via spatial CoCT lookup.
  *   - 2026-12-24: Added chunked HTTP POST batch parcel (PRTY_NMBR IN) and
  *     multipoint zoning lookups, bounded TTL + in-flight coalescing caches,
  *     1 req/s OSM Nominatim rate limiter, and raised default ArcGIS concurrency.
@@ -116,6 +119,7 @@ export interface CsvEnrichmentDeps {
 }
 
 export const MAX_FIELDS_PER_ROW = 100;
+export const MAX_RETRY_GEOMETRY_BYTES = 128_000;
 export const DEFAULT_ENRICHMENT_CONCURRENCY = 16;
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 8000;
 export const ERF_BATCH_CHUNK_SIZE = 40;
@@ -864,6 +868,19 @@ function stringOrNull(v: unknown): string | null {
   return s.length > 0 ? s : null;
 }
 
+function boundRetryGeometry(geometry: GeoJSON.Geometry | null | undefined): GeoJSON.Geometry | null {
+  if (!geometry || typeof geometry !== 'object') return null;
+  try {
+    const serializedBytes = Buffer.byteLength(JSON.stringify(geometry), 'utf8');
+    if (serializedBytes > MAX_RETRY_GEOMETRY_BYTES) {
+      return null;
+    }
+    return geometry;
+  } catch {
+    return null;
+  }
+}
+
 function buildFailedResult(
   rowNum: number,
   originalRow: CsvRowRecord,
@@ -888,7 +905,7 @@ function buildFailedResult(
     valuationZar: null,
     lng: partial?.lng ?? null,
     lat: partial?.lat ?? null,
-    geometry: null,
+    geometry: partial?.geometry ?? null,
     provenance: status === 'ambiguous' ? 'City of Cape Town Property FeatureServer (ambiguous match)' : 'Unmatched',
     verificationStatus: status === 'ambiguous' ? 'ambiguous' : 'unmatched',
     retrievedAt,
@@ -1464,9 +1481,24 @@ async function enrichSingleGisFeature(
 ): Promise<EnrichedRowResult> {
   const retrievedAt = new Date().toISOString();
   const row = feature.properties;
+  const retryGeometry = boundRetryGeometry(feature.geometry);
 
   if (Object.keys(row).length > MAX_FIELDS_PER_FEATURE_SAFE) {
-    return buildFailedResult(rowNum, row, null, `Too many attributes (max ${MAX_FIELDS_PER_ROW})`, retrievedAt);
+    const maybePoint = getRepresentativePoint(feature.geometry);
+    const validPoint = maybePoint && isValidLngLat([maybePoint.lng, maybePoint.lat]) ? maybePoint : null;
+    return buildFailedResult(
+      rowNum,
+      row,
+      null,
+      `Too many attributes (max ${MAX_FIELDS_PER_ROW})`,
+      retrievedAt,
+      'failed',
+      {
+        geometry: retryGeometry,
+        lng: validPoint?.lng ?? null,
+        lat: validPoint?.lat ?? null,
+      },
+    );
   }
 
   const topo = SpatialComputationService.validateGeometry(feature.geometry);
@@ -1477,6 +1509,8 @@ async function enrichSingleGisFeature(
       'geometry',
       topo.errorReason || 'Invalid GIS geometry (self-intersecting or malformed)',
       retrievedAt,
+      'failed',
+      { geometry: retryGeometry },
     );
   }
 
@@ -1488,6 +1522,8 @@ async function enrichSingleGisFeature(
       'geometry',
       'Coordinate out of WGS84 range or Null Island [0,0]',
       retrievedAt,
+      'failed',
+      { geometry: retryGeometry },
     );
   }
 
@@ -1497,8 +1533,22 @@ async function enrichSingleGisFeature(
 
   // Spatial point-in-polygon / representative-point lookup against live CoCT cadastre & zoning
   // even when no erf number attribute exists.
-  const parcels = await resolvedDeps.queryParcelsByPoint(repPoint.lng, repPoint.lat);
-  const zoningFeature = await resolvedDeps.queryZoningByPoint(repPoint.lng, repPoint.lat);
+  let parcels: GeoJSON.Feature[];
+  let zoningFeature: GeoJSON.Feature | null;
+  try {
+    parcels = await resolvedDeps.queryParcelsByPoint(repPoint.lng, repPoint.lat);
+    zoningFeature = await resolvedDeps.queryZoningByPoint(repPoint.lng, repPoint.lat);
+  } catch (err: unknown) {
+    const reason = err instanceof Error ? err.message : 'Spatial CoCT lookup failed';
+    return buildFailedResult(rowNum, row, 'lookup', reason, retrievedAt, 'failed', {
+      erfNumber: erfNumber || feature.id || null,
+      address: streetAddress || null,
+      suburb: suburb || null,
+      lng: repPoint.lng,
+      lat: repPoint.lat,
+      geometry: retryGeometry,
+    });
+  }
 
   let matchedParcel: GeoJSON.Feature | null = null;
   if (parcels.length === 1) {

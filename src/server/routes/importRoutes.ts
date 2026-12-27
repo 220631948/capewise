@@ -47,6 +47,9 @@
  *     columnMapping, fileName, createdAt, updatedAt }
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added POST /api/import/gis/retry for geometry-backed GIS row
+ *     retries with tenant isolation, gisUploadTenantLimiter, payload size and
+ *     feature count bounds, and SpatialComputationService.validateGeometry.
  *   - 2026-12-24: Persisted tenant-scoped import jobs in Firestore
  *     `import_jobs` with chunked `rows` subcollection, added
  *     GET /api/import/history, and added Firestore fallback to
@@ -81,6 +84,7 @@ import {
   type ImportColumnMapping,
 } from '../services/csvEnrichmentService.ts';
 import { toFirestoreTimestampMillis } from '../../lib/firestoreUtils.ts';
+import { SpatialComputationService } from '../../services/SpatialComputationService.ts';
 import {
   GisUploadValidationError,
   MAX_COMPRESSED_UPLOAD_BYTES,
@@ -92,6 +96,8 @@ import {
 } from '../services/gisUploadService.ts';
 
 const MAX_ROWS_PER_IMPORT = 500;
+const MAX_GIS_RETRY_FEATURES = 500;
+const MAX_GIS_RETRY_PAYLOAD_BYTES = 2 * 1024 * 1024; // 2 MiB JSON body guard for GIS retries
 const FIRESTORE_BATCH_LIMIT = 400;
 const IMPORT_JOB_ROWS_PER_CHUNK = 50;
 const IMPORT_JOB_CHUNK_MAX_BYTES = 200_000;
@@ -664,6 +670,40 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     async: z.boolean().optional(),
   });
 
+  const geoJsonGeometrySchema = z
+    .object({
+      type: z.enum([
+        'Point',
+        'MultiPoint',
+        'LineString',
+        'MultiLineString',
+        'Polygon',
+        'MultiPolygon',
+        'GeometryCollection',
+      ]),
+      coordinates: z.unknown().optional(),
+      geometries: z.unknown().optional(),
+    })
+    .refine(
+      (g) => (g.type === 'GeometryCollection' ? Array.isArray(g.geometries) : Array.isArray(g.coordinates)),
+      { message: 'Geometry must include coordinates (or geometries for GeometryCollection)' },
+    );
+
+  const gisRetryFeatureSchema = z.object({
+    index: z.number().int().min(1).optional(),
+    id: z.string().max(120).nullable().optional(),
+    geometry: geoJsonGeometrySchema,
+    properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+  });
+
+  const gisRetrySchema = z.object({
+    features: z.array(gisRetryFeatureSchema).min(1).max(MAX_GIS_RETRY_FEATURES),
+    columnMapping: columnMappingSchema,
+    fileName: z.string().max(200).optional(),
+    sourceJobId: z.string().max(120).optional(),
+    async: z.boolean().optional(),
+  });
+
   async function persistLayerFeaturesChunked(
     db: import('firebase-admin/firestore').Firestore,
     layerId: string,
@@ -970,6 +1010,112 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       console.error('[IMPORT_GIS_ENRICH] Fatal:', message);
       return res.status(500).json({
         error: { code: 'IMPORT_FAILED', message: 'GIS enrichment failed' },
+      });
+    }
+  });
+
+  // POST /api/import/gis/retry — re-run CoCT spatial enrichment on geometry-backed GIS rows.
+  router.post('/api/import/gis/retry', gisUploadTenantLimiter, async (req: Request, res: Response) => {
+    const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+    const identity = authContext?.identity;
+    if (!identity?.uid) {
+      return res.status(401).json({
+        error: { code: 'UNAUTHORIZED', message: 'Verified user identity is required for GIS retries' },
+      });
+    }
+
+    const rawBodyBytes = Buffer.byteLength(JSON.stringify(req.body ?? {}), 'utf8');
+    if (rawBodyBytes > MAX_GIS_RETRY_PAYLOAD_BYTES) {
+      return res.status(413).json({
+        error: {
+          code: 'PAYLOAD_TOO_LARGE',
+          message: `GIS retry payload exceeds the ${Math.round(MAX_GIS_RETRY_PAYLOAD_BYTES / (1024 * 1024))} MB limit. Retry fewer rows per batch.`,
+        },
+      });
+    }
+
+    const parse = gisRetrySchema.safeParse(req.body ?? {});
+    if (!parse.success) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid GIS retry request', details: parse.error.issues },
+      });
+    }
+
+    const callerUid = identity.uid;
+    const callerTenantId = identity.tenantId || callerUid;
+    const { features, columnMapping, fileName, async: runAsync } = parse.data;
+
+    const retryFeatures: NormalizedGisFeature[] = features.map((f, idx) => {
+      const geom = f.geometry as GeoJSON.Geometry;
+      // Pre-validate topology with SpatialComputationService; enrichSingleGisFeature
+      // also validates and records per-row failures so invalid geometries never persist.
+      SpatialComputationService.validateGeometry(geom);
+      return {
+        index: f.index ?? idx + 1,
+        id: f.id ?? null,
+        geometry: geom,
+        properties: (f.properties ?? {}) as CsvRowRecord,
+      };
+    });
+
+    const jobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const now = Date.now();
+    const effectiveFileName = fileName?.trim() || 'Retry: gis-import.geojson';
+    const job: ImportJob = {
+      jobId,
+      ownerId: callerUid,
+      tenantId: callerTenantId,
+      status: 'running',
+      rowCount: retryFeatures.length,
+      processedRows: 0,
+      matchedCount: 0,
+      ambiguousCount: 0,
+      failedCount: 0,
+      errorRows: [],
+      enrichedRows: [],
+      resultLayerId: null,
+      warning: null,
+      columnMapping: normalizeColumnMapping(columnMapping),
+      fileName: effectiveFileName,
+      createdAt: now,
+      updatedAt: now,
+    };
+    importJobs.set(jobId, job);
+
+    const retryBatch = {
+      fileName: effectiveFileName,
+      format: 'geojson' as SupportedGisFormat,
+      crs: {
+        name: 'WGS 84 (EPSG:4326)',
+        epsg: 'EPSG:4326',
+        reprojected: false,
+        southOriented: false,
+      },
+      features: retryFeatures,
+      invalidFeatures: [] as GisInvalidFeature[],
+    };
+
+    if (runAsync) {
+      void executeGisImportJob(job, retryBatch, columnMapping).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : 'GIS retry failed';
+        job.status = 'failed';
+        job.warning = 'GIS retry failed unexpectedly.';
+        job.updatedAt = Date.now();
+        console.error('[IMPORT_GIS_RETRY] Async job failed:', message);
+      });
+      return res.status(202).json(serializeJob(job));
+    }
+
+    try {
+      await executeGisImportJob(job, retryBatch, columnMapping);
+      return res.json(serializeJob(job));
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'GIS retry failed';
+      job.status = 'failed';
+      job.updatedAt = Date.now();
+      console.error('[IMPORT_GIS_RETRY] Fatal:', message);
+      return res.status(500).json({
+        error: { code: 'IMPORT_FAILED', message: 'GIS retry failed' },
       });
     }
   });

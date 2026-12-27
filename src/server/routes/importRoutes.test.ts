@@ -995,3 +995,360 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('Failed GIS rows preserve original geometry across live responses and Firestore history reload, and POST /api/import/gis/retry enriches them without erf attributes', async () => {
+  const fakeFs = makeFakeFirestore();
+  let failFirstAttempt = true;
+
+  const makeServer = async () => {
+    const app = express();
+    app.use(express.json({ limit: '5mb' }));
+    app.use((r, _res, next) => {
+      const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-retry';
+      const uid = (r.headers['x-test-uid'] as string) || 'user-retry';
+      (r as express.Request & { auth?: { identity: { uid: string; tenantId: string } } }).auth = {
+        identity: { uid, tenantId: tenant },
+      };
+      next();
+    });
+    app.use(
+      createImportRouter({
+        getDb: () => fakeFs.db as unknown as import('firebase-admin/firestore').Firestore,
+        getAdminApp: stubDeps.getAdminApp,
+        enrichmentDeps: {
+          queryParcelsByPoint: async (lng: number, lat: number) => {
+            if (failFirstAttempt) {
+              throw new Error('Upstream CoCT FeatureServer timeout');
+            }
+            return [
+              {
+                type: 'Feature',
+                properties: {
+                  PRTY_NMBR: '7741',
+                  OFC_SBRB_NAME: 'GREEN POINT',
+                  FULL_ADR: '15 MAIN RD, GREEN POINT',
+                  Shape__Area: 610,
+                },
+                geometry: {
+                  type: 'Polygon',
+                  coordinates: [
+                    [
+                      [lng - 0.0002, lat - 0.0002],
+                      [lng + 0.0002, lat - 0.0002],
+                      [lng + 0.0002, lat + 0.0002],
+                      [lng - 0.0002, lat + 0.0002],
+                      [lng - 0.0002, lat - 0.0002],
+                    ],
+                  ],
+                },
+              },
+            ];
+          },
+          queryZoningByPoint: async () => ({
+            type: 'Feature',
+            properties: { INT_ZONE_CODE: 'GR4', INT_ZONE_DESC: 'General Residential 4 (GR4)' },
+            geometry: { type: 'Point', coordinates: [18.41, -33.908] },
+          }),
+        },
+      }),
+    );
+
+    const http = await import('node:http');
+    const srv = http.createServer(app);
+    srv.listen(0);
+    await new Promise<void>((resolve) => srv.once('listening', resolve));
+    const { port } = srv.address() as { port: number };
+    return { srv, url: `http://127.0.0.1:${port}` };
+  };
+
+  const first = await makeServer();
+  let originalJobId = '';
+  const originalPolygon: GeoJSON.Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [18.410, -33.908],
+        [18.411, -33.908],
+        [18.411, -33.907],
+        [18.410, -33.907],
+        [18.410, -33.908],
+      ],
+    ],
+  };
+
+  try {
+    // 1. Preview + Enrich a geometry-only GeoJSON feature (no erf or address attributes) while CoCT fails
+    const form = new FormData();
+    form.append(
+      'file',
+      new Blob(
+        [
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: { site_label: 'Geometry-Only Parcel' },
+                geometry: originalPolygon,
+              },
+            ],
+          }),
+        ],
+        { type: 'application/geo+json' },
+      ),
+      'geom_only.geojson',
+    );
+
+    const previewRes = await fetch(`${first.url}/api/import/gis/preview`, { method: 'POST', body: form });
+    assert.strictEqual(previewRes.status, 200);
+    const preview = (await previewRes.json()) as { uploadId: string };
+
+    const enrichRes = await fetch(`${first.url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
+    });
+    assert.strictEqual(enrichRes.status, 200);
+    const failedJob = (await enrichRes.json()) as {
+      jobId: string;
+      status: string;
+      failedCount: number;
+      matchedCount: number;
+      resultLayerId: string | null;
+      enrichedRows: Array<{
+        row: number;
+        erfNumber: string | null;
+        zoningCode: string | null;
+        suburb: string | null;
+        geometry: GeoJSON.Geometry | null;
+        originalRow: Record<string, string | number | boolean | null>;
+      }>;
+    };
+    originalJobId = failedJob.jobId;
+
+    assert.strictEqual(failedJob.status, 'failed');
+    assert.strictEqual(failedJob.failedCount, 1);
+    assert.strictEqual(failedJob.matchedCount, 0);
+    assert.strictEqual(failedJob.resultLayerId, null, 'failed rows must not create matched layer output');
+    assert.strictEqual(fakeFs.writtenFeatures.length, 0);
+    assert.deepEqual(
+      failedJob.enrichedRows[0].geometry,
+      originalPolygon,
+      'failed GIS row must retain original geometry in live response',
+    );
+
+    // Staged upload was consumed immediately on enrich start (re-enriching returns 404)
+    const reEnrichRes = await fetch(`${first.url}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
+    });
+    assert.strictEqual(reEnrichRes.status, 404);
+  } finally {
+    await new Promise<void>((resolve) => first.srv.close(() => resolve()));
+  }
+
+  // 2. Simulate server restart: reload job from Firestore history and retry via POST /api/import/gis/retry
+  failFirstAttempt = false;
+  const restarted = await makeServer();
+  try {
+    const historyStatusRes = await fetch(`${restarted.url}/api/import/${originalJobId}/status`);
+    assert.strictEqual(historyStatusRes.status, 200);
+    const hydratedJob = (await historyStatusRes.json()) as {
+      enrichedRows: Array<{
+        row: number;
+        erfNumber: string | null;
+        geometry: GeoJSON.Geometry | null;
+        originalRow: Record<string, string | number | boolean | null>;
+      }>;
+    };
+    assert.strictEqual(hydratedJob.enrichedRows.length, 1);
+    assert.deepEqual(
+      hydratedJob.enrichedRows[0].geometry,
+      originalPolygon,
+      'failed GIS row must retain original geometry after Firestore reload',
+    );
+
+    // Retry the reloaded geometry-only row via POST /api/import/gis/retry
+    const retryRes = await fetch(`${restarted.url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        features: [
+          {
+            index: hydratedJob.enrichedRows[0].row,
+            id: hydratedJob.enrichedRows[0].erfNumber,
+            geometry: hydratedJob.enrichedRows[0].geometry,
+            properties: hydratedJob.enrichedRows[0].originalRow,
+          },
+        ],
+        fileName: 'Retry: geom_only.geojson',
+        sourceJobId: originalJobId,
+        async: false,
+      }),
+    });
+    assert.strictEqual(retryRes.status, 200);
+    const retriedJob = (await retryRes.json()) as {
+      jobId: string;
+      status: string;
+      matchedCount: number;
+      failedCount: number;
+      resultLayerId: string | null;
+      enrichedRows: Array<{ erfNumber: string | null; zoningCode: string | null; suburb: string | null }>;
+    };
+    assert.strictEqual(retriedJob.status, 'completed');
+    assert.strictEqual(retriedJob.matchedCount, 1);
+    assert.strictEqual(retriedJob.failedCount, 0);
+    assert.strictEqual(retriedJob.enrichedRows[0].erfNumber, '7741');
+    assert.strictEqual(retriedJob.enrichedRows[0].zoningCode, 'GR4');
+    assert.strictEqual(retriedJob.enrichedRows[0].suburb, 'GREEN POINT');
+    assert.ok(retriedJob.resultLayerId, 'retried GIS match must persist to tenant layer');
+    assert.strictEqual(fakeFs.writtenFeatures.length, 1);
+
+    // Cross-tenant isolation on retried job status
+    const crossTenantRes = await fetch(`${restarted.url}/api/import/${retriedJob.jobId}/status`, {
+      headers: { 'x-test-tenant': 'tenant-other', 'x-test-uid': 'user-other' },
+    });
+    assert.strictEqual(crossTenantRes.status, 404);
+  } finally {
+    await new Promise<void>((resolve) => restarted.srv.close(() => resolve()));
+  }
+});
+
+test('POST /api/import/gis/retry enforces rate limits, feature count/payload bounds, geometry validation, and Firestore chunk splitting', async () => {
+  const fakeFs = makeFakeFirestore();
+  const app = express();
+  app.use(express.json({ limit: '5mb' }));
+  app.use((r, _res, next) => {
+    const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-guard';
+    const uid = (r.headers['x-test-uid'] as string) || 'user-guard';
+    (r as express.Request & { auth?: { identity: { uid: string; tenantId: string } } }).auth = {
+      identity: { uid, tenantId: tenant },
+    };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => fakeFs.db as unknown as import('firebase-admin/firestore').Firestore,
+      getAdminApp: stubDeps.getAdminApp,
+      gisUploadRateLimitMax: 4,
+      enrichmentDeps: {
+        queryParcelsByPoint: async () => {
+          throw new Error('Temporary lookup outage');
+        },
+        queryZoningByPoint: async () => null,
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const { port } = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Rejects >500 features with 400
+    const tooMany = Array.from({ length: 501 }, (_, i) => ({
+      index: i + 1,
+      geometry: { type: 'Point', coordinates: [18.42, -33.92] },
+      properties: { ref: `P-${i}` },
+    }));
+    const resTooMany = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ features: tooMany }),
+    });
+    assert.strictEqual(resTooMany.status, 400);
+
+    // 2. Rejects oversized JSON payload (>2 MiB) with 413
+    const hugeCoords = Array.from({ length: 120_000 }, (_, i) => [18.4 + i * 0.000001, -33.9]);
+    const resTooBig = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        features: [{ index: 1, geometry: { type: 'LineString', coordinates: hugeCoords }, properties: {} }],
+      }),
+    });
+    assert.strictEqual(resTooBig.status, 413);
+
+    // 3. Rejects self-intersecting polygon and Null Island per row via SpatialComputationService.validateGeometry (never persists to imported_geojson)
+    const bowtie: GeoJSON.Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [18.41, -33.91],
+          [18.42, -33.92],
+          [18.42, -33.91],
+          [18.41, -33.92],
+          [18.41, -33.91],
+        ],
+      ],
+    };
+    const resInvalidGeom = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        features: [
+          { index: 1, geometry: bowtie, properties: { label: 'Bowtie' } },
+          { index: 2, geometry: { type: 'Point', coordinates: [0, 0] }, properties: { label: 'NullIsland' } },
+        ],
+        async: false,
+      }),
+    });
+    assert.strictEqual(resInvalidGeom.status, 200);
+    const invalidBody = (await resInvalidGeom.json()) as {
+      matchedCount: number;
+      failedCount: number;
+      resultLayerId: string | null;
+    };
+    assert.strictEqual(invalidBody.matchedCount, 0);
+    assert.strictEqual(invalidBody.failedCount, 2);
+    assert.strictEqual(invalidBody.resultLayerId, null);
+    assert.strictEqual(fakeFs.writtenFeatures.length, 0);
+
+    // 4. Large failed geometries split cleanly across Firestore chunks (respecting IMPORT_JOB_CHUNK_MAX_BYTES = 200_000)
+    const makeLargeLine = (offset: number): GeoJSON.LineString => ({
+      type: 'LineString',
+      coordinates: Array.from({ length: 2500 }, (_, i) => [
+        Number((18.4 + offset * 0.001 + i * 0.000001).toFixed(6)),
+        Number((-33.9 - i * 0.000001).toFixed(6)),
+      ]),
+    });
+    const resChunked = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        features: [
+          { index: 1, geometry: makeLargeLine(0), properties: { name: 'L1' } },
+          { index: 2, geometry: makeLargeLine(1), properties: { name: 'L2' } },
+          { index: 3, geometry: makeLargeLine(2), properties: { name: 'L3' } },
+          { index: 4, geometry: makeLargeLine(3), properties: { name: 'L4' } },
+        ],
+        async: false,
+      }),
+    });
+    assert.strictEqual(resChunked.status, 200);
+    const chunkedBody = (await resChunked.json()) as { jobId: string };
+    const chunks = fakeFs.writtenJobChunks[chunkedBody.jobId] ?? [];
+    assert.ok(chunks.length >= 2, `expected large failed geometries to split across multiple chunks, got ${chunks.length}`);
+    for (const chunk of chunks) {
+      const bytes = Buffer.byteLength(String(chunk.data.rowsJson ?? ''), 'utf8');
+      assert.ok(bytes <= 200_000, `chunk ${chunk.id} exceeded 200KB budget (${bytes} bytes)`);
+    }
+
+    // 5. 5th request from same tenant hits gisUploadTenantLimiter (429)
+    const resRateLimited = await fetch(`${url}/api/import/gis/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        features: [{ index: 1, geometry: { type: 'Point', coordinates: [18.42, -33.92] }, properties: {} }],
+      }),
+    });
+    assert.strictEqual(resRateLimited.status, 429);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+

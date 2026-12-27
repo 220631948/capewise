@@ -43,6 +43,8 @@
  *     Triggers browser download of Blob; returns filename for toast; throws on empty set
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Widened EnrichedImportExportRow.geometry to support full
+ *     GeoJSON.Geometry objects preserved on failed/ambiguous GIS rows for retry.
  *   - FY2025 export explanations include the band rebate and integer rounding.
  *   - BOM \uFEFF prepended for Excel UTF-8 correctness
  *   - CSV cells RFC4180: wrap when containing comma/quote/newline, escape "" doubling
@@ -304,7 +306,7 @@ export interface EnrichedImportExportRow {
   valuationZar?: number | null;
   lng?: number | null;
   lat?: number | null;
-  geometry?: { type?: string } | null;
+  geometry?: GeoJSON.Geometry | { type?: string } | null;
   provenance: string;
   verificationStatus?: string | null;
   retrievedAt?: string | null;
