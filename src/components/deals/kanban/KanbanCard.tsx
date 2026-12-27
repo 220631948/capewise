@@ -170,7 +170,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
                 <button
                   type="button"
                   onClick={onSelect}
-                  className="text-left hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="inline-flex min-h-6 items-center text-left hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   {deal.projectName}
                 </button>

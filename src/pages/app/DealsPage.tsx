@@ -1159,7 +1159,7 @@ export default function DealsPage() {
                             assignee: true,
                             targetDate: true,
                           })}
-                          className="text-[10px] text-primary-400 hover:text-primary-300 font-mono"
+                          className="inline-flex items-center min-h-6 text-[10px] text-primary-400 hover:text-primary-300 font-mono"
                         >
                           Reset
                         </button>
@@ -1454,7 +1454,7 @@ export default function DealsPage() {
                               <button
                                 type="button"
                                 onClick={() => setActiveDossierDeal(deal as any)}
-                                className="flex items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                className="flex min-h-6 items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
                                 <GripVertical className="h-3.5 w-3.5 text-surface-600 shrink-0" aria-hidden="true" />
                                 <span id={itemIds.headingId}>{deal.projectName}</span>

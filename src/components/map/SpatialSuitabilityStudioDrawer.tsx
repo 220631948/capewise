@@ -476,7 +476,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </h3>
                   <button
                     onClick={handleResetWeights}
-                    className="text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
+                    className="min-h-6 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
                   >
                     Reset Defaults
                   </button>
@@ -668,7 +668,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                         </span>
                         <button
                           onClick={handleCopyHash}
-                          className="flex items-center gap-1 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
+                          className="min-h-6 flex items-center gap-1 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
                         >
                           {copiedHash ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedHash ? 'Copied' : 'Copy Hash'}</span>
@@ -779,7 +779,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     <button
                       type="button"
                       onClick={() => setVerifyInput(dossierResponse.sha256Digest)}
-                      className="text-xs text-primary-600 dark:text-primary-400 hover:underline"
+                      className="min-h-6 text-xs text-primary-600 dark:text-primary-400 hover:underline"
                     >
                       Use Active Dossier Hash
                     </button>

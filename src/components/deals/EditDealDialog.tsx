@@ -567,7 +567,7 @@ export const EditDealDialog: React.FC<EditDealDialogProps> = ({
                 <button
                   type="button"
                   onClick={() => setAssignedTo([])}
-                  className="text-[10px] font-mono text-surface-400 hover:text-surface-200 cursor-pointer"
+                  className="inline-flex items-center min-h-6 text-[10px] font-mono text-surface-400 hover:text-surface-200 cursor-pointer"
                 >
                   Clear all
                 </button>
