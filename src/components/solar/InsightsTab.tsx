@@ -32,7 +32,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Zap,
   FileText,
@@ -43,6 +43,8 @@ import {
   Compass,
   AlertCircle,
   RefreshCw,
+  MapPinIcon,
+  Info,
 } from 'lucide-react';
 import {
   Card,
@@ -60,9 +62,19 @@ import {
 import { ProvenanceBadge } from '@/components/ui/SourceBadge';
 import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { deriveSiteInsightsDefaults } from '@/utils/solarRoofGeometry';
 import { auth } from '@/lib/firebase';
+import type { SolarSite } from '@/types/solar';
 import type { TwoBranchComparisonResult } from '@/types/solarDispatch';
 import type { FinancingSensitivityAnalysis } from '@/types/solarFinancing';
+
+export interface InsightsTabProps {
+  selectedSiteId?: string | null;
+  selectedSite?: SolarSite | null;
+  sitesVersion?: number;
+  onSelectSite?: (site: SolarSite | null) => void;
+  onGoToSites?: () => void;
+}
 
 type Distributor = 'coct' | 'eskom' | 'both';
 
@@ -108,15 +120,40 @@ function formatPayback(years: number | null | undefined): string {
   return `${years.toFixed(1)} yrs`;
 }
 
-export const InsightsTab: React.FC = () => {
+export const InsightsTab: React.FC<InsightsTabProps> = ({
+  selectedSiteId = null,
+  selectedSite = null,
+  sitesVersion = 0,
+  onSelectSite,
+  onGoToSites,
+}) => {
   const [entitled, setEntitled] = useState(false);
-  const [config, setConfig] = useState<AssessmentConfig>({
-    systemKwp: 5,
-    batteryKwh: 10,
-    azimuth: 0,
-    tilt: 15,
-    distributor: 'both',
+  const [savedSites, setSavedSites] = useState<SolarSite[]>(() => (selectedSite ? [selectedSite] : []));
+  const [sitesLoading, setSitesLoading] = useState(true);
+  const [sitesError, setSitesError] = useState<string | null>(null);
+  const [linkedSiteId, setLinkedSiteId] = useState<string>(() => selectedSiteId ?? selectedSite?.id ?? '');
+  const [config, setConfig] = useState<AssessmentConfig>(() => {
+    if (selectedSite) {
+      const defaults = deriveSiteInsightsDefaults(selectedSite);
+      return {
+        systemKwp: defaults.systemKwp,
+        batteryKwh: 10,
+        azimuth: defaults.azimuth,
+        tilt: defaults.tilt,
+        distributor: 'both',
+      };
+    }
+    return {
+      systemKwp: 5,
+      batteryKwh: 10,
+      azimuth: 0,
+      tilt: 15,
+      distributor: 'both',
+    };
   });
+  const lastAppliedSiteKeyRef = useRef<string>(
+    selectedSite ? `${selectedSite.id}:${selectedSite.updatedAt}` : ''
+  );
   const [running, setRunning] = useState(false);
   const [assessmentId, setAssessmentId] = useState<string | null>(null);
   const [stageProgress, setStageProgress] = useState<string>('');
@@ -137,6 +174,125 @@ export const InsightsTab: React.FC = () => {
     }
     return headers;
   }, []);
+
+  const loadSavedSites = useCallback(
+    async (signal?: AbortSignal) => {
+      setSitesLoading(true);
+      setSitesError(null);
+      try {
+        const headers = await buildAuthHeaders(false);
+        const res = await fetch(resolveApiUrl('/api/solar/sites'), {
+          headers,
+          signal,
+        });
+        if (res.status === 404) {
+          setSavedSites(selectedSite ? [selectedSite] : []);
+          return;
+        }
+        const payload = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          throw new Error(payload?.error || 'Sign in to load saved workspace solar sites.');
+        }
+        if (res.status === 403) {
+          throw new Error(payload?.error || 'You do not have permission to access saved sites for this workspace.');
+        }
+        if (!res.ok) {
+          throw new Error(payload?.error || `Unable to load saved solar sites (HTTP ${res.status}).`);
+        }
+        const list = Array.isArray(payload?.sites) ? (payload.sites as SolarSite[]) : [];
+        setSavedSites(list);
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        setSitesError(err instanceof Error ? err.message : 'Unable to load saved solar sites.');
+      } finally {
+        if (!signal?.aborted) {
+          setSitesLoading(false);
+        }
+      }
+    },
+    [buildAuthHeaders, selectedSite]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadSavedSites(controller.signal);
+    return () => controller.abort();
+  }, [loadSavedSites, sitesVersion]);
+
+  const availableSites = useMemo(() => {
+    if (!selectedSite) return savedSites;
+    if (savedSites.some((s) => s.id === selectedSite.id)) {
+      return savedSites.map((s) => (s.id === selectedSite.id ? selectedSite : s));
+    }
+    return [selectedSite, ...savedSites];
+  }, [savedSites, selectedSite]);
+
+  // Synchronize external selectedSiteId prop into InsightsTab
+  useEffect(() => {
+    if (selectedSiteId !== null && selectedSiteId !== undefined) {
+      setLinkedSiteId(selectedSiteId);
+    }
+  }, [selectedSiteId]);
+
+  // Auto-select first saved site on initial load when no site has been explicitly chosen
+  useEffect(() => {
+    if (!sitesLoading && availableSites.length > 0 && linkedSiteId === '' && lastAppliedSiteKeyRef.current === '') {
+      const preferred =
+        (selectedSiteId && availableSites.find((s) => s.id === selectedSiteId)) ||
+        availableSites[0];
+      if (preferred) {
+        setLinkedSiteId(preferred.id);
+      }
+    }
+  }, [availableSites, linkedSiteId, selectedSiteId, sitesLoading]);
+
+  const activeLinkedSite: SolarSite | null = useMemo(() => {
+    if (!linkedSiteId) return null;
+    return availableSites.find((s) => s.id === linkedSiteId) ?? null;
+  }, [availableSites, linkedSiteId]);
+
+  const suggestedDefaults = useMemo(
+    () => (activeLinkedSite ? deriveSiteInsightsDefaults(activeLinkedSite) : null),
+    [activeLinkedSite]
+  );
+
+  // Pre-fill azimuth, tilt, and suggested system kWp when active linked site changes
+  useEffect(() => {
+    if (!activeLinkedSite) return;
+    const siteKey = `${activeLinkedSite.id}:${activeLinkedSite.updatedAt}`;
+    if (lastAppliedSiteKeyRef.current === siteKey) return;
+    lastAppliedSiteKeyRef.current = siteKey;
+    const defaults = deriveSiteInsightsDefaults(activeLinkedSite);
+    setConfig((prev) => ({
+      ...prev,
+      systemKwp: defaults.systemKwp,
+      azimuth: defaults.azimuth,
+      tilt: defaults.tilt,
+    }));
+  }, [activeLinkedSite]);
+
+  const handleSiteSelectionChange = (nextId: string) => {
+    setLinkedSiteId(nextId);
+    if (!nextId) {
+      lastAppliedSiteKeyRef.current = 'unlinked';
+      onSelectSite?.(null);
+      return;
+    }
+    const found = availableSites.find((s) => s.id === nextId) ?? null;
+    if (found) {
+      lastAppliedSiteKeyRef.current = `${found.id}:${found.updatedAt}`;
+      const defaults = deriveSiteInsightsDefaults(found);
+      setConfig((prev) => ({
+        ...prev,
+        systemKwp: defaults.systemKwp,
+        azimuth: defaults.azimuth,
+        tilt: defaults.tilt,
+      }));
+      onSelectSite?.(found);
+    }
+  };
 
   // Resolve sealed-report entitlement from workspace billing subscription
   useEffect(() => {
@@ -182,26 +338,28 @@ export const InsightsTab: React.FC = () => {
   }, []);
 
   const buildSimulationPayload = useCallback(
-    (siteId: string) => ({
-      siteId,
-      pv: {
-        systemCapacityKwp: config.systemKwp,
-        derateFactor: 0.85,
-        azimuthDegrees: config.azimuth,
-        tiltDegrees: config.tilt,
-      },
-      battery:
-        config.batteryKwh > 0
-          ? {
-              capacityKwh: config.batteryKwh,
-              maxContinuousPowerKw: Math.max(1, Number((config.batteryKwh * 0.5).toFixed(2))),
-              roundTripEfficiency: 0.9,
-              minSocPercent: 10,
-              maxSocPercent: 95,
-              initialSocPercent: 50,
-            }
-          : undefined,
-    }),
+    (siteId: string) => {
+      const payload: Record<string, unknown> = {
+        siteId,
+        pv: {
+          systemCapacityKwp: config.systemKwp,
+          derateFactor: 0.85,
+          azimuthDegrees: config.azimuth,
+          tiltDegrees: config.tilt,
+        },
+      };
+      if (config.batteryKwh > 0) {
+        payload.battery = {
+          capacityKwh: config.batteryKwh,
+          maxContinuousPowerKw: Math.max(1, Number((config.batteryKwh * 0.5).toFixed(2))),
+          roundTripEfficiency: 0.9,
+          minSocPercent: 10,
+          maxSocPercent: 95,
+          initialSocPercent: 50,
+        };
+      }
+      return payload;
+    },
     [config]
   );
 
@@ -209,13 +367,15 @@ export const InsightsTab: React.FC = () => {
     setRunning(true);
     setAssessmentError(null);
     setDownloadError(null);
-    const runId = `assessment_${crypto.randomUUID().slice(0, 8)}`;
-    setAssessmentId(runId);
+    const effectiveSiteId = activeLinkedSite
+      ? activeLinkedSite.id
+      : `quick_estimate_${crypto.randomUUID().slice(0, 8)}`;
+    setAssessmentId(effectiveSiteId);
     setStageProgress('Running two-branch CoCT & Eskom dispatch simulation…');
 
     try {
       const headers = await buildAuthHeaders(true);
-      const simPayload = buildSimulationPayload(runId);
+      const simPayload = buildSimulationPayload(effectiveSiteId);
 
       const dispatchRes = await fetch(resolveApiUrl('/api/solar/dispatch/compare'), {
         method: 'POST',
@@ -266,7 +426,7 @@ export const InsightsTab: React.FC = () => {
       }
 
       setAssessmentResult({
-        siteId: runId,
+        siteId: effectiveSiteId,
         comparison,
         coctFinancing: coctFinData as FinancingSensitivityAnalysis,
         eskomFinancing: eskomFinData as FinancingSensitivityAnalysis,
@@ -297,7 +457,11 @@ export const InsightsTab: React.FC = () => {
     setDownloadError(null);
     try {
       const headers = await buildAuthHeaders(true);
-      const siteId = assessmentResult?.siteId || assessmentId || `assessment_${crypto.randomUUID().slice(0, 8)}`;
+      const siteId =
+        activeLinkedSite?.id ||
+        assessmentResult?.siteId ||
+        assessmentId ||
+        `quick_estimate_${crypto.randomUUID().slice(0, 8)}`;
       const simPayload = buildSimulationPayload(siteId);
 
       const response = await fetch(resolveApiUrl('/api/solar/reports/dossier'), {
@@ -348,6 +512,124 @@ export const InsightsTab: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-4 h-full">
+      {/* Saved Site Selector */}
+      <Card className="bg-surface-100 border-surface-200 shadow-sm">
+        <CardContent className="p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div className="flex-1 space-y-1.5">
+              <label
+                htmlFor="insights-site-selector"
+                className="text-xs font-semibold text-surface-700 uppercase tracking-wider flex items-center gap-1.5"
+              >
+                <MapPinIcon className="h-3.5 w-3.5 text-primary-600" aria-hidden="true" />
+                Saved Solar Site
+              </label>
+              <select
+                id="insights-site-selector"
+                value={linkedSiteId}
+                onChange={(e) => handleSiteSelectionChange(e.target.value)}
+                disabled={sitesLoading}
+                className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <option value="">Unlinked Quick Estimate (no saved site)</option>
+                {availableSites.map((site) => (
+                  <option key={site.id} value={site.id}>
+                    {site.name} — {site.totalRoofAreaM2.toLocaleString()} m²
+                    {site.erfNumber ? ` (${site.erfNumber})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {activeLinkedSite && suggestedDefaults && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    systemKwp: suggestedDefaults.systemKwp,
+                    tilt: suggestedDefaults.tilt,
+                    azimuth: suggestedDefaults.azimuth,
+                  }))
+                }
+                className="text-xs shrink-0"
+              >
+                Apply Site Defaults ({suggestedDefaults.systemKwp} kWp)
+              </Button>
+            )}
+          </div>
+
+          {sitesLoading && (
+            <div className="flex items-center gap-2 text-xs text-surface-500" role="status">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-600" aria-hidden="true" />
+              <span>Loading saved workspace sites…</span>
+            </div>
+          )}
+
+          {sitesError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-lg bg-state-error-bg border border-state-error-border text-xs text-state-error flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{sitesError}</span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void loadSavedSites()}
+                className="h-7 text-xs gap-1 shrink-0"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                Retry
+              </Button>
+            </div>
+          )}
+
+          {activeLinkedSite ? (
+            <div className="p-3 rounded-lg bg-surface-50 border border-surface-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="space-y-0.5">
+                <div className="font-semibold text-surface-900">
+                  Linked Site: {activeLinkedSite.name}
+                  {activeLinkedSite.erfNumber ? ` · ${activeLinkedSite.erfNumber}` : ''}
+                </div>
+                <div className="text-surface-600">
+                  {activeLinkedSite.address || 'Cape Town property'} · Roof area{' '}
+                  <span className="font-semibold text-surface-900">
+                    {activeLinkedSite.totalRoofAreaM2.toLocaleString()} m²
+                  </span>{' '}
+                  ({activeLinkedSite.roofCaptures.length} plane{activeLinkedSite.roofCaptures.length === 1 ? '' : 's'})
+                </div>
+              </div>
+              <Badge variant="outline" className="text-xs bg-primary-50 text-primary-700 border-primary-200">
+                Suggested: {suggestedDefaults?.systemKwp ?? config.systemKwp} kWp
+              </Badge>
+            </div>
+          ) : (
+            !sitesLoading && (
+              <div className="p-3 rounded-lg bg-surface-50 border border-surface-200 flex flex-wrap items-center justify-between gap-2 text-xs text-surface-700">
+                <div className="flex items-start gap-2">
+                  <Info className="h-4 w-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div>
+                    <span className="font-semibold text-surface-900">Unlinked Quick Estimate:</span>{' '}
+                    Save a rooftop site in the Sites tab before generating formal site-grounded PDF dossiers.
+                  </div>
+                </div>
+                {onGoToSites && (
+                  <Button type="button" variant="outline" size="sm" onClick={onGoToSites} className="text-xs shrink-0">
+                    Save a Site in Sites
+                  </Button>
+                )}
+              </div>
+            )
+          )}
+        </CardContent>
+      </Card>
+
       {/* Entitlement notice */}
       {!entitled && (
         <Card className="p-4 bg-state-warning-bg border border-state-warning-border shadow-sm">

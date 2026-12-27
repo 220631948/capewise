@@ -22,17 +22,44 @@
  * ============================================================
  */
 
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useState, useCallback } from 'react';
 import { Sun } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui';
 import { ScreenTab } from '@/components/solar/ScreenTab';
 import { SitesTab } from '@/components/solar/SitesTab';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import type { SolarSite } from '@/types/solar';
 
 const InsightsTab = lazy(() => import('@/components/solar/InsightsTab').then((mod) => ({ default: mod.InsightsTab })));
 
+type SolarTabKey = 'screen' | 'sites' | 'insights';
+
 export function SolarPage() {
   useRouteMeta({ title: 'Solar Insights — CapeWise GIS' });
+  const [activeTab, setActiveTab] = useState<SolarTabKey>('screen');
+  const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
+  const [selectedSite, setSelectedSite] = useState<SolarSite | null>(null);
+  const [sitesVersion, setSitesVersion] = useState(0);
+
+  const handleSelectSite = useCallback((site: SolarSite | null) => {
+    setSelectedSite(site);
+    setSelectedSiteId(site?.id ?? null);
+  }, []);
+
+  const handleSitesMutated = useCallback(() => {
+    setSitesVersion((v) => v + 1);
+  }, []);
+
+  const handleModelInInsights = useCallback((site: SolarSite) => {
+    setSelectedSite(site);
+    setSelectedSiteId(site.id);
+    setActiveTab('insights');
+  }, []);
+
+  const handleGoToSites = useCallback(() => {
+    setActiveTab('sites');
+  }, []);
+
   return (
     <div
       className="min-h-screen w-full bg-surface-50 text-surface-900 p-4 sm:p-6 lg:p-8 transition-colors"
@@ -69,21 +96,25 @@ export function SolarPage() {
         </header>
 
         {/* Three-Tab Layout */}
-        <Tabs defaultValue="screen" className="w-full">
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as SolarTabKey)}
+          className="w-full"
+        >
           <TabsList className="grid w-full grid-cols-3 bg-surface-50 rounded-xl p-1 border border-surface-200">
-            <TabsTrigger value="screen" className="text-sm font-medium">
+            <TabsTrigger value="screen" onClick={() => setActiveTab('screen')} className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
                 <span className="h-3.5 w-3.5 rounded-full bg-state-warning-bg border border-state-warning-border text-state-warning flex items-center justify-center text-[10px] font-bold">S</span>
                 Screen
               </span>
             </TabsTrigger>
-            <TabsTrigger value="sites" className="text-sm font-medium">
+            <TabsTrigger value="sites" onClick={() => setActiveTab('sites')} className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-primary-500 text-white flex items-center justify-center text-[10px]">S</span>
+                <span className="h-3 w-3 rounded-full bg-primary-500 text-fg-on-primary flex items-center justify-center text-[10px]">S</span>
                 Sites
               </span>
             </TabsTrigger>
-            <TabsTrigger value="insights" className="text-sm font-medium">
+            <TabsTrigger value="insights" onClick={() => setActiveTab('insights')} className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
                 <span className="h-3.5 w-3.5 rounded-full bg-state-warning-bg border border-state-warning-border text-state-warning flex items-center justify-center text-[10px] font-bold">I</span>
                 Insights
@@ -116,7 +147,12 @@ export function SolarPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="p-4 pt-0">
-                <SitesTab />
+                <SitesTab
+                  selectedSiteId={selectedSiteId}
+                  onSelectSite={handleSelectSite}
+                  onModelInInsights={handleModelInInsights}
+                  onSitesMutated={handleSitesMutated}
+                />
               </CardContent>
             </Card>
           </TabsContent>
@@ -139,7 +175,13 @@ export function SolarPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="p-4 pt-0">
-                  <InsightsTab />
+                  <InsightsTab
+                    selectedSiteId={selectedSiteId}
+                    selectedSite={selectedSite}
+                    sitesVersion={sitesVersion}
+                    onSelectSite={handleSelectSite}
+                    onGoToSites={handleGoToSites}
+                  />
                 </CardContent>
               </Card>
             </Suspense>

@@ -263,4 +263,173 @@ describe('InsightsTab', () => {
       );
     });
   });
+
+  it('loads saved sites via GET /api/solar/sites, pre-fills azimuth/tilt/suggested kWp, and sends real site.id to dispatch and dossier endpoints', async () => {
+    const sampleIntervals = TwoBranchComparisonService.generateSyntheticAnnualSeries().slice(0, 48);
+    let capturedDispatchBody: { siteId: string; pv: { systemCapacityKwp: number; tiltDegrees: number; azimuthDegrees: number } } | null = null;
+    let capturedDossierBody: { siteId: string; tier: string } | null = null;
+
+    const savedSite = {
+      id: 'solar_site_claremont_99',
+      tenantId: 'tenant_solar',
+      name: 'Claremont Commercial Hub',
+      erfNumber: 'ERF 4421',
+      address: '22 Main Road, Claremont, Cape Town',
+      primaryCrs: 'EPSG:32734' as const,
+      centerCoordinate: [18.4648, -33.9806] as [number, number],
+      totalRoofAreaM2: 200,
+      createdAt: '2026-12-25T10:00:00Z',
+      updatedAt: '2026-12-25T10:00:00Z',
+      roofCaptures: [
+        {
+          id: 'roof_north_1',
+          name: 'North Main Plane',
+          coordinates: [
+            [
+              [18.4647, -33.9805],
+              [18.4649, -33.9805],
+              [18.4649, -33.9807],
+              [18.4647, -33.9807],
+              [18.4647, -33.9805],
+            ] as [number, number][],
+          ],
+          estimatedAreaM2: 200,
+          pitchDegrees: 24,
+          azimuthDegrees: 18,
+          crs: 'EPSG:32734' as const,
+          provenance: 'USER_AUTHORED' as const,
+          createdAt: '2026-12-25T10:00:00Z',
+        },
+      ],
+    };
+
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+
+      if (url.includes('/api/solar/sites')) {
+        return new Response(JSON.stringify({ sites: [savedSite] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/solar/dispatch/compare')) {
+        capturedDispatchBody = body;
+        const result = TwoBranchComparisonService.compareBranches({
+          siteId: body.siteId,
+          intervals: sampleIntervals,
+          pv: body.pv,
+          battery: body.battery,
+        });
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/solar/financing/calculate')) {
+        const result = SolarFinancingEngine.runSensitivityAnalysis(body);
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/solar/reports/dossier')) {
+        capturedDossierBody = body;
+        const fakePdfBase64 = Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64');
+        return new Response(
+          JSON.stringify({ status: 'ok', tier: body.tier, dossierId: `dossier-${body.siteId}`, pdfBase64: fakePdfBase64 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    await withInsightsDom(mockFetch, async ({ dom, container }) => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      const selector = container.querySelector('#insights-site-selector') as HTMLSelectElement | null;
+      assert.ok(selector, 'Saved Site selector must render');
+      assert.equal(selector.value, 'solar_site_claremont_99', 'Must auto-select saved site');
+
+      const kwpInput = container.querySelector('#insights-system-kwp') as HTMLInputElement;
+      const tiltInput = container.querySelector('#insights-tilt') as HTMLInputElement;
+      const azimuthInput = container.querySelector('#insights-azimuth') as HTMLInputElement;
+
+      assert.equal(Number(kwpInput.value), 28, '200 m² roof must suggest 28 kWp');
+      assert.equal(Number(tiltInput.value), 24, 'Tilt must pre-fill from roof pitch (24°)');
+      assert.equal(Number(azimuthInput.value), 18, 'Azimuth must pre-fill from roof azimuth (18°)');
+
+      const runButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Run Assessment')
+      );
+      assert.ok(runButton);
+
+      await act(async () => {
+        runButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      assert.ok(capturedDispatchBody, 'Dispatch compare must be called');
+      assert.equal(capturedDispatchBody.siteId, 'solar_site_claremont_99', 'Dispatch must send real saved site.id');
+      assert.equal(capturedDispatchBody.pv.systemCapacityKwp, 28);
+      assert.equal(capturedDispatchBody.pv.tiltDegrees, 24);
+      assert.equal(capturedDispatchBody.pv.azimuthDegrees, 18);
+
+      const reportsTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>
+        b.textContent?.includes('Reports')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(reportsTab);
+
+      await act(async () => {
+        reportsTab.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      const plainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Download Plain Report')
+      );
+      assert.ok(plainBtn);
+
+      await act(async () => {
+        plainBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      assert.ok(capturedDossierBody, 'Dossier endpoint must be called');
+      assert.equal(capturedDossierBody.siteId, 'solar_site_claremont_99', 'PDF dossier must send real saved site.id');
+    });
+  });
+
+  it('displays Unlinked Quick Estimate prompt when workspace has no saved sites', async () => {
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/solar/sites')) {
+        return new Response(JSON.stringify({ sites: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    await withInsightsDom(mockFetch, async ({ container }) => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+      const text = container.textContent ?? '';
+      assert.ok(text.includes('Unlinked Quick Estimate'), 'Must display Unlinked Quick Estimate fallback');
+      assert.ok(
+        text.includes('Save a rooftop site in the Sites tab before generating formal'),
+        'Must prompt analyst to save a site before generating formal dossiers'
+      );
+    });
+  });
 });

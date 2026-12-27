@@ -22,6 +22,9 @@ import {
   handleCreateSolarSiteRequest,
   handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
+  handleUpdateSolarSiteRequest,
+  handleDeleteSolarSiteRequest,
+  handleAddRoofCaptureRequest,
 } from '../src/services/solar/SolarSiteService.ts';
 import {
   isWithinCapeTownBounds,
@@ -341,5 +344,289 @@ describe('PBI-046: Solar Site Shell, Roof Capture & CRS Architecture', () => {
     );
     assert.equal(missingTenantRes.statusCode, 403);
     assert.equal(missingTenantRes.body.code, 'TENANT_REQUIRED');
+  });
+
+  test('11. Express Route Integration: PATCH /api/solar/sites/:siteId updates metadata, recomputes area, rejects invalid geometry, and isolates tenants', async () => {
+    const mockRes = () => {
+      const res: any = {
+        statusCode: 200,
+        body: null,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(payload: any) {
+          this.body = payload;
+          return this;
+        },
+      };
+      return res;
+    };
+
+    const created = await service.createSite('tenant_edit', {
+      name: 'Original Site',
+      erfNumber: 'ERF 100',
+      address: '10 Main Road, Cape Town',
+      centerCoordinate: [18.4241, -33.9249],
+      roofCaptures: [
+        {
+          name: 'Plane 1',
+          coordinates: [validClosedCapeTownRing],
+          pitchDegrees: 15,
+          azimuthDegrees: 0,
+        },
+      ],
+    });
+
+    // Cross-tenant PATCH must return 404
+    const alienRes = mockRes();
+    await handleUpdateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_other' } },
+        params: { siteId: created.id },
+        body: { name: 'Hijacked' },
+      } as unknown as Request,
+      alienRes as Response,
+      service
+    );
+    assert.equal(alienRes.statusCode, 404);
+    assert.equal(alienRes.body.code, 'NOT_FOUND');
+
+    // Null Island [0, 0] centerCoordinate must return 400
+    const nullIslandRes = mockRes();
+    await handleUpdateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_edit' } },
+        params: { siteId: created.id },
+        body: { centerCoordinate: [0, 0] },
+      } as unknown as Request,
+      nullIslandRes as Response,
+      service
+    );
+    assert.equal(nullIslandRes.statusCode, 400);
+    assert.equal(nullIslandRes.body.code, 'NULL_ISLAND_REJECTED');
+
+    // Unclosed roof ring must return 400
+    const unclosedRes = mockRes();
+    await handleUpdateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_edit' } },
+        params: { siteId: created.id },
+        body: {
+          roofCaptures: [
+            {
+              name: 'Bad Plane',
+              coordinates: [validClosedCapeTownRing.slice(0, 4)],
+            },
+          ],
+        },
+      } as unknown as Request,
+      unclosedRes as Response,
+      service
+    );
+    assert.equal(unclosedRes.statusCode, 400);
+    assert.equal(unclosedRes.body.code, 'UNCLOSED_POLYGON');
+
+    // Out-of-bounds ring must return 400
+    const oobRes = mockRes();
+    await handleUpdateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_edit' } },
+        params: { siteId: created.id },
+        body: {
+          roofCaptures: [
+            {
+              name: 'OOB Plane',
+              coordinates: [
+                [
+                  [28.0473, -26.2041],
+                  [28.0483, -26.2041],
+                  [28.0483, -26.2051],
+                  [28.0473, -26.2051],
+                  [28.0473, -26.2041],
+                ],
+              ],
+            },
+          ],
+        },
+      } as unknown as Request,
+      oobRes as Response,
+      service
+    );
+    assert.equal(oobRes.statusCode, 400);
+    assert.equal(oobRes.body.code, 'OUT_OF_BOUNDS');
+
+    // Valid PATCH updates metadata and roof plane pitch/azimuth while preserving area
+    const okRes = mockRes();
+    await handleUpdateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_edit' } },
+        params: { siteId: created.id },
+        body: {
+          name: 'Updated Site Name',
+          erfNumber: 'ERF 200',
+          roofCaptures: [
+            {
+              id: created.roofCaptures[0].id,
+              name: 'Updated Plane 1',
+              coordinates: [validClosedCapeTownRing],
+              pitchDegrees: 28,
+              azimuthDegrees: 35,
+            },
+          ],
+        },
+      } as unknown as Request,
+      okRes as Response,
+      service
+    );
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(okRes.body.site.name, 'Updated Site Name');
+    assert.equal(okRes.body.site.erfNumber, 'ERF 200');
+    assert.equal(okRes.body.site.roofCaptures[0].pitchDegrees, 28);
+    assert.equal(okRes.body.site.roofCaptures[0].azimuthDegrees, 35);
+    assert.equal(okRes.body.site.totalRoofAreaM2, created.totalRoofAreaM2);
+  });
+
+  test('12. Express Route Integration: POST /api/solar/sites/:siteId/roofs appends roof plane and recomputes totalRoofAreaM2', async () => {
+    const mockRes = () => {
+      const res: any = {
+        statusCode: 200,
+        body: null,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(payload: any) {
+          this.body = payload;
+          return this;
+        },
+      };
+      return res;
+    };
+
+    const created = await service.createSite('tenant_planes', {
+      name: 'Multi-Plane Site',
+      centerCoordinate: [18.4241, -33.9249],
+      roofCaptures: [
+        {
+          name: 'North Wing',
+          coordinates: [validClosedCapeTownRing],
+        },
+      ],
+    });
+    const initialArea = created.totalRoofAreaM2;
+
+    // Cross-tenant POST /roofs must return 404
+    const alienRes = mockRes();
+    await handleAddRoofCaptureRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_intruder' } },
+        params: { siteId: created.id },
+        body: { name: 'Alien Wing', coordinates: [validClosedCapeTownRing] },
+      } as unknown as Request,
+      alienRes as Response,
+      service
+    );
+    assert.equal(alienRes.statusCode, 404);
+    assert.equal(alienRes.body.code, 'NOT_FOUND');
+
+    // Null Island vertex in POST /roofs must return 400
+    const nullIslandRes = mockRes();
+    await handleAddRoofCaptureRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_planes' } },
+        params: { siteId: created.id },
+        body: {
+          name: 'Null Island Wing',
+          coordinates: [
+            [
+              [0, 0],
+              [18.4243, -33.9249],
+              [18.4243, -33.9251],
+              [0, 0],
+            ],
+          ],
+        },
+      } as unknown as Request,
+      nullIslandRes as Response,
+      service
+    );
+    assert.equal(nullIslandRes.statusCode, 400);
+    assert.equal(nullIslandRes.body.code, 'NULL_ISLAND_REJECTED');
+
+    // Valid POST /roofs appends plane and doubles totalRoofAreaM2 without creating a second site
+    const addRes = mockRes();
+    await handleAddRoofCaptureRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_planes' } },
+        params: { siteId: created.id },
+        body: {
+          name: 'East Wing',
+          coordinates: [validClosedCapeTownRing],
+          pitchDegrees: 22,
+          azimuthDegrees: 90,
+          provenance: 'USER_AUTHORED',
+        },
+      } as unknown as Request,
+      addRes as Response,
+      service
+    );
+    assert.equal(addRes.statusCode, 201);
+    assert.equal(addRes.body.site.roofCaptures.length, 2);
+    assert.equal(addRes.body.roofCapture.name, 'East Wing');
+    assert.equal(addRes.body.site.totalRoofAreaM2, Math.round(initialArea * 2 * 100) / 100);
+    assert.equal((await service.listSites('tenant_planes')).length, 1);
+  });
+
+  test('13. Express Route Integration: DELETE /api/solar/sites/:siteId enforces tenant isolation and removes site', async () => {
+    const mockRes = () => {
+      const res: any = {
+        statusCode: 200,
+        body: null,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(payload: any) {
+          this.body = payload;
+          return this;
+        },
+      };
+      return res;
+    };
+
+    const created = await service.createSite('tenant_del', {
+      name: 'Obsolete Test Site',
+      centerCoordinate: [18.4241, -33.9249],
+      roofCaptures: [{ name: 'Old Roof', coordinates: [validClosedCapeTownRing] }],
+    });
+
+    // Cross-tenant DELETE must return 404 and preserve owner's site
+    const alienDelRes = mockRes();
+    await handleDeleteSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_other' } },
+        params: { siteId: created.id },
+      } as unknown as Request,
+      alienDelRes as Response,
+      service
+    );
+    assert.equal(alienDelRes.statusCode, 404);
+    assert.ok(await service.getSite('tenant_del', created.id));
+
+    // Owner DELETE returns 200 and removes site
+    const ownerDelRes = mockRes();
+    await handleDeleteSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_del' } },
+        params: { siteId: created.id },
+      } as unknown as Request,
+      ownerDelRes as Response,
+      service
+    );
+    assert.equal(ownerDelRes.statusCode, 200);
+    assert.equal(ownerDelRes.body.deleted, true);
+    assert.equal(ownerDelRes.body.siteId, created.id);
+    assert.equal(await service.getSite('tenant_del', created.id), null);
   });
 });

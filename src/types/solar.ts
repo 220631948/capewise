@@ -96,6 +96,16 @@ export interface CreateSolarSiteInput {
   roofCaptures?: CreateRoofCaptureInput[];
 }
 
+export interface UpdateSolarSiteInput {
+  name?: string;
+  description?: string;
+  erfNumber?: string;
+  address?: string;
+  primaryCrs?: SolarCrs;
+  centerCoordinate?: Position2D;
+  roofCaptures?: CreateRoofCaptureInput[];
+}
+
 export const CAPE_TOWN_BOUNDS = {
   minLat: -34.5,
   maxLat: -33.5,
@@ -113,8 +123,15 @@ export const SOLAR_GEOMETRY_CONSTRAINTS = {
   maxAzimuthDegrees: 360,
 } as const;
 
+export function isNullIslandCoordinate(coord: Position2D): boolean {
+  if (!Array.isArray(coord) || coord.length < 2) return false;
+  const [lon, lat] = coord;
+  return Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lon) < 1e-9 && Math.abs(lat) < 1e-9;
+}
+
 export function isWithinCapeTownBounds(coord: Position2D): boolean {
   if (!Array.isArray(coord) || coord.length < 2) return false;
+  if (isNullIslandCoordinate(coord)) return false;
   const [lon, lat] = coord;
   return (
     Number.isFinite(lon) &&
