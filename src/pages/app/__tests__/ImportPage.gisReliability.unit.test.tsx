@@ -76,8 +76,10 @@ function setupDom(url = 'http://localhost/app/import'): DomEnv {
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,
+    Blob: g.Blob,
     File: g.File,
     FileReader: g.FileReader,
+    FormData: g.FormData,
     getComputedStyle: g.getComputedStyle,
     requestAnimationFrame: g.requestAnimationFrame,
     cancelAnimationFrame: g.cancelAnimationFrame,
@@ -100,8 +102,10 @@ function setupDom(url = 'http://localhost/app/import'): DomEnv {
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
+  g.Blob = dom.window.Blob;
   g.File = dom.window.File;
   g.FileReader = dom.window.FileReader;
+  g.FormData = dom.window.FormData;
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   g.requestAnimationFrame =
     dom.window.requestAnimationFrame?.bind(dom.window) ?? ((cb: FrameRequestCallback) => setTimeout(cb, 0));
