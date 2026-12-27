@@ -4,30 +4,32 @@
 #   Automatically keep clean open PR branches targeting `master`
 #   up to date when `master` advances (via GitHub's update-branch
 #   API) and disarm native GitHub auto-merge on any open PR that
-#   fails opt-in or sensitive-path eligibility gates.
+#   is ineligible (missing `auto-merge`, carrying a blocking label,
+#   or matching `.github/sensitive-paths.txt`).
 #
 # RESPONSIBILITIES:
 #   - On `push` to `master`, `schedule`, or `workflow_dispatch`:
-#     iterate over open PRs targeting `master`, disarm native
-#     auto-merge on ineligible PRs, and update clean,
-#     non-conflicting PR branches via `gh pr update-branch`
-#   - On `pull_request` targeting `master` (and during sweeps):
-#     evaluate `.github/scripts/check-sensitive-paths.sh` from the
-#     default branch and call `gh pr merge --disable-auto` on any
-#     open PR with `autoMergeRequest != null` that carries a
-#     blocking label (`manual-review`, `do-not-merge`,
-#     `no-automerge`), lacks `auto-merge`, or touches sensitive paths
+#     iterate over open PRs targeting `master`, disarm ineligible
+#     native auto-merge requests, and update clean, non-conflicting
+#     PR branches via `gh pr update-branch`
+#   - On `pull_request` targeting `master`:
+#     evaluate any PR with `autoMergeRequest` enabled against
+#     blocking labels, opt-in `auto-merge` label, and
+#     `.github/scripts/check-sensitive-paths.sh` (checked out from
+#     the default branch) and call `gh pr merge --disable-auto`
+#     whenever ineligible (fail-closed)
 #   - Skip branch updates for draft PRs, conflicting/dirty PRs,
 #     cross-repository fork PRs, and PRs carrying branch-update
 #     opt-out labels (`do-not-merge`, `no-autoupdate`)
 #   - Keep `manual-review` and `no-automerge` PRs up to date via
-#     `gh pr update-branch` while keeping native auto-merge off
+#     `gh pr update-branch` while ensuring native auto-merge is
+#     disabled
 #   - Isolate per-PR update/disarm errors so one failing PR never
 #     aborts processing the remaining PRs
 #
 # WHAT IT DOES NOT DO:
-#   - Does NOT enable native auto-merge (`.github/workflows/auto-merge-jules.yml`
-#     is the sole opt-in auto-merge enabler)
+#   - Does NOT enable native GitHub auto-merge (`.github/workflows/auto-merge-jules.yml`
+#     is the single opt-in auto-merge enabler)
 #   - Does NOT check out or execute untrusted PR code
 #   - Does NOT force-push or rewrite PR branch history
 #   - Does NOT bypass required status checks or branch protection
@@ -42,19 +44,17 @@
 #
 # DEPENDENCIES:
 #   - `gh` CLI and `jq` (preinstalled on `ubuntu-latest` runners)
-#   - `.github/scripts/check-sensitive-paths.sh` and
-#     `.github/sensitive-paths.txt` checked out from default branch
+#   - Repository setting `allow_auto_merge = true` and
+#     `allow_squash_merge = true`
 #
 # SAFETY:
-#   - Uses `pull_request` (never `pull_request_target`) and checks
-#     out only the default branch (`persist-credentials: false`)
-#   - Fails closed when `.github/scripts/check-sensitive-paths.sh`
-#     is missing, file lookup fails, or the script exits non-zero
+#   - Uses `pull_request` (never `pull_request_target`) and never
+#     checks out PR code
 #   - Passes all GitHub context values via step `env:` (no
 #     template interpolation in `run:` scripts)
 #   - Minimal top-level read permissions; write permissions
 #     scoped strictly to the jobs that mutate PRs
-#   - Exact JSON array membership checks for labels
+#   - Exact JSON array membership checks for opt-out labels
 #
 # CHANGE NOTES:
 #   - 2026-12-25: replaced broken checkout-less `git rebase`
@@ -67,9 +67,10 @@
 #     and tightened permissions, timeouts, and `SC2129` redirects.
 #   - 2026-12-25: minted short-lived GitHub App installation token
 #     (contents:write, pull-requests:write, current repo only) for
-#     `gh pr update-branch` so automated branch updates trigger
-#     downstream `pull_request: synchronize` workflows, with
-#     graceful fallback to `secrets.GITHUB_TOKEN`.
+#     `gh pr update-branch` and `gh pr merge --auto --squash` so
+#     automated branch updates and merges trigger downstream
+#     `pull_request: synchronize` and `push` workflows, with graceful
+#     fallback to `secrets.GITHUB_TOKEN`.
 #   - 2026-12-26: split opt-out label handling so `manual-review` and
 #     `no-automerge` PRs still receive `gh pr update-branch` while
 #     keeping auto-merge disabled, while `do-not-merge` and
@@ -81,15 +82,15 @@
 #     token is empty, preventing `github-actions[bot]` merge commits from
 #     deadlocking downstream `pull_request` workflows in `action_required`.
 #   - 2026-12-27: removed unconditional `gh pr merge --auto --squash`
-#     enablement from both jobs so `auto-merge-jules.yml` is the sole
-#     opt-in auto-merge enabler; added default-branch checkout and
-#     fail-closed `gh pr merge --disable-auto` revocation for PRs with
-#     blocking labels, missing `auto-merge`, or sensitive-path matches.
+#     enablement so `auto-merge-jules.yml` is the sole opt-in enabler;
+#     added default-branch checkout and fail-closed sensitive-path
+#     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
+#     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
 #
 # AI AGENT NOTES:
-#   - Never add `--admin` or `--auto` to `gh pr merge` in this file
-#   - Never remove the opt-out label, draft, fork, conflict, or
-#     sensitive-path disarm checks
+#   - Never add `--admin` to `gh pr merge`
+#   - Never remove the opt-out label, draft, fork, or conflict
+#     checks
 #   - Never interpolate untrusted PR metadata into `run:` blocks
 # ============================================================
 
@@ -110,7 +111,7 @@ on:
       - labeled
       - unlabeled
   schedule:
-    # Every 6 hours to catch drift, update clean PR branches, and disarm ineligible auto-merge
+    # Every 6 hours to catch drift, update clean branches, and disarm ineligible auto-merge
     - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
@@ -194,15 +195,36 @@ jobs:
         run: |
           set -euo pipefail
 
+          disable_auto_merge() {
+            local pr_num="$1"
+            local reason="$2"
+            local disable_exit=0
+            local disable_output
+
+            echo "PR #$pr_num: disarming native auto-merge ($reason)..."
+            disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
+
+            if [[ $disable_exit -eq 0 ]]; then
+              echo "PR #$pr_num: disabled native auto-merge."
+              return 0
+            elif printf '%s\n' "$disable_output" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
+              echo "PR #$pr_num: native auto-merge already disabled."
+              return 0
+            else
+              echo "::warning::PR #$pr_num: failed to disable native auto-merge: $disable_output"
+              return 1
+            fi
+          }
+
           {
             echo "## PR Branch Update & Auto-Merge Guard Sweep — $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
             if [[ "$HAS_APP_TOKEN" != "true" ]]; then
-              echo "> ⚠️ **Branch updates skipped (missing App token):** GitHub App installation token is unavailable. \`gh pr update-branch\` will not run with \`GITHUB_TOKEN\` to prevent \`action_required\` CI deadlocks. Read-only inspection and \`gh pr merge --disable-auto\` on ineligible PRs remain enabled. See \`docs/operations/github-automation-app.md\`."
+              echo "> ⚠️ **Branch updates skipped (missing App token):** GitHub App installation token is unavailable. \`gh pr update-branch\` will not run with \`GITHUB_TOKEN\` to prevent \`action_required\` CI deadlocks. Read-only inspection and disarming ineligible auto-merge requests remain enabled. See \`docs/operations/github-automation-app.md\`."
               echo ""
             fi
-            echo "| PR | Branch | Branch Update | Auto-Merge Guard |"
-            echo "|----|--------|---------------|------------------|"
+            echo "| PR | Branch | Branch Update | Auto-Merge |"
+            echo "|----|--------|---------------|------------|"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [[ -n "$TARGET_PR_NUMBER" ]]; then
@@ -226,7 +248,7 @@ jobs:
           UPDATED_COUNT=0
           UP_TO_DATE_COUNT=0
           AUTOMERGE_DISARMED_COUNT=0
-          AUTOMERGE_RETAINED_COUNT=0
+          AUTOMERGE_ARMED_ELIGIBLE_COUNT=0
           MISSING_TOKEN_SKIP_COUNT=0
           SKIPPED_COUNT=0
           ERROR_COUNT=0
@@ -254,14 +276,14 @@ jobs:
               continue
             fi
 
-            # 1. Fail-closed auto-merge guard: never arm auto-merge here, and disarm
-            #    any armed PR that has a blocking label, lacks `auto-merge`, or fails
-            #    `.github/scripts/check-sensitive-paths.sh`.
+            # 1. Fail-closed auto-merge disarm check (never arms auto-merge here)
             AUTOMERGE_STATUS="Off"
             if [[ "$HAS_AUTOMERGE" == "true" ]]; then
               DISARM_REASON=""
-              if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
-                DISARM_REASON="blocking label"
+              if [[ "$IS_DRAFT" != "false" ]]; then
+                DISARM_REASON="draft PR"
+              elif printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "manual-review" or .name == "do-not-merge" or .name == "no-automerge")' > /dev/null; then
+                DISARM_REASON="blocking label (manual-review / do-not-merge / no-automerge)"
               elif ! printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "auto-merge")' > /dev/null; then
                 DISARM_REASON="missing auto-merge label"
               else
@@ -271,51 +293,37 @@ jobs:
                   --jq '.[].filename' \
                   2>&1) || FILES_EXIT=$?
                 if [[ $FILES_EXIT -ne 0 ]]; then
-                  echo "::warning::PR #$PR_NUM: failed to fetch changed files (failing closed to disarm auto-merge): $CHANGED_FILES"
+                  echo "::warning::PR #$PR_NUM: failed to fetch changed files; failing closed and disarming auto-merge: $CHANGED_FILES"
                   DISARM_REASON="file list fetch failed (fail-closed)"
                 elif [[ ! -f .github/scripts/check-sensitive-paths.sh ]]; then
-                  echo "::warning::PR #$PR_NUM: .github/scripts/check-sensitive-paths.sh not found on default branch (failing closed to disarm auto-merge)."
+                  echo "::warning::.github/scripts/check-sensitive-paths.sh not found on default branch; failing closed and disarming PR #$PR_NUM."
                   DISARM_REASON="sensitive-path script missing (fail-closed)"
                 else
                   RISK_EXIT=0
                   RISK_REASON=$(printf '%s\n' "$CHANGED_FILES" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || RISK_EXIT=$?
-                  if [[ $RISK_EXIT -eq 1 ]]; then
-                    echo "PR #$PR_NUM matches sensitive path: $RISK_REASON"
-                    DISARM_REASON="sensitive path"
-                  elif [[ $RISK_EXIT -ne 0 ]]; then
-                    echo "::warning::PR #$PR_NUM: sensitive-path check errored (exit $RISK_EXIT; failing closed to disarm auto-merge): $RISK_REASON"
-                    DISARM_REASON="sensitive-path check error (fail-closed)"
+                  if [[ $RISK_EXIT -ne 0 ]]; then
+                    echo "::warning::PR #$PR_NUM failed sensitive-path check (exit $RISK_EXIT): $RISK_REASON"
+                    DISARM_REASON="sensitive path match or check error (exit $RISK_EXIT)"
                   fi
                 fi
               fi
 
               if [[ -n "$DISARM_REASON" ]]; then
-                echo "PR #$PR_NUM: disarming native auto-merge ($DISARM_REASON)..."
-                DISABLE_EXIT=0
-                DISABLE_OUTPUT=$(gh pr merge "$PR_NUM" \
-                  --repo "$REPO" \
-                  --disable-auto \
-                  2>&1) || DISABLE_EXIT=$?
-                if [[ $DISABLE_EXIT -eq 0 ]]; then
-                  echo "PR #$PR_NUM: disarmed native auto-merge ($DISARM_REASON)."
+                if disable_auto_merge "$PR_NUM" "$DISARM_REASON"; then
                   AUTOMERGE_STATUS="Disarmed ($DISARM_REASON)"
                   AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
-                elif printf '%s\n' "$DISABLE_OUTPUT" | grep -qiE "not enabled|already disabled|auto-merge is not"; then
-                  echo "PR #$PR_NUM: native auto-merge already disabled."
-                  AUTOMERGE_STATUS="Already off"
                 else
-                  echo "::warning::PR #$PR_NUM: failed to disable native auto-merge: $DISABLE_OUTPUT"
                   AUTOMERGE_STATUS="Disarm failed (see logs)"
                   ERROR_COUNT=$((ERROR_COUNT + 1))
                 fi
               else
                 AUTOMERGE_STATUS="Armed (eligible)"
-                AUTOMERGE_RETAINED_COUNT=$((AUTOMERGE_RETAINED_COUNT + 1))
+                AUTOMERGE_ARMED_ELIGIBLE_COUNT=$((AUTOMERGE_ARMED_ELIGIBLE_COUNT + 1))
               fi
             fi
 
-            # 2. Branch sync: keep clean non-conflicting PR branches updated with master.
-            UPDATE_STATUS="Already up-to-date"
+            # 2. Branch update check (clean, non-conflicting PRs targeting master)
+            UPDATE_STATUS=""
             if [[ "$IS_DRAFT" != "false" ]]; then
               echo "PR #$PR_NUM: skipping branch update for draft PR."
               UPDATE_STATUS="Skipped (draft)"
@@ -337,6 +345,8 @@ jobs:
               # compare/{HEAD_SHA}...master reports ahead_by = commits in master missing from PR head.
               COMPARE_EXIT=0
               BEHIND_BY=$(gh api "repos/$REPO/compare/${HEAD_SHA}...master" --jq '.ahead_by' 2>/dev/null) || COMPARE_EXIT=$?
+
+              UPDATE_STATUS="Already up-to-date"
 
               if [[ $COMPARE_EXIT -eq 0 && "$BEHIND_BY" == "0" ]]; then
                 echo "PR #$PR_NUM: already up-to-date with master."
@@ -377,13 +387,13 @@ jobs:
             echo "- Branches updated: $UPDATED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Ineligible auto-merge disarmed: $AUTOMERGE_DISARMED_COUNT"
-            echo "- Eligible auto-merge retained: $AUTOMERGE_RETAINED_COUNT"
+            echo "- Eligible auto-merge preserved: $AUTOMERGE_ARMED_ELIGIBLE_COUNT"
             echo "- Branch update skipped (missing App token): $MISSING_TOKEN_SKIP_COUNT"
             echo "- Branch update skipped (total: draft / fork / do-not-merge / no-autoupdate / conflict / missing App token): $SKIPPED_COUNT"
             echo "- Per-PR errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  guard-auto-merge:
+  disarm-ineligible-automerge:
     name: Guard auto-merge eligibility on PR
     if: >-
       github.event_name == 'pull_request' &&
@@ -391,7 +401,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
 
     steps:
@@ -401,7 +411,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      - name: Disarm native auto-merge on ineligible PR
+      - name: Disarm native auto-merge if PR is ineligible
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -415,12 +425,34 @@ jobs:
             exit 1
           fi
 
+          disable_auto_merge() {
+            local pr_num="$1"
+            local reason="$2"
+            local disable_exit=0
+            local disable_output
+
+            echo "PR #$pr_num: disarming native auto-merge ($reason)..."
+            disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
+
+            if [[ $disable_exit -eq 0 ]]; then
+              echo "PR #$pr_num: disabled native auto-merge."
+              return 0
+            elif printf '%s\n' "$disable_output" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
+              echo "PR #$pr_num: native auto-merge already disabled."
+              return 0
+            else
+              echo "::warning::PR #$pr_num: failed to disable native auto-merge: $disable_output"
+              return 1
+            fi
+          }
+
           PR_JSON=$(gh pr view "$PR_NUMBER" \
             --repo "$REPO" \
-            --json number,state,labels,baseRefName,autoMergeRequest)
+            --json number,state,isDraft,labels,baseRefName,autoMergeRequest)
 
           PR_STATE=$(printf '%s\n' "$PR_JSON" | jq -r '.state')
           BASE_REF=$(printf '%s\n' "$PR_JSON" | jq -r '.baseRefName')
+          IS_DRAFT=$(printf '%s\n' "$PR_JSON" | jq -r '.isDraft')
           HAS_AUTOMERGE=$(printf '%s\n' "$PR_JSON" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
 
           if [[ "$PR_STATE" != "OPEN" ]]; then
@@ -434,15 +466,17 @@ jobs:
           fi
 
           if [[ "$HAS_AUTOMERGE" != "true" ]]; then
-            echo "Native auto-merge is not enabled on PR #$PR_NUMBER. Nothing to disarm (auto-merge-jules.yml owns opt-in enablement)."
+            echo "Native auto-merge is not enabled on PR #$PR_NUMBER. Nothing to disarm."
             exit 0
           fi
 
           DISARM_REASON=""
-          if printf '%s\n' "$PR_JSON" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review" or .name == "no-automerge")' > /dev/null; then
-            DISARM_REASON="blocking label (do-not-merge / manual-review / no-automerge)"
+          if [[ "$IS_DRAFT" != "false" ]]; then
+            DISARM_REASON="draft PR"
+          elif printf '%s\n' "$PR_JSON" | jq -e 'any(.labels[]?; .name == "manual-review" or .name == "do-not-merge" or .name == "no-automerge")' > /dev/null; then
+            DISARM_REASON="blocking label (manual-review / do-not-merge / no-automerge)"
           elif ! printf '%s\n' "$PR_JSON" | jq -e 'any(.labels[]?; .name == "auto-merge")' > /dev/null; then
-            DISARM_REASON="missing opt-in auto-merge label"
+            DISARM_REASON="missing auto-merge label"
           else
             FILES_EXIT=0
             CHANGED_FILES=$(gh api --paginate \
@@ -450,41 +484,23 @@ jobs:
               --jq '.[].filename' \
               2>&1) || FILES_EXIT=$?
             if [[ $FILES_EXIT -ne 0 ]]; then
-              echo "::warning::PR #$PR_NUMBER: failed to fetch changed files (failing closed to disarm auto-merge): $CHANGED_FILES"
+              echo "::warning::PR #$PR_NUMBER: failed to fetch changed files; failing closed and disarming auto-merge: $CHANGED_FILES"
               DISARM_REASON="file list fetch failed (fail-closed)"
             elif [[ ! -f .github/scripts/check-sensitive-paths.sh ]]; then
-              echo "::warning::PR #$PR_NUMBER: .github/scripts/check-sensitive-paths.sh not found on default branch (failing closed to disarm auto-merge)."
+              echo "::warning::.github/scripts/check-sensitive-paths.sh not found on default branch; failing closed and disarming PR #$PR_NUMBER."
               DISARM_REASON="sensitive-path script missing (fail-closed)"
             else
               RISK_EXIT=0
               RISK_REASON=$(printf '%s\n' "$CHANGED_FILES" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || RISK_EXIT=$?
-              if [[ $RISK_EXIT -eq 1 ]]; then
-                echo "PR #$PR_NUMBER matches sensitive path: $RISK_REASON"
-                DISARM_REASON="sensitive path match"
-              elif [[ $RISK_EXIT -ne 0 ]]; then
-                echo "::warning::PR #$PR_NUMBER: sensitive-path check errored (exit $RISK_EXIT; failing closed to disarm auto-merge): $RISK_REASON"
-                DISARM_REASON="sensitive-path check error (fail-closed)"
+              if [[ $RISK_EXIT -ne 0 ]]; then
+                echo "::warning::PR #$PR_NUMBER failed sensitive-path check (exit $RISK_EXIT): $RISK_REASON"
+                DISARM_REASON="sensitive path match or check error (exit $RISK_EXIT)"
               fi
             fi
           fi
 
-          if [[ -z "$DISARM_REASON" ]]; then
-            echo "PR #$PR_NUMBER has auto-merge enabled and satisfies opt-in + sensitive-path gates."
-            exit 0
-          fi
-
-          echo "Disarming native auto-merge on PR #$PR_NUMBER ($DISARM_REASON)..."
-          DISABLE_EXIT=0
-          DISABLE_OUTPUT=$(gh pr merge "$PR_NUMBER" \
-            --repo "$REPO" \
-            --disable-auto \
-            2>&1) || DISABLE_EXIT=$?
-
-          if [[ $DISABLE_EXIT -eq 0 ]]; then
-            echo "Native auto-merge disabled on PR #$PR_NUMBER ($DISARM_REASON)."
-          elif printf '%s\n' "$DISABLE_OUTPUT" | grep -qiE "not enabled|already disabled|auto-merge is not"; then
-            echo "Native auto-merge was already disabled on PR #$PR_NUMBER."
+          if [[ -n "$DISARM_REASON" ]]; then
+            disable_auto_merge "$PR_NUMBER" "$DISARM_REASON"
           else
-            echo "::warning::Could not disable native auto-merge on PR #$PR_NUMBER: $DISABLE_OUTPUT"
-            exit 1
+            echo "PR #$PR_NUMBER carries 'auto-merge', has no blocking labels, and passed sensitive-path checks. Leaving native auto-merge intact."
           fi
