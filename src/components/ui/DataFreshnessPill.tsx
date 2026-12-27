@@ -67,11 +67,11 @@ export const DataFreshnessPill: React.FC<DataFreshnessPillProps> = ({
         aria-label={`Data freshness status: ${label}`}
         title={`Status: ${label}`}
         className={cn(
-          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border border-surface-200 dark:border-surface-700/60 transition-colors",
+          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-muted text-fg-secondary border border-border-default transition-colors",
           className
         )}
       >
-        <WifiOff className="h-3 w-3 shrink-0 text-surface-400 dark:text-surface-400" />
+        <WifiOff className="h-3 w-3 shrink-0 text-fg-secondary" />
         {label}
       </span>
     );

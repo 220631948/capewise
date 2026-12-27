@@ -187,7 +187,10 @@ describe('Form control contrast tokens and scoped CSS rules', () => {
     const textareaSrc = readUi('Textarea.tsx');
     assert.match(textareaSrc, /border-border-control/);
     assert.match(textareaSrc, /placeholder:text-fg-placeholder/);
-    assert.doesNotMatch(textareaSrc, /dark:border-surface-700|dark:bg-surface-900|dark:text-surface-50|dark:placeholder:text-surface-400/);
+    assert.doesNotMatch(
+      textareaSrc,
+      /dark:(?:border-surface-700|bg-surface-[789]00|text-surface-(?:50|100|200)|placeholder:text-surface-400)/
+    );
 
     const checkboxSrc = readUi('Checkbox.tsx');
     assert.match(checkboxSrc, /border-border-control/);
