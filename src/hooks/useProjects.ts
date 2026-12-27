@@ -34,9 +34,11 @@
  *     projects list; writes to the `saved_projects` collection
  *
  * CHANGE NOTES:
- *   - 2026-12-26: Added optional linkedParcel model to SavedProject along with
- *     linkProjectParcel and unlinkProjectParcel helpers; updated unlinkSavedMap
- *     to persist directly via updateDoc and propagate write errors.
+ *   - 2026-12-26: updateProject now rethrows Firestore write failures so callers
+ *     can confirm persistence before reporting success; added optional linkedParcel
+ *     model to SavedProject along with linkProjectParcel and unlinkProjectParcel
+ *     helpers; updated unlinkSavedMap to persist directly via updateDoc and
+ *     propagate write errors.
  *   - 2026-11-12: fetchProjects now adds orderBy('updatedAt','desc') and limit(50) to bound Firestore reads; client-side dedupe + sort retained. Requires firestore.indexes.json composite index on saved_projects(tenantId ASC, updatedAt DESC).
  *   - Projects sort by updatedAt descending
  *   - A project can carry a serialized mapState for restoring viewports
@@ -194,7 +196,8 @@ export function useProjects() {
       });
       await fetchProjects();
     } catch (err: any) {
-      console.warn(`[useProjects] updateProject handled gracefully for id ${id}:`, err?.message || err);
+      console.warn(`[useProjects] updateProject failed for id ${id}:`, err?.message || err);
+      throw err;
     }
   }, [user, fetchProjects]);
 

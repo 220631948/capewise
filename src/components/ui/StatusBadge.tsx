@@ -104,7 +104,7 @@ const STATE_VISUAL_MAP: Record<StatusBadgeState, StateVisualConfig> = {
   neutral: {
     badgeVariant: 'outline',
     Icon: Check,
-    iconIndicatorClass: 'border-surface-300 bg-surface-100 text-surface-700 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200',
+    iconIndicatorClass: 'border-border-default bg-muted text-fg-secondary',
   },
 };
 
@@ -163,7 +163,7 @@ export function StatusBadge({
       className={cn(
         'whitespace-nowrap font-semibold',
         sizeClass,
-        state === 'neutral' && 'bg-surface-100 text-surface-700 dark:bg-surface-800 dark:text-surface-200',
+        state === 'neutral' && 'bg-muted text-fg-secondary',
         className
       )}
       {...props}

@@ -77,7 +77,7 @@ describe('StatusBadge', () => {
       {
         state: 'neutral',
         label: 'Read',
-        tokens: ['border-surface-300', 'bg-surface-100', 'text-surface-700'],
+        tokens: ['border-border-default', 'bg-muted', 'text-fg-secondary'],
       },
     ];
 

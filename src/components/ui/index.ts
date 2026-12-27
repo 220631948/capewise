@@ -53,6 +53,16 @@ export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, Dialog
 export { ErrorState } from './ErrorState';
 export { InlineAlert, type InlineAlertProps, type InlineAlertVariant } from './InlineAlert';
 export { InlineLink, type InlineLinkProps, type InlineLinkTone } from './InlineLink';
+export {
+  HeadingLevelContext,
+  HeadingSection,
+  SectionHeading,
+  useHeadingLevel,
+  clampHeadingLevel,
+  type HeadingLevel,
+  type HeadingSectionProps,
+  type SectionHeadingProps,
+} from './SectionHeading';
 export { CollectionStateView } from './CollectionStateView';
 export { Badge, type BadgeProps } from './Badge';
 export {

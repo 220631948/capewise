@@ -711,6 +711,9 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
       assert.equal(readBadge.textContent?.trim(), 'Read');
       assert.equal(readBadge.getAttribute('role'), null, 'Static alert badge should not emit role="status"');
       assert.ok(readBadge.querySelector('svg[aria-hidden="true"]'), 'Read badge icon must be aria-hidden');
+
+      const dots = h.doc.querySelectorAll('.h-2.w-2.rounded-full');
+      assert.equal(dots.length, 0, 'Expected zero color-only 8px status dots in match alert cards');
     });
   });
 });

@@ -70,13 +70,13 @@ export const RequireAuth: React.FC<RequireAuthProps> = ({ children }) => {
         role="status"
         aria-live="polite"
         aria-busy="true"
-        className="flex items-center justify-center h-screen bg-surface-50 dark:bg-surface-900"
+        className="flex items-center justify-center h-screen bg-canvas"
       >
         <div className="flex flex-col items-center gap-4">
-          <Skeleton className="h-12 w-12 rounded-full bg-surface-200 dark:bg-surface-800 animate-pulse" />
+          <Skeleton className="h-12 w-12 rounded-full bg-muted animate-pulse" />
           <div className="space-y-2">
-            <Skeleton className="h-4 w-40 bg-surface-200 dark:bg-surface-800 animate-pulse" />
-            <Skeleton className="h-4 w-32 bg-surface-200 dark:bg-surface-800 animate-pulse" />
+            <Skeleton className="h-4 w-40 bg-muted animate-pulse" />
+            <Skeleton className="h-4 w-32 bg-muted animate-pulse" />
           </div>
           <span className="sr-only">Verifying secure authentication session...</span>
         </div>
