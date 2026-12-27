@@ -53,7 +53,7 @@ import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import type { User } from 'firebase/auth';
-import type { QuerySnapshot } from 'firebase/firestore';
+import type { DocumentData, QuerySnapshot } from 'firebase/firestore';
 import { AuthContext } from '@/contexts/AuthContext';
 import { useTenantFirestoreCollection } from '@/hooks/useTenantFirestoreCollection';
 import { firestoreManager } from '@/utils/FirestoreListenerManager';
@@ -67,7 +67,7 @@ interface TestDoc {
 
 function makeAuthValue(user: (Partial<User> & { uid: string; tenantId?: string }) | null) {
   return {
-    user: user as any,
+    user: user as unknown as NonNullable<React.ContextType<typeof AuthContext>>['user'],
     claims: user ? { tenantId: user.tenantId ?? user.uid, role: 'standard_user' } : null,
     loading: false,
     isAuthReady: true,
@@ -140,15 +140,15 @@ describe('useTenantFirestoreCollection live-listener lifecycle', () => {
     const origSubscribe = firestoreManager.subscribeQuery.bind(firestoreManager);
 
     let subscribeCalls = 0;
-    let capturedOnNext: ((snap: QuerySnapshot<any>) => void) | null = null;
-    let capturedOnError: ((err: any) => void) | null = null;
+    let capturedOnNext: ((snap: QuerySnapshot<DocumentData>) => void) | null = null;
+    let capturedOnError: ((err: unknown) => void) | null = null;
     let capturedListenerId = '';
 
     firestoreManager.subscribeQuery = ((
       id: string,
       _q: unknown,
-      onNext: (snap: QuerySnapshot<any>) => void,
-      onError?: (err: any) => void,
+      onNext: (snap: QuerySnapshot<DocumentData>) => void,
+      onError?: (err: unknown) => void,
     ) => {
       subscribeCalls += 1;
       capturedListenerId = id;
@@ -194,7 +194,7 @@ describe('useTenantFirestoreCollection live-listener lifecycle', () => {
             { id: 'doc-old', data: () => ({ label: 'Old', updatedAt: { seconds: 100 } }) },
             { id: 'doc-new', data: () => ({ label: 'New', updatedAt: { seconds: 500 } }) },
           ],
-        } as unknown as QuerySnapshot<any>;
+        } as unknown as QuerySnapshot<DocumentData>;
 
         await act(async () => {
           capturedOnNext?.(fakeSnap);

@@ -527,17 +527,17 @@ export const commitSetDocsInBatches = async <T extends DocumentData>(
     try {
       const batch = batchFactory(firestoreDb);
       for (const op of chunk) {
-        const sanitizedData = sanitizeForFirestore(op.data);
+        const sanitizedData = sanitizeForFirestore(op.data) as WithFieldValue<T>;
         if (op.options) {
-          batch.set(op.reference, sanitizedData as any, op.options);
+          batch.set(op.reference, sanitizedData, op.options);
         } else {
-          batch.set(op.reference, sanitizedData as any);
+          batch.set(op.reference, sanitizedData);
         }
       }
       await batch.commit();
 
       if (typeof window !== 'undefined') {
-        (window as any).lastFirestoreOp = {
+        (window as Window & { lastFirestoreOp?: Record<string, unknown> }).lastFirestoreOp = {
           path: firstPath,
           operationType: OperationType.WRITE,
           status: 'success',
