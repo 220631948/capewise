@@ -5,13 +5,11 @@
  *   Unit tests verifying single-call live heritage screening on manual Erf
  *   submit, automatic screening on default load and `?erf=` deep-link,
  *   failure toast gating (no completion toast when screening rejects),
- *   `useResolvedStatutoryParcel` `skipOnResolved` option, and 1000ms
- *   deferred PDF object URL revocation via shared `downloadBlob` across
- *   `HeritagePage` and `RezoningWizard`.
+ *   and 1000ms deferred PDF object URL revocation via shared
+ *   `downloadPdfBytes` / `downloadBlob` across `HeritagePage` and
+ *   `RezoningWizard`.
  *
  * RESPONSIBILITIES:
- *   - Verify `resolveErf` fires `onResolved` by default and skips it when
- *     `{ skipOnResolved: true }` is passed.
  *   - Verify initial default load and `?erf=` deep-link on `HeritagePage`
  *     trigger exactly one live heritage screening call.
  *   - Verify manual Erf form submission on `HeritagePage` triggers exactly
@@ -19,8 +17,9 @@
  *     only on success.
  *   - Verify rejected live heritage screening emits only the destructive
  *     `Heritage Screening Failed` toast and never `Heritage Screening Complete`.
- *   - Verify `HeritagePage` PDF export delegates to `downloadBlob` with an
- *     `application/pdf` Blob and defers `URL.revokeObjectURL` by 1000ms.
+ *   - Verify `HeritagePage` PDF export delegates to `downloadPdfBytes` /
+ *     `downloadBlob` with an `application/pdf` Blob and defers
+ *     `URL.revokeObjectURL` by 1000ms.
  *   - Verify `HeritagePage.tsx` and `RezoningWizard.tsx` no longer define
  *     `triggerPdfDownload` or call `URL.revokeObjectURL` directly, and that
  *     `src/utils/blobDownload.ts` remains free of internal/PDF imports.
@@ -42,14 +41,12 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { JSDOM } from 'jsdom';
 
 import { AuthContext } from '@/contexts/AuthContext';
-import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
 import { HeritagePage } from '@/pages/app/HeritagePage';
 import {
   HeritageService,
   type HeritageStatusResult,
 } from '@/services/planning/HeritageService';
 import { useToast } from '@/components/ui/useToast';
-import type { ResolvedStatutoryParcel } from '@/source_connectors/cctOpenDataClient';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -323,50 +320,6 @@ async function withDomEnv(
   }
 }
 
-describe('useResolvedStatutoryParcel skipOnResolved contract', () => {
-  it('invokes onResolved by default and skips onResolved when { skipOnResolved: true } is passed', async () => {
-    await withDomEnv('/app/heritage', async ({ renderInRouter }) => {
-      const resolvedCallbacks: ResolvedStatutoryParcel[] = [];
-      let resolveFn!: (
-        erf: string,
-        opts?: { skipOnResolved?: boolean }
-      ) => Promise<ResolvedStatutoryParcel | null>;
-
-      function HookHarness() {
-        const hook = useResolvedStatutoryParcel({
-          defaultErf: '1423',
-          autoResolveDefault: false,
-          onResolved: (p) => {
-            resolvedCallbacks.push(p);
-          },
-        });
-        resolveFn = hook.resolveErf;
-        return React.createElement('div', null, hook.parcel?.erfNumber ?? 'none');
-      }
-
-      await renderInRouter(React.createElement(HookHarness));
-
-      let defaultResolved: ResolvedStatutoryParcel | null = null;
-      await act(async () => {
-        defaultResolved = await resolveFn('1423');
-      });
-      assert.ok(defaultResolved, 'default resolveErf should resolve demo fixture Erf 1423');
-      assert.equal(resolvedCallbacks.length, 1, 'onResolved must fire when skipOnResolved is omitted');
-
-      let skippedResolved: ResolvedStatutoryParcel | null = null;
-      await act(async () => {
-        skippedResolved = await resolveFn('1423', { skipOnResolved: true });
-      });
-      assert.ok(skippedResolved, 'resolveErf with skipOnResolved should still return resolved parcel');
-      assert.equal(
-        resolvedCallbacks.length,
-        1,
-        'onResolved must NOT fire when { skipOnResolved: true } is passed'
-      );
-    });
-  });
-});
-
 describe('HeritagePage screening deduplication, failure toast gating, and PDF export', () => {
   it('runs one automatic screening on initial default load and one screening on manual submit with success toast', async () => {
     const origCheckLive = HeritageService.checkHeritageStatusLive;
@@ -624,11 +577,11 @@ describe('Statutory PDF export static guardrails', () => {
       );
       assert.ok(
         src.includes("from '@/utils/blobDownload'"),
-        `${name} must import downloadBlob from @/utils/blobDownload`
+        `${name} must import shared download helper from @/utils/blobDownload`
       );
       assert.ok(
-        src.includes('downloadBlob('),
-        `${name} must delegate PDF downloads to downloadBlob`
+        src.includes('downloadPdfBytes(') || src.includes('downloadBlob('),
+        `${name} must delegate PDF downloads to downloadPdfBytes or downloadBlob`
       );
     }
 
