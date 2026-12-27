@@ -61,7 +61,7 @@ interface AddBookmarkDialogProps {
   onClose: () => void;
   // context info
   currentFeatureId?: string | null;
-  mapState?: { zoom: number; lat: number; lng: number };
+  mapState?: { zoom: number; lat: number; lng: number; activeLayers?: string[] };
 }
 
 export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, onClose, currentFeatureId, mapState }) => {
@@ -96,14 +96,29 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
 
     setIsSubmitting(true);
     try {
+      const mergedActiveLayers = Array.from(
+        new Set([
+          ...(Array.isArray(mapState?.activeLayers) ? mapState.activeLayers : []),
+          ...activeLayers,
+        ]),
+      );
+      const persistedMapState = mapState
+        ? {
+            zoom: mapState.zoom,
+            lat: mapState.lat,
+            lng: mapState.lng,
+            activeLayers: mergedActiveLayers,
+          }
+        : undefined;
+
       await createBookmark({
         label: label.trim(),
         type: currentFeatureId ? 'feature' : 'map-state',
-        projectId: projectId || undefined,
+        projectId: projectId || null,
         notes: notes.trim() || undefined,
         sourceRefs: targetSource ? [targetSource.id] : [], 
         featureRef: currentFeatureId ? { id: currentFeatureId } : undefined,
-        mapState, // Save viewport state if provided
+        ...(persistedMapState ? { mapState: persistedMapState } : {}),
       });
       onClose();
       // Reset form

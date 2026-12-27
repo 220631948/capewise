@@ -9,12 +9,11 @@
 # RESPONSIBILITIES:
 #   - Identity gate: label `auto-merge` must be present
 #     (applied manually by maintainer, not inferred from branch)
-#   - Blocking gate: `do-not-merge`, `manual-review`, or `no-automerge`
-#     labels abort all automation and disarm native auto-merge if armed
+#   - Blocking gate: `do-not-merge` or `manual-review` labels
+#     abort all automation
 #   - Security gate: changes to sensitive paths (workflows,
-#     auth, firestore.rules, secrets) require `manual-review`,
-#     disarm native auto-merge if armed, and are never auto-merged
-#     by this workflow
+#     auth, firestore.rules, secrets) require `manual-review`
+#     and are never auto-merged by this workflow
 #   - Draft promotion: if `auto-merge` label is present and
 #     PR is draft, promote to ready-for-review so CI can run
 #   - Auto-merge enablement: once PR is non-draft and the
@@ -72,9 +71,10 @@
 #   - 2026-12-25: delegated sensitive-path classification to shared
 #     .github/sensitive-paths.txt and .github/scripts/check-sensitive-paths.sh
 #     checked out from the default branch, and paginated PR file lookup.
-#   - 2026-12-26: queried `autoMergeRequest` in `pr_meta` and added
-#     idempotent `gh pr merge --disable-auto` revocation when `do-not-merge`,
-#     `manual-review`, `no-automerge`, or `HIGH_RISK` is detected.
+#   - 2026-12-27: queried `autoMergeRequest` in `pr_meta` and called
+#     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
+#     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
+#     is detected so armed PRs are immediately disarmed.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -193,23 +193,21 @@ jobs:
           BASE_REF: ${{ steps.pr_meta.outputs.base_ref }}
           HAS_AUTOMERGE: ${{ steps.pr_meta.outputs.has_automerge }}
         run: |
-          disable_auto_merge_if_enabled() {
+          disable_auto_merge_if_armed() {
             local reason="$1"
-            local disable_exit=0
-            local disable_output=""
-
             if [[ "$HAS_AUTOMERGE" != "true" ]]; then
               return 0
             fi
-
+            local disable_exit=0
+            local disable_output
             echo "PR #$PR_NUMBER: disarming native auto-merge ($reason)..."
             disable_output=$(gh pr merge "$PR_NUMBER" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
             if [[ $disable_exit -eq 0 ]]; then
-              echo "PR #$PR_NUMBER: native auto-merge disabled."
-            elif printf '%s\n' "$disable_output" | grep -qiE "already disabled|not enabled|auto-merge is not enabled|no auto-merge|Pull request Auto merge is not allowed"; then
+              echo "PR #$PR_NUMBER: disabled native auto-merge."
+            elif printf '%s\n' "$disable_output" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
               echo "PR #$PR_NUMBER: native auto-merge already disabled."
             else
-              echo "::warning::PR #$PR_NUMBER: failed to disable native auto-merge ($reason): $disable_output"
+              echo "::warning::PR #$PR_NUMBER: failed to disable native auto-merge: $disable_output"
             fi
           }
 
@@ -220,30 +218,37 @@ jobs:
             exit 0
           fi
 
+          if [[ "$BASE_REF" != "master" ]]; then
+            echo "::warning::Base branch is '$BASE_REF', not master. Skipping auto-merge."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "✓ Base branch: $BASE_REF"
+
           if ! printf '%s\n' "$LABELS_JSON" | jq -e 'type == "array"' > /dev/null 2>&1; then
             echo "::warning::Unable to parse PR labels JSON. Aborting auto-merge."
-            disable_auto_merge_if_enabled "unparseable labels JSON (fail-closed)"
+            disable_auto_merge_if_armed "unparseable labels JSON"
             echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if printf '%s\n' "$LABELS_JSON" | jq -e 'any(. == "do-not-merge")' > /dev/null; then
             echo "::warning::Label 'do-not-merge' present. Aborting auto-merge."
-            disable_auto_merge_if_enabled "do-not-merge label"
+            disable_auto_merge_if_armed "do-not-merge label"
             echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if printf '%s\n' "$LABELS_JSON" | jq -e 'any(. == "manual-review")' > /dev/null; then
             echo "::warning::Label 'manual-review' present. Aborting auto-merge. Human review required."
-            disable_auto_merge_if_enabled "manual-review label"
+            disable_auto_merge_if_armed "manual-review label"
             echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if printf '%s\n' "$LABELS_JSON" | jq -e 'any(. == "no-automerge")' > /dev/null; then
             echo "::warning::Label 'no-automerge' present. Aborting auto-merge."
-            disable_auto_merge_if_enabled "no-automerge label"
+            disable_auto_merge_if_armed "no-automerge label"
             echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -251,17 +256,11 @@ jobs:
 
           if ! printf '%s\n' "$LABELS_JSON" | jq -e 'any(. == "auto-merge")' > /dev/null; then
             echo "Label 'auto-merge' not present. This PR is not managed by auto-merge workflow."
+            disable_auto_merge_if_armed "missing auto-merge label"
             echo "eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "✓ auto-merge label present"
-
-          if [[ "$BASE_REF" != "master" ]]; then
-            echo "::warning::Base branch is '$BASE_REF', not master. Skipping auto-merge."
-            echo "eligible=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "✓ Base branch: $BASE_REF"
 
           echo "eligible=true" >> "$GITHUB_OUTPUT"
 
@@ -287,23 +286,21 @@ jobs:
           CHANGED_FILES: ${{ steps.pr_meta.outputs.changed_files }}
           HAS_AUTOMERGE: ${{ steps.pr_meta.outputs.has_automerge }}
         run: |
-          disable_auto_merge_if_enabled() {
+          disable_auto_merge_if_armed() {
             local reason="$1"
-            local disable_exit=0
-            local disable_output=""
-
             if [[ "$HAS_AUTOMERGE" != "true" ]]; then
               return 0
             fi
-
+            local disable_exit=0
+            local disable_output
             echo "PR #$PR_NUMBER: disarming native auto-merge ($reason)..."
             disable_output=$(gh pr merge "$PR_NUMBER" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
             if [[ $disable_exit -eq 0 ]]; then
-              echo "PR #$PR_NUMBER: native auto-merge disabled."
-            elif printf '%s\n' "$disable_output" | grep -qiE "already disabled|not enabled|auto-merge is not enabled|no auto-merge|Pull request Auto merge is not allowed"; then
+              echo "PR #$PR_NUMBER: disabled native auto-merge."
+            elif printf '%s\n' "$disable_output" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
               echo "PR #$PR_NUMBER: native auto-merge already disabled."
             else
-              echo "::warning::PR #$PR_NUMBER: failed to disable native auto-merge ($reason): $disable_output"
+              echo "::warning::PR #$PR_NUMBER: failed to disable native auto-merge: $disable_output"
             fi
           }
 
@@ -321,21 +318,21 @@ jobs:
           if [[ $RISK_EXIT -eq 1 ]]; then
             HIGH_RISK=true
           elif [[ $RISK_EXIT -ne 0 ]]; then
+            disable_auto_merge_if_armed "sensitive-path check error (exit $RISK_EXIT)"
             echo "::error::Sensitive-path check failed (exit $RISK_EXIT): $RISK_REASON"
-            disable_auto_merge_if_enabled "sensitive-path check error (fail-closed)"
             exit 1
           fi
 
           if [[ "$HIGH_RISK" == "true" ]]; then
             echo "::warning::HIGH RISK change detected: $RISK_REASON"
-            echo "Adding manual-review label, removing auto-merge label, and disarming native auto-merge if enabled."
-            disable_auto_merge_if_enabled "sensitive path match"
+            disable_auto_merge_if_armed "sensitive path match"
+            echo "Adding manual-review label and removing auto-merge label."
             gh pr edit "$PR_NUMBER" \
               --repo "$REPO" \
               --add-label "manual-review" \
               --remove-label "auto-merge" \
               2>&1 || true
-            SECURITY_COMMENT="🛡️ **Auto-merge blocked — security-sensitive change detected**"$'\n\n'"This PR touches files that require human review before merging:"$'\n'"- \`$RISK_REASON\`"$'\n\n'"The \`auto-merge\` label has been removed, \`manual-review\` has been added, and native auto-merge has been disabled if it was armed."$'\n'"To proceed: review the changes, then re-apply the \`auto-merge\` label after inspection."
+            SECURITY_COMMENT="🛡️ **Auto-merge blocked — security-sensitive change detected**"$'\n\n'"This PR touches files that require human review before merging:"$'\n'"- \`$RISK_REASON\`"$'\n\n'"The \`auto-merge\` label has been removed, native auto-merge has been disabled if armed, and \`manual-review\` has been added."$'\n'"To proceed: review the changes, then re-apply the \`auto-merge\` label after inspection."
             gh pr comment "$PR_NUMBER" \
               --repo "$REPO" \
               --body "$SECURITY_COMMENT" \
