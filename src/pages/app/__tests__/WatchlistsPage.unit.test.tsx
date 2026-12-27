@@ -33,6 +33,9 @@
  *   Output: Verified DOM state, toast queue state, and deleteWatchlist calls
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added unit test verifying unread/read match alert cards render
+ *     visible StatusBadge labels ("Unread" / "Read") with aria-hidden icons and
+ *     no default role="status".
  *   - 2026-12-24: Added unit tests for watchlist editing via updateWatchlist,
  *     structured CoCT DMS zoning selector and suburb suggestions (with fallback
  *     and legacy custom value preservation), and View on Map URL navigation.
@@ -45,7 +48,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import type { Watchlist, useWatchlists } from '@/hooks/useWatchlists';
+import type { Watchlist, MatchLog, useWatchlists } from '@/hooks/useWatchlists';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -272,7 +275,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
 function makeWatchlistsHook(options: {
   watchlists?: Watchlist[];
-  matchLogs?: ReturnType<typeof useWatchlists>['matchLogs'];
+  matchLogs?: MatchLog[];
   deleteWatchlist?: (id: string) => Promise<void>;
   updateWatchlist?: (id: string, updates: Partial<Watchlist>) => Promise<void>;
   createWatchlist?: (name: string, filters: Watchlist['filters'], alertsEnabled?: boolean) => Promise<string>;
@@ -668,25 +671,26 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
     }
   });
 
-  it('renders an explicit Unread Badge for unread match alerts and omits color-only dots', async () => {
+  it('renders visible Unread and Read StatusBadges with aria-hidden icons on recent match alert cards', async () => {
     const hook = makeWatchlistsHook({
+      watchlists: SAMPLE_WATCHLISTS,
       matchLogs: [
         {
           id: 'log-unread',
-          watchlistId: 'wl-1',
           ownerUid: 'user-1',
+          watchlistId: 'wl-1',
           erfNumber: '1234',
           allotmentArea: 'CAMPS BAY',
-          matchedAt: '2026-12-27T08:00:00Z',
+          matchedAt: '2026-12-27T08:00:00.000Z',
           read: false,
         },
         {
           id: 'log-read',
-          watchlistId: 'wl-2',
           ownerUid: 'user-1',
+          watchlistId: 'wl-2',
           erfNumber: '5678',
           allotmentArea: 'CLAREMONT',
-          matchedAt: '2026-12-26T08:00:00Z',
+          matchedAt: '2026-12-26T08:00:00.000Z',
           read: true,
         },
       ],
@@ -695,16 +699,21 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
     await withDom(async (h) => {
       await h.mountPage(hook, 80);
 
-      const badges = Array.from(h.doc.querySelectorAll('span')).filter(
-        (el) => el.textContent?.trim() === 'Unread'
-      );
-      assert.equal(badges.length, 1, 'Expected exactly one Unread Badge for the unread match alert');
-      assert.match(badges[0].className, /\btext-state-error\b/);
+      const unreadBadge = h.doc.querySelector('[data-status-state="destructive"]');
+      const readBadge = h.doc.querySelector('[data-status-state="neutral"]');
+
+      assert.ok(unreadBadge, 'Unread alert should render a destructive StatusBadge');
+      assert.equal(unreadBadge.textContent?.trim(), 'Unread');
+      assert.equal(unreadBadge.getAttribute('role'), null, 'Static alert badge should not emit role="status"');
+      assert.ok(unreadBadge.querySelector('svg[aria-hidden="true"]'), 'Unread badge icon must be aria-hidden');
+
+      assert.ok(readBadge, 'Read alert should render a neutral StatusBadge');
+      assert.equal(readBadge.textContent?.trim(), 'Read');
+      assert.equal(readBadge.getAttribute('role'), null, 'Static alert badge should not emit role="status"');
+      assert.ok(readBadge.querySelector('svg[aria-hidden="true"]'), 'Read badge icon must be aria-hidden');
 
       const dots = h.doc.querySelectorAll('.h-2.w-2.rounded-full');
       assert.equal(dots.length, 0, 'Expected zero color-only 8px status dots in match alert cards');
-
-      await h.unmount();
     });
   });
 });
