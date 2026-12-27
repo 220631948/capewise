@@ -544,7 +544,7 @@ test('AddDealDialog keeps zoning UNVERIFIED when parcel lookup misses and ignore
       zoningCode?: string;
       evidenceDossier?: { zoningEnvelope?: unknown };
     };
-    assert.equal(saved.zoningCode, 'UNVERIFIED', 'UNVERIFIED selection must store explicit UNVERIFIED sentinel');
+    assert.equal(saved.zoningCode, undefined, 'UNVERIFIED selection must leave zoningCode undefined');
     assert.equal(
       saved.evidenceDossier?.zoningEnvelope,
       undefined,

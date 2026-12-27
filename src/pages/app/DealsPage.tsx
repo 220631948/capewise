@@ -95,6 +95,7 @@
  *   - 2026-09-04 UI/UX: qualified-stage tokens use primary-* alias (was indigo-*,
  *     visually identical scale).
  *   - handleLocateOnMap dispatches typed lookup_erf handoff via buildErfLookupHandoff with optional fallback coordinates.
+ *   - 2026-12-27: Replaced deal.notes substring zoning inference with structured zoningCode/zoningEnvelope lookup (enrichDealWithStructuredZoning), populated fixture zoningCode values, added DEMO badge/suffix to PipelineFunnel, restricted ExportChoiceDialog to ['csv','geojson','dxf','json'], and clarified single-parcel focus in batch map locate.
  *
  * AI AGENT NOTES:
  *   - Keep DEAL_STAGES_ORDERED order — do not reorder; lost/closed are terminal
@@ -212,7 +213,7 @@ function capRateForStructuredZoning(zoningCode: string): number {
   return 8.2;
 }
 
-function PipelineFunnel({
+export function PipelineFunnel({
   stages,
   enrichedDeals,
   isUsingFixtures = false,
@@ -221,31 +222,30 @@ function PipelineFunnel({
   enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }>;
   isUsingFixtures?: boolean;
 }) {
-  const rawTotal = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0);
-  const total = rawTotal || 1;
+  const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0);
+  const denom = total || 1;
   const stageStats = stages.map(stg => {
     const items = enrichedDeals.filter(d => d.stage === stg.id);
     const val = items.reduce((s, d) => s + (d.value || 0), 0);
-    const pct = (val / total) * 100;
+    const pct = (val / denom) * 100;
     return { stg, count: items.length, value: val, pct };
   });
   const maxVal = Math.max(...stageStats.map(s => s.value), 1);
   return (
     <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 backdrop-blur-xl">
-      <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2">
-          <FolderKanban className="h-4 w-4 text-primary-400" aria-hidden />
-          Pipeline Funnel
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2">
+            <FolderKanban className="h-4 w-4 text-primary-400" aria-hidden /> Pipeline Funnel
+          </h2>
           {isUsingFixtures && (
-            <span className="inline-flex items-center rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-state-warning">
+            <span className="inline-flex shrink-0 items-center rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-state-warning">
               DEMO
             </span>
           )}
-        </h2>
+        </div>
         <span className="text-[11px] font-mono text-surface-500">
-          {isUsingFixtures
-            ? `${enrichedDeals.length} demo deals · ${formatZar(rawTotal)} DEMO total`
-            : `${enrichedDeals.length} deals · ${formatZar(rawTotal)} total`}
+          {enrichedDeals.length} {isUsingFixtures ? 'DEMO deals' : 'deals'} · {formatZar(total)} {isUsingFixtures ? 'DEMO total' : 'total'}
         </span>
       </div>
       <div className="flex gap-1.5 items-end h-20 sm:h-24 overflow-x-auto pb-1">
@@ -1027,7 +1027,7 @@ export default function DealsPage() {
                             assignee: true,
                             targetDate: true,
                           })}
-                          className="text-[10px] text-primary-400 hover:text-primary-300 font-mono"
+                          className="inline-flex min-h-6 items-center target-min-24 text-[10px] text-primary-400 hover:text-primary-300 font-mono"
                         >
                           Reset
                         </button>
@@ -1093,6 +1093,11 @@ export default function DealsPage() {
                   <button
                     type="button"
                     onClick={handleBatchLocate}
+                    title={
+                      selectedDealIds.size > 1
+                        ? `Frame and select all ${selectedDealIds.size} selected deals on the interactive map`
+                        : 'View selected deal on map'
+                    }
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <MapIcon className="h-3.5 w-3.5 text-primary-400" aria-hidden /> View on Map
@@ -1268,7 +1273,7 @@ export default function DealsPage() {
                               <button
                                 type="button"
                                 onClick={() => setActiveDossierDeal(deal as any)}
-                                className="flex items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                className="flex min-h-6 items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
                                 <GripVertical className="h-3.5 w-3.5 text-surface-600 shrink-0" aria-hidden="true" />
                                 <span id={itemIds.headingId}>{deal.projectName}</span>

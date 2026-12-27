@@ -5851,7 +5851,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              className="bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium min-h-6 px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
               <span>ERF {m.erfNo}</span>
@@ -7791,7 +7791,7 @@ export const MapPage = () => {
             <button
               type="button"
               onClick={() => setCctServerOffline(false)}
-              className="p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
+              className="inline-flex min-h-6 min-w-6 items-center justify-center p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
               aria-label="Dismiss offline warning"
             >
               <X className="w-3.5 h-3.5" />

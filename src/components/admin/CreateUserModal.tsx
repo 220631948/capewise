@@ -129,7 +129,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               Create a new user account and assign a workspace role.
             </DialogDescription>
           </div>
-          <button onClick={onClose} aria-label="Close dialog" className="text-surface-400 hover:text-surface-600">
+          <button onClick={onClose} aria-label="Close dialog" className="inline-flex min-h-6 min-w-6 items-center justify-center target-min-24 text-surface-400 hover:text-surface-600">
             <X className="w-5 h-5" />
           </button>
         </div>

@@ -47,6 +47,9 @@
  *     coctFY2025 single-source rates math and due diligence checklist audit.
  *   - 2026-10-28: Declared `token-exempt-file` — this A4 deliverable prints on
  *     paper, so its ink colours must NOT flip with the app's dark theme.
+ *   - 2026-12-27: Removed hardcoded General Residential 4 fallback when
+ *     evidenceDossier.zoningEnvelope is absent; renders explicit unverified
+ *     zoning notice and Unavailable placeholders via resolveDossierZoningInfo.
  *
  * token-exempt-file: printable A4 dossier — paper is theme-independent, so slate ink is the intended output colour (LPD-005 does not apply)
  *
@@ -63,6 +66,7 @@ import { DEAL_STAGE_LABELS } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { resolveDossierZoningInfo, UNVERIFIED_ZONING_CODE } from '../dealZoningUtils';
 import { formatZar } from '@/utils/formatters';
 import { Building2, ShieldCheck, MapPin, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useTenantBranding } from '@/services/branding/clientBranding';
@@ -119,9 +123,7 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
     }
 
     const structuredZoning =
-      dossier?.zoningEnvelope?.zoningCode ||
-      (deal.zoningCode && deal.zoningCode !== 'UNVERIFIED' ? deal.zoningCode : undefined) ||
-      (deal.zoning && deal.zoning !== 'UNVERIFIED' ? deal.zoning : '');
+      dossier?.zoningEnvelope?.zoningCode || deal.zoningCode || deal.zoning || UNVERIFIED_ZONING_CODE;
     const matrix = coctFY2025(deal.value || 0, structuredZoning);
     const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
 
@@ -138,24 +140,9 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
       formulaRef: `CoCT MPRA FY2025 (${matrix.band.tier})`,
       fiscalYear: 'FY2025',
     };
-  }, [dossier, deal.value, deal.zoning, deal.zoningCode]);
+  }, [dossier, deal.value, deal.zoningCode, deal.zoning]);
 
-  const zoningInfo = React.useMemo(() => {
-    const env = dossier?.zoningEnvelope;
-    if (env && env.zoningCode && env.zoningCode.toUpperCase() !== 'UNVERIFIED') {
-      return {
-        ...env,
-        primaryPermittedUses: env.primaryPermittedUses ?? [],
-      };
-    }
-    return null;
-  }, [dossier]);
-
-  const declaredZoningCode = React.useMemo(() => {
-    const raw = (deal.zoningCode ?? deal.zoning ?? '').trim();
-    if (!raw || raw.toUpperCase() === 'UNVERIFIED') return null;
-    return raw.toUpperCase();
-  }, [deal.zoningCode, deal.zoning]);
+  const zoningInfo = React.useMemo(() => resolveDossierZoningInfo(deal), [deal]);
 
   const spatialFindings = dossier?.spatialFindings ?? [];
   const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
@@ -352,58 +339,57 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
           <Building2 className="w-3.5 h-3.5 text-sky-700" />
           3. Cadastral Extent & DMS 2015 Zoning Development Envelope
         </h2>
-        {zoningInfo ? (
-          <>
-            <div className="grid grid-cols-4 gap-3 mb-2 font-mono text-[11px]">
-              <div className="p-2 bg-slate-50 border border-slate-200 rounded">
-                <span className="text-[9px] text-slate-500 block uppercase">Base Zoning Code</span>
-                <span className="font-bold text-slate-900">{zoningInfo.zoningCode}</span>
-              </div>
-              <div className="p-2 bg-slate-50 border border-slate-200 rounded">
-                <span className="text-[9px] text-slate-500 block uppercase">Floor Factor (FAR)</span>
-                <span className="font-bold text-sky-800">
-                  {zoningInfo.floorFactor != null ? `${zoningInfo.floorFactor} FAR` : '—'}
-                </span>
-              </div>
-              <div className="p-2 bg-slate-50 border border-slate-200 rounded">
-                <span className="text-[9px] text-slate-500 block uppercase">Max Height Limit</span>
-                <span className="font-bold text-slate-900">
-                  {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : '—'}
-                </span>
-              </div>
-              <div className="p-2 bg-slate-50 border border-slate-200 rounded">
-                <span className="text-[9px] text-slate-500 block uppercase">Max Ground Coverage</span>
-                <span className="font-bold text-slate-900">
-                  {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : '—'}
-                </span>
-              </div>
+        {!zoningInfo.isVerified && (
+          <div className="p-2.5 mb-2.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-[10px] flex items-start gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <span className="font-bold uppercase tracking-wide">Unverified Zoning Envelope</span>{' '}
+              <span className="font-mono text-[9px]">(Zoning Envelope: Unverified)</span>:{' '}
+              No frozen DMS 2015 zoning envelope was captured for this deal. Development parameters below are unavailable until verified against City of Cape Town zoning records.
             </div>
-
-            {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
-              <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px]">
-                <span className="font-semibold text-slate-700 block mb-1">Permissible Uses under Scheme Rules:</span>
-                <div className="flex flex-wrap gap-1">
-                  {zoningInfo.primaryPermittedUses.map((use, idx) => (
-                    <span key={idx} className="bg-white border border-slate-300 px-2 py-0.5 rounded text-slate-700">
-                      {use}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="p-3 bg-amber-50 border border-amber-300 rounded text-amber-950 space-y-2">
-            <div className="flex items-center justify-between font-mono text-[10px] font-bold uppercase">
-              <span>Zoning Envelope: Unverified</span>
-              <span>{declaredZoningCode ? `Self-Declared: ${declaredZoningCode}` : 'UNVERIFIED'}</span>
-            </div>
-            <p className="text-[10px] text-amber-900">
-              No verified City of Cape Town DMS 2015 zoning envelope is attached to this deal snapshot.
-              Floor factor, height limit, ground coverage, and permissible uses are intentionally omitted pending official zoning verification.
-            </p>
           </div>
         )}
+        <div className="grid grid-cols-4 gap-3 mb-2 font-mono text-[11px]">
+          <div className="p-2 bg-slate-50 border border-slate-200 rounded">
+            <span className="text-[9px] text-slate-500 block uppercase">Base Zoning Code</span>
+            <span className="font-bold text-slate-900">{zoningInfo.zoningCode}</span>
+          </div>
+          <div className="p-2 bg-slate-50 border border-slate-200 rounded">
+            <span className="text-[9px] text-slate-500 block uppercase">Floor Factor (FAR)</span>
+            <span className="font-bold text-sky-800">
+              {zoningInfo.floorFactor != null ? `${zoningInfo.floorFactor} FAR` : 'Unavailable'}
+            </span>
+          </div>
+          <div className="p-2 bg-slate-50 border border-slate-200 rounded">
+            <span className="text-[9px] text-slate-500 block uppercase">Max Height Limit</span>
+            <span className="font-bold text-slate-900">
+              {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : 'Unavailable'}
+            </span>
+          </div>
+          <div className="p-2 bg-slate-50 border border-slate-200 rounded">
+            <span className="text-[9px] text-slate-500 block uppercase">Max Ground Coverage</span>
+            <span className="font-bold text-slate-900">
+              {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : 'Unavailable'}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px]">
+          <span className="font-semibold text-slate-700 block mb-1">Permissible Uses under Scheme Rules:</span>
+          {zoningInfo.primaryPermittedUses.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {zoningInfo.primaryPermittedUses.map((use, idx) => (
+                <span key={idx} className="bg-white border border-slate-300 px-2 py-0.5 rounded text-slate-700">
+                  {use}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="text-slate-500 font-mono">
+              Unavailable — verify official DMS 2015 zoning certificate prior to Investment Committee commitment.
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Section 4: Spatial Findings & Environmental Constraints */}
