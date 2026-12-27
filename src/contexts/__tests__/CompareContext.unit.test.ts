@@ -375,6 +375,87 @@ describe('CompareContext persistence & logout cleanup', () => {
       );
     });
   });
+
+  it('cleans up temporary loading state when hydrateItem is aborted directly and supports forced retry after error', async () => {
+    await withDom(async ({ dom, mount }) => {
+      dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      let mode: 'hang' | 'fail' | 'succeed' = 'hang';
+      let resolveHang: ((val: Record<string, unknown> | null) => void) | null = null;
+
+      const mockFetcher = async (id: string) => {
+        if (mode === 'hang') {
+          return new Promise<Record<string, unknown> | null>((resolve) => {
+            resolveHang = resolve;
+          });
+        }
+        if (mode === 'fail') {
+          throw new Error('Municipal upstream 503');
+        }
+        return {
+          id: `wcgp-${id}`,
+          erfNumber: id,
+          suburb: 'Claremont',
+          municipality: 'City of Cape Town',
+          zoning: 'SR1',
+          marketValuation: 4_800_000,
+          extentM2: 640,
+        };
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { fetcher: mockFetcher, autoHydrate: false },
+          React.createElement(Consumer)
+        )
+      );
+
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-303'));
+      });
+
+      // 1) Direct abort must reset hydrationStatus and remove placeholder loading entry
+      const controller = new AbortController();
+      let pendingPromise: Promise<unknown> | null = null;
+      await act(async () => {
+        pendingPromise = api!.hydrateItem('cct-303', { signal: controller.signal });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-303'], 'loading');
+      assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationStatus, 'loading');
+
+      await act(async () => {
+        controller.abort();
+        resolveHang?.(null);
+        await pendingPromise;
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-303'], undefined, 'aborted loading status must be cleared');
+      assert.strictEqual(api!.dossierEntries['cct-303'], undefined, 'placeholder loading entry must be removed');
+
+      // 2) Failed hydration transitions to error, and forced retry recovers to hydrated/partial
+      mode = 'fail';
+      await act(async () => {
+        await api!.hydrateItem('cct-303');
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-303'], 'error');
+      assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationError, 'Municipal upstream 503');
+
+      mode = 'succeed';
+      await act(async () => {
+        await api!.hydrateItem('cct-303', { force: true });
+      });
+      assert.notStrictEqual(api!.hydrationStatus['cct-303'], 'error');
+      assert.notStrictEqual(api!.hydrationStatus['cct-303'], 'loading');
+      assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationError, null);
+      assert.strictEqual(api!.dossierEntries['cct-303']?.valuationZar, 4_800_000);
+    });
+  });
 });
 
 function createDeferred<T>() {

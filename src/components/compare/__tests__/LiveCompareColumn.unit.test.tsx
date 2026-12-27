@@ -137,6 +137,7 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
 
     assert.ok(text.includes('No market valuation available from source.'));
     assert.ok(!text.includes('Monthly Municipal Rates'));
+    assert.ok(!text.includes('Retry'), 'must not render Retry button when there is no hydration error');
   });
 
   it('renders an error notice and Retry button when hydration fails and invokes onRetry(id) on click', async () => {
