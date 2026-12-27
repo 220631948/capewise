@@ -247,11 +247,11 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
       )}
 
       {/* Control Card: Radius Selector & Trigger Action */}
-      <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/60 space-y-3">
+      <div className="p-4 rounded-xl border border-border-default bg-elevated/60 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Compass className="w-4 h-4 text-primary-500" />
-            <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+            <h4 className="text-xs font-bold text-fg-primary uppercase tracking-wider">
               Neighborhood Amenity Search
             </h4>
           </div>
@@ -261,19 +261,19 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               checked={isFixtureMode}
               onCheckedChange={checked => setIsFixtureMode(checked === true)}
             />
-            <label htmlFor="neighborhood-fixture-mode" className="text-[11px] text-surface-500 dark:text-surface-400 cursor-pointer">
+            <label htmlFor="neighborhood-fixture-mode" className="text-[11px] text-fg-secondary cursor-pointer">
               Fixture Mode
             </label>
           </div>
         </div>
 
-        <p className="text-xs text-surface-500 dark:text-surface-400 leading-relaxed">
+        <p className="text-xs text-fg-secondary leading-relaxed">
           Inspect nearby schools, healthcare, transit stations, parks, shopping, and emergency services within a bounded buffer.
         </p>
 
         {/* Radius Selector Options */}
         <div className="flex items-center gap-2 pt-1">
-          <span className="text-xs font-medium text-surface-600 dark:text-surface-300 shrink-0">Radius:</span>
+          <span className="text-xs font-medium text-fg-secondary shrink-0">Radius:</span>
           <div className="grid grid-cols-3 gap-2 flex-1">
             {ALLOWED_RADII.map(rad => (
               <button
@@ -284,7 +284,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${
                   selectedRadius === rad
                     ? 'border-primary-500 bg-primary-500 text-white shadow-sm'
-                    : 'border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:border-surface-300'
+                    : 'border-border-default bg-muted text-fg-secondary hover:border-surface-300'
                 }`}
               >
                 {rad >= 1000 ? `${rad / 1000} km` : `${rad} m`}
@@ -330,7 +330,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 setIsFixtureMode(true);
                 setErrorMessage(null);
               }}
-              className="text-xs font-semibold underline hover:no-underline"
+              className="min-h-6 text-xs font-semibold underline hover:no-underline"
             >
               Switch to Cape Town Fixture Mode and try again
             </button>
@@ -352,7 +352,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-primary-500" />
-                <h5 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                <h5 className="text-xs font-bold text-fg-primary uppercase tracking-wider">
                   Nearby Amenities ({profileResult.totalAmenitiesCount})
                 </h5>
               </div>
@@ -369,7 +369,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search amenities by name or address..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 placeholder-surface-400 focus:outline-none focus:border-primary-500"
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border-default bg-elevated text-fg-primary placeholder-surface-400 focus:outline-none focus:border-primary-500"
               />
             </div>
 
@@ -379,10 +379,10 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 type="button"
                 aria-pressed={selectedCategoryFilter === 'all'}
                 onClick={() => setSelectedCategoryFilter('all')}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
                     ? 'bg-primary-500 text-white border-primary-500'
-                    : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                    : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'
                 }`}
               >
                 All Categories ({profileResult.totalAmenitiesCount})
@@ -393,10 +393,10 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   type="button"
                   aria-pressed={selectedCategoryFilter === cat.category}
                   onClick={() => setSelectedCategoryFilter(cat.category)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                  className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category
                       ? 'bg-primary-500 text-white border-primary-500'
-                      : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                      : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'
                   }`}
                 >
                   {cat.label} ({cat.count})

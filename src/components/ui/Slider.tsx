@@ -173,7 +173,7 @@ const Slider = ({
       aria-labelledby={ariaLabelledBy}
       aria-valuetext={resolvedValueText}
       className={cn(
-        'w-full h-1.5 rounded-lg bg-surface-200 dark:bg-surface-700 accent-primary-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50',
+        'w-full h-1.5 rounded-lg bg-muted accent-primary-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50',
         className,
       )}
       {...props}
@@ -187,7 +187,7 @@ const Slider = ({
           <label
             htmlFor={inputId}
             className={cn(
-              'text-xs font-medium text-surface-700 dark:text-surface-300',
+              'text-xs font-medium text-fg-secondary',
               labelClassName,
             )}
           >

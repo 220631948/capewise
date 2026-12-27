@@ -231,8 +231,8 @@ const TAB_ORDER = [
 const Section = ({ title, description, children, className = '' }: { title: string; description?: string; children: React.ReactNode; className?: string }) => (
   <div className={cn('space-y-4', className)}>
     <div className="flex items-center justify-between">
-      <h4 className="text-sm font-semibold text-surface-900 dark:text-surface-100">{title}</h4>
-      {description && <span className="text-xs text-surface-500 dark:text-surface-400">{description}</span>}
+      <h4 className="text-sm font-semibold text-fg-primary">{title}</h4>
+      {description && <span className="text-xs text-fg-secondary">{description}</span>}
     </div>
     {children}
   </div>
@@ -260,8 +260,8 @@ const SelectField = ({
 const FieldRow = ({ label, description, children, className = '' }: { label: string; description?: string; children: React.ReactNode; className?: string }) => (
   <div className={cn('space-y-1.5', className)}>
     <div className="flex items-center justify-between">
-      <Label className="text-xs font-medium text-surface-700 dark:text-surface-300">{label}</Label>
-      {description && <span className="text-[10px] text-surface-500 dark:text-surface-400">{description}</span>}
+      <Label className="text-xs font-medium text-fg-secondary">{label}</Label>
+      {description && <span className="text-[10px] text-fg-secondary">{description}</span>}
     </div>
     {children}
   </div>
@@ -716,7 +716,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
         <Section title="Categories" description="Manage individual category visibility and colours">
           <div className="space-y-2 max-h-64 overflow-y-auto">
             {(localConfig.uniqueValueConfig?.categories || []).map((cat, i) => (
-              <div key={i} className="flex items-center gap-2 p-2 bg-surface-50 dark:bg-surface-800/50 rounded-lg">
+              <div key={i} className="flex items-center gap-2 p-2 bg-elevated/50 rounded-lg">
                 <Checkbox
                   checked={cat.visible}
                   onCheckedChange={checked => {
@@ -777,7 +777,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
                 formatValueText={v => `${v} classes`}
                 containerClassName="w-64"
               />
-              <span className="text-sm font-mono text-surface-600 dark:text-surface-400 w-8 text-right">
+              <span className="text-sm font-mono text-fg-secondary w-8 text-right">
                 {localConfig.graduatedColoursConfig?.classCount || 5}
               </span>
             </div>
@@ -804,7 +804,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
               checked={Boolean(localConfig.graduatedColoursConfig?.reverseColours)}
               onCheckedChange={checked => handleGraduatedVisualChange({ reverseColours: checked === true })}
             />
-            <label htmlFor="symbology-reverse-colours" className="text-xs text-surface-600 dark:text-surface-400 cursor-pointer">
+            <label htmlFor="symbology-reverse-colours" className="text-xs text-fg-secondary cursor-pointer">
               Reverse
             </label>
           </div>
@@ -823,7 +823,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
                 formatValueText={v => `${Math.round(v * 100)}%`}
                 containerClassName="w-64"
               />
-              <span className="text-sm font-mono text-surface-600 dark:text-surface-400 w-8 text-right">
+              <span className="text-sm font-mono text-fg-secondary w-8 text-right">
                 {(localConfig.graduatedColoursConfig?.fillOpacity ?? 0.4).toFixed(2)}
               </span>
             </div>
@@ -854,10 +854,10 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
             <textarea
               value={localConfig.graduatedColoursConfig?.manualBreaks?.join(', ') || ''}
               onChange={e => handleClassificationChange({ manualBreaks: e.target.value.split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v)) })}
-              className="w-full min-h-[80px] p-2 text-xs bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg font-mono outline-none focus:ring-1 focus:ring-primary-500"
+              className="w-full min-h-[80px] p-2 text-xs bg-elevated border border-border-default rounded-lg font-mono outline-none focus:ring-1 focus:ring-primary-500"
               placeholder="e.g., 100, 500, 1000, 5000, 10000"
             />
-            <p className="text-[10px] text-surface-500 dark:text-surface-400">Enter upper bounds for each class. Number of values = number of classes.</p>
+            <p className="text-[10px] text-fg-secondary">Enter upper bounds for each class. Number of values = number of classes.</p>
           </Section>
         )}
 
@@ -1198,7 +1198,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
             >
               {rightsNotice.title}
             </p>
-            <p className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
+            <p className="text-[11px] leading-relaxed text-fg-secondary">
               {rightsNotice.body}
             </p>
           </div>
