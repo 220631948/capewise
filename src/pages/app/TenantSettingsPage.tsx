@@ -54,6 +54,7 @@
  *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
  *   - 2026-12-26: Marked fixed bottom action bar with data-fixed-bottom-bar="true" so AppLayout's scroll container applies bottom scroll-padding clearance on non-billing tabs (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-26: Added brandingHydratedRef guard against Firestore/branding mount race, added Remove logo control persisting logoUrl: "", gated Custom Report Disclaimer on Enterprise + whiteLabeling, and differentiated Teal Lagoon swatch token (bg-layer-environment).
+ *   - 2026-12-27: Added allowlisted branding logo URL validation and updated logo guidance copy to require uploaded PNGs (<=200KB) or approved workspace storage URLs.
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
@@ -72,7 +73,11 @@ import {
   resolveTenantSettings,
   type Tenant,
 } from '@/lib/tenancy';
-import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
+import {
+  BRANDING_LOGO_URL_ERROR_MESSAGE,
+  isValidBrandingLogoUrl,
+  resolveAccentColorHex,
+} from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
@@ -485,6 +490,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         effectiveLogoUrl = await uploadLogo(profile.tenantId, pendingLogoFile);
       }
 
+      if (effectiveLogoUrl && !isValidBrandingLogoUrl(effectiveLogoUrl)) {
+        setLogoError(BRANDING_LOGO_URL_ERROR_MESSAGE);
+        throw new Error(BRANDING_LOGO_URL_ERROR_MESSAGE);
+      }
+
       const effectiveWhiteLabeling =
         enterpriseEligible === false ? false : whiteLabeling;
 
@@ -532,6 +542,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         });
         const brandingData = await brandingRes.json().catch(() => ({}));
         if (!brandingRes.ok) {
+          if (brandingData.code === 'INVALID_LOGO_URL') {
+            setLogoError(brandingData.error || BRANDING_LOGO_URL_ERROR_MESSAGE);
+          }
           throw new Error(brandingData.error || 'Failed to persist workspace branding.');
         }
       }
@@ -1642,7 +1655,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                           )}
                         </div>
                         <p className="text-[11px] text-surface-500 max-w-xs leading-normal">
-                          PNG only, max size 200KB. Saved to workspace storage when you click Save Configurations.
+                          PNG only, max size 200KB. Upload a PNG image or use an approved workspace storage URL; saved when you click Save Configurations.
                         </p>
                         {pendingLogoFile && (
                           <p className="text-[11px] font-semibold text-primary-700">

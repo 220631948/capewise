@@ -15,8 +15,12 @@ import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
+  ALLOWED_BRANDING_LOGO_HOSTS,
   CANONICAL_CAPEWISE_BRANDING,
+  MAX_BRANDING_LOGO_BYTES,
   buildBrandedFilename,
+  getConfiguredBrandingStorageBucket,
+  isValidBrandingLogoUrl,
   resolveAccentColorHex,
   resolvePdfBranding,
   tryFetchLogoPngBytes,
@@ -35,6 +39,7 @@ const VALID_1X1_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const VALID_1X1_PNG_BYTES = new Uint8Array(Buffer.from(VALID_1X1_PNG_BASE64, 'base64'));
 const VALID_PNG_DATA_URL = `data:image/png;base64,${VALID_1X1_PNG_BASE64}`;
+const ALLOWED_STORAGE_LOGO_URL = `https://firebasestorage.googleapis.com/v0/b/${getConfiguredBrandingStorageBucket()}/o/tenants%2Ftenant-1%2Fbranding%2Flogo.png?alt=media`;
 
 async function extractPdfTextSignals(pdfBytes: Uint8Array): Promise<string> {
   // Inspect uncompressed/metadata PDF strings and inflated page content streams via pdf-lib
@@ -135,7 +140,7 @@ describe('Shared PDF Branding Adapter', () => {
         agencyName: 'Pam Golding Properties',
         themeAccent: 'emerald',
         whiteLabeling: true,
-        logoUrl: 'https://storage.example.com/logo.png',
+        logoUrl: ALLOWED_STORAGE_LOGO_URL,
         customDisclaimer: 'Confidential valuation brief.',
       },
       { enterpriseEligible: true }
@@ -145,7 +150,7 @@ describe('Shared PDF Branding Adapter', () => {
     assert.equal(enterpriseResolved.displayNameUpper, 'PAM GOLDING PROPERTIES');
     assert.equal(enterpriseResolved.badgeText, 'PG');
     assert.equal(enterpriseResolved.primaryColorHex, '#059669');
-    assert.equal(enterpriseResolved.logoUrl, 'https://storage.example.com/logo.png');
+    assert.equal(enterpriseResolved.logoUrl, ALLOWED_STORAGE_LOGO_URL);
     assert.equal(
       buildBrandedFilename(enterpriseResolved, 'ERF_1042_Report.pdf'),
       'Pam_Golding_Properties_ERF_1042_Report.pdf'
@@ -156,7 +161,7 @@ describe('Shared PDF Branding Adapter', () => {
         agencyName: 'Pam Golding Properties',
         themeAccent: 'emerald',
         whiteLabeling: true,
-        logoUrl: 'https://storage.example.com/logo.png',
+        logoUrl: ALLOWED_STORAGE_LOGO_URL,
       },
       { enterpriseEligible: false }
     );
@@ -172,18 +177,83 @@ describe('Shared PDF Branding Adapter', () => {
     );
   });
 
-  it('fetches valid PNG logos and falls back cleanly on network/CORS errors or non-PNG bytes', async () => {
+  it('restricts logo URLs to validated inline PNG data URLs or exact-host allowlisted storage URLs', () => {
+    assert.ok(ALLOWED_BRANDING_LOGO_HOSTS.has('firebasestorage.googleapis.com'));
+    assert.equal(isValidBrandingLogoUrl(VALID_PNG_DATA_URL), true);
+    assert.equal(isValidBrandingLogoUrl(ALLOWED_STORAGE_LOGO_URL), true);
+
+    // Reject oversized or non-PNG data URLs
+    const oversizedPngBytes = new Uint8Array(MAX_BRANDING_LOGO_BYTES + 16);
+    oversizedPngBytes.set(VALID_1X1_PNG_BYTES.slice(0, 8), 0);
+    const oversizedDataUrl = `data:image/png;base64,${Buffer.from(oversizedPngBytes).toString('base64')}`;
+    assert.equal(isValidBrandingLogoUrl(oversizedDataUrl), false);
+    assert.equal(
+      isValidBrandingLogoUrl(`data:image/png;base64,${Buffer.from('not-a-png').toString('base64')}`),
+      false
+    );
+    assert.equal(isValidBrandingLogoUrl('data:image/png;base64,'), false);
+    assert.equal(isValidBrandingLogoUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='), false);
+
+    // Reject http://, IP literals, non-allowlisted hosts, wildcard lookalikes, wrong buckets, credentials, ports, traversal
+    const rejectedUrls = [
+      'http://127.0.0.1:8080/redirect-logo',
+      'https://127.0.0.1/logo.png',
+      'https://[::1]/logo.png',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://storage.example.com/logo.png',
+      'https://evil.firebasestorage.googleapis.com/v0/b/capewise-fd-dev.firebasestorage.app/o/logo.png',
+      'https://firebasestorage.googleapis.com.evil.com/v0/b/capewise-fd-dev.firebasestorage.app/o/logo.png',
+      'http://firebasestorage.googleapis.com/v0/b/capewise-fd-dev.firebasestorage.app/o/logo.png',
+      'https://user:pass@firebasestorage.googleapis.com/v0/b/capewise-fd-dev.firebasestorage.app/o/logo.png',
+      'https://firebasestorage.googleapis.com:8443/v0/b/capewise-fd-dev.firebasestorage.app/o/logo.png',
+      'https://firebasestorage.googleapis.com/v0/b/other-bucket/o/logo.png',
+      `https://firebasestorage.googleapis.com/v0/b/${getConfiguredBrandingStorageBucket()}/o/`,
+      `https://firebasestorage.googleapis.com/v0/b/${getConfiguredBrandingStorageBucket()}/o/..%2F..%2Fother`,
+    ];
+    for (const url of rejectedUrls) {
+      assert.equal(isValidBrandingLogoUrl(url), false, `Expected logoUrl to be rejected: ${url}`);
+    }
+  });
+
+  it('fetches valid PNG logos from allowlisted storage with redirect:error and refuses non-allowlisted hosts without calling fetch', async () => {
     const fromDataUrl = await tryFetchLogoPngBytes(VALID_PNG_DATA_URL);
     assert.ok(fromDataUrl && fromDataUrl.byteLength === VALID_1X1_PNG_BYTES.byteLength);
 
-    const failedFetch = await tryFetchLogoPngBytes('https://blocked.example.com/logo.png', {
+    let unallowlistedFetchCalls = 0;
+    const blockedHostResult = await tryFetchLogoPngBytes('http://127.0.0.1:9999/redirect-logo', {
+      fetchImpl: (async () => {
+        unallowlistedFetchCalls += 1;
+        return new Response(VALID_1X1_PNG_BYTES, { status: 200 });
+      }) as typeof fetch,
+    });
+    assert.equal(blockedHostResult, null);
+    assert.equal(unallowlistedFetchCalls, 0, 'non-allowlisted host must never trigger fetch');
+
+    let capturedInit: RequestInit | undefined;
+    const allowlistedPng = await tryFetchLogoPngBytes(ALLOWED_STORAGE_LOGO_URL, {
+      fetchImpl: (async (_input, init) => {
+        capturedInit = init;
+        return new Response(VALID_1X1_PNG_BYTES, { status: 200 });
+      }) as typeof fetch,
+    });
+    assert.ok(allowlistedPng && allowlistedPng.byteLength === VALID_1X1_PNG_BYTES.byteLength);
+    assert.equal(capturedInit?.redirect, 'error', 'remote logo fetch must disable HTTP redirects');
+    assert.equal(capturedInit?.credentials, 'omit', 'remote logo fetch must omit credentials');
+
+    const redirectResponse = await tryFetchLogoPngBytes(ALLOWED_STORAGE_LOGO_URL, {
+      fetchImpl: (async () =>
+        new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/canary' } })) as typeof fetch,
+    });
+    assert.equal(redirectResponse, null);
+
+    const failedFetch = await tryFetchLogoPngBytes(ALLOWED_STORAGE_LOGO_URL, {
       fetchImpl: (async () => {
         throw new Error('CORS blocked');
       }) as typeof fetch,
     });
     assert.equal(failedFetch, null);
 
-    const nonPngFetch = await tryFetchLogoPngBytes('https://cdn.example.com/not-a-png.png', {
+    const nonPngFetch = await tryFetchLogoPngBytes(ALLOWED_STORAGE_LOGO_URL, {
       fetchImpl: (async () => new Response('<html>not png</html>', { status: 200 })) as typeof fetch,
     });
     assert.equal(nonPngFetch, null);

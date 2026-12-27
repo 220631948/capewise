@@ -29,10 +29,15 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created unified branding resolver & PDF adapter across all six
  *     client and server report surfaces.
+ *   - 2026-12-27: Restricted branding logo URLs to validated inline PNG data URLs
+ *     (<=200KB) or exact-host allowlisted HTTPS Firebase Storage URLs scoped to the
+ *     configured bucket, and enforced redirect:'error' and credentials:'omit' in
+ *     tryFetchLogoPngBytes.
  * ============================================================
  */
 
 import type { PDFDocument, PDFImage } from 'pdf-lib';
+import firebaseAppletConfig from '../../../firebase-applet-config.json';
 import type {
   BrandingResolutionInput,
   BrandingResolvedColors,
@@ -40,6 +45,35 @@ import type {
 } from './types.js';
 
 export const MAX_BRANDING_LOGO_BYTES = 200 * 1024;
+const DATA_PNG_BASE64_PREFIX = 'data:image/png;base64,';
+const BASE64_PAYLOAD_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const MAX_PNG_BASE64_LENGTH = Math.ceil(MAX_BRANDING_LOGO_BYTES / 3) * 4;
+
+/**
+ * Exact-host allowlist for remote branding logo fetches (no wildcard suffix matching).
+ */
+export const ALLOWED_BRANDING_LOGO_HOSTS: ReadonlySet<string> = new Set([
+  'firebasestorage.googleapis.com',
+]);
+
+export const BRANDING_LOGO_URL_ERROR_MESSAGE =
+  'Logo must be an uploaded PNG (up to 200KB) or an approved workspace storage URL.';
+
+export interface BrandingLogoUrlOptions {
+  allowedHosts?: ReadonlySet<string>;
+  allowedStorageBucket?: string;
+}
+
+export function getConfiguredBrandingStorageBucket(): string {
+  const viteBucket =
+    typeof import.meta.env !== 'undefined'
+      ? (import.meta.env as Record<string, string | undefined>).VITE_FIREBASE_STORAGE_BUCKET
+      : undefined;
+  const envBucket =
+    (typeof process !== 'undefined' ? process.env?.FIREBASE_STORAGE_BUCKET : undefined) ||
+    viteBucket;
+  return (envBucket || firebaseAppletConfig.storageBucket || '').trim();
+}
 
 export const CANONICAL_CAPEWISE_BRANDING = {
   agencyName: 'CapeWise Urban Property Intelligence',
@@ -99,16 +133,91 @@ export function darkenRgb(color: BrandingResolvedColors, factor = 0.7): Branding
   };
 }
 
-export function isValidBrandingLogoUrl(value?: string | null): value is string {
+function decodePngDataUrl(trimmed: string): Uint8Array | null {
+  if (!trimmed.startsWith(DATA_PNG_BASE64_PREFIX)) {
+    return null;
+  }
+  const base64 = trimmed.slice(DATA_PNG_BASE64_PREFIX.length);
+  if (
+    base64.length === 0 ||
+    base64.length > MAX_PNG_BASE64_LENGTH ||
+    base64.length % 4 !== 0 ||
+    !BASE64_PAYLOAD_RE.test(base64)
+  ) {
+    return null;
+  }
+
+  try {
+    let bytes: Uint8Array;
+    if (typeof Buffer !== 'undefined') {
+      bytes = new Uint8Array(Buffer.from(base64, 'base64'));
+    } else {
+      const binary = atob(base64);
+      bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+    }
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_BRANDING_LOGO_BYTES || !isPngBytes(bytes)) {
+      return null;
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function isAllowedBrandingLogoRemoteUrl(
+  parsed: URL,
+  options?: BrandingLogoUrlOptions
+): boolean {
+  if (parsed.protocol !== 'https:') {
+    return false;
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return false;
+  }
+  if (parsed.port !== '') {
+    return false;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const allowedHosts = options?.allowedHosts ?? ALLOWED_BRANDING_LOGO_HOSTS;
+  if (!allowedHosts.has(hostname)) {
+    return false;
+  }
+
+  if (hostname === 'firebasestorage.googleapis.com') {
+    const bucket = (options?.allowedStorageBucket ?? getConfiguredBrandingStorageBucket()).trim();
+    if (!bucket) {
+      return false;
+    }
+    const expectedPrefix = `/v0/b/${bucket}/o/`;
+    if (!parsed.pathname.startsWith(expectedPrefix)) {
+      return false;
+    }
+    const objectPath = parsed.pathname.slice(expectedPrefix.length);
+    if (!objectPath || objectPath.includes('..') || /%2e%2e/i.test(objectPath)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export function isValidBrandingLogoUrl(
+  value?: string | null,
+  options?: BrandingLogoUrlOptions
+): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('data:image/png;base64,')) {
-    return true;
+  if (trimmed.startsWith(DATA_PNG_BASE64_PREFIX)) {
+    return decodePngDataUrl(trimmed) !== null;
   }
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    return isAllowedBrandingLogoRemoteUrl(parsed, options);
   } catch {
     return false;
   }
@@ -239,33 +348,40 @@ export function isPngBytes(bytes: Uint8Array | null | undefined): bytes is Uint8
 
 export async function tryFetchLogoPngBytes(
   logoUrl?: string | null,
-  options?: { fetchImpl?: typeof fetch; timeoutMs?: number }
+  options?: {
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    allowedHosts?: ReadonlySet<string>;
+    allowedStorageBucket?: string;
+  }
 ): Promise<Uint8Array | null> {
-  if (!isValidBrandingLogoUrl(logoUrl)) {
+  if (typeof logoUrl !== 'string') {
     return null;
   }
 
   const trimmed = logoUrl.trim();
-  if (trimmed.startsWith('data:image/png;base64,')) {
-    try {
-      const base64 = trimmed.slice('data:image/png;base64,'.length);
-      let bytes: Uint8Array;
-      if (typeof Buffer !== 'undefined') {
-        bytes = new Uint8Array(Buffer.from(base64, 'base64'));
-      } else {
-        const binary = atob(base64);
-        bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-      }
-      if (bytes.byteLength > MAX_BRANDING_LOGO_BYTES || !isPngBytes(bytes)) {
-        return null;
-      }
-      return bytes;
-    } catch {
-      return null;
-    }
+  if (!trimmed) {
+    return null;
+  }
+
+  if (trimmed.startsWith(DATA_PNG_BASE64_PREFIX)) {
+    return decodePngDataUrl(trimmed);
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    !isAllowedBrandingLogoRemoteUrl(parsedUrl, {
+      allowedHosts: options?.allowedHosts,
+      allowedStorageBucket: options?.allowedStorageBucket,
+    })
+  ) {
+    return null;
   }
 
   const fetchFn = options?.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
@@ -278,11 +394,13 @@ export async function tryFetchLogoPngBytes(
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
   try {
-    const res = await fetchFn(trimmed, {
+    const res = await fetchFn(parsedUrl.toString(), {
       method: 'GET',
+      redirect: 'error',
+      credentials: 'omit',
       ...(controller ? { signal: controller.signal } : {}),
     });
-    if (!res.ok) {
+    if (!res.ok || (res.status >= 300 && res.status < 400)) {
       return null;
     }
     const contentLengthHeader = res.headers?.get?.('content-length');

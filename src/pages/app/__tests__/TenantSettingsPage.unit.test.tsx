@@ -756,7 +756,7 @@ describe('TenantSettingsPage', () => {
       return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
     }) as typeof fetch;
 
-    const uploadedUrl = 'https://firebasestorage.googleapis.com/v0/b/capewise/o/tenants%2Ftenant-brand-1%2Fbranding%2Flogo.png?alt=media';
+    const uploadedUrl = 'https://firebasestorage.googleapis.com/v0/b/capewise-fd-dev.firebasestorage.app/o/tenants%2Ftenant-brand-1%2Fbranding%2Flogo.png?alt=media';
     const uploadLogo = async (tenantId: string, file: File) => {
       uploadedFiles.push({ tenantId, name: file.name, size: file.size, type: file.type });
       return uploadedUrl;
@@ -887,7 +887,7 @@ describe('TenantSettingsPage', () => {
     };
 
     const authoritativeLogoUrl =
-      'https://firebasestorage.googleapis.com/v0/b/capewise/o/tenants%2Ftenant-race-1%2Fbranding%2Flogo.png?alt=media';
+      'https://firebasestorage.googleapis.com/v0/b/capewise-fd-dev.firebasestorage.app/o/tenants%2Ftenant-race-1%2Fbranding%2Flogo.png?alt=media';
 
     let resolveTenantRead!: (value: Tenant | null) => void;
     const delayedLoadTenant = () =>
@@ -978,7 +978,7 @@ describe('TenantSettingsPage', () => {
 
   it('removes a saved logo via Remove logo and persists logoUrl: "" on Save Configurations', async () => {
     const existingLogoUrl =
-      'https://firebasestorage.googleapis.com/v0/b/capewise/o/tenants%2Ftenant-remove-1%2Fbranding%2Flogo.png?alt=media';
+      'https://firebasestorage.googleapis.com/v0/b/capewise-fd-dev.firebasestorage.app/o/tenants%2Ftenant-remove-1%2Fbranding%2Flogo.png?alt=media';
     const tenantWithLogo: Tenant = {
       id: 'tenant-remove-1',
       name: 'Atlantic Property Group',
@@ -1233,6 +1233,100 @@ describe('TenantSettingsPage', () => {
           initialEntry: '/app/settings?tab=customization',
           getIdToken: async () => 'test-id-token',
           profileOverrides: { tenantId: 'tenant-ent-off' },
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('blocks saving an unallowlisted logo URL and guides admins to upload a PNG or use an approved storage URL', async () => {
+    const tenantWithLegacyUrl: Tenant = {
+      id: 'tenant-legacy-logo',
+      name: 'Legacy Logo Agency',
+      ownerId: 'user-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      maxUsers: 25,
+      currentUsers: 3,
+      status: 'active',
+      tier: 'enterprise',
+      themeAccent: 'indigo',
+      whiteLabeling: true,
+      logoUrl: 'http://127.0.0.1:8080/redirect-logo',
+    };
+
+    const saveTenantCalls: Array<Partial<Tenant>> = [];
+    const putBrandingCalls: Array<Record<string, unknown>> = [];
+    const prevFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url === '/api/keys' && method === 'GET') {
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/api/tenants/branding' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            branding: {
+              agencyName: 'Legacy Logo Agency',
+              themeAccent: 'indigo',
+              primaryColorHex: '#0284c7',
+              logoUrl: 'http://127.0.0.1:8080/redirect-logo',
+              whiteLabeling: true,
+            },
+            isDefault: false,
+            enterpriseEligible: true,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url === '/api/tenants/branding' && method === 'PUT') {
+        putBrandingCalls.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return new Response(JSON.stringify({ error: 'should not be called' }), { status: 400 });
+      }
+      return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      await withTenantSettingsDom(
+        tenantWithLegacyUrl,
+        async ({ dom, container }) => {
+          assert.ok(
+            container.textContent?.includes('approved workspace storage URL'),
+            'logo helper copy must mention approved workspace storage URL'
+          );
+
+          const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Save Configurations')
+          ) as HTMLButtonElement | undefined;
+          assert.ok(saveBtn, 'Save Configurations button must exist');
+
+          await act(async () => {
+            saveBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(saveTenantCalls.length, 0, 'saveTenant must not be called for unallowlisted logoUrl');
+          assert.equal(putBrandingCalls.length, 0, 'PUT /api/tenants/branding must not be called for unallowlisted logoUrl');
+          const alerts = Array.from(container.querySelectorAll('[role="alert"]'))
+            .map((el) => el.textContent ?? '')
+            .join(' ');
+          assert.ok(
+            alerts.includes('uploaded PNG') && alerts.includes('approved workspace storage URL'),
+            `Expected guidance error in alert, got: ${alerts}`
+          );
+        },
+        {
+          initialEntry: '/app/settings?tab=customization',
+          getIdToken: async () => 'test-id-token',
+          saveTenant: async (_tenantId, data) => {
+            saveTenantCalls.push(data);
+          },
+          profileOverrides: { tenantId: 'tenant-legacy-logo' },
         }
       );
     } finally {

@@ -32,12 +32,15 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created unified tenant branding API endpoints.
+ *   - 2026-12-27: Updated INVALID_LOGO_URL error copy to reflect uploaded PNG and
+ *     allowlisted workspace storage URL enforcement.
  * ============================================================
  */
 
 import type { RequestHandler } from 'express';
 import { TenantBrandingStore } from '../../services/branding/TenantBrandingStore.ts';
 import {
+  BRANDING_LOGO_URL_ERROR_MESSAGE,
   isValidBrandingLogoUrl,
   normalizeHexColor,
   resolveAccentColorHex,
@@ -173,7 +176,7 @@ export function createSaveTenantBrandingHandler(
         typeof body.logoUrl === 'string' ? body.logoUrl.trim() : '';
       if (rawLogoUrl && !isValidBrandingLogoUrl(rawLogoUrl)) {
         return res.status(400).json({
-          error: 'Logo URL must be a valid http(s) URL.',
+          error: BRANDING_LOGO_URL_ERROR_MESSAGE,
           code: 'INVALID_LOGO_URL',
         });
       }
