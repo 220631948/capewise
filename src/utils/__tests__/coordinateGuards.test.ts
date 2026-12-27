@@ -11,6 +11,8 @@
  *   - Verify isNullIsland and isValidLngLat across 0, 1e-4, and 1e-3 tolerances.
  *   - Verify extractValidLngLat for tuples, { lng, lat } objects, and bad inputs.
  *   - Verify assertValidLngLat check orders, tuple enforcement, and custom messages.
+ *   - Verify validateLngLat and parseLngLatTuple non-throwing results across valid,
+ *     malformed, non-finite, out-of-bounds, and Null-Island boundary inputs.
  *
  * ARCHITECTURE ROLE:
  *   Standalone node:test unit suite runnable via `npx tsx --test`.
@@ -48,6 +50,8 @@ import {
   isValidLngLat,
   extractValidLngLat,
   assertValidLngLat,
+  validateLngLat,
+  parseLngLatTuple,
 } from '../coordinateGuards';
 
 describe('coordinateGuards', () => {
@@ -206,6 +210,203 @@ describe('coordinateGuards', () => {
       assert.throws(() => assertValidLngLat([0, 0], opts), /CUSTOM_NULL_FIRST/);
       assert.throws(() => assertValidLngLat([Infinity, 0], opts), /CUSTOM_NON_FINITE/);
       assert.throws(() => assertValidLngLat([0, 91], opts), /CUSTOM_OOB/);
+    });
+  });
+
+  describe('validateLngLat', () => {
+    it('returns ok with [lng, lat] for valid coordinates including WGS84 extremes', () => {
+      assert.deepEqual(
+        validateLngLat(18.4241, -33.9249, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        { ok: true, coords: [18.4241, -33.9249] },
+      );
+      assert.deepEqual(
+        validateLngLat(-180, -90, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        { ok: true, coords: [-180, -90] },
+      );
+      assert.deepEqual(
+        validateLngLat(180, 90, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        { ok: true, coords: [180, 90] },
+      );
+    });
+
+    it('rejects non-finite, out-of-bounds, and Null-Island coordinates with default messages', () => {
+      assert.deepEqual(
+        validateLngLat(NaN, -33.9249, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        {
+          ok: false,
+          reason: 'non-finite',
+          error: 'Coordinates must be finite numeric values.',
+        },
+      );
+      assert.deepEqual(
+        validateLngLat(18.4241, Infinity, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        {
+          ok: false,
+          reason: 'non-finite',
+          error: 'Coordinates must be finite numeric values.',
+        },
+      );
+      assert.deepEqual(
+        validateLngLat(181, -33.9249, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        {
+          ok: false,
+          reason: 'out-of-bounds',
+          error: 'Coordinates [181, -33.9249] out of EPSG:4326 bounds.',
+        },
+      );
+      assert.deepEqual(
+        validateLngLat(18.4241, -91, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        {
+          ok: false,
+          reason: 'out-of-bounds',
+          error: 'Coordinates [18.4241, -91] out of EPSG:4326 bounds.',
+        },
+      );
+      assert.deepEqual(
+        validateLngLat(0, 0, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        {
+          ok: false,
+          reason: 'null-island',
+          error: 'SpatialThresholdFailure: Null-Island [0,0] rejected.',
+        },
+      );
+    });
+
+    it('enforces exact Null-Island tolerance boundaries across 0, 1e-4, and 1e-3', () => {
+      // Exact 0: only [0, 0] is rejected
+      assert.equal(validateLngLat(0, 0, { tolerance: NULL_ISLAND_EPSILON_EXACT }).ok, false);
+      assert.equal(validateLngLat(0.00001, 0.00001, { tolerance: NULL_ISLAND_EPSILON_EXACT }).ok, true);
+
+      // 1e-4: strictly less than 0.0001 on both axes rejected; boundary 0.0001 accepted
+      assert.equal(validateLngLat(0.00009, -0.00009, { tolerance: NULL_ISLAND_EPSILON_1E4 }).ok, false);
+      assert.equal(validateLngLat(0.0001, 0.0001, { tolerance: NULL_ISLAND_EPSILON_1E4 }).ok, true);
+
+      // 1e-3: strictly less than 0.001 on both axes rejected; boundary 0.001 accepted
+      const inside1e3 = validateLngLat(-0.0009, 0.0009, { tolerance: NULL_ISLAND_EPSILON_1E3 });
+      assert.equal(inside1e3.ok, false);
+      if (inside1e3.ok === false) {
+        assert.equal(inside1e3.reason, 'null-island');
+      }
+      assert.deepEqual(
+        validateLngLat(0.001, 0.001, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        { ok: true, coords: [0.001, 0.001] },
+      );
+      assert.deepEqual(
+        validateLngLat(0, 0.001, { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        { ok: true, coords: [0, 0.001] },
+      );
+    });
+
+    it('supports custom message callbacks and null-first check order', () => {
+      const opts = {
+        tolerance: NULL_ISLAND_EPSILON_1E3,
+        order: 'null-first' as const,
+        messages: {
+          nonFinite: (lng: number, lat: number) => `NF:${lng},${lat}`,
+          outOfBounds: (lng: number, lat: number) => `OOB:${lng},${lat}`,
+          nullIsland: (lng: number, lat: number) => `NI:${lng},${lat}`,
+        },
+      };
+
+      assert.deepEqual(validateLngLat(0.0005, -0.0005, opts), {
+        ok: false,
+        reason: 'null-island',
+        error: 'NI:0.0005,-0.0005',
+      });
+      assert.deepEqual(validateLngLat(-Infinity, 0, opts), {
+        ok: false,
+        reason: 'non-finite',
+        error: 'NF:-Infinity,0',
+      });
+      assert.deepEqual(validateLngLat(0, 95, opts), {
+        ok: false,
+        reason: 'out-of-bounds',
+        error: 'OOB:0,95',
+      });
+    });
+  });
+
+  describe('parseLngLatTuple', () => {
+    it('parses valid numeric and numeric-string 2-element tuples', () => {
+      assert.deepEqual(
+        parseLngLatTuple([18.4241, -33.9249], { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        { ok: true, coords: [18.4241, -33.9249] },
+      );
+      assert.deepEqual(
+        parseLngLatTuple(['18.4241', '-33.9249'], { tolerance: NULL_ISLAND_EPSILON_1E3 }),
+        { ok: true, coords: [18.4241, -33.9249] },
+      );
+    });
+
+    it('rejects malformed non-array or non-2-length inputs with invalid-tuple reason', () => {
+      const opts = {
+        tolerance: NULL_ISLAND_EPSILON_1E3,
+        messages: {
+          invalidTuple: () => 'BAD_TUPLE',
+        },
+      };
+
+      for (const bad of [null, undefined, '18.42,-33.92', 42, { lng: 18.42, lat: -33.92 }, [], [18.42], [18.42, -33.92, 10]]) {
+        assert.deepEqual(parseLngLatTuple(bad, opts), {
+          ok: false,
+          reason: 'invalid-tuple',
+          error: 'BAD_TUPLE',
+        });
+      }
+
+      // Default invalidTuple message
+      assert.deepEqual(parseLngLatTuple('bad', { tolerance: NULL_ISLAND_EPSILON_1E3 }), {
+        ok: false,
+        reason: 'invalid-tuple',
+        error: 'Coordinates must be a [longitude, latitude] tuple.',
+      });
+    });
+
+    it('coerces elements with Number(...) and rejects non-finite, out-of-bounds, and Null-Island tuples', () => {
+      const opts = {
+        tolerance: NULL_ISLAND_EPSILON_1E3,
+        messages: {
+          nonFinite: () => 'NON_FINITE',
+          outOfBounds: (lng: number, lat: number) => `OOB:${lng},${lat}`,
+          nullIsland: () => 'NULL_ISLAND',
+        },
+      };
+
+      assert.deepEqual(parseLngLatTuple(['abc', 'def'], opts), {
+        ok: false,
+        reason: 'non-finite',
+        error: 'NON_FINITE',
+      });
+      assert.deepEqual(parseLngLatTuple([Infinity, -33.92], opts), {
+        ok: false,
+        reason: 'non-finite',
+        error: 'NON_FINITE',
+      });
+      assert.deepEqual(parseLngLatTuple([200, -33.92], opts), {
+        ok: false,
+        reason: 'out-of-bounds',
+        error: 'OOB:200,-33.92',
+      });
+      assert.deepEqual(parseLngLatTuple([18.42, -95], opts), {
+        ok: false,
+        reason: 'out-of-bounds',
+        error: 'OOB:18.42,-95',
+      });
+      assert.deepEqual(parseLngLatTuple([0.0001, 0.0001], opts), {
+        ok: false,
+        reason: 'null-island',
+        error: 'NULL_ISLAND',
+      });
+      assert.deepEqual(parseLngLatTuple([0, 0], opts), {
+        ok: false,
+        reason: 'null-island',
+        error: 'NULL_ISLAND',
+      });
+      // Boundary at 0.001 passes
+      assert.deepEqual(parseLngLatTuple([0.001, 0.001], opts), {
+        ok: true,
+        coords: [0.001, 0.001],
+      });
     });
   });
 });

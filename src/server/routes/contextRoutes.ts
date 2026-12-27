@@ -30,6 +30,7 @@
  *
  * DEPENDENCIES:
  *   - express (RequestHandler)
+ *   - ../../utils/coordinateGuards.ts (NULL_ISLAND_EPSILON_1E3, validateLngLat, parseLngLatTuple)
  *   - global fetch; env OPENAQ_API_KEY, FIRMS_MAP_KEY, NODE_ENV
  *   - stacSentinelProvider (injected, not imported, so tests stay offline)
  *
@@ -56,6 +57,11 @@
  */
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
+import {
+  NULL_ISLAND_EPSILON_1E3,
+  parseLngLatTuple,
+  validateLngLat,
+} from '../../utils/coordinateGuards.ts';
 import type { RequestHandler } from 'express';
 
 export interface StacObservationProvider {
@@ -73,12 +79,16 @@ export function createWeatherHandler(): RequestHandler {
       const lat = parseFloat(req.query.lat as string);
       const lon = parseFloat(req.query.lon as string);
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-        return res.status(400).json({ error: "Missing or invalid geographic lat/lon parameters" });
-      }
-
-      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
+      const validation = validateLngLat(lon, lat, {
+        tolerance: NULL_ISLAND_EPSILON_1E3,
+        messages: {
+          nonFinite: () => 'Missing or invalid geographic lat/lon parameters',
+          outOfBounds: () => 'Missing or invalid geographic lat/lon parameters',
+          nullIsland: () => 'SpatialThresholdFailure: Null-Island coordinates rejected',
+        },
+      });
+      if (validation.ok === false) {
+        return res.status(400).json({ error: validation.error });
       }
 
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
@@ -105,11 +115,16 @@ export function createAirQualityHandler(): RequestHandler {
       const lat = parseFloat(req.query.lat as string);
       const lon = parseFloat(req.query.lon as string);
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-        return res.status(400).json({ error: "Missing or invalid geographic lat/lon parameters. Expected EPSG:4326." });
-      }
-      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
+      const validation = validateLngLat(lon, lat, {
+        tolerance: NULL_ISLAND_EPSILON_1E3,
+        messages: {
+          nonFinite: () => 'Missing or invalid geographic lat/lon parameters. Expected EPSG:4326.',
+          outOfBounds: () => 'Missing or invalid geographic lat/lon parameters. Expected EPSG:4326.',
+          nullIsland: () => 'SpatialThresholdFailure: Null-Island coordinates rejected',
+        },
+      });
+      if (validation.ok === false) {
+        return res.status(400).json({ error: validation.error });
       }
 
       // Fetch Open-Meteo modelled data (always available, labelled as modelled)
@@ -346,16 +361,18 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
       const lat = parseFloat(req.query.lat as string);
       const lon = parseFloat(req.query.lon as string);
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-        return res.status(400).json({
-          error: "SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180]."
-        });
-      }
-
-      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-        return res.status(400).json({
-          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
-        });
+      const validation = validateLngLat(lon, lat, {
+        tolerance: NULL_ISLAND_EPSILON_1E3,
+        messages: {
+          nonFinite: () =>
+            'SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180].',
+          outOfBounds: () =>
+            'SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180].',
+          nullIsland: () => 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+        },
+      });
+      if (validation.ok === false) {
+        return res.status(400).json({ error: validation.error });
       }
 
       const observation = await deps.stacProvider.getParcelObservation(lon, lat);
@@ -379,31 +396,21 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
     try {
       const { coordinates } = req.body;
 
-      if (!coordinates || !Array.isArray(coordinates) || coordinates.length !== 2) {
-        return res.status(400).json({
-          error: "Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format."
-        });
+      const parsed = parseLngLatTuple(coordinates, {
+        tolerance: NULL_ISLAND_EPSILON_1E3,
+        messages: {
+          invalidTuple: () =>
+            'Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format.',
+          nonFinite: () => 'SpatialBoundaryFailure: Coordinates must be valid finite numbers.',
+          nullIsland: () => 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+          outOfBounds: (lng, lat) =>
+            `SpatialBoundaryFailure: Coordinates [${lng}, ${lat}] exceed valid geographic bounds.`,
+        },
+      });
+      if (parsed.ok === false) {
+        return res.status(400).json({ error: parsed.error });
       }
-
-      const numLon = Number(coordinates[0]);
-      const numLat = Number(coordinates[1]);
-
-      if (!Number.isFinite(numLon) || !Number.isFinite(numLat)) {
-        return res.status(400).json({
-          error: "SpatialBoundaryFailure: Coordinates must be valid finite numbers."
-        });
-      }
-
-      if (Math.abs(numLon) < 0.001 && Math.abs(numLat) < 0.001) {
-        return res.status(400).json({
-          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
-        });
-      }
-      if (numLon < -180 || numLon > 180 || numLat < -90 || numLat > 90) {
-        return res.status(400).json({
-          error: `SpatialBoundaryFailure: Coordinates [${numLon}, ${numLat}] exceed valid geographic bounds.`
-        });
-      }
+      const [numLon, numLat] = parsed.coords;
 
       const observation = await deps.stacProvider.getParcelObservation(numLon, numLat);
 

@@ -64,6 +64,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-27 (coordinate guards): migrated POST /api/context/property-dossier coordinate
+ *     validation to parseLngLatTuple with NULL_ISLAND_EPSILON_1E3 from src/utils/coordinateGuards.ts.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -301,6 +303,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { NULL_ISLAND_EPSILON_1E3, parseLngLatTuple } from './src/utils/coordinateGuards.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -3838,32 +3841,21 @@ async function startServer() {
     try {
       const { erfNumber, coordinates, address, suburb, zoningCode, marketValuationZar } = req.body;
 
-      if (!coordinates || !Array.isArray(coordinates) || coordinates.length !== 2) {
-        return res.status(400).json({
-          error: "Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format."
-        });
+      const parsed = parseLngLatTuple(coordinates, {
+        tolerance: NULL_ISLAND_EPSILON_1E3,
+        messages: {
+          invalidTuple: () =>
+            'Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format.',
+          nonFinite: () => 'SpatialBoundaryFailure: Coordinates must be valid finite numbers.',
+          nullIsland: () => 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+          outOfBounds: (lng, lat) =>
+            `SpatialBoundaryFailure: Coordinates [${lng}, ${lat}] exceed valid geographic bounds.`,
+        },
+      });
+      if (parsed.ok === false) {
+        return res.status(400).json({ error: parsed.error });
       }
-
-      const numLon = Number(coordinates[0]);
-      const numLat = Number(coordinates[1]);
-
-      if (!Number.isFinite(numLon) || !Number.isFinite(numLat)) {
-        return res.status(400).json({
-          error: "SpatialBoundaryFailure: Coordinates must be valid finite numbers."
-        });
-      }
-
-      // Null-Island and spatial boundary guardrail
-      if (Math.abs(numLon) < 0.001 && Math.abs(numLat) < 0.001) {
-        return res.status(400).json({
-          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
-        });
-      }
-      if (numLon < -180 || numLon > 180 || numLat < -90 || numLat > 90) {
-        return res.status(400).json({
-          error: `SpatialBoundaryFailure: Coordinates [${numLon}, ${numLat}] exceed valid geographic bounds.`
-        });
-      }
+      const [numLon, numLat] = parsed.coords;
 
       const dossier = await propertySpatialContextService.assemblePropertyDossier({
         erfNumber: String(erfNumber || 'UNKNOWN'),

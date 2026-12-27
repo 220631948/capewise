@@ -26,6 +26,7 @@
  * DEPENDENCIES:
  *   - @/types/geospatialProvider (GeospatialDataProvider, DiscoveredGeospatialLayer, etc.)
  *   - @/services/DataGovernor (dataGovernor)
+ *   - @/utils/coordinateGuards (assertValidLngLat, NULL_ISLAND_EPSILON_1E3)
  *
  * DATA FLOW:
  *   Input:
@@ -53,6 +54,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { assertValidLngLat, NULL_ISLAND_EPSILON_1E3 } from '@/utils/coordinateGuards';
 import { haversineKilometers } from '@/utils/haversine';
 
 export interface SeismicEventRecord {
@@ -160,15 +162,16 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
    * Evaluates seismic proximity and fault zone context for a given property coordinate.
    */
   public async getPropertySeismicRisk(lon: number, lat: number) {
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
-    }
-    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}].`);
-    }
+    assertValidLngLat([lon, lat], {
+      tolerance: NULL_ISLAND_EPSILON_1E3,
+      messages: {
+        nonFinite: (lng, latitude) =>
+          `SpatialBoundaryFailure: Invalid coordinates [${lng}, ${latitude}]. Longitude and latitude must be finite numbers.`,
+        nullIsland: () => 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+        outOfBounds: (lng, latitude) =>
+          `SpatialBoundaryFailure: Invalid coordinates [${lng}, ${latitude}].`,
+      },
+    });
 
     const cacheKey = `seismic_${dataGovernor.roundCoordinateGrid(lon, lat, 0.05)}`;
 

@@ -35,6 +35,7 @@
  * DEPENDENCIES:
  *   - @/types/geospatialProvider (GeospatialDataProvider, DiscoveredGeospatialLayer, etc.)
  *   - @/services/DataGovernor (dataGovernor, GovernedResponse, DataLifecycleState)
+ *   - @/utils/coordinateGuards (assertValidLngLat, NULL_ISLAND_EPSILON_1E3)
  *   - geojson (FeatureCollection)
  *
  * DATA FLOW:
@@ -69,6 +70,7 @@ import {
   type DataLifecycleState
 } from '@/services/DataGovernor';
 import type { FeatureCollection } from 'geojson';
+import { assertValidLngLat, NULL_ISLAND_EPSILON_1E3 } from '@/utils/coordinateGuards';
 
 export type CanopyHealthRating = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'SPARSE' | 'DEGRADED';
 export type UrbanHeatResilienceTier = 'HIGH' | 'MODERATE' | 'LOW' | 'VULNERABLE';
@@ -449,19 +451,16 @@ export class StacSentinelProvider implements GeospatialDataProvider {
     options?: StacParcelObservationOptions
   ): Promise<GovernedResponse<PropertyEarthObservationSummary>> {
     // 1. Strict EPSG:4326 finite coordinates and Null-Island guardrail
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(
-        `SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`
-      );
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
-    }
-    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(
-        `SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`
-      );
-    }
+    assertValidLngLat([lon, lat], {
+      tolerance: NULL_ISLAND_EPSILON_1E3,
+      messages: {
+        nonFinite: (lng, latitude) =>
+          `SpatialBoundaryFailure: Invalid coordinates [${lng}, ${latitude}]. Longitude and latitude must be finite numbers.`,
+        nullIsland: () => 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+        outOfBounds: (lng, latitude) =>
+          `SpatialBoundaryFailure: Invalid coordinates [${lng}, ${latitude}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`,
+      },
+    });
 
     // 2. Snap to 0.01° spatial grid bucket (~1.1 km) for DataGovernor coalescing
     const gridKey = `stac_sentinel_eo_${dataGovernor.roundCoordinateGrid(lon, lat, 0.01)}`;

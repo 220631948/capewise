@@ -32,6 +32,7 @@
  *   - @/services/geospatialProviders/GeospatialProviderRegistry (geospatialProviderRegistry)
  *   - @/services/geospatialProviders/StacSentinelProvider (PropertyEarthObservationSummary)
  *   - @/services/SpatialComputationService (coctFY2025)
+ *   - @/utils/coordinateGuards (assertValidLngLat, NULL_ISLAND_EPSILON_1E3)
  *
  * DATA FLOW:
  *   Input:
@@ -59,6 +60,7 @@
 import type { DataLifecycleState } from '@/services/DataGovernor';
 import { GeospatialProviderRegistry } from '@/services/geospatialProviders/GeospatialProviderRegistry';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { assertValidLngLat, NULL_ISLAND_EPSILON_1E3 } from '@/utils/coordinateGuards';
 import type { OpenMeteoWeatherObservation } from '@/services/geospatialProviders/OpenMeteoWeatherProvider';
 import type { PropertyFireRiskSummary } from '@/services/geospatialProviders/FirmsFireProvider';
 import type { PropertySeismicRiskSummary } from '@/services/geospatialProviders/UsgsSeismicProvider';
@@ -138,15 +140,16 @@ export class PropertySpatialContextService {
     const [lon, lat] = params.coordinates;
 
     // Strict EPSG:4326, finite coordinate, and Null-Island guardrail
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] must be finite numbers.`);
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
-    }
-    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] out of valid geographic bounds.`);
-    }
+    assertValidLngLat([lon, lat], {
+      tolerance: NULL_ISLAND_EPSILON_1E3,
+      messages: {
+        nonFinite: (lng, latitude) =>
+          `SpatialBoundaryFailure: Coordinates [${lng}, ${latitude}] must be finite numbers.`,
+        nullIsland: () => 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+        outOfBounds: (lng, latitude) =>
+          `SpatialBoundaryFailure: Coordinates [${lng}, ${latitude}] out of valid geographic bounds.`,
+      },
+    });
 
     const erf = params.erfNumber || 'UNKNOWN_ERF';
     const suburb = params.suburb || 'City of Cape Town';

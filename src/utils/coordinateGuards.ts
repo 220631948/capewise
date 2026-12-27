@@ -12,7 +12,8 @@
  *   - Validate finite longitude [-180, 180] and latitude [-90, 90] bounds.
  *   - Detect Null-Island coordinates at a caller-specified tolerance.
  *   - Extract and validate [lng, lat] tuples from tuple or { lng, lat } inputs.
- *   - Provide a configurable assertion helper preserving caller error contracts.
+ *   - Provide non-throwing validation/parsing helpers and a throwing assertion helper
+ *     preserving caller error contracts.
  *
  * ARCHITECTURE ROLE:
  *   Shared leaf utility imported by src/types/, src/server/, src/services/,
@@ -24,7 +25,9 @@
  *   - NULL_ISLAND_EPSILON_EXACT, NULL_ISLAND_EPSILON_1E4, NULL_ISLAND_EPSILON_1E3
  *   - isValidLongitude, isValidLatitude, isWithinWgs84Bounds
  *   - isNullIsland, isValidLngLat, extractValidLngLat, assertValidLngLat
- *   - AssertValidLngLatOptions, AssertValidLngLatMessages
+ *   - validateLngLat, parseLngLatTuple
+ *   - AssertValidLngLatOptions, AssertValidLngLatMessages, ValidateLngLatOptions
+ *   - CoordinateValidationFailureReason, CoordinateValidationResult
  *
  * DEPENDENCIES:
  *   - None (pure TypeScript / ES2022)
@@ -35,7 +38,8 @@
  *     explicit Null-Island tolerance value.
  *   Output:
  *     Boolean validity verdicts, normalized [lng, lat] tuples (or null),
- *     or thrown Error instances with caller-configured messages.
+ *     typed non-throwing validation results, or thrown Error instances
+ *     with caller-configured messages.
  *
  * CHANGE NOTES:
  *   - tolerance <= 0 uses exact equality (lng === 0 && lat === 0); positive
@@ -43,6 +47,8 @@
  *     Math.abs(lat) < tolerance).
  *   - isWithinWgs84Bounds intentionally allows [0, 0] so callers that
  *     separate range checks from Null-Island guards preserve their contract.
+ *   - Added non-throwing validateLngLat and parseLngLatTuple helpers so HTTP
+ *     route handlers and services share one canonical validation module.
  *
  * AI AGENT NOTES:
  *   - Keep this file strictly free of Node-only APIs (process, fs, path)
@@ -75,6 +81,29 @@ export interface AssertValidLngLatOptions {
   order?: 'finite-bounds-null' | 'null-first';
   /** When true, rejects non-array or length !== 2 inputs before destructuring. */
   requireTuple?: boolean;
+  /** Custom error message formatters to preserve caller-specific contracts. */
+  messages?: AssertValidLngLatMessages;
+}
+
+export type CoordinateValidationFailureReason =
+  | 'invalid-tuple'
+  | 'non-finite'
+  | 'out-of-bounds'
+  | 'null-island';
+
+export type CoordinateValidationResult =
+  | { ok: true; coords: [number, number] }
+  | { ok: false; reason: CoordinateValidationFailureReason; error: string };
+
+export interface ValidateLngLatOptions {
+  /** Explicit Null-Island tolerance (use a NULL_ISLAND_EPSILON_* constant). */
+  tolerance: NullIslandTolerance;
+  /**
+   * Validation check order:
+   * - 'finite-bounds-null' (default): finite -> WGS84 bounds -> Null Island
+   * - 'null-first': Null Island -> finite -> WGS84 bounds
+   */
+  order?: 'finite-bounds-null' | 'null-first';
   /** Custom error message formatters to preserve caller-specific contracts. */
   messages?: AssertValidLngLatMessages;
 }
@@ -213,4 +242,101 @@ export function assertValidLngLat(
         'SpatialThresholdFailure: Null-Island [0,0] rejected.',
     );
   }
+}
+
+/**
+ * Pure, non-throwing validation of a numeric `(lng, lat)` pair against finite
+ * checks, EPSG:4326 WGS84 bounds, and Null-Island tolerance.
+ */
+export function validateLngLat(
+  lng: number,
+  lat: number,
+  options: ValidateLngLatOptions,
+): CoordinateValidationResult {
+  const { tolerance, order = 'finite-bounds-null', messages } = options;
+
+  if (order === 'null-first') {
+    if (isNullIsland(lng, lat, tolerance)) {
+      return {
+        ok: false,
+        reason: 'null-island',
+        error:
+          messages?.nullIsland?.(lng, lat) ??
+          'SpatialThresholdFailure: Null-Island [0,0] rejected.',
+      };
+    }
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+      return {
+        ok: false,
+        reason: 'non-finite',
+        error:
+          messages?.nonFinite?.(lng, lat) ??
+          'Coordinates must be finite numeric values.',
+      };
+    }
+    if (!isWithinWgs84Bounds(lng, lat)) {
+      return {
+        ok: false,
+        reason: 'out-of-bounds',
+        error:
+          messages?.outOfBounds?.(lng, lat) ??
+          `Coordinates [${lng}, ${lat}] out of EPSG:4326 bounds.`,
+      };
+    }
+    return { ok: true, coords: [lng, lat] };
+  }
+
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+    return {
+      ok: false,
+      reason: 'non-finite',
+      error:
+        messages?.nonFinite?.(lng, lat) ??
+        'Coordinates must be finite numeric values.',
+    };
+  }
+  if (!isWithinWgs84Bounds(lng, lat)) {
+    return {
+      ok: false,
+      reason: 'out-of-bounds',
+      error:
+        messages?.outOfBounds?.(lng, lat) ??
+        `Coordinates [${lng}, ${lat}] out of EPSG:4326 bounds.`,
+    };
+  }
+  if (isNullIsland(lng, lat, tolerance)) {
+    return {
+      ok: false,
+      reason: 'null-island',
+      error:
+        messages?.nullIsland?.(lng, lat) ??
+        'SpatialThresholdFailure: Null-Island [0,0] rejected.',
+    };
+  }
+
+  return { ok: true, coords: [lng, lat] };
+}
+
+/**
+ * Pure, non-throwing parser for an unknown request body tuple expected to be
+ * a 2-element `[longitude, latitude]` array. Coerces elements with `Number(...)`
+ * and validates finite bounds and Null-Island tolerance via `validateLngLat`.
+ */
+export function parseLngLatTuple(
+  input: unknown,
+  options: ValidateLngLatOptions,
+): CoordinateValidationResult {
+  if (!Array.isArray(input) || input.length !== 2) {
+    return {
+      ok: false,
+      reason: 'invalid-tuple',
+      error:
+        options.messages?.invalidTuple?.() ??
+        'Coordinates must be a [longitude, latitude] tuple.',
+    };
+  }
+
+  const lng = Number(input[0]);
+  const lat = Number(input[1]);
+  return validateLngLat(lng, lat, options);
 }
