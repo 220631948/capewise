@@ -56,6 +56,7 @@ import type {
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
 import { assertValidLngLat, NULL_ISLAND_EPSILON_1E3 } from '@/utils/coordinateGuards';
+import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
 export interface OpenMeteoWeatherObservation {
   temperatureC: number;
@@ -146,9 +147,7 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layers = await this.discoverLayers();
-    const match = layers.find(l => l.id === layerId);
-    return match ? match.metadata : null;
+    return findDiscoveredLayerMetadata(this, layerId);
   }
 
   /**
