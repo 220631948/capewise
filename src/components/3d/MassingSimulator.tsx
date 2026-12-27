@@ -117,12 +117,12 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   return (
     <div
       className={cn(
-        'w-full flex flex-col gap-4 p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl shadow-sm text-surface-900 dark:text-surface-100',
+        'w-full flex flex-col gap-4 p-4 bg-elevated border border-border-default rounded-xl shadow-sm text-fg-primary',
         className
       )}
     >
       {/* Header with Statutory Advisory Badge */}
-      <div className="flex items-center justify-between gap-2 border-b border-surface-200 dark:border-surface-800 pb-3">
+      <div className="flex items-center justify-between gap-2 border-b border-border-default pb-3">
         <div className="flex items-center gap-2">
           <Building className="w-5 h-5 text-primary-600" />
           <h3 className="font-semibold text-sm">3D Development Massing Simulator</h3>
@@ -134,7 +134,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
       </div>
 
       {/* Target Parcel Summary */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-surface-100 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200 dark:border-surface-700/50">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-muted/60 p-2.5 rounded-lg border border-border-default">
         <div>
           <span className="text-surface-500 block">Target ERF</span>
           <span className="font-semibold font-mono">ERF {erfNumber}</span>
@@ -155,7 +155,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
 
       {/* Bulk Metrics Comparison Matrix */}
       <div className="grid grid-cols-2 gap-3 text-xs">
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700">
+        <div className="p-3 rounded-lg bg-muted/80 border border-border-default">
           <span className="text-surface-500 font-medium block mb-1">DMS 2015 As-of-Right Envelope</span>
           <div className="space-y-1">
             <div className="flex justify-between">
@@ -193,7 +193,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
       </div>
 
       {/* Interactive Sliders */}
-      <div className="space-y-3 pt-2 border-t border-surface-200 dark:border-surface-800 text-xs">
+      <div className="space-y-3 pt-2 border-t border-border-default text-xs">
         <div>
           <div className="flex justify-between mb-1">
             <label className="font-medium">Building Height (m)</label>
@@ -229,7 +229,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
         </div>
 
         {/* Solar Shadow Simulation */}
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700/60 space-y-2">
+        <div className="p-3 rounded-lg bg-muted/60 border border-border-default space-y-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 font-medium text-state-warning">
               <Sun className="w-4 h-4" />
@@ -267,8 +267,8 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
             </div>
           </div>
 
-          <div className="text-surface-600 dark:text-surface-400 text-xs">
-            Estimated shadow length: <span className="font-semibold text-surface-900 dark:text-surface-100 font-mono">{(simHeight * shadowLengthMultiplier).toFixed(1)}m</span> ({shadowLengthMultiplier}× height) casting toward {shadowDirection}.
+          <div className="text-fg-secondary text-xs">
+            Estimated shadow length: <span className="font-semibold text-fg-primary font-mono">{(simHeight * shadowLengthMultiplier).toFixed(1)}m</span> ({shadowLengthMultiplier}× height) casting toward {shadowDirection}.
           </div>
         </div>
       </div>
@@ -278,7 +278,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
         <button
           type="button"
           onClick={handleReset}
-          className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg hover:bg-surface-200 dark:hover:bg-surface-800 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium text-fg-secondary hover:text-fg-primary rounded-lg hover:bg-muted transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>Reset to DMS 2015 Rights</span>

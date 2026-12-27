@@ -42,6 +42,9 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added optional AbortSignal parameter and internal monotonic sequence guard
+ *     to searchSuggestions (plus sequence bump in clearResults and unmount cleanup) so stale
+ *     or aborted suggestion lookups never overwrite newer results or loading indicators.
  *   - 2026-09-11 (Boost P0): Added sg26Code and suburb normalization to live CCT and cadastre store search suggestions.
  *   - Integrated offline-first cadastre caching layer as primary 0ms type-ahead resolver.
  *   - Preserved instant cadastre score-based ranking during activeCenter distance sort.
@@ -57,7 +60,6 @@
  *     (zero call-site changes via `turf` shim).
  *   - 2026-09-21 (P0-2): formatSg26Code(erf) without suburb-as-allotment misuse.
  *   - 2026-09-22 (swarm P0): corrected stale (0,0)-default agent note; toValidGeoPoint() returns null per guards.
- *   - 2026-12-26: Added monotonic request sequence guard and optional AbortSignal support to searchSuggestions; clearResults invalidates in-flight suggestion requests.
  *
  * AI AGENT NOTES:
  *   - Parsing is defensive; toValidGeoPoint() returns null for Null Island / out-of-range / NaN (never defaults to (0,0)).
@@ -95,6 +97,12 @@ function toValidGeoPoint(lng: number, lat: number): { lat: number; lng: number }
   return { lat, lng };
 }
 
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  return name === 'AbortError' || (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError');
+}
+
 export function useErfSearch() {
   const [results, setResults] = useState<ParcelRecord[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -105,10 +113,13 @@ export function useErfSearch() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const { user } = useAuth();
   const lastMapCenterRef = useRef<{ lat: number; lng: number } | null>(null);
-  const suggestionsRequestSeqRef = useRef<number>(0);
+  const suggestionsSeqRef = useRef(0);
 
   useEffect(() => {
     startProgressiveHydration();
+    return () => {
+      suggestionsSeqRef.current += 1;
+    };
   }, []);
 
   /**
@@ -347,15 +358,15 @@ export function useErfSearch() {
       options && typeof options === 'object' && 'aborted' in options
         ? (options as AbortSignal)
         : (options as { signal?: AbortSignal } | undefined)?.signal;
-    const requestSeq = ++suggestionsRequestSeqRef.current;
-    const isStale = () => Boolean(signal?.aborted) || requestSeq !== suggestionsRequestSeqRef.current;
+    const seq = ++suggestionsSeqRef.current;
+    const isStale = () => Boolean(signal?.aborted) || seq !== suggestionsSeqRef.current;
+
+    if (isStale()) return;
 
     if (searchTerm.length < 2) {
-      if (!isStale()) {
-        setResults([]);
-        setAuthNotice(null);
-        setIsSearching(false);
-      }
+      setResults((prev) => (prev.length === 0 ? prev : []));
+      setAuthNotice((prev) => (prev === null ? prev : null));
+      setIsSearching((prev) => (prev === false ? prev : false));
       return;
     }
 
@@ -404,7 +415,7 @@ export function useErfSearch() {
           parsed = [...offlineRecords, ...parsed];
         }
       } catch (offlineErr) {
-        if (isStale()) return;
+        if (isAbortError(offlineErr) || isStale()) return;
         console.warn('[useErfSearch] Offline cadastre search fallback error:', offlineErr);
       }
 
@@ -558,7 +569,7 @@ export function useErfSearch() {
           parsed = [...parsed, ...cctParsed];
         }
       } catch (cctErr) {
-        if (isStale()) return;
+        if (isAbortError(cctErr) || isStale()) return;
         console.warn("CCT live search fallback", cctErr);
       }
 
@@ -595,10 +606,12 @@ export function useErfSearch() {
             parsed = [...parsed, ...geocodeErfRecords];
           }
         } catch (geocodeErr) {
-          if (isStale()) return;
+          if (isAbortError(geocodeErr) || isStale()) return;
           console.warn("Geocoding failed during search suggestions", geocodeErr);
         }
       }
+
+      if (isStale()) return;
       // Final EPSG guard: remove any remaining Null Island / out-of-range entries
       parsed = parsed.filter(r => {
         if (!r.center) return false;
@@ -646,8 +659,8 @@ export function useErfSearch() {
 
       if (isStale()) return;
       setResults(parsed);
-    } catch (err: any) {
-      if (err?.name === 'AbortError' || isStale()) return;
+    } catch (err: unknown) {
+      if (isAbortError(err) || isStale()) return;
       console.error("Suggestions failed:", err);
     } finally {
       if (!isStale()) {
@@ -657,10 +670,10 @@ export function useErfSearch() {
   }, [user]);
 
   const clearResults = useCallback(() => {
-    suggestionsRequestSeqRef.current += 1;
-    setResults(prev => (prev.length === 0 ? prev : []));
-    setAuthNotice(prev => (prev === null ? prev : null));
-    setIsSearching(prev => (prev === false ? prev : false));
+    suggestionsSeqRef.current += 1;
+    setResults((prev) => (prev.length === 0 ? prev : []));
+    setAuthNotice((prev) => (prev === null ? prev : null));
+    setIsSearching((prev) => (prev === false ? prev : false));
   }, []);
 
   return { results, isSearching, error, authNotice, searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails };

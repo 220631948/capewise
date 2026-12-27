@@ -475,7 +475,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
             </div>
           ) : (
             <div className="text-xs text-surface-700 space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-surface-800 dark:text-surface-200">
+              <div className="flex items-center gap-1.5 font-semibold text-fg-primary">
                 <ShieldCheck className="w-4 h-4 text-surface-600" />
                 <span>Outside Mapped HPOZ Extent — No mapped heritage overlay restrictions on record.</span>
               </div>
