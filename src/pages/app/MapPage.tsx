@@ -5793,7 +5793,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              className="min-h-6 bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
               <span>ERF {m.erfNo}</span>
@@ -7726,18 +7726,18 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
+              className="min-h-6 px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
             >
               Retry
             </button>
-            <button
+            <IconButton
               type="button"
+              size="compact"
+              icon={X}
+              label="Dismiss offline warning"
               onClick={() => setCctServerOffline(false)}
-              className="p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
-              aria-label="Dismiss offline warning"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+              className="text-surface-400 hover:text-white hover:bg-surface-800"
+            />
           </div>
         </div>
       )}
