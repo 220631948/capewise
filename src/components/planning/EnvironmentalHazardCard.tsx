@@ -85,9 +85,9 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
     NO_MAPPED_INTERSECTION: {
       badgeText: 'Environmental: No Mapped Hazard (Caveat Applies)',
       badgeClass:
-        'bg-surface-100 text-surface-800 dark:bg-surface-800 dark:text-surface-200 border-surface-200 dark:border-surface-700',
+        'bg-muted text-fg-primary border-border-default',
       icon: Info,
-      iconColor: 'text-surface-600 dark:text-surface-400',
+      iconColor: 'text-fg-secondary',
       title: 'Outside Promulgated Regional Hazard Extent',
       description:
         'No mapped 1:50/1:100 yr floodline or coastal setback intersection in City of Cape Town / WCG datasets. Mapped lines do not cover unmodeled micro-catchments or localized ponding.',
@@ -95,9 +95,9 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
     UNKNOWN: {
       badgeText: 'Environmental: Data Unavailable',
       badgeClass:
-        'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-400 border-surface-200 dark:border-surface-700',
+        'bg-muted text-fg-secondary border-border-default',
       icon: Info,
-      iconColor: 'text-surface-500 dark:text-surface-400',
+      iconColor: 'text-fg-secondary',
       title: 'Hazard Screening Incomplete',
       description:
         'Parcel coordinates could not be resolved or lie outside metropolitan spatial extent. Manual survey required.',
@@ -109,15 +109,15 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
   return (
     <section
       aria-labelledby="environmental-hazard-heading"
-      className={`rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 p-5 shadow-sm transition-all ${className}`}
+      className={`rounded-xl border border-border-default bg-elevated p-5 shadow-sm transition-all ${className}`}
     >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-200 dark:border-surface-800 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-default pb-3">
         <div className="flex items-center gap-2">
           <CurrentIcon className={`h-5 w-5 ${verdictConfig.iconColor}`} aria-hidden="true" />
           <h3
             id="environmental-hazard-heading"
-            className="text-base font-semibold text-surface-900 dark:text-surface-50 tracking-tight"
+            className="text-base font-semibold text-fg-primary tracking-tight"
           >
             Environmental Flood & Coastal Setback Screener
           </h3>
@@ -132,25 +132,25 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
       </div>
 
       {/* Primary Verdict Summary */}
-      <div className="mt-3 text-sm text-surface-700 dark:text-surface-300">
-        <p className="font-medium text-surface-900 dark:text-surface-100">
+      <div className="mt-3 text-sm text-fg-secondary">
+        <p className="font-medium text-fg-primary">
           {verdictConfig.title}
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-surface-600 dark:text-surface-400">
+        <p className="mt-1 text-xs leading-relaxed text-fg-secondary">
           {verdictConfig.description}
         </p>
       </div>
 
       {/* Primary Hazard Detail */}
       {primaryHazard && (
-        <div className="mt-4 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/60 dark:bg-surface-800/40 p-3.5 text-xs">
+        <div className="mt-4 rounded-lg border border-border-default bg-muted/60 p-3.5 text-xs">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="font-semibold text-surface-900 dark:text-surface-100">
+              <span className="font-semibold text-fg-primary">
                 {primaryHazard.watercourseOrReach}
               </span>
-              <div className="mt-1 flex flex-wrap gap-2 text-surface-600 dark:text-surface-400">
-                <span className="rounded bg-surface-200 dark:bg-surface-700 px-1.5 py-0.5 font-mono">
+              <div className="mt-1 flex flex-wrap gap-2 text-fg-secondary">
+                <span className="rounded bg-muted px-1.5 py-0.5 font-mono">
                   {primaryHazard.hazardType}
                 </span>
                 {primaryHazard.recurrenceIntervalYears && (
@@ -179,7 +179,7 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
             type="button"
             onClick={() => setShowAllHazards(!showAllHazards)}
             aria-expanded={showAllHazards}
-            className="flex items-center gap-1.5 text-xs font-medium text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
+            className="flex min-h-6 items-center gap-1.5 text-xs font-medium text-fg-secondary hover:text-fg-primary"
           >
             {showAllHazards ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             {showAllHazards
@@ -188,10 +188,10 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
           </button>
 
           {showAllHazards && (
-            <ul className="mt-2 space-y-2 border-l-2 border-surface-300 dark:border-surface-700 pl-3">
+            <ul className="mt-2 space-y-2 border-l-2 border-border-default pl-3">
               {allHazards.map((h, i) => (
-                <li key={`${h.hazardId}-${i}`} className="text-xs text-surface-600 dark:text-surface-400">
-                  <span className="font-medium text-surface-800 dark:text-surface-200">
+                <li key={`${h.hazardId}-${i}`} className="text-xs text-fg-secondary">
+                  <span className="font-medium text-fg-primary">
                     {h.watercourseOrReach}
                   </span>{' '}
                   ({h.hazardType}) —{' '}
@@ -204,11 +204,11 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
       )}
 
       {/* Statutory Advisory Notice */}
-      <div className="mt-4 rounded-lg bg-surface-100 dark:bg-surface-800/80 p-3 text-xs text-surface-600 dark:text-surface-400">
+      <div className="mt-4 rounded-lg bg-muted/80 p-3 text-xs text-fg-secondary">
         <div className="flex items-start gap-2">
-          <Info className="h-4 w-4 shrink-0 text-surface-500 dark:text-surface-400 mt-0.5" />
+          <Info className="h-4 w-4 shrink-0 text-fg-secondary mt-0.5" />
           <div className="space-y-1">
-            <p className="font-medium text-surface-700 dark:text-surface-300">
+            <p className="font-medium text-fg-secondary">
               Statutory Safe-Harbor Disclosure
             </p>
             <p className="leading-relaxed">{statutoryNotice}</p>
@@ -218,12 +218,12 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
 
       {/* Legal Citations Accordion */}
       {citations && citations.length > 0 && (
-        <div className="mt-3 border-t border-surface-200 dark:border-surface-800 pt-3">
+        <div className="mt-3 border-t border-border-default pt-3">
           <button
             type="button"
             onClick={() => setShowCitations(!showCitations)}
             aria-expanded={showCitations}
-            className="flex w-full items-center justify-between text-xs font-medium text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
+            className="flex min-h-6 w-full items-center justify-between text-xs font-medium text-fg-secondary hover:text-fg-primary"
           >
             <span>Statutory Authorities & Proclamations ({citations.length})</span>
             {showCitations ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -234,19 +234,19 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
               {citations.map((c, idx) => (
                 <div
                   key={idx}
-                  className="rounded bg-surface-100/80 dark:bg-surface-800/60 p-2.5 text-xs text-surface-700 dark:text-surface-300"
+                  className="rounded bg-muted/80 p-2.5 text-xs text-fg-secondary"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-surface-900 dark:text-surface-100">
+                    <span className="font-semibold text-fg-primary">
                       {c.statute}
                     </span>
-                    <span className="rounded bg-surface-200 dark:bg-surface-700 px-1.5 py-0.5 text-[10px] font-mono text-surface-700 dark:text-surface-300">
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-fg-secondary">
                       {c.authority}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-surface-600 dark:text-surface-400">{c.section}</p>
+                  <p className="mt-0.5 text-fg-secondary">{c.section}</p>
                   {c.gazetteNotice && (
-                    <p className="mt-0.5 text-[11px] text-surface-500 dark:text-surface-400">
+                    <p className="mt-0.5 text-[11px] text-fg-secondary">
                       Proclamation: {c.gazetteNotice}
                     </p>
                   )}
