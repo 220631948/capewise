@@ -107,6 +107,19 @@ test('P2-server: buffer rejects invalid radius', () => {
   assertContains('P2 buffer radius too large code', serverContent, 'RADIUS_TOO_LARGE');
 });
 
+test('P2-server: buffer and jobs/buffer routes enforce step bounds middleware', () => {
+  for (const routePath of ['/api/spatial/buffer', '/api/spatial/jobs/buffer']) {
+    const escapedPath = routePath.replace(/\//g, '\\/');
+    const regex = new RegExp(`app\\.post\\(\\s*['"]${escapedPath}['"]([\\s\\S]*?)(?:=>|function)`);
+    const match = regex.exec(serverContent);
+    assert.ok(match, `${routePath}: route must exist in server.ts`);
+    assert.ok(
+      match[1].includes('validateSpatialBufferStepsMiddleware'),
+      `${routePath}: must enforce validateSpatialBufferStepsMiddleware`
+    );
+  }
+});
+
 test('P2-server: buffer returns provenance and crs', () => {
   assertContains('P2 buffer crs', serverContent, "crs: 'EPSG:4326'");
   assertContains('P2 buffer provenance', serverContent, 'provenance: spatialProvenance()');

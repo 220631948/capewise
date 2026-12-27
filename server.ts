@@ -429,6 +429,10 @@ import { PlanningScreeningService } from './src/services/planning/PlanningScreen
 import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
 import { handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
 import { getBufferPolygon } from './src/services/spatialAnalysisBus.ts';
+import {
+  validateSpatialBufferStepsMiddleware,
+  resolveValidatedBufferSteps,
+} from './src/server/routes/spatialBufferSteps.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
@@ -5940,11 +5944,11 @@ async function startServer() {
   };
 
   // POST /api/spatial/buffer — compute a radial buffer polygon around a center point
-  app.post('/api/spatial/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/spatial/buffer', planningLimiter, requireAuth({ structuredErrors: true }), validateSpatialBufferStepsMiddleware, async (req, res) => {
     try {
       const { identity } = (req as any).auth;
       const callerTenant = identity.tenantId || null;
-      const { center, radiusMeters, steps } = req.body || {};
+      const { center, radiusMeters } = req.body || {};
       const [lng, lat] = assertSpatialCoord(center, 'center');
       if (!Number.isFinite(radiusMeters) || radiusMeters <= 0) {
         return res.status(400).json({ error: 'radiusMeters must be > 0', code: 'INVALID_RADIUS' });
@@ -5952,7 +5956,8 @@ async function startServer() {
       if (radiusMeters > 50000) {
         return res.status(400).json({ error: 'radiusMeters must be <= 50000 (50 km)', code: 'RADIUS_TOO_LARGE' });
       }
-      const bufferFeature = getBufferPolygon([lng, lat], radiusMeters, { steps: steps ?? 64, units: 'meters' });
+      const validatedSteps = resolveValidatedBufferSteps(res);
+      const bufferFeature = getBufferPolygon([lng, lat], radiusMeters, { steps: validatedSteps, units: 'meters' });
       if (!bufferFeature) {
         return res.status(500).json({ error: 'Buffer generation failed', code: 'BUFFER_FAILED' });
       }
@@ -6041,12 +6046,12 @@ async function startServer() {
   // ---------------------------------------------------------------------------
 
   // POST /api/spatial/jobs/buffer — enqueue async buffer job
-  app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), validateSpatialBufferStepsMiddleware, async (req, res) => {
     try {
       const { identity } = (req as any).auth;
       const tenantId = identity.tenantId || null;
       const userId = (req as any).auth.decodedToken.uid;
-      const { center, radiusMeters, steps, force } = req.body || {};
+      const { center, radiusMeters, force } = req.body || {};
       if (!center || !Array.isArray(center) || center.length !== 2) {
         return res.status(400).json({ error: 'center [longitude, latitude] is required', code: 'MISSING_CENTER' });
       }
@@ -6054,12 +6059,13 @@ async function startServer() {
         return res.status(400).json({ error: 'radiusMeters must be > 0 and <= 50000', code: 'INVALID_RADIUS' });
       }
       assertSpatialCoord(center, 'center');
+      const validatedSteps = resolveValidatedBufferSteps(res);
 
       const proposal: Record<string, unknown> = {
         operation: 'buffer',
         center,
         radiusMeters,
-        steps: steps ?? 64,
+        steps: validatedSteps,
       };
       const result = await PermitwiseJobService.enqueueJob(
         { tenantId, userId, sg26: 'spatial-buffer-' + crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26), proposal, force: Boolean(force) },

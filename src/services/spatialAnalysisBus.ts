@@ -39,7 +39,8 @@
  *   - collectAllVectorFeatures(seam): single ingestion seam with O(1) explicit-ID
  *     dedup and WeakMap-cached bucketed geometry hashing for untagged features
  *   - computeGeometryFingerprint / geometriesEqual: zero-allocation geometry dedup helpers
- *   - isValidBufferRadius / formatDistance helpers
+ *   - isValidBufferRadius / validateBufferSteps / formatDistance helpers
+ *   - MIN_BUFFER_STEPS (4), DEFAULT_BUFFER_STEPS (64), MAX_BUFFER_STEPS (256)
  *
  * DEPENDENCIES:
  *   - @turf/helpers (point, feature), @turf/centroid, @turf/distance,
@@ -66,6 +67,10 @@
  *   - Non-Point geometries in nearby queries reduced to centroid for distance
  *   - A feature is dropped (not thrown) when geometry is malformed
  *   - Buffer creation enforces steps=64, EPSG:4326, Null-Island, range, radius guards
+ *   - 2026-12-27 security: enforced integer and [4, 256] step bounds via
+ *     MIN_BUFFER_STEPS / DEFAULT_BUFFER_STEPS / MAX_BUFFER_STEPS and
+ *     validateBufferSteps in getBufferPolygon to prevent unbounded vertex
+ *     generation (CWE-400).
  *   - 2026-12-26 perf: replaced geometry.coordinates template-string interpolation
  *     in collectAllVectorFeatures with WeakMap-cached O(1) numeric geometry
  *     fingerprinting, bucketed Map lookup, and zero-allocation recursive structural
@@ -146,6 +151,45 @@ export function toMeters(value: number, unit: BufferUnit): number {
 
 export function fromMeters(meters: number, unit: BufferUnit): number {
   return meters / BUFFER_UNIT_TO_METERS[unit];
+}
+
+export const MIN_BUFFER_STEPS = 4;
+export const DEFAULT_BUFFER_STEPS = 64;
+export const MAX_BUFFER_STEPS = 256;
+
+export interface BufferStepsValidationResult {
+  valid: boolean;
+  steps?: number;
+  code?: 'INVALID_STEPS' | 'STEPS_TOO_LARGE';
+  reason?: string;
+}
+
+export function validateBufferSteps(steps: unknown): BufferStepsValidationResult {
+  if (steps === undefined) {
+    return { valid: true, steps: DEFAULT_BUFFER_STEPS };
+  }
+  if (typeof steps !== 'number' || !Number.isInteger(steps)) {
+    return {
+      valid: false,
+      code: 'INVALID_STEPS',
+      reason: `steps must be an integer between ${MIN_BUFFER_STEPS} and ${MAX_BUFFER_STEPS}`,
+    };
+  }
+  if (steps < MIN_BUFFER_STEPS) {
+    return {
+      valid: false,
+      code: 'INVALID_STEPS',
+      reason: `steps must be >= ${MIN_BUFFER_STEPS}`,
+    };
+  }
+  if (steps > MAX_BUFFER_STEPS) {
+    return {
+      valid: false,
+      code: 'STEPS_TOO_LARGE',
+      reason: `steps must be <= ${MAX_BUFFER_STEPS}`,
+    };
+  }
+  return { valid: true, steps };
 }
 
 export function isValidBufferRadiusMeters(radiusMeters: number): { valid: boolean; reason?: string } {
@@ -455,7 +499,11 @@ export function getBufferPolygon(
   if (!radiusCheck.valid) {
     throw new Error(`[Buffer] radius ${radiusInMeters}m invalid — ${radiusCheck.reason}`);
   }
-  const steps = opts?.steps ?? 64;
+  const stepsCheck = validateBufferSteps(opts?.steps);
+  if (!stepsCheck.valid || stepsCheck.steps === undefined) {
+    throw new Error(`[Buffer] steps ${String(opts?.steps)} invalid — ${stepsCheck.reason ?? 'invalid steps'}`);
+  }
+  const steps = stepsCheck.steps;
 
   try {
     // 1. Project center from WGS84 (EPSG:4326 degrees) to Web Mercator (EPSG:3857 meters).
