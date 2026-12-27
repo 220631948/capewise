@@ -29,6 +29,8 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added --border-control (min 3.0:1) and --fg-placeholder (min 4.5:1)
+ *     contrast checks across :root, .dark, and .public-editorial.
  *   - 2026-12-27: Added WCAG 2.2 SC 1.4.3 semantic role contrast pairs across
  *     bg-canvas, bg-elevated, and bg-muted in both :root and .dark, plus
  *     fail-closed static/AST checks rejecting dark:(state:)*bg-surface-{700,800,900},
@@ -200,6 +202,12 @@ const pairs = [
   ['Light Mode: Chart series 4 (chart-series-4 on surface-100)', rootTokens['chart-series-4'], light['100'], 3.0],
   ['Light Mode: Chart series 5 (chart-series-5 on surface-100)', rootTokens['chart-series-5'], light['100'], 3.0],
   ['Light Mode: Chart series 6 (chart-series-6 on surface-100)', rootTokens['chart-series-6'], light['100'], 3.0],
+  ['Light Mode: Control border on canvas (border-control on bg-canvas)', rootTokens['border-control'], rootTokens['bg-canvas'], 3.0],
+  ['Light Mode: Control border on elevated (border-control on bg-elevated)', rootTokens['border-control'], rootTokens['bg-elevated'], 3.0],
+  ['Light Mode: Control border on muted (border-control on bg-muted)', rootTokens['border-control'], rootTokens['bg-muted'], 3.0],
+  ['Light Mode: Placeholder text on canvas (fg-placeholder on bg-canvas)', rootTokens['fg-placeholder'], rootTokens['bg-canvas'], 4.5],
+  ['Light Mode: Placeholder text on elevated (fg-placeholder on bg-elevated)', rootTokens['fg-placeholder'], rootTokens['bg-elevated'], 4.5],
+  ['Light Mode: Placeholder text on muted (fg-placeholder on bg-muted)', rootTokens['fg-placeholder'], rootTokens['bg-muted'], 4.5],
   ['Dark Mode: Body text (surface-900 on surface-50)', dark['900'], dark['50'], 4.5],
   ['Dark Mode: Secondary text (surface-800 on surface-50)', dark['800'], dark['50'], 4.5],
   ['Dark Mode: Muted text (surface-700 on surface-50)', dark['700'], dark['50'], 4.5],
@@ -220,6 +228,12 @@ const pairs = [
   ['Dark Mode: Chart series 4 (chart-series-4 on surface-100)', darkTokens['chart-series-4'], dark['100'], 3.0],
   ['Dark Mode: Chart series 5 (chart-series-5 on surface-100)', darkTokens['chart-series-5'], dark['100'], 3.0],
   ['Dark Mode: Chart series 6 (chart-series-6 on surface-100)', darkTokens['chart-series-6'], dark['100'], 3.0],
+  ['Dark Mode: Control border on canvas (border-control on bg-canvas)', darkTokens['border-control'], darkTokens['bg-canvas'], 3.0],
+  ['Dark Mode: Control border on elevated (border-control on bg-elevated)', darkTokens['border-control'], darkTokens['bg-elevated'], 3.0],
+  ['Dark Mode: Control border on muted (border-control on bg-muted)', darkTokens['border-control'], darkTokens['bg-muted'], 3.0],
+  ['Dark Mode: Placeholder text on canvas (fg-placeholder on bg-canvas)', darkTokens['fg-placeholder'], darkTokens['bg-canvas'], 4.5],
+  ['Dark Mode: Placeholder text on elevated (fg-placeholder on bg-elevated)', darkTokens['fg-placeholder'], darkTokens['bg-elevated'], 4.5],
+  ['Dark Mode: Placeholder text on muted (fg-placeholder on bg-muted)', darkTokens['fg-placeholder'], darkTokens['bg-muted'], 4.5],
   ['Public Editorial: Primary text (fg-primary on bg-elevated)', editorialTokens['fg-primary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Secondary text (fg-secondary on bg-elevated)', editorialTokens['fg-secondary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Inline prose link G183 (--link-prose vs color-surface-200 prose)', editorialTokens['link-prose'], editorialTokens['color-surface-200'], 3.0],
@@ -228,6 +242,12 @@ const pairs = [
   ['Public Editorial: Warning text on subtle bg (color-state-warning on color-state-warning-bg over bg-elevated)', editorialTokens['color-state-warning'], editorialTokens['color-state-warning-bg'], 4.5, editorialTokens['bg-elevated']],
   ['Public Editorial: Error text on subtle bg (color-state-error on color-state-error-bg over bg-elevated)', editorialTokens['color-state-error'], editorialTokens['color-state-error-bg'], 4.5, editorialTokens['bg-elevated']],
   ['Public Editorial: Info text on subtle bg (color-state-info on color-state-info-bg over bg-elevated)', editorialTokens['color-state-info'], editorialTokens['color-state-info-bg'], 4.5, editorialTokens['bg-elevated']],
+  ['Public Editorial: Control border on canvas (border-control on bg-canvas)', editorialTokens['border-control'], editorialTokens['bg-canvas'], 3.0],
+  ['Public Editorial: Control border on elevated (border-control on bg-elevated)', editorialTokens['border-control'], editorialTokens['bg-elevated'], 3.0],
+  ['Public Editorial: Control border on muted (border-control on bg-muted)', editorialTokens['border-control'], editorialTokens['bg-muted'], 3.0],
+  ['Public Editorial: Placeholder text on canvas (fg-placeholder on bg-canvas)', editorialTokens['fg-placeholder'], editorialTokens['bg-canvas'], 4.5],
+  ['Public Editorial: Placeholder text on elevated (fg-placeholder on bg-elevated)', editorialTokens['fg-placeholder'], editorialTokens['bg-elevated'], 4.5],
+  ['Public Editorial: Placeholder text on muted (fg-placeholder on bg-muted)', editorialTokens['fg-placeholder'], editorialTokens['bg-muted'], 4.5],
   ...semanticRolePairs,
 ];
 
@@ -286,6 +306,7 @@ const findings = {
   overflowRisk: [],
   iconA11y: [],
   stateOpacityContrast: [],
+  rawControlContrast: [],
   deprecatedTailwindV3: [],
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
@@ -338,6 +359,10 @@ const STATE_SOLID_OR_HIGH_OPACITY_BG_RE =
   /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-state-(?:success|warning|error|info)(?:-solid(?:\/\d{1,3})?\b|\/(?:2[5-9]|[3-9]\d|100)\b|(?![a-zA-Z0-9_/-]))/;
 const TEXT_COLOR_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:[a-z-]+:)*text-(?:state-(?:success|warning|error|info)|surface-\d{2,3}|fg-[a-z-]+|primary-\d{2,3}|accent-[a-z]+-\d{2,3}|white|black|current|inherit|muted)(?:\/\d{1,3})?\b/;
+const DECORATIVE_CONTROL_BORDER_RE =
+  /(?<![a-zA-Z0-9_:-])border-(?:surface-(?:100|200|300)(?:\/\d{1,3})?|border-default)\b/;
+const LOW_CONTRAST_PLACEHOLDER_RE =
+  /(?<![a-zA-Z0-9_:-])(?:placeholder:text-surface-(?:300|400|500|900\/40)|placeholder-surface-300)\b/;
 const OPAQUE_LIGHT_SURFACE_BG_RE =
   /(?<![a-zA-Z0-9_:-])bg-surface-(?:50|100|200)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
 const OPAQUE_DARK_SURFACE_BG_RE =
@@ -407,6 +432,28 @@ function scanAst(rel, raw, filePath) {
     true,
     /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
+  const checkRawFormControlContrast = (openingNode) => {
+    const tag = openingNode.tagName.getText(sourceFile);
+    if (tag !== 'input' && tag !== 'select' && tag !== 'textarea') return;
+    const classAttr = openingNode.attributes.properties.find(
+      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
+    );
+    if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) return;
+    const text = stripComments(classAttr.initializer.getText(sourceFile));
+    const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
+    const borderMatch = text.match(DECORATIVE_CONTROL_BORDER_RE);
+    if (borderMatch) {
+      findings.rawControlContrast.push(
+        `${rel}:${line} (<${tag}> uses ${borderMatch[0]}; use border-border-control)`
+      );
+    }
+    const placeholderMatch = text.match(LOW_CONTRAST_PLACEHOLDER_RE);
+    if (placeholderMatch) {
+      findings.rawControlContrast.push(
+        `${rel}:${line} (<${tag}> uses ${placeholderMatch[0]}; use placeholder:text-fg-placeholder)`
+      );
+    }
+  };
   const checkClassNameContracts = (openingNode, jsxChildren = [], inheritedBg = null) => {
     const classAttr = openingNode.attributes.properties.find(
       (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
@@ -479,6 +526,7 @@ function scanAst(rel, raw, filePath) {
   const visit = (node, inheritedBg = null) => {
     if (ts.isJsxElement(node)) {
       const nextBg = checkClassNameContracts(node.openingElement, node.children, inheritedBg);
+      checkRawFormControlContrast(node.openingElement);
       if (node.openingElement.tagName.getText(sourceFile) === 'button') {
         const labelled = node.openingElement.attributes.properties.some(
           (attr) =>
@@ -495,6 +543,7 @@ function scanAst(rel, raw, filePath) {
       return;
     } else if (ts.isJsxSelfClosingElement(node)) {
       checkClassNameContracts(node, [], inheritedBg);
+      checkRawFormControlContrast(node);
       return;
     }
     ts.forEachChild(node, (child) => visit(child, inheritedBg));
@@ -579,6 +628,7 @@ gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
 gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-*)', findings.stateOpacityContrast, { show: 50 });
+gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface background (use bg-canvas / bg-elevated / bg-muted instead of dark:bg-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
