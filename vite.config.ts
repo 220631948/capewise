@@ -10,7 +10,7 @@
  *
  * RESPONSIBILITIES:
  *   - Registers @vitejs/plugin-react and @tailwindcss/vite.
- *   - Builds to dist/ with esbuild minification (sourcemaps off).
+ *   - Builds to dist/ with esbuild minification and hidden sourcemaps for Sentry.
  *   - Splits vendor dependencies into named chunks via rollupOptions.manualChunks:
  *       vendor-react : react, react-dom, react-router, scheduler
  *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
@@ -234,7 +234,7 @@ export default defineConfig(() => {
     build: {
       outDir: 'dist',
       assetsDir: 'assets',
-      sourcemap: false,
+      sourcemap: 'hidden',
       minify: 'esbuild',
       // maplibre-gl minified is ~1 MB by itself — unavoidable without upstream changes.
       // Raise the warning limit so only truly oversized app chunks surface.

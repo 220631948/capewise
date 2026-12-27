@@ -54,10 +54,11 @@ trap cleanup EXIT
 mkdir -p "${STAGE_DIR}/dist" "${STAGE_DIR}/public/data" "$(dirname "${ZIP_ABS}")"
 
 cp dist/server.cjs "${STAGE_DIR}/dist/server.cjs"
-# The source map is intentionally NOT packaged. Drop the dangling
-# sourceMappingURL comment so Node never probes for a file that isn't there.
-if tail -n 1 "${STAGE_DIR}/dist/server.cjs" | grep -q '^//# sourceMappingURL='; then
-  sed '$d' "${STAGE_DIR}/dist/server.cjs" > "${STAGE_DIR}/dist/server.cjs.tmp"
+# The source map is intentionally NOT packaged. Drop any dangling
+# sourceMappingURL comment so Node never probes for a file that isn't there,
+# while preserving Sentry debug ID snippets and //# debugId= footers.
+if grep -q '^//# sourceMappingURL=' "${STAGE_DIR}/dist/server.cjs"; then
+  sed '/^\/\/# sourceMappingURL=/d' "${STAGE_DIR}/dist/server.cjs" > "${STAGE_DIR}/dist/server.cjs.tmp"
   mv "${STAGE_DIR}/dist/server.cjs.tmp" "${STAGE_DIR}/dist/server.cjs"
 fi
 

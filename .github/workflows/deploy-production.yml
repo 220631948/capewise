@@ -117,6 +117,14 @@ jobs:
           VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
 
+      - name: Inject Sentry debug IDs and upload server source maps
+        env:
+          SENTRY_ORG: ferdi-fd
+          SENTRY_PROJECT: capewise
+          SENTRY_RELEASE: capewise@${{ github.sha }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: bash scripts/sentry-upload-sourcemaps.sh server
+
       - name: Package Azure App Service Zip
         run: bash scripts/package-azure-artifact.sh azure-app.zip
 
@@ -149,6 +157,17 @@ jobs:
           VITE_SENTRY_ENVIRONMENT: ${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}
           VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
+
+      - name: Inject Sentry debug IDs and upload client source maps
+        env:
+          SENTRY_ORG: ferdi-fd
+          SENTRY_PROJECT: capewise
+          SENTRY_RELEASE: capewise@${{ github.sha }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: bash scripts/sentry-upload-sourcemaps.sh client
+
+      - name: Strip private source maps before Firebase Hosting deploy
+        run: find dist -type f -name '*.map' -delete
 
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0

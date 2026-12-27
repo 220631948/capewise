@@ -97,6 +97,94 @@ describe('backend Sentry configuration and release/environment resolution', () =
     assert.strictEqual(resolveServerSentryRelease({}), 'capewise@dev');
   });
 
+  test('resolveServerSentryEnvironment uses build-time fallback when runtime env is unset and lets runtime env override it', () => {
+    assert.strictEqual(
+      resolveServerSentryEnvironment({}, 'production'),
+      'production'
+    );
+    assert.strictEqual(
+      resolveServerSentryEnvironment({ NODE_ENV: 'development' }, 'production'),
+      'production'
+    );
+    assert.strictEqual(
+      resolveServerSentryEnvironment(
+        { SENTRY_ENVIRONMENT: 'staging', NODE_ENV: 'development' },
+        'production'
+      ),
+      'staging'
+    );
+    assert.strictEqual(
+      resolveServerSentryEnvironment(
+        { VITE_SENTRY_ENVIRONMENT: 'preview' },
+        'production'
+      ),
+      'preview'
+    );
+    assert.strictEqual(
+      resolveServerSentryEnvironment({ NODE_ENV: 'production' }, '   '),
+      'production'
+    );
+  });
+
+  test('resolveServerSentryRelease honors precedence: runtime env > build-time fallback > commit SHA > package version > dev', () => {
+    assert.strictEqual(
+      resolveServerSentryRelease({}, 'capewise@abc1234'),
+      'capewise@abc1234'
+    );
+    assert.strictEqual(
+      resolveServerSentryRelease(
+        {
+          GITHUB_SHA: '9999999abcdef',
+          npm_package_version: '2.0.0',
+        },
+        'capewise@abc1234'
+      ),
+      'capewise@abc1234'
+    );
+    assert.strictEqual(
+      resolveServerSentryRelease(
+        { SENTRY_RELEASE: 'capewise@runtime-override' },
+        'capewise@abc1234'
+      ),
+      'capewise@runtime-override'
+    );
+    assert.strictEqual(
+      resolveServerSentryRelease(
+        { VITE_SENTRY_RELEASE: 'capewise@vite-override' },
+        'capewise@abc1234'
+      ),
+      'capewise@vite-override'
+    );
+    assert.strictEqual(
+      resolveServerSentryRelease(
+        { GITHUB_SHA: 'abcdef1234567890' },
+        ''
+      ),
+      'capewise@abcdef1'
+    );
+  });
+
+  test('getServerSentryConfig applies build-time fallbacks and allows runtime overrides', () => {
+    const bakedCfg = getServerSentryConfig(
+      {},
+      { release: 'capewise@abc1234', environment: 'production' }
+    );
+    assert.strictEqual(bakedCfg.release, 'capewise@abc1234');
+    assert.strictEqual(bakedCfg.environment, 'production');
+    assert.strictEqual(bakedCfg.tracesSampleRate, 0.1);
+
+    const overriddenCfg = getServerSentryConfig(
+      {
+        SENTRY_RELEASE: 'capewise@v3.0.0',
+        SENTRY_ENVIRONMENT: 'staging',
+      },
+      { release: 'capewise@abc1234', environment: 'production' }
+    );
+    assert.strictEqual(overriddenCfg.release, 'capewise@v3.0.0');
+    assert.strictEqual(overriddenCfg.environment, 'staging');
+    assert.strictEqual(overriddenCfg.tracesSampleRate, 1.0);
+  });
+
   test('initServerSentry and flushServerSentry no-op cleanly when DSN is unset', async () => {
     const cfg = getServerSentryConfig({});
     assert.strictEqual(cfg.enabled, false);

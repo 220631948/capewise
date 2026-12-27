@@ -141,11 +141,31 @@ export function resolveErrorStatusCode(err: unknown): number {
   return 500;
 }
 
+declare const __CAPEWISE_BUILD_SENTRY_RELEASE__: string | undefined;
+declare const __CAPEWISE_BUILD_SENTRY_ENVIRONMENT__: string | undefined;
+
+const BUILD_TIME_SENTRY_RELEASE =
+  typeof __CAPEWISE_BUILD_SENTRY_RELEASE__ === 'string'
+    ? __CAPEWISE_BUILD_SENTRY_RELEASE__.trim()
+    : '';
+
+const BUILD_TIME_SENTRY_ENVIRONMENT =
+  typeof __CAPEWISE_BUILD_SENTRY_ENVIRONMENT__ === 'string'
+    ? __CAPEWISE_BUILD_SENTRY_ENVIRONMENT__.trim()
+    : '';
+
+export interface ServerSentryBuildFallbacks {
+  release?: string;
+  environment?: string;
+}
+
 /**
- * Resolve server Sentry environment from env vars with sensible defaults.
+ * Resolve server Sentry environment from env vars, baked build-time fallback,
+ * NODE_ENV, or development default.
  */
 export function resolveServerSentryEnvironment(
-  env: ServerSentryEnv = process.env
+  env: ServerSentryEnv = process.env,
+  buildFallback: string = BUILD_TIME_SENTRY_ENVIRONMENT
 ): string {
   const explicit = (
     env.SENTRY_ENVIRONMENT ||
@@ -153,18 +173,27 @@ export function resolveServerSentryEnvironment(
     ''
   ).trim();
   if (explicit) return explicit;
+
+  const baked = (buildFallback || '').trim();
+  if (baked) return baked;
+
   const nodeEnv = (env.NODE_ENV || '').trim();
   return nodeEnv || 'development';
 }
 
 /**
- * Resolve server Sentry release from env vars without hardcoding a stale version.
+ * Resolve server Sentry release from runtime env vars, baked build-time fallback,
+ * commit SHA vars, non-zero package version, or dev fallback.
  */
 export function resolveServerSentryRelease(
-  env: ServerSentryEnv = process.env
+  env: ServerSentryEnv = process.env,
+  buildFallback: string = BUILD_TIME_SENTRY_RELEASE
 ): string {
   const explicit = (env.SENTRY_RELEASE || env.VITE_SENTRY_RELEASE || '').trim();
   if (explicit) return explicit;
+
+  const baked = (buildFallback || '').trim();
+  if (baked) return baked;
 
   const sha = (
     env.GITHUB_SHA ||
@@ -185,17 +214,24 @@ export function resolveServerSentryRelease(
  * Resolve the complete server Sentry configuration for initialization or testing.
  */
 export function getServerSentryConfig(
-  env: ServerSentryEnv = process.env
+  env: ServerSentryEnv = process.env,
+  buildFallbacks?: ServerSentryBuildFallbacks
 ): ServerSentryConfig {
   const dsn = (env.SENTRY_DSN || env.VITE_SENTRY_DSN || '').trim();
-  const environment = resolveServerSentryEnvironment(env);
+  const environment = resolveServerSentryEnvironment(
+    env,
+    buildFallbacks?.environment ?? BUILD_TIME_SENTRY_ENVIRONMENT
+  );
   const isProd = environment === 'production' || env.NODE_ENV === 'production';
 
   return {
     dsn,
     enabled: Boolean(dsn),
     environment,
-    release: resolveServerSentryRelease(env),
+    release: resolveServerSentryRelease(
+      env,
+      buildFallbacks?.release ?? BUILD_TIME_SENTRY_RELEASE
+    ),
     tracesSampleRate: isProd ? 0.1 : 1.0,
   };
 }

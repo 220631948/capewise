@@ -22,7 +22,8 @@
       "!**/.well-known/**",
       "**/node_modules/**",
       "server.cjs",
-      "server.cjs.map"
+      "server.cjs.map",
+      "**/*.map"
     ],
     "rewrites": [
       {

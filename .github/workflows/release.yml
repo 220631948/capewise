@@ -133,6 +133,15 @@ jobs:
           VITE_SENTRY_RELEASE: capewise@${{ inputs.version }}
         run: npm run build
 
+      - name: Inject Sentry debug IDs and upload source maps
+        shell: bash
+        env:
+          SENTRY_ORG: ferdi-fd
+          SENTRY_PROJECT: capewise
+          SENTRY_RELEASE: capewise@${{ inputs.version }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: bash scripts/sentry-upload-sourcemaps.sh all
+
       - name: Package release archive and checksums
         id: package
         shell: bash
@@ -144,6 +153,10 @@ jobs:
           if [[ ! -d dist || ! -f dist/server.cjs ]]; then
             echo "Expected build outputs (dist/ and dist/server.cjs) are missing." >&2
             exit 1
+          fi
+          if grep -q '^//# sourceMappingURL=' dist/server.cjs; then
+            sed '/^\/\/# sourceMappingURL=/d' dist/server.cjs > dist/server.cjs.tmp
+            mv dist/server.cjs.tmp dist/server.cjs
           fi
           BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           ARCHIVE="capewise-${TAG}.tar.gz"
@@ -157,7 +170,11 @@ jobs:
             };
             fs.writeFileSync("release-manifest.json", JSON.stringify(manifest, null, 2) + "\n");
           '
-          tar -czf "$ARCHIVE" dist package.json release-manifest.json
+          tar -czf "$ARCHIVE" --exclude='*.map' dist package.json release-manifest.json
+          if tar -tzf "$ARCHIVE" | grep -q '\.map$'; then
+            echo "ERROR: Release archive must not contain .map files." >&2
+            exit 1
+          fi
           sha256sum "$ARCHIVE" > SHA256SUMS.txt
           cat SHA256SUMS.txt
           echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
