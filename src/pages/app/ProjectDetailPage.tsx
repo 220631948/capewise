@@ -3,36 +3,42 @@
  * FILE: src/pages/app/ProjectDetailPage.tsx
  * PURPOSE:
  *   Project-Centric Spatial Intelligence Workbench for GeoVerity / CapeWise.
- *   Provides unified navigation across Project Overview, Evidence Workbench,
- *   persisted uploaded evidence, and explicit unavailable states for findings,
- *   report publication, and agent verification without a verified parcel context.
+ *   Provides unified navigation across Project Overview & Assets and the
+ *   Evidence Workbench, managing statutory dossiers, linked maps, bookmarks,
+ *   drawings, annotations, and unverified field photo uploads.
  *
  * RESPONSIBILITIES:
  *   - Resolve current project from route params
- *   - Manage multi-tab workspace (Overview, Evidence, Findings, Reports)
+ *   - Manage active workspace tabs (Overview & Assets, Evidence Workbench)
+ *   - Wire linked map Open/Unlink actions, bookmark navigation, and shared photo uploads
  *   - Display persisted uploaded evidence without promoting it to verified data
- *   - Keep findings, reports, and agent verification unavailable without real inputs
  *
  * ARCHITECTURE ROLE:
  *   Core workspace page under /app/projects/:projectId implementing ADR-0005.
  *
  * KEY ELEMENTS:
  *   - ProjectDetailPage component
- *   - Tab switcher (overview, evidence, findings, reports)
- *   - Persisted evidence library and unavailable-state messages
+ *   - Tab switcher (overview, evidence)
+ *   - Shared field photo upload handler with error feedback and input reset
+ *   - Persisted evidence library with explicit provenance limitations
  *
  * DEPENDENCIES:
  *   - @/hooks/useProjects, useBookmarks, useDrawings, useAnnotations, useProjectEvidence, useStorage
- *   - @/components/ui (Button, Skeleton, Card, DataStatusBanner)
+ *   - @/lib/mapNavigationState (buildCameraHandoff, extractValidLngLat)
+ *   - @/types/storage (MAX_UPLOAD_BYTES)
+ *   - @/components/ui (Button, Skeleton, Card, InlineAlert, DataStatusBanner)
  *   - lucide-react icons; react-router
  *
  * DATA FLOW:
  *   Input:
  *     projectId route param; Firestore/PostgreSQL project entities
  *   Output:
- *     Project assets, unverified uploads, and explicit verification limitations
+ *     Project assets, unverified uploads, and explicit evidence limitations
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Wired Linked Maps Open/Unlink actions, Bookmark View navigation,
+ *     shared field photo upload with error handling and Evidence Workbench trigger,
+ *     and removed permanently disabled verification stub buttons/tabs/counters.
  *   - 2026-12-21: Added useAppTitleOverride to refine document.title with the
  *     resolved project name once loaded.
  *   - 2026-10-17: Removed invented verified evidence, findings, parcel reports,
@@ -65,18 +71,15 @@ import {
   Loader2, 
   ImageIcon, 
   FileCheck, 
-  Bot, 
-  Sparkles, 
-  Layers,
-  Printer
+  Layers
 } from 'lucide-react';
-import { Button, Skeleton, Card, ErrorState, CollectionStateView } from '@/components/ui';
+import { Button, Skeleton, Card, ErrorState, CollectionStateView, InlineAlert } from '@/components/ui';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useProjects, SavedProject } from '@/hooks/useProjects';
-import { useBookmarks } from '@/hooks/useBookmarks';
+import { useBookmarks, type Bookmark } from '@/hooks/useBookmarks';
 import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useProjectEvidence } from '@/hooks/useProjectEvidence';
@@ -84,38 +87,84 @@ import { useStorage } from '@/hooks/useStorage';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
+import { buildCameraHandoff, extractValidLngLat, type MapNavigationState } from '@/lib/mapNavigationState';
+import { MAX_UPLOAD_BYTES } from '@/types/storage';
 import { listStatutoryDossiers } from '@/services/statutoryDossierClient';
 import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
 
-const verificationUnavailableMessage = 'Verification and reports are unavailable until this project has a matched parcel and persisted verification records. Uploaded files are not verified property evidence.';
+export interface ProjectDetailPageProps {
+   projectsHook?: typeof useProjects;
+   bookmarksHook?: typeof useBookmarks;
+   drawingsHook?: typeof useDrawings;
+   annotationsHook?: typeof useAnnotations;
+   evidenceHook?: typeof useProjectEvidence;
+   storageHook?: typeof useStorage;
+   listStatutoryDossiersFn?: typeof listStatutoryDossiers;
+}
 
-export const ProjectDetailPage: React.FC = () => {
+const resolveBookmarkNavigation = (
+   bk: Bookmark,
+): { path: string; state?: MapNavigationState } | null => {
+   if (bk.type === 'feature' && typeof bk.featureRef?.id === 'string' && bk.featureRef.id.startsWith('cct-')) {
+      return { path: `/app/parcel/${bk.featureRef.id}` };
+   }
+   const cameraCenter = extractValidLngLat(bk.mapState);
+   if (cameraCenter) {
+      const cameraZoom =
+         bk.mapState && typeof bk.mapState === 'object' && typeof bk.mapState.zoom === 'number'
+            ? bk.mapState.zoom
+            : undefined;
+      return {
+         path: '/app/map',
+         state: buildCameraHandoff({ center: cameraCenter, zoom: cameraZoom }),
+      };
+   }
+   return null;
+};
+
+export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
+   projectsHook = useProjects,
+   bookmarksHook = useBookmarks,
+   drawingsHook = useDrawings,
+   annotationsHook = useAnnotations,
+   evidenceHook = useProjectEvidence,
+   storageHook = useStorage,
+   listStatutoryDossiersFn = listStatutoryDossiers,
+} = {}) => {
    const { projectId } = useParams<{ projectId: string }>();
    const navigate = useNavigate();
    const { toast } = useToast();
-   const { projects, isLoading, error: projectsError, fetchProjects, deleteProject } = useProjects();
-   const { bookmarks, isLoading: isLoadingBookmarks, error: bookmarksError, fetchBookmarks } = useBookmarks(projectId);
-   const { drawings, isLoading: isLoadingDrawings, error: drawingsError, fetchDrawings } = useDrawings(projectId);
-   const { annotations, isLoading: isLoadingAnnotations, error: annotationsError, fetchAnnotations } = useAnnotations(projectId);
-   const { evidence: rawEvidence, isLoading: isLoadingEvidence, error: evidenceError, fetchEvidence, addEvidence } = useProjectEvidence(projectId);
-   const { uploadImage, isUploading } = useStorage();
+   const { projects, isLoading, error: projectsError, fetchProjects, deleteProject, unlinkSavedMap } = projectsHook();
+   const { bookmarks, isLoading: isLoadingBookmarks, error: bookmarksError, fetchBookmarks } = bookmarksHook(projectId);
+   const { drawings, isLoading: isLoadingDrawings, error: drawingsError, fetchDrawings } = drawingsHook(projectId);
+   const { annotations, isLoading: isLoadingAnnotations, error: annotationsError, fetchAnnotations } = annotationsHook(projectId);
+   const { evidence: rawEvidence, isLoading: isLoadingEvidence, error: evidenceError, fetchEvidence, addEvidence } = evidenceHook(projectId);
+   const { uploadImage, isUploading, uploadError } = storageHook();
 
    const [project, setProject] = useState<SavedProject | null>(null);
    useRouteMeta({
       title: project?.title ? `${project.title} — CapeWise GIS` : 'Project Detail — CapeWise GIS',
    });
-   const [activeTab, setActiveTab] = useState<'overview' | 'evidence' | 'findings' | 'reports'>('overview');
+   const [activeTab, setActiveTab] = useState<'overview' | 'evidence'>('overview');
 
    useAppTitleOverride(project?.title?.trim() || null);
    const [isDeleteOpen, setIsDeleteOpen] = useState(false);
    const [isDeleting, setIsDeleting] = useState(false);
+   const [unlinkingMapIds, setUnlinkingMapIds] = useState<Set<string>>(() => new Set());
+   const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
+   const [isSavingEvidence, setIsSavingEvidence] = useState(false);
    const [statutoryDossiers, setStatutoryDossiers] = useState<StatutoryDossierRecord[]>([]);
    const [isLoadingDossiers, setIsLoadingDossiers] = useState(false);
    const [dossiersError, setDossiersError] = useState<string | null>(null);
    const deleteInFlightRef = useRef(false);
+   const unlinkingMapIdsRef = useRef<Set<string>>(new Set());
+   const photoInputRef = useRef<HTMLInputElement | null>(null);
    const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
    const scrollContainerRef = useRef<HTMLDivElement | null>(null);
    const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
+
+   const isPhotoUploadBusy = isUploading || isSavingEvidence;
+   const displayedUploadError = uploadError || photoUploadError;
 
    useScrollPaddingOffset({
       targetRef: scrollContainerRef,
@@ -131,7 +180,7 @@ export const ProjectDetailPage: React.FC = () => {
       setIsLoadingDossiers(true);
       setDossiersError(null);
       try {
-         const records = await listStatutoryDossiers(projectId);
+         const records = await listStatutoryDossiersFn(projectId);
          setStatutoryDossiers(records);
       } catch (err: unknown) {
          const msg = err instanceof Error ? err.message : 'Unable to load statutory dossiers.';
@@ -139,11 +188,80 @@ export const ProjectDetailPage: React.FC = () => {
       } finally {
          setIsLoadingDossiers(false);
       }
-   }, [projectId]);
+   }, [projectId, listStatutoryDossiersFn]);
 
    useEffect(() => {
       void fetchStatutoryDossiers();
    }, [fetchStatutoryDossiers]);
+
+   const handleUnlinkMap = async (mapId: string) => {
+      if (!project || unlinkingMapIdsRef.current.has(mapId)) return;
+      unlinkingMapIdsRef.current.add(mapId);
+      setUnlinkingMapIds(new Set(unlinkingMapIdsRef.current));
+      try {
+         await unlinkSavedMap(project.id, mapId);
+      } catch (err: unknown) {
+         const description = err instanceof Error ? err.message : 'Unable to unlink saved map. Check your connection and try again.';
+         toast({
+            title: 'Failed to unlink saved map',
+            description,
+            variant: 'destructive',
+         });
+      } finally {
+         unlinkingMapIdsRef.current.delete(mapId);
+         setUnlinkingMapIds(new Set(unlinkingMapIdsRef.current));
+      }
+   };
+
+   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const input = e.target;
+      const file = input.files?.[0];
+      if (!file || !projectId) {
+         input.value = '';
+         return;
+      }
+      setPhotoUploadError(null);
+      try {
+         const url = await uploadImage(file, `projects/${projectId}/evidence`);
+         if (!url) {
+            const message =
+               file.size > MAX_UPLOAD_BYTES
+                  ? 'File exceeds the 100MB upload limit.'
+                  : uploadError || 'Failed to upload photo. Check your connection and try again.';
+            setPhotoUploadError(message);
+            toast({
+               title: 'Photo upload failed',
+               description: message,
+               variant: 'destructive',
+            });
+            return;
+         }
+         setIsSavingEvidence(true);
+         try {
+            await addEvidence({
+               type: 'image',
+               url,
+               caption: file.name,
+            });
+         } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : 'Failed to save uploaded photo to project evidence.';
+            setPhotoUploadError(message);
+            toast({
+               title: 'Failed to save field photo',
+               description: message,
+               variant: 'destructive',
+            });
+         } finally {
+            setIsSavingEvidence(false);
+         }
+      } finally {
+         input.value = '';
+      }
+   };
+
+   const triggerPhotoUpload = () => {
+      photoInputRef.current?.click();
+   };
 
    const handleDeleteProject = async () => {
       if (!project || deleteInFlightRef.current) return;
@@ -207,9 +325,18 @@ export const ProjectDetailPage: React.FC = () => {
          ref={scrollContainerRef}
          data-scroll-padding-container="true"
          value={activeTab}
-         onValueChange={(value) => setActiveTab(value as 'overview' | 'evidence' | 'findings' | 'reports')}
+         onValueChange={(value) => setActiveTab(value as 'overview' | 'evidence')}
          className="flex flex-col h-full bg-surface-50 dark:bg-surface-900 overflow-y-auto scroll-pad-project-header"
       >
+         <input
+            ref={photoInputRef}
+            type="file"
+            id="evidence-upload"
+            className="hidden"
+            accept="image/*"
+            aria-label="Upload field photo"
+            onChange={(e) => { void handlePhotoUpload(e); }}
+         />
          {/* Detail Header & Navigation */}
          <div ref={stickyHeaderRef} className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 shrink-0 sticky top-0 z-10">
             <div className="max-w-6xl mx-auto px-6 py-4 border-b border-surface-100 dark:border-surface-800 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -230,29 +357,13 @@ export const ProjectDetailPage: React.FC = () => {
 
                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Button 
-                     disabled
-                     aria-describedby="project-verification-unavailable"
-                     className="bg-primary-600 hover:bg-primary-500 text-surface-50 text-xs flex items-center gap-1.5"
-                  >
-                     <Bot className="h-4 w-4" /> Agent Inspector
-                  </Button>
-                  <Button 
-                     variant="outline" 
-                     className="text-xs text-surface-600 dark:text-surface-300"
-                     disabled
-                     aria-describedby="project-verification-unavailable"
-                  >
-                     <FileCheck className="h-4 w-4 mr-1.5 text-primary-500" />
-                     Preflight Gate
-                  </Button>
-                  <Button 
                      variant="outline" 
                      aria-label="Delete project"
                      ref={deleteTriggerRef}
-                     className="text-xs text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg" 
+                     className="min-h-[44px] text-xs text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg" 
                      onClick={() => setIsDeleteOpen(true)}
                   >
-                     <Trash2 className="h-3.5 w-3.5" />
+                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                </div>
             </div>
@@ -277,28 +388,11 @@ export const ProjectDetailPage: React.FC = () => {
                >
                   <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5" /> Evidence Workbench ({rawEvidence.length})
                </TabsTrigger>
-               <TabsTrigger
-                  variant="underline"
-                  value="findings"
-                  className="px-4 py-3 text-xs font-semibold"
-               >
-                  <Sparkles aria-hidden="true" className="w-3.5 h-3.5" /> Spatial Findings (0)
-               </TabsTrigger>
-               <TabsTrigger
-                  variant="underline"
-                  value="reports"
-                  className="px-4 py-3 text-xs font-semibold"
-               >
-                  <Printer aria-hidden="true" className="w-3.5 h-3.5" /> Reports & Preflight
-               </TabsTrigger>
             </TabsList>
          </div>
 
          {/* Tab Content Body */}
          <div className="max-w-6xl mx-auto px-6 py-8 w-full">
-            <div id="project-verification-unavailable" className="mb-6">
-               <DataStatusBanner variant="warning" title="Project verification unavailable" description={verificationUnavailableMessage} />
-            </div>
             <TabsContent value="overview" className="mt-0 flex flex-col md:flex-row gap-8">
                   {/* Left Column: Content */}
                   <div className="flex-1 space-y-8 min-w-0">
@@ -392,18 +486,48 @@ export const ProjectDetailPage: React.FC = () => {
                            </div>
                         ) : (
                            <div className="grid gap-3">
-                              {project.linkedSavedMapIds.map(mapId => (
-                                 <Card key={mapId} className="p-3 flex items-center gap-3">
-                                    <div className="h-10 w-10 bg-surface-100 dark:bg-surface-800 rounded flex items-center justify-center shrink-0">
-                                       <Map className="h-5 w-5 text-surface-400" />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                       <h3 className="font-medium text-surface-900 dark:text-surface-100 text-xs truncate">Saved Map Reference</h3>
-                                       <p className="text-[11px] text-surface-500 font-mono">{mapId}</p>
-                                    </div>
-                                    <Button variant="ghost" size="sm" className="text-xs text-surface-400 hover:text-state-error">Unlink</Button>
-                                 </Card>
-                              ))}
+                              {project.linkedSavedMapIds.map(mapId => {
+                                 const isUnlinking = unlinkingMapIds.has(mapId);
+                                 return (
+                                    <Card key={mapId} className="p-3 flex items-center gap-3">
+                                       <div className="h-10 w-10 bg-surface-100 dark:bg-surface-800 rounded flex items-center justify-center shrink-0">
+                                          <Map className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                                       </div>
+                                       <div className="flex-1 min-w-0">
+                                          <h3 className="font-medium text-surface-900 dark:text-surface-100 text-xs truncate">Saved Map Reference</h3>
+                                          <p className="text-[11px] text-surface-500 font-mono">{mapId}</p>
+                                       </div>
+                                       <div className="flex items-center gap-1.5 shrink-0">
+                                          <Button
+                                             variant="outline"
+                                             size="sm"
+                                             className="min-h-[44px] text-xs"
+                                             onClick={() => navigate('/app/map', { state: { savedMapId: mapId } })}
+                                             itemContext={mapId}
+                                          >
+                                             Open
+                                          </Button>
+                                          <Button
+                                             variant="ghost"
+                                             size="sm"
+                                             className="min-h-[44px] text-xs text-surface-500 hover:text-state-error"
+                                             disabled={isUnlinking}
+                                             onClick={() => { void handleUnlinkMap(mapId); }}
+                                             itemContext={mapId}
+                                          >
+                                             {isUnlinking ? (
+                                                <>
+                                                   <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" aria-hidden="true" />
+                                                   Unlinking…
+                                                </>
+                                             ) : (
+                                                'Unlink'
+                                             )}
+                                          </Button>
+                                       </div>
+                                    </Card>
+                                 );
+                              })}
                            </div>
                         )}
                      </section>
@@ -434,22 +558,38 @@ export const ProjectDetailPage: React.FC = () => {
                            }
                         >
                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              {bookmarks.map(bk => (
-                                 <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
-                                    <div className="flex items-start justify-between">
-                                       <h3 className="font-semibold text-surface-900 dark:text-surface-100 text-xs line-clamp-1">{bk.label}</h3>
-                                       <span className="text-[11px] uppercase font-bold text-surface-400 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded">{bk.type}</span>
-                                    </div>
-                                    {bk.notes && <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>}
-                                    
-                                    <div className="mt-auto pt-1 flex items-center justify-between">
-                                       <div className="flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
-                                          <BookmarkIcon className="h-3 w-3" /> Saved bookmark
+                              {bookmarks.map(bk => {
+                                 const target = resolveBookmarkNavigation(bk);
+                                 return (
+                                    <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
+                                       <div className="flex items-start justify-between">
+                                          <h3 className="font-semibold text-surface-900 dark:text-surface-100 text-xs line-clamp-1">{bk.label}</h3>
+                                          <span className="text-[11px] uppercase font-bold text-surface-400 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded">{bk.type}</span>
                                        </div>
-                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900" itemContext={bk.label}>View</Button>
-                                    </div>
-                                 </Card>
-                              ))}
+                                       {bk.notes && <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>}
+                                       
+                                       <div className="mt-auto pt-1 flex items-center justify-between">
+                                          <div className="flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
+                                             <BookmarkIcon className="h-3 w-3" aria-hidden="true" /> Saved bookmark
+                                          </div>
+                                          <Button
+                                             variant="ghost"
+                                             size="sm"
+                                             className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900"
+                                             disabled={!target}
+                                             onClick={() => {
+                                                if (!target) return;
+                                                if (target.state) {
+                                                   navigate(target.path, { state: target.state });
+                                                } else {
+                                                   navigate(target.path);
+                                                }
+                                             }}
+                                             itemContext={bk.label}>View</Button>
+                                       </div>
+                                    </Card>
+                                 );
+                              })}
                            </div>
                         </CollectionStateView>
                      </section>
@@ -542,37 +682,24 @@ export const ProjectDetailPage: React.FC = () => {
                               Field Photos
                            </h2>
                            <div className="flex items-center gap-2">
-                             <input
-                               type="file"
-                               id="evidence-upload"
-                               className="hidden"
-                               accept="image/*"
-                               onChange={async (e) => {
-                                 const file = e.target.files?.[0];
-                                 if (file && projectId) {
-                                   const url = await uploadImage(file, `projects/${projectId}/evidence`);
-                                   if (url) {
-                                     await addEvidence({
-                                       type: 'image',
-                                       url,
-                                       caption: file.name
-                                     });
-                                   }
-                                 }
-                               }}
-                             />
                              <Button 
                                variant="outline" 
                                size="sm" 
-                               className="text-xs"
-                               onClick={() => document.getElementById('evidence-upload')?.click()}
-                               disabled={isUploading}
+                               className="min-h-[44px] text-xs"
+                               onClick={triggerPhotoUpload}
+                               disabled={isPhotoUploadBusy}
                              >
-                                {isUploading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Plus className="h-3.5 w-3.5 mr-1.5" />}
+                                {isPhotoUploadBusy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" /> : <Plus className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />}
                                 Upload Photo
                              </Button>
                            </div>
                         </div>
+
+                        {displayedUploadError && (
+                           <InlineAlert variant="error" title="Photo upload failed" className="mb-4">
+                              {displayedUploadError}
+                           </InlineAlert>
+                        )}
                         
                         <CollectionStateView
                            isLoading={isLoadingEvidence}
@@ -633,10 +760,6 @@ export const ProjectDetailPage: React.FC = () => {
                               <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">Evidence Items</span>
                               <span className="font-semibold text-surface-700 dark:text-surface-300">{isLoadingEvidence ? 'Loading uploads…' : evidenceError ? 'Unavailable' : `${rawEvidence.length} uploaded · not verified`}</span>
                            </div>
-                           <div className="flex flex-col gap-0.5">
-                              <span className="text-[10px] font-medium text-surface-500 uppercase tracking-wide">Compiled Findings</span>
-                              <span className="font-semibold text-surface-700 dark:text-surface-300">0 · awaiting verified evidence</span>
-                           </div>
                         </div>
                      </Card>
                      
@@ -647,8 +770,27 @@ export const ProjectDetailPage: React.FC = () => {
             {/* Evidence Workbench Tab */}
             <TabsContent value="evidence" className="mt-0">
                <Card className="p-6 space-y-4">
-                  <h2 className="text-base font-semibold">Uploaded project evidence</h2>
-                  <p className="text-sm text-surface-600 dark:text-surface-400">Files are loaded from this project's evidence library. Uploading a file does not verify its contents. Use Upload Photo in Overview &amp; Assets to add field photos.</p>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                     <div className="space-y-1">
+                        <h2 className="text-base font-semibold">Uploaded project evidence</h2>
+                        <p className="text-sm text-surface-600 dark:text-surface-400">Files are loaded from this project&apos;s evidence library. Uploading a file does not verify its contents.</p>
+                     </div>
+                     <Button
+                        variant="outline"
+                        size="sm"
+                        className="min-h-[44px] text-xs shrink-0"
+                        onClick={triggerPhotoUpload}
+                        disabled={isPhotoUploadBusy}
+                     >
+                        {isPhotoUploadBusy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" /> : <Plus className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />}
+                        Upload Photo
+                     </Button>
+                  </div>
+                  {displayedUploadError && (
+                     <InlineAlert variant="error" title="Photo upload failed">
+                        {displayedUploadError}
+                     </InlineAlert>
+                  )}
                   <CollectionStateView
                      isLoading={isLoadingEvidence}
                      error={evidenceError}
@@ -669,39 +811,6 @@ export const ProjectDetailPage: React.FC = () => {
                      </ul>
                   </CollectionStateView>
                </Card>
-            </TabsContent>
-
-            {/* Spatial Findings Tab */}
-            <TabsContent value="findings" className="mt-0">
-               <Card className="p-6 space-y-4">
-                  <h2 className="text-base font-semibold">Spatial findings unavailable</h2>
-                  <p className="text-sm text-surface-600 dark:text-surface-400">{verificationUnavailableMessage}</p>
-                  <Button disabled aria-describedby="project-verification-unavailable">Synthesize Deterministic Findings</Button>
-               </Card>
-            </TabsContent>
-
-            {/* Reports & Preflight Tab */}
-            <TabsContent value="reports" className="mt-0 space-y-6">
-                  <div className="flex items-center justify-between p-4 bg-surface-100 dark:bg-surface-800/60 rounded-xl border border-surface-200 dark:border-surface-700">
-                     <div>
-                        <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-                           <FileCheck className="w-4 h-4 text-primary-500" /> Due Diligence Publication Pipeline
-                        </h2>
-                        <p className="text-xs text-surface-500 mt-0.5">
-                           {verificationUnavailableMessage}
-                        </p>
-                     </div>
-
-                     <Button 
-                        disabled
-                        aria-describedby="project-verification-unavailable"
-                        className="bg-primary-500 hover:bg-primary-600 text-white text-xs flex items-center gap-1.5"
-                     >
-                        <ShieldCheck className="w-4 h-4" /> Run Publication Preflight
-                     </Button>
-                  </div>
-
-                  <DataStatusBanner variant="warning" title="Report preview unavailable" description="No property report is generated from sample parcel values. A matched parcel and persisted verification records are required before preview or sealing." />
             </TabsContent>
          </div>
 
