@@ -509,11 +509,11 @@ import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import {
   buildSaveViewActiveFilters,
   buildSaveViewViewport,
-  extractSaveViewExtras,
-  extractSaveViewFilters,
-  isLegacyCameraOnlySave,
-  legacySaveReason,
 } from "@/components/map/workspace/saveViewPayload";
+import {
+  applySavedMapRestore,
+  resolveSavedMapParcel,
+} from "@/components/map/workspace/savedMapRestore";
 import { useMapFilters } from "@/hooks/useMapFilters";
 import {
   MapFilterEngineBridge,
@@ -3091,77 +3091,68 @@ export const MapPage = () => {
   compareItemsRef.current = compareItems;
   const zoomToErfPolygonRef = useRef<(erf: ParcelRecord) => void>(() => {});
 
+  const restoreRequestIdRef = useRef(0);
+
   const restoreSavedMap = useCallback(
     (sm: SavedMap, options?: { isCancelled?: () => boolean; announce?: boolean }) => {
-      setViewState({
-        longitude: sm.viewport.longitude,
-        latitude: sm.viewport.latitude,
-        zoom: sm.viewport.zoom,
-        pitch: sm.viewport.pitch || 0,
-        bearing: sm.viewport.bearing || 0,
-      });
-      mapRef.current?.flyTo({
-        center: [sm.viewport.longitude, sm.viewport.latitude],
-        zoom: sm.viewport.zoom,
-        pitch: sm.viewport.pitch || 0,
-        bearing: sm.viewport.bearing || 0,
-        duration: 1200,
-        essential: true,
-      });
-      if (sm.visibleLayers && sm.visibleLayers.length > 0) {
-        setActiveLayers(sm.visibleLayers);
-      } else {
-        console.info(`[SavedView] ${legacySaveReason(sm)}`);
-      }
-      try {
-        const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
-        if (extras.baseMap) setBaseMap(extras.baseMap as any);
-        if (extras.mapTheme) setMapTheme(extras.mapTheme);
-        if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
-        const savedFilters = extractSaveViewFilters(sm as unknown as { activeFilters?: Record<string, unknown> });
-        if (savedFilters) {
-          replaceMapFilters(savedFilters);
-        }
-        if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
-          console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
-        }
-      } catch (err) {
-        void err;
-      }
-      if (sm.selectedParcelId) {
-        (async () => {
-          const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
-          const { db } = await import('@/lib/firebase');
-          try {
-            const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
-            const snap = await getDocs(q);
-            if (options?.isCancelled?.()) return;
-            if (!snap.empty) {
-              setSelectedErf(snap.docs[0].data() as ParcelRecord);
-            } else {
-              const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
-              if (match) setSelectedErf(match as unknown as ParcelRecord);
-            }
-          } catch {
-            // ignore lookup errors
-          }
-        })();
-      }
-      if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-        sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
-          if (!compareItemsRef.current.find(ci => ci.id === cid)) {
-            addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
-          }
-        });
-      }
-      if (options?.announce) {
-        toast({
-          title: 'Saved map restored',
-          description: `Restored "${sm.title}" viewport and layers.`,
-        });
-      }
+      const requestId = ++restoreRequestIdRef.current;
+      const isStale = () =>
+        Boolean(options?.isCancelled?.()) || restoreRequestIdRef.current !== requestId;
+
+      void applySavedMapRestore<ParcelRecord>(
+        sm,
+        {
+          setViewState,
+          flyTo: (flyOptions) => {
+            mapRef.current?.flyTo(flyOptions);
+          },
+          setActiveLayers,
+          setBaseMap: (nextBaseMap) => setBaseMap(nextBaseMap as any),
+          setMapTheme,
+          setLayerOpacities,
+          replaceMapFilters,
+          resolveParcel: async (parcelId) => {
+            const { collection, doc, getDoc, getDocs, limit, query, where } = await import('firebase/firestore');
+            const { db } = await import('@/lib/firebase');
+            return resolveSavedMapParcel<ParcelRecord>(parcelId, {
+              getDocById: async (id) => {
+                const snap = await getDoc(doc(db, 'erfs', id));
+                return snap.exists() ? ({ id: snap.id, ...snap.data() } as ParcelRecord) : null;
+              },
+              queryByErfNumber: async (erfNumber) => {
+                const q = query(collection(db, 'erfs'), where('erfNumber', '==', erfNumber), limit(1));
+                const snap = await getDocs(q);
+                if (snap.empty) return null;
+                const docSnap = snap.docs[0];
+                return { id: docSnap.id, ...docSnap.data() } as ParcelRecord;
+              },
+              findLocalParcel: (id) => {
+                const match = CADASTRE_PARCELS_STORE.find(
+                  (p) => p.id === id || p.erfNumber === id,
+                );
+                return match ? (match as unknown as ParcelRecord) : null;
+              },
+            });
+          },
+          setSelectedErf,
+          setDrawerOpen,
+          hasCompareItem: (cid) => Boolean(compareItemsRef.current.find((ci) => ci.id === cid)),
+          addToCompare,
+          maxCompareItems: MAX_COMPARE_ITEMS,
+          announceRestore: (title) => {
+            toast({
+              title: 'Saved map restored',
+              description: `Restored "${title}" viewport and layers.`,
+            });
+          },
+        },
+        {
+          isCancelled: isStale,
+          announce: options?.announce,
+        },
+      );
     },
-    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, addToCompare, replaceMapFilters, toast],
+    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, setDrawerOpen, addToCompare, replaceMapFilters, toast],
   );
 
   const handleFocusBookmark = useCallback(
@@ -3188,8 +3179,11 @@ export const MapPage = () => {
         duration: 1200,
         essential: true,
       });
+      if (target.activeLayers !== undefined) {
+        setActiveLayers(target.activeLayers);
+      }
     },
-    [setViewState, toast],
+    [setViewState, setActiveLayers, toast],
   );
 
   const handleRenameBookmark = useCallback(
@@ -3589,56 +3583,7 @@ export const MapPage = () => {
         handledSavedMapIdRef.current = resolved.savedMapId;
         const sm = savedMaps.find((m) => m.id === resolved.savedMapId);
         if (sm) {
-          setViewState({
-            longitude: sm.viewport.longitude,
-            latitude: sm.viewport.latitude,
-            zoom: sm.viewport.zoom,
-            pitch: sm.viewport.pitch || 0,
-            bearing: sm.viewport.bearing || 0,
-          });
-          if (sm.visibleLayers && sm.visibleLayers.length > 0) {
-            setActiveLayers(sm.visibleLayers);
-          } else {
-            console.info(`[SavedView] ${legacySaveReason(sm)}`);
-          }
-          try {
-            const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
-            if (extras.baseMap) setBaseMap(extras.baseMap as any);
-            if (extras.mapTheme) setMapTheme(extras.mapTheme);
-            if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
-            if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
-              console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
-            }
-          } catch (err) {
-            void err;
-          }
-          // Restore workspace context: selected parcel + compare tray
-          if (sm.selectedParcelId) {
-            (async () => {
-              const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
-              const { db } = await import('@/lib/firebase');
-              try {
-                const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
-                const snap = await getDocs(q);
-                if (cancelled) return;
-                if (!snap.empty) {
-                  setSelectedErf(snap.docs[0].data() as ParcelRecord);
-                } else if (sm.selectedParcelId?.startsWith('wcgp-')) {
-                  const match = CADASTRE_PARCELS_STORE.find(p => p.id === sm.selectedParcelId);
-                  if (match) setSelectedErf(match as unknown as ParcelRecord);
-                }
-              } catch {
-                // ignore lookup errors
-              }
-            })();
-          }
-          if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-            sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
-              if (!compareItemsRef.current.find(ci => ci.id === cid)) {
-                addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
-              }
-            });
-          }
+          restoreSavedMap(sm, { isCancelled: () => cancelled });
         }
       }
     } else if (focusResolution?.kind === 'focusErf') {
@@ -3740,7 +3685,7 @@ export const MapPage = () => {
       }
     }
     return () => { cancelled = true; };
-  }, [location.state, savedMaps, drawings, isLoadingDrawings, addToCompare, setActiveLayers, setDrawerOpen, setLayerOpacities, setMapTheme, setSelectedErf, setShowBuffer, setViewState, toast]);
+  }, [location.state, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setSelectedErf, setShowBuffer, setViewState, toast]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
@@ -7589,6 +7534,7 @@ export const MapPage = () => {
               zoom: viewState.zoom,
               lat: viewState.latitude,
               lng: viewState.longitude,
+              activeLayers,
             }}
           />
         </Suspense>
