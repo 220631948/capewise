@@ -568,7 +568,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 setCapexZar(safeNum);
                 setCapexInputText(String(safeNum));
               }}
-              className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-elevated border border-border-default text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-elevated border border-border-control text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
           <div className="flex flex-wrap gap-1.5 pt-1">
