@@ -9,6 +9,13 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
+ *   - 2026-12-26: Added static contract assertions for superadmin/roles
+ *     immutability in isSelfEscalatingCreate(), /users/{uid}, and
+ *     /user_profiles/{uid}; tenantId immutability and update/delete split on
+ *     /import_jobs/{jobId} and /import_jobs/{jobId}/rows/{chunkId}; and
+ *     isOwnerUnchanged() + isRequestOwnerMatch() + update/delete splits on
+ *     /tasks, /watchlists, /match_logs, /project_evidence, and
+ *     /property_attachments.
  *   - 2026-12-24: Added static contract assertions for isTenantUnchanged() and
  *     isRequestTenantMatch() on allow update across /saved_projects, /drawings,
  *     /annotations, /saved_views, /bookmarks, /imported_geojson,
@@ -318,7 +325,7 @@ test('Firestore Rules: /property_notes, /field_observations, and /property_leads
   }
 });
 
-test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant-scoped isolation matching imported_geojson', () => {
+test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant-scoped isolation and tenantId immutability matching imported_geojson', () => {
   const blockMatch = rulesContent.match(
     /match\s+\/import_jobs\/\{jobId\}\s*\{([\s\S]*?)match\s+\/rows\/\{chunkId\}\s*\{([\s\S]*?)\}\s*\}/,
   );
@@ -328,11 +335,143 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
 
   assert.match(parentBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
   assert.match(parentBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
-  assert.match(parentBody, /allow update:\s*if\s+isDocTenantMember\(\)/);
-  assert.match(parentBody, /allow delete:\s*if\s+isDocTenantMember\(\)/);
+  const parentUpdate = parentBody.match(/allow update:[^;]+;/)?.[0];
+  assert.ok(parentUpdate, '/import_jobs/{jobId} must define an explicit allow update rule');
+  assert.ok(parentUpdate.includes('isDocTenantMember()'), '/import_jobs/{jobId} update must check isDocTenantMember()');
+  assert.ok(parentUpdate.includes('isRequestTenantMatch()'), '/import_jobs/{jobId} update must enforce isRequestTenantMatch()');
+  assert.ok(parentUpdate.includes('isTenantUnchanged()'), '/import_jobs/{jobId} update must enforce isTenantUnchanged()');
+
+  const parentDelete = parentBody.match(/allow delete:[^;]+;/)?.[0];
+  assert.ok(parentDelete, '/import_jobs/{jobId} must define an explicit allow delete rule');
+  assert.ok(parentDelete.includes('isDocTenantMember()'), '/import_jobs/{jobId} delete must check isDocTenantMember()');
+  assert.ok(!parentDelete.includes('request.resource'), '/import_jobs/{jobId} delete must never reference request.resource');
+  assert.ok(!parentDelete.includes('isRequestTenantMatch()'), '/import_jobs/{jobId} delete must not call isRequestTenantMatch()');
+  assert.ok(!parentDelete.includes('isTenantUnchanged()'), '/import_jobs/{jobId} delete must not call isTenantUnchanged()');
 
   assert.match(rowsBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
   assert.match(rowsBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
-  assert.match(rowsBody, /allow update, delete:\s*if\s+isDocTenantMember\(\)/);
+  assert.ok(!rowsBody.includes('allow update, delete:'), '/import_jobs/{jobId}/rows/{chunkId} must split update and delete into separate rules');
+
+  const rowsUpdate = rowsBody.match(/allow update:[^;]+;/)?.[0];
+  assert.ok(rowsUpdate, '/import_jobs/{jobId}/rows/{chunkId} must define an explicit allow update rule');
+  assert.ok(rowsUpdate.includes('isDocTenantMember()'), '/import_jobs/{jobId}/rows/{chunkId} update must check isDocTenantMember()');
+  assert.ok(rowsUpdate.includes('isRequestTenantMatch()'), '/import_jobs/{jobId}/rows/{chunkId} update must enforce isRequestTenantMatch()');
+  assert.ok(rowsUpdate.includes('isTenantUnchanged()'), '/import_jobs/{jobId}/rows/{chunkId} update must enforce isTenantUnchanged()');
+  assert.ok(rowsUpdate.includes("isTenantAdmin(resource.data.get('tenantId', ''))"), '/import_jobs/{jobId}/rows/{chunkId} update must require isTenantAdmin');
+
+  const rowsDelete = rowsBody.match(/allow delete:[^;]+;/)?.[0];
+  assert.ok(rowsDelete, '/import_jobs/{jobId}/rows/{chunkId} must define an explicit allow delete rule');
+  assert.ok(rowsDelete.includes('isDocTenantMember()'), '/import_jobs/{jobId}/rows/{chunkId} delete must check isDocTenantMember()');
+  assert.ok(rowsDelete.includes("isTenantAdmin(resource.data.get('tenantId', ''))"), '/import_jobs/{jobId}/rows/{chunkId} delete must require isTenantAdmin');
+  assert.ok(!rowsDelete.includes('request.resource'), '/import_jobs/{jobId}/rows/{chunkId} delete must never reference request.resource');
+  assert.ok(!rowsDelete.includes('isRequestTenantMatch()'), '/import_jobs/{jobId}/rows/{chunkId} delete must not call isRequestTenantMatch()');
+  assert.ok(!rowsDelete.includes('isTenantUnchanged()'), '/import_jobs/{jobId}/rows/{chunkId} delete must not call isTenantUnchanged()');
+});
+
+test('Firestore Rules: isSelfEscalatingCreate() blocks superadmin: true alongside isSuperAdmin, role, roles, and tenantId', () => {
+  const fnMatch = rulesContent.match(/function\s+isSelfEscalatingCreate\(\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(fnMatch, 'isSelfEscalatingCreate() helper must exist in firestore.rules');
+  const body = fnMatch[1];
+
+  assert.ok(
+    body.includes("request.resource.data.get('superadmin', false) == true"),
+    'isSelfEscalatingCreate() must block superadmin: true'
+  );
+  assert.ok(
+    body.includes("request.resource.data.get('isSuperAdmin', false) == true"),
+    'isSelfEscalatingCreate() must block isSuperAdmin: true'
+  );
+  assert.ok(
+    body.includes("isPrivilegedRoleValue(request.resource.data.get('role', 'standard_user'))"),
+    'isSelfEscalatingCreate() must block privileged role values'
+  );
+  assert.ok(
+    body.includes("request.resource.data.get('roles', []).hasAny(['super_admin', 'superadmin', 'tenant_admin', 'owner'])"),
+    'isSelfEscalatingCreate() must block privileged roles entries'
+  );
+});
+
+test('Firestore Rules: /users/{uid} and /user_profiles/{uid} freeze superadmin, roles, role, isSuperAdmin, and tenantId on update', () => {
+  const collections = [
+    { name: '/users/{uid}', pattern: /match\s+\/users\/\{uid\}\s*\{([\s\S]*?)\n\s*\}/ },
+    { name: '/user_profiles/{uid}', pattern: /match\s+\/user_profiles\/\{uid\}\s*\{([\s\S]*?)\n\s*\}/ },
+  ];
+
+  for (const col of collections) {
+    const match = rulesContent.match(col.pattern);
+    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
+    const body = match[1];
+
+    const updateRule = body.match(/allow update:[\s\S]*?;/)?.[0];
+    assert.ok(updateRule, `${col.name} must define an allow update rule`);
+    assert.ok(updateRule.includes('isSuperAdmin()'), `${col.name} update must preserve isSuperAdmin() bypass`);
+    assert.ok(
+      updateRule.includes("request.resource.data.get('superadmin', false) == resource.data.get('superadmin', false)"),
+      `${col.name} update must freeze superadmin`
+    );
+    assert.ok(
+      updateRule.includes("request.resource.data.get('roles', []) == resource.data.get('roles', [])"),
+      `${col.name} update must freeze roles`
+    );
+    assert.ok(
+      updateRule.includes("request.resource.data.get('isSuperAdmin', false) == resource.data.get('isSuperAdmin', false)"),
+      `${col.name} update must freeze isSuperAdmin`
+    );
+    assert.ok(
+      updateRule.includes("request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')"),
+      `${col.name} update must freeze tenantId`
+    );
+    assert.ok(
+      updateRule.includes("request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user')"),
+      `${col.name} update must freeze role`
+    );
+  }
+});
+
+test('Firestore Rules: isOwnerUnchanged() helper exists and pins ownerUid on update', () => {
+  const fnMatch = rulesContent.match(/function\s+isOwnerUnchanged\(\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(fnMatch, 'isOwnerUnchanged() helper must exist in firestore.rules');
+  const body = fnMatch[1];
+
+  assert.ok(body.includes('isSuperAdmin()'), 'isOwnerUnchanged() must preserve isSuperAdmin() bypass');
+  assert.ok(
+    body.includes("request.resource.data.get('ownerUid', '') == resource.data.get('ownerUid', '')"),
+    'isOwnerUnchanged() must compare request.resource.data ownerUid to resource.data ownerUid'
+  );
+});
+
+test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and /property_attachments split update/delete and pin ownerUid on update', () => {
+  const collections = [
+    { name: '/tasks/{taskId}', pattern: /match\s+\/tasks\/\{taskId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'isDocOwner()' },
+    { name: '/watchlists/{watchlistId}', pattern: /match\s+\/watchlists\/\{watchlistId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'isDocOwner()' },
+    { name: '/match_logs/{logId}', pattern: /match\s+\/match_logs\/\{logId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'false' },
+    { name: '/project_evidence/{evidenceId}', pattern: /match\s+\/project_evidence\/\{evidenceId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
+    { name: '/property_attachments/{attachmentId}', pattern: /match\s+\/property_attachments\/\{attachmentId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
+  ];
+
+  for (const col of collections) {
+    const match = rulesContent.match(col.pattern);
+    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
+    const body = match[1];
+
+    assert.ok(!body.includes('allow read, write:'), `${col.name} must not combine read and write`);
+    assert.ok(!body.includes('allow update, delete:'), `${col.name} must split update and delete into separate rules`);
+
+    const updateRule = body.match(/allow update:[^;]+;/)?.[0];
+    assert.ok(updateRule, `${col.name} must define an explicit allow update rule`);
+    assert.ok(updateRule.includes('isDocOwner()'), `${col.name} update must require isDocOwner()`);
+    assert.ok(updateRule.includes('isRequestOwnerMatch()'), `${col.name} update must enforce isRequestOwnerMatch()`);
+    assert.ok(updateRule.includes('isOwnerUnchanged()'), `${col.name} update must enforce isOwnerUnchanged()`);
+    if (col.superAdmin) {
+      assert.ok(updateRule.includes('isSuperAdmin()'), `${col.name} update must preserve isSuperAdmin() bypass`);
+    }
+
+    const deleteRule = body.match(/allow delete:[^;]+;/)?.[0];
+    assert.ok(deleteRule, `${col.name} must define an explicit allow delete rule`);
+    assert.ok(deleteRule.includes(col.allowDelete), `${col.name} delete must enforce ${col.allowDelete}`);
+    assert.ok(!deleteRule.includes('request.resource'), `${col.name} delete must never reference request.resource`);
+    assert.ok(!deleteRule.includes('isRequestOwnerMatch()'), `${col.name} delete must not call isRequestOwnerMatch()`);
+    assert.ok(!deleteRule.includes('isOwnerUnchanged()'), `${col.name} delete must not call isOwnerUnchanged()`);
+  }
 });
 
