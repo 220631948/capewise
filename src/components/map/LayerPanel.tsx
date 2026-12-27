@@ -73,6 +73,7 @@
  */
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router";
+import { STATUS_ICON_MAP } from "./statusIconMap";
 import {
   Search,
   X,
@@ -259,13 +260,19 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             : "bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100"
         )}
       >
-        <Palette className="h-4 w-4" />
-        {layerRights !== 'approved' && (
-          <span
-            aria-hidden="true"
-            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-state-warning"
-          />
-        )}
+        <Palette className="h-4 w-4" aria-hidden="true" />
+        {layerRights !== 'approved' && (() => {
+          const WarningIcon = STATUS_ICON_MAP.warning.icon;
+          return (
+            <>
+              <WarningIcon
+                aria-hidden="true"
+                className={cn("absolute top-1 right-1 h-3 w-3 shrink-0", STATUS_ICON_MAP.warning.colorClass)}
+              />
+              <span className="sr-only">Data rights not cleared</span>
+            </>
+          );
+        })()}
       </button>
     </div>
   );
