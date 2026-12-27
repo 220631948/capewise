@@ -141,14 +141,14 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
       className={cn(
         'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)]',
         'w-full md:w-80 flex flex-col',
-        'bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/80 dark:border-surface-800',
+        'bg-elevated/95 backdrop-blur-md border border-border-default/80',
         'md:rounded-2xl shadow-2xl overflow-hidden pointer-events-auto'
       )}
     >
       {/* Drag handle (mobile only) */}
       <button
         type="button"
-        className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-surface-200/80 dark:border-surface-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+        className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-border-default/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
         onClick={onClose}
         aria-label="Close panel"
       >
@@ -162,7 +162,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
           className="flex-1 flex flex-col min-h-0"
         >
           {/* Tab header — close button is a sibling outside role="tablist" */}
-          <div className="flex items-center shrink-0 p-1.5 gap-1 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md">
+          <div className="flex items-center shrink-0 p-1.5 gap-1 border-b border-border-default/80 bg-elevated/95 backdrop-blur-md">
             <TabsList
               variant="drawer"
               aria-label="Right panel tabs"
@@ -189,7 +189,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
               type="button"
               onClick={onClose}
               aria-label="Close panel"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-fg-primary rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
