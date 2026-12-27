@@ -300,6 +300,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  * ============================================================
  */
 
+import { parseBodyCoordinateTuple } from './src/server/http/parseContextCoordinates.ts';
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
@@ -3838,32 +3839,11 @@ async function startServer() {
     try {
       const { erfNumber, coordinates, address, suburb, zoningCode, marketValuationZar } = req.body;
 
-      if (!coordinates || !Array.isArray(coordinates) || coordinates.length !== 2) {
-        return res.status(400).json({
-          error: "Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format."
-        });
+      const parsed = parseBodyCoordinateTuple(coordinates);
+      if ('error' in parsed) {
+        return res.status(400).json({ error: parsed.error });
       }
-
-      const numLon = Number(coordinates[0]);
-      const numLat = Number(coordinates[1]);
-
-      if (!Number.isFinite(numLon) || !Number.isFinite(numLat)) {
-        return res.status(400).json({
-          error: "SpatialBoundaryFailure: Coordinates must be valid finite numbers."
-        });
-      }
-
-      // Null-Island and spatial boundary guardrail
-      if (Math.abs(numLon) < 0.001 && Math.abs(numLat) < 0.001) {
-        return res.status(400).json({
-          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
-        });
-      }
-      if (numLon < -180 || numLon > 180 || numLat < -90 || numLat > 90) {
-        return res.status(400).json({
-          error: `SpatialBoundaryFailure: Coordinates [${numLon}, ${numLat}] exceed valid geographic bounds.`
-        });
-      }
+      const { lon: numLon, lat: numLat } = parsed;
 
       const dossier = await propertySpatialContextService.assemblePropertyDossier({
         erfNumber: String(erfNumber || 'UNKNOWN'),

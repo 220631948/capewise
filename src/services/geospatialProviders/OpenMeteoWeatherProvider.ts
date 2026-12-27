@@ -54,6 +54,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { assertValidLngLat, NULL_ISLAND_EPSILON_1E3 } from '@/utils/coordinateGuards';
 
 export interface OpenMeteoWeatherObservation {
   temperatureC: number;
@@ -154,15 +155,17 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
    */
   public async getObservation(lon: number, lat: number) {
     // Null-Island and spatial boundary guardrails
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
-    }
-    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`);
-    }
+    assertValidLngLat([lon, lat], {
+      tolerance: NULL_ISLAND_EPSILON_1E3,
+      messages: {
+        nonFinite: (lng, latitude) =>
+          `SpatialBoundaryFailure: Invalid coordinates [${lng}, ${latitude}]. Longitude and latitude must be finite numbers.`,
+        outOfBounds: (lng, latitude) =>
+          `SpatialBoundaryFailure: Invalid coordinates [${lng}, ${latitude}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`,
+        nullIsland: () =>
+          'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+      },
+    });
 
     const gridKey = `weather_${dataGovernor.roundCoordinateGrid(lon, lat, 0.01)}`;
 
