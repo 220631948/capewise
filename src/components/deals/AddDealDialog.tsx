@@ -50,6 +50,7 @@
  *   - Deterministic CoCT statutory rates underwriting with live commercial/residential tariff calculation via canonical coctFY2025()
  *   - 2026-09-25: Added DealEvidenceDossier comprehensive capture, automated due-diligence gap checklist compilation, expandable evidence preview, and WCAG AA surface token contrast fixes.
  *   - 2026-12-25: Replaced fake "Deal staged locally" fallback with useAsyncAction mutation guard, structured DealMutationResult ('persisted', 'staged_locally', 'failed') handling, inline error alert, preserved form state on failure, and in-flight close lock.
+ *   - 2026-12-27: Added structured DMS 2015 zoning selector (COCT_DMS_ZONING_OPTIONS + Unverified), removed free-text notes from coctFY2025() liveUnderwriting, persisted zoningCode + conditional zoningEnvelope (undefined only when unverified), and removed fabricated GR4 preview fallback.
  *
  * AI AGENT NOTES:
  *   - Currency values formatted in ZAR (South African Rand)
@@ -62,6 +63,12 @@ import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
+import {
+  buildZoningEnvelopeFromCode,
+  normalizeStructuredZoningCode,
+  UNVERIFIED_ZONING_CODE,
+} from './dealZoningUtils';
 import { formatDealErrorMessage } from './dealErrorUtils';
 import type { 
   DealRecord, 
@@ -158,6 +165,7 @@ const AddDealDialogInner: React.FC<
   const [projectName, setProjectName] = useState('');
   const [parcelId, setParcelId] = useState('');
   const [address, setAddress] = useState('');
+  const [zoningCode, setZoningCode] = useState('');
   const [stage, setStage] = useState<DealStage>('lead');
   const [priority, setPriority] = useState<DealPriority>('Medium');
   const [value, setValue] = useState('');
@@ -236,6 +244,9 @@ const AddDealDialogInner: React.FC<
       setProjectName(initialData.projectName || (initialData.parcelId ? `Acquisition: ${initialData.parcelId}` : ''));
       setParcelId(initialData.parcelId || '');
       setAddress(initialData.address || '');
+      setZoningCode(
+        normalizeStructuredZoningCode(initialData.zoningEnvelope?.zoningCode ?? initialData.zoningCode),
+      );
       setStage(initialData.stage || 'lead');
       setPriority(initialData.priority || 'Medium');
       setValue(initialData.value ? String(initialData.value) : '');
@@ -247,6 +258,7 @@ const AddDealDialogInner: React.FC<
       setProjectName('');
       setParcelId('');
       setAddress('');
+      setZoningCode('');
       setStage('lead');
       setPriority('Medium');
       setValue('');
@@ -257,11 +269,25 @@ const AddDealDialogInner: React.FC<
     }
   }, [initialData, isOpen, resetSubmitError]);
 
-  // Real-time statutory CoCT rates calculation via canonical coctFY2025() (AGENTS.md §5)
+  const normalizedZoningCode = normalizeStructuredZoningCode(zoningCode);
+  const isCustomZoningCode =
+    Boolean(normalizedZoningCode) &&
+    !COCT_DMS_ZONING_OPTIONS.some((opt) => opt.code.toUpperCase() === normalizedZoningCode);
+
+  const resolvedZoningEnvelope = React.useMemo<ZoningEnvelopeSnapshot | undefined>(() => {
+    if (!normalizedZoningCode) return undefined;
+    const initialEnvelopeCode = normalizeStructuredZoningCode(initialData?.zoningEnvelope?.zoningCode);
+    if (initialData?.zoningEnvelope && initialEnvelopeCode === normalizedZoningCode) {
+      return initialData.zoningEnvelope;
+    }
+    return buildZoningEnvelopeFromCode(normalizedZoningCode);
+  }, [normalizedZoningCode, initialData?.zoningEnvelope]);
+
+  // Real-time statutory CoCT rates calculation via canonical coctFY2025() using ONLY structured zoning
   const liveUnderwriting = React.useMemo(() => {
     const numVal = parseFloat(value) || 0;
-    const zoningHint = initialData?.zoningEnvelope?.zoningCode || notes || 'Single Residential 1';
-    const matrix = coctFY2025(numVal, zoningHint);
+    const structuredZoning = normalizedZoningCode || UNVERIFIED_ZONING_CODE;
+    const matrix = coctFY2025(numVal, structuredZoning);
     const rateFactor = matrix.isCommercial 
       ? matrix.band.commercialRateFactor 
       : matrix.band.residentialRateFactor;
@@ -278,7 +304,7 @@ const AddDealDialogInner: React.FC<
       electricityCharge: matrix.monthlyElectricityBaseZar,
       totalMonthlyUtilityEstimateZar: matrix.totalMonthlyUtilityEstimateZar,
     };
-  }, [value, notes, initialData?.zoningEnvelope?.zoningCode]);
+  }, [value, normalizedZoningCode]);
 
   const [isEvidenceExpanded, setIsEvidenceExpanded] = useState(false);
 
@@ -380,7 +406,7 @@ const AddDealDialogInner: React.FC<
       areaSqm,
       areaTier,
       statutoryUnderwriting,
-      zoningEnvelope: initialData?.zoningEnvelope,
+      zoningEnvelope: resolvedZoningEnvelope,
       spatialFindings: initialData?.spatialFindings ?? [],
       dueDiligenceChecklist,
     };
@@ -390,6 +416,7 @@ const AddDealDialogInner: React.FC<
       parcelId: parcelId.trim(),
       erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
       address: address.trim(),
+      zoningCode: normalizedZoningCode || undefined,
       coordinates,
       stage,
       priority,
@@ -495,6 +522,29 @@ const AddDealDialogInner: React.FC<
                 className="bg-surface-900 border-surface-700 text-surface-100 text-xs h-9"
               />
             </div>
+          </div>
+
+          {/* Structured DMS 2015 Zoning Row */}
+          <div>
+            <label htmlFor="modal-deal-zoningCode" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              DMS 2015 Zoning Scheme
+            </label>
+            <select
+              id="modal-deal-zoningCode"
+              value={normalizedZoningCode}
+              onChange={(e) => setZoningCode(e.target.value)}
+              className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            >
+              <option value="">Unverified (Do not assume zoning)</option>
+              {isCustomZoningCode && (
+                <option value={normalizedZoningCode}>{normalizedZoningCode} (Captured Parcel Zoning)</option>
+              )}
+              {COCT_DMS_ZONING_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.code} — {opt.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Stage & Priority Row */}
@@ -644,7 +694,9 @@ const AddDealDialogInner: React.FC<
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Zoning Code & FAR:</span>
                     <span className="font-semibold text-primary-600 dark:text-primary-300">
-                      {initialData?.zoningEnvelope?.zoningCode || 'GR4'} · FAR {initialData?.zoningEnvelope?.floorFactor ?? 1.5}
+                      {resolvedZoningEnvelope
+                        ? `${resolvedZoningEnvelope.zoningCode}${resolvedZoningEnvelope.floorFactor != null ? ` · FAR ${resolvedZoningEnvelope.floorFactor}` : ''}`
+                        : 'Unverified'}
                     </span>
                   </div>
                 </div>
