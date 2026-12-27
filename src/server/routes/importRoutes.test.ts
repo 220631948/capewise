@@ -48,6 +48,10 @@ import { createImportRouter } from './importRoutes.ts';
 const stubDeps = {
   getDb: () => null,
   getAdminApp: () => ({ name: 'test', options: {} } as any),
+  enrichmentDeps: {
+    queryParcelsByPoint: async () => [],
+    queryZoningByPoint: async () => null,
+  },
 };
 
 function mountApp() {
@@ -113,17 +117,23 @@ test('POST /api/import/csv rejects too many rows (>500)', async () => {
   assert.strictEqual(status, 400);
 });
 
-test('POST /api/import/csv validates missing erfNumber per row', async () => {
+test('POST /api/import/csv enriches geometry without erfNumber and preserves user-supplied geometry outside CoCT coverage', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
     rows: [
-      { wkt: 'POINT (18.4241 -33.9249)' }, // no erfNumber
+      { wkt: 'POINT (18.4241 -33.9249)' }, // no erfNumber — falls back to user-supplied geometry when no CoCT match
     ],
   });
   assert.strictEqual(status, 200);
-  const body = json as { errorRows: Array<{ row: number; reason: string }> };
-  assert.strictEqual(body.errorRows.length, 1);
-  assert.strictEqual(body.errorRows[0].row, 1);
-  assert.ok(/erfnumber|id/i.test(body.errorRows[0].reason));
+  const body = json as {
+    errorRows: Array<{ row: number; reason: string }>;
+    matchedCount: number;
+    enrichedRows: Array<{ status: string; verificationStatus: string; provenance: string; geometry: GeoJSON.Geometry | null }>;
+  };
+  assert.strictEqual(body.errorRows.length, 0);
+  assert.strictEqual(body.matchedCount, 1);
+  assert.strictEqual(body.enrichedRows[0].verificationStatus, 'user-supplied');
+  assert.match(body.enrichedRows[0].provenance, /outside CoCT cadastre coverage/i);
+  assert.strictEqual(body.enrichedRows[0].geometry?.type, 'Point');
 });
 
 test('POST /api/import/csv rejects null-island [0,0]', async () => {
@@ -575,6 +585,50 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     assert.strictEqual(finalStatus.matchedCount, 45);
     assert.strictEqual(finalStatus.failedCount, 5);
     assert.ok(peakConcurrency <= 3, `concurrency (${peakConcurrency}) must stay bounded to <= 3`);
+    // 5. GeoJSON polygon portfolio with no erfNumber resolves matching Cape Town parcel via CoCT
+    //    cadastre & zoning lookup and preserves validated user-supplied polygon outside CoCT coverage
+    const outsidePolygon: GeoJSON.Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [19.2, -34.1],
+          [19.201, -34.1],
+          [19.201, -34.101],
+          [19.2, -34.101],
+          [19.2, -34.1],
+        ],
+      ],
+    };
+    const gisRes = await fetch(`${url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'portfolio.geojson',
+        columnMapping: { geojson: 'geojson' },
+        rows: [
+          { geojson: JSON.stringify(SAMPLE_POLYGON), portfolio_ref: 'CPT-01' },
+          { geojson: JSON.stringify(outsidePolygon), portfolio_ref: 'OUTSIDE-02' },
+        ],
+      }),
+    });
+    assert.strictEqual(gisRes.status, 200);
+    const gisBody = (await gisRes.json()) as any;
+    assert.strictEqual(gisBody.matchedCount, 2);
+    assert.strictEqual(gisBody.failedCount, 0);
+
+    // Row 1 inside Cape Town: resolved via live CoCT cadastre + zoning
+    assert.strictEqual(gisBody.enrichedRows[0].erfNumber, '2045');
+    assert.strictEqual(gisBody.enrichedRows[0].zoningCode, 'GR4');
+    assert.strictEqual(gisBody.enrichedRows[0].valuationZar, null);
+    assert.strictEqual(gisBody.enrichedRows[0].verificationStatus, 'verified-source-record');
+    assert.match(gisBody.enrichedRows[0].provenance, /City of Cape Town Property FeatureServer/i);
+
+    // Row 2 outside CoCT coverage: preserves user-supplied Polygon with explicit provenance and no fabricated zoning/valuation
+    assert.strictEqual(gisBody.enrichedRows[1].verificationStatus, 'user-supplied');
+    assert.strictEqual(gisBody.enrichedRows[1].zoningCode, null);
+    assert.strictEqual(gisBody.enrichedRows[1].valuationZar, null);
+    assert.strictEqual(gisBody.enrichedRows[1].geometry.type, 'Polygon');
+    assert.match(gisBody.enrichedRows[1].provenance, /outside CoCT cadastre coverage/i);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

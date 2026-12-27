@@ -133,22 +133,24 @@ async function withServer(
   fn: (baseUrl: string) => Promise<void>,
 ) {
   const app = express();
-  app.use((req: any, _res, next) => {
-    req.auth = {
-      decodedToken: { uid: 'test-uid', email: 'test@example.com' },
-      identity: {
-        role: identity.isSuperAdmin ? 'super_admin' : 'standard_user',
-        uid: 'test-uid',
-        email: 'test@example.com',
-        tenantId: identity.tenantId ?? null,
-        isSuperAdmin: identity.isSuperAdmin,
-        isTenantAdmin: identity.isSuperAdmin,
-      },
+  app.use((req, _res, next) => {
+    const authedReq = req as express.Request & { auth?: Record<string, unknown> };
+    const authIdentity: Record<string, unknown> = {
+      role: identity.isSuperAdmin ? 'super_admin' : 'standard_user',
+      uid: 'test-uid',
+      email: 'test@example.com',
+      tenantId: identity.tenantId ?? null,
+      isSuperAdmin: identity.isSuperAdmin,
+      isTenantAdmin: identity.isSuperAdmin,
     };
     // Preserve explicit undefined when testing missing tenantId property
     if (identity.tenantId === undefined) {
-      req.auth.identity.tenantId = undefined;
+      authIdentity.tenantId = undefined;
     }
+    authedReq.auth = {
+      decodedToken: { uid: 'test-uid', email: 'test@example.com' },
+      identity: authIdentity,
+    };
     next();
   });
   app.get('/api/workspaces', createWorkspacesHandler(deps));
@@ -270,19 +272,26 @@ test('returns empty workspaces list when db is null', async () => {
   });
 });
 
+interface RecordedAuditEvent {
+  action: string;
+  metadata: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 async function withAdminWorkspaceServer(
   options: {
-    db: any;
-    adminAuth?: any;
-    auditEvents: unknown[];
+    db: ReturnType<typeof makeFakeDb>['db'];
+    adminAuth?: unknown;
+    auditEvents: RecordedAuditEvent[];
     identity: TestIdentity;
   },
   fn: (baseUrl: string) => Promise<void>,
 ) {
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res, next) => {
-    req.auth = {
+  app.use((req, _res, next) => {
+    const authedReq = req as express.Request & { auth?: Record<string, unknown> };
+    authedReq.auth = {
       decodedToken: { uid: 'admin-uid', email: 'super@capewise.co.za' },
       identity: {
         role: options.identity.isSuperAdmin ? 'super_admin' : 'tenant_admin',
@@ -297,7 +306,7 @@ async function withAdminWorkspaceServer(
   });
   const getAuditLogService = () => ({
     logEvent: async (input: unknown) => {
-      options.auditEvents.push(input);
+      options.auditEvents.push(input as RecordedAuditEvent);
       return input;
     },
   });
@@ -309,7 +318,7 @@ async function withAdminWorkspaceServer(
     '/api/admin/workspaces/switch',
     createSwitchWorkspaceHandler({
       getDb: () => options.db,
-      getAdminAuth: () => options.adminAuth ?? null,
+      getAdminAuth: () => (options.adminAuth as Parameters<typeof createSwitchWorkspaceHandler>[0]['getAdminAuth'] extends () => infer R ? R : never) ?? null,
       getAuditLogService,
     }),
   );
@@ -328,7 +337,7 @@ test('PATCH /api/admin/workspaces/:tenantId/seats rejects non-super-admin with 4
   const { db, trace } = makeFakeDb({
     'tenant-alpha': { id: 'tenant-alpha', name: 'Alpha Corp', currentUsers: 3, maxUsers: 5 },
   });
-  const auditEvents: unknown[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
   await withAdminWorkspaceServer(
     { db, auditEvents, identity: { isSuperAdmin: false, tenantId: 'tenant-alpha' } },
     async (baseUrl) => {
@@ -348,7 +357,7 @@ test('PATCH /api/admin/workspaces/:tenantId/seats rejects maxUsers below current
   const { db, trace } = makeFakeDb({
     'tenant-alpha': { id: 'tenant-alpha', name: 'Alpha Corp', currentUsers: 8, maxUsers: 15 },
   });
-  const auditEvents: unknown[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
   await withAdminWorkspaceServer(
     { db, auditEvents, identity: { isSuperAdmin: true, tenantId: 'tenant-alpha' } },
     async (baseUrl) => {
@@ -369,7 +378,7 @@ test('PATCH /api/admin/workspaces/:tenantId/seats persists maxUsers and records 
   const { db, trace, store } = makeFakeDb({
     'tenant-alpha': { id: 'tenant-alpha', name: 'Alpha Corp', currentUsers: 8, maxUsers: 15 },
   });
-  const auditEvents: any[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
   await withAdminWorkspaceServer(
     { db, auditEvents, identity: { isSuperAdmin: true, tenantId: 'tenant-alpha' } },
     async (baseUrl) => {
@@ -395,7 +404,7 @@ test('PATCH /api/admin/workspaces/:tenantId/seats persists maxUsers and records 
 
 test('POST /api/admin/workspaces/switch rejects non-super-admin with 403', async () => {
   const { db } = makeFakeDb(SEEDED_TENANTS);
-  const auditEvents: unknown[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
   await withAdminWorkspaceServer(
     { db, auditEvents, identity: { isSuperAdmin: false, tenantId: 'tenant-alpha' } },
     async (baseUrl) => {
@@ -412,7 +421,7 @@ test('POST /api/admin/workspaces/switch rejects non-super-admin with 403', async
 
 test('POST /api/admin/workspaces/switch returns 404 when target workspace does not exist', async () => {
   const { db } = makeFakeDb(SEEDED_TENANTS);
-  const auditEvents: unknown[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
   const fakeAdminAuth = {
     getUser: async () => ({ customClaims: { role: 'super_admin' } }),
     setCustomUserClaims: async () => {},
@@ -435,7 +444,7 @@ test('POST /api/admin/workspaces/switch returns 404 when target workspace does n
 
 test('POST /api/admin/workspaces/switch mints super_admin custom token, logs audit entry, and returns settled tenantId', async () => {
   const { db } = makeFakeDb(SEEDED_TENANTS);
-  const auditEvents: any[] = [];
+  const auditEvents: RecordedAuditEvent[] = [];
   const mintedClaims: Array<{ uid: string; claims: Record<string, unknown> }> = [];
   const fakeAdminAuth = {
     getUser: async () => ({ customClaims: { role: 'super_admin', isSuperAdmin: true } }),

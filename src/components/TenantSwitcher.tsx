@@ -197,7 +197,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
             setFetchedTenants(list);
           }
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (isMounted) {
           setFetchedTenants([]);
           setTenantsError(
@@ -510,7 +510,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
             type="button"
             onClick={() => void handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
             disabled={isSwitching !== null}
-            className="self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-surface-100 dark:bg-surface-200 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
+            className="min-h-6 self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-surface-100 dark:bg-surface-200 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {isSwitching === switchError.tenantId ? (
               <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />

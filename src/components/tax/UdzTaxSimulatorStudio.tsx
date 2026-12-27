@@ -65,8 +65,14 @@ import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { UdzProjectType, UdzEligibilityResult, UdzAcquisitionMode } from '@/types/tax';
+import {
+  exportUdzCsv,
+  exportUdzPdf,
+  type UdzScenarioPin,
+} from '@/services/proformaExportService';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/useToast';
 import {
   Building,
   ShieldCheck,
@@ -77,8 +83,20 @@ import {
   HelpCircle,
   Clock,
   Sparkles,
-  Info
+  Info,
+  Download,
+  RefreshCw,
+  Trash2,
+  GitCompareArrows,
 } from 'lucide-react';
+
+const MAX_PINNED_SCENARIOS = 3;
+
+const PROJECT_TYPE_SHORT_LABELS: Record<UdzProjectType, string> = {
+  refurbishment: 'Refurbishment (5y)',
+  new_erection: 'New Erection (11y)',
+  low_cost_residential: 'Low-Cost (7y)',
+};
 
 export interface UdzTaxSimulatorStudioProps {
   feature?: ErfRecord | null;
@@ -165,6 +183,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
   const [taxRatePercent, setTaxRatePercent] = useState<number>(27); // 27% Corporate default
   const [discountRatePercent, setDiscountRatePercent] = useState<number>(10); // 10% Discount rate default
   const [showComplianceDetails, setShowComplianceDetails] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [pinnedScenarios, setPinnedScenarios] = useState<UdzScenarioPin[]>([]);
+  const { toast } = useToast();
 
   const capexZarRef = React.useRef(capexZar);
   capexZarRef.current = capexZar;
@@ -207,10 +228,87 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
     }
   };
 
+  const handleCompareScenario = () => {
+    setPinnedScenarios((prev) => {
+      if (prev.length >= MAX_PINNED_SCENARIOS) {
+        return prev;
+      }
+      const nextIndex = prev.length + 1;
+      const pin: UdzScenarioPin = {
+        id: `udz-pin-${Date.now()}-${nextIndex}`,
+        label: `Scenario ${nextIndex}: ${PROJECT_TYPE_SHORT_LABELS[projectType]}`,
+        projectType,
+        acquisitionMode,
+        rawExpenditureZar: amortization.rawExpenditureZar,
+        totalQualifyingCapexZar: amortization.totalQualifyingCapexZar,
+        marginalTaxRatePercent: amortization.marginalTaxRatePercent,
+        discountRatePercent: amortization.discountRatePercent,
+        year1TaxShelterZar: amortization.annualSchedule[0]?.taxSavingsZar ?? 0,
+        totalTaxSavingsZar: amortization.totalTaxSavingsZar,
+        npvTaxSavingsZar: amortization.npvTaxSavingsZar,
+        createdAt: new Date().toISOString(),
+      };
+      return [...prev, pin];
+    });
+  };
+
+  const handleRemovePinnedScenario = (pinId: string) => {
+    setPinnedScenarios((prev) => prev.filter((item) => item.id !== pinId));
+  };
+
+  const handleExportCsv = () => {
+    try {
+      const filename = exportUdzCsv({
+        amortization,
+        eligibility,
+        erfNumber: feature?.erfNumber ?? null,
+        suburb: feature?.suburb ?? null,
+        pinnedScenarios,
+      });
+      toast({
+        title: 'UDZ Schedule CSV Exported',
+        description: `Downloaded ${filename}.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'CSV Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to export UDZ schedule CSV.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleExportPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      const filename = await exportUdzPdf({
+        amortization,
+        eligibility,
+        erfNumber: feature?.erfNumber ?? null,
+        suburb: feature?.suburb ?? null,
+        pinnedScenarios,
+      });
+      toast({
+        title: 'UDZ Report PDF Downloaded',
+        description: `Saved ${filename}.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'PDF Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to generate UDZ tax report PDF.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
-    <div className="@container space-y-6 text-surface-900 dark:text-surface-100 font-sans">
+    <div className="@container space-y-6 text-fg-primary font-sans">
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-200 dark:border-surface-800 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-default pb-4">
         <div>
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300 border border-primary-200 dark:border-primary-800">
@@ -219,10 +317,10 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </span>
             <span className="text-xs text-surface-500 font-medium">Urban Development Zone</span>
           </div>
-          <h2 className="text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50 mt-1">
+          <h2 className="text-lg font-bold tracking-tight text-fg-primary mt-1">
             Accelerated Depreciation Tax Simulator
           </h2>
-          <p className="text-xs text-surface-600 dark:text-surface-400 mt-0.5">
+          <p className="text-xs text-fg-secondary mt-0.5">
             Evaluate annual statutory write-offs and tax cash savings for building refurbishments & new erections in CoCT.
           </p>
         </div>
@@ -256,23 +354,23 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   {eligibility.isEligible ? 'Eligible for Section 13quat' : 'Outside UDZ Boundary'}
                 </Badge>
                 {feature?.erfNumber && (
-                  <span className="text-xs font-medium text-surface-600 dark:text-surface-400">
+                  <span className="text-xs font-medium text-fg-secondary">
                     Erf {feature.erfNumber} ({feature.suburb || 'Cape Town'})
                   </span>
                 )}
               </div>
-              <p className="text-sm font-semibold text-surface-900 dark:text-surface-100 mt-1">
+              <p className="text-sm font-semibold text-fg-primary mt-1">
                 {eligibility.isEligible
                   ? eligibility.zoneName
                   : `Nearest Zone: ${eligibility.nearestZoneName} (${(eligibility.distanceMeters / 1000).toFixed(1)} km away)`}
               </p>
-              <p className="text-xs text-surface-600 dark:text-surface-400 mt-1 leading-relaxed">
+              <p className="text-xs text-fg-secondary mt-1 leading-relaxed">
                 {eligibility.isEligible
                   ? 'This property is located inside the promulgated CoCT Urban Development Zone. Qualifying capital expenditure qualifies for accelerated tax write-offs.'
                   : 'Section 13quat tax allowances apply strictly within gazetted UDZ nodes. Developments at this location do not qualify under standard SARS rules.'}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-300 dark:border-surface-700">
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-muted text-fg-secondary border border-border-default">
                   Indicative boundaries — approximate
                 </span>
               </div>
@@ -283,7 +381,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 <button
                   type="button"
                   onClick={handleZoneNavigation}
-                  className="mt-2 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  className="mt-2 min-h-6 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   View full zone boundary on map →
                 </button>
@@ -296,7 +394,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       {/* Input Parameters Controls */}
       <div className="grid grid-cols-1 @lg:grid-cols-3 gap-4">
         {/* Project Classification Toggle */}
-        <div className="@lg:col-span-3 bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-4 @container">
+        <div className="@lg:col-span-3 bg-elevated/60 p-4 rounded-xl border border-border-default space-y-4 @container">
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
               1. Development Project Classification (Section 13quat)
@@ -311,12 +409,12 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   onClick={() => { setRadioFocus(0); setProjectType('refurbishment'); }}
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'refurbishment'
-                      ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                      ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                      : 'bg-muted/60 border-border-default hover:border-surface-300'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
-                    <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
                       <Building className="w-3.5 h-3.5 text-primary-500" />
                       Building Refurbishment
                       {projectType === 'refurbishment' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
@@ -338,12 +436,12 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   onClick={() => { setRadioFocus(1); setProjectType('new_erection'); }}
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'new_erection'
-                      ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                      ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                      : 'bg-muted/60 border-border-default hover:border-surface-300'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
-                    <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
                       <Building className="w-3.5 h-3.5 text-primary-500" />
                       New Building Erection
                       {projectType === 'new_erection' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
@@ -365,12 +463,12 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   onClick={() => { setRadioFocus(2); setProjectType('low_cost_residential'); }}
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'low_cost_residential'
-                      ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                      ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                      : 'bg-muted/60 border-border-default hover:border-surface-300'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
-                    <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
                       <Building className="w-3.5 h-3.5 text-primary-500" />
                       Low-Cost Residential
                       {projectType === 'low_cost_residential' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
@@ -388,7 +486,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           </div>
 
           {/* Acquisition Method & Deemed Costs (§13quat(3)) */}
-          <div className="pt-2 border-t border-surface-200 dark:border-surface-800">
+          <div className="pt-2 border-t border-border-default">
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
               Acquisition Structure & Deemed Expenditure Ratio (Section 13quat(3))
             </label>
@@ -398,8 +496,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 onClick={() => setAcquisitionMode('direct_cost')}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'direct_cost'
-                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 text-surface-900 dark:text-surface-100 ring-1 ring-primary-500'
-                    : 'bg-surface-100/40 dark:bg-surface-800/30 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400'
+                    ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
+                    : 'bg-muted/40 border-border-default text-fg-secondary'
                 }`}
               >
                 <div className="font-semibold text-xs flex items-center justify-between">
@@ -414,8 +512,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 onClick={() => setAcquisitionMode('developer_new')}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'developer_new'
-                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 text-surface-900 dark:text-surface-100 ring-1 ring-primary-500'
-                    : 'bg-surface-100/40 dark:bg-surface-800/30 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400'
+                    ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
+                    : 'bg-muted/40 border-border-default text-fg-secondary'
                 }`}
               >
                 <div className="font-semibold text-xs flex items-center justify-between">
@@ -430,8 +528,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 onClick={() => setAcquisitionMode('developer_refurb')}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'developer_refurb'
-                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 text-surface-900 dark:text-surface-100 ring-1 ring-primary-500'
-                    : 'bg-surface-100/40 dark:bg-surface-800/30 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400'
+                    ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
+                    : 'bg-muted/40 border-border-default text-fg-secondary'
                 }`}
               >
                 <div className="font-semibold text-xs flex items-center justify-between">
@@ -445,7 +543,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         </div>
 
         {/* Capital Expenditure Input */}
-        <div className="bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+        <div className="bg-elevated/60 p-4 rounded-xl border border-border-default space-y-3">
           <label htmlFor="udz-capex-input" className="text-xs font-bold uppercase tracking-wider text-surface-500 block">
             2. {acquisitionMode === 'direct_cost' ? 'Qualifying Capex (ZAR)' : 'Purchase Price (ZAR)'}
           </label>
@@ -470,7 +568,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 setCapexZar(safeNum);
                 setCapexInputText(String(safeNum));
               }}
-              className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-surface-50 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-elevated border border-border-control text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -481,7 +579,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   setCapexZar(featureValuation);
                   setCapexInputText(String(featureValuation));
                 }}
-                className="text-[11px] px-2 py-1 rounded border border-primary-300 dark:border-primary-700 bg-primary-50/50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 font-semibold cursor-pointer"
+                className="min-h-6 text-[11px] px-2 py-1 rounded border border-primary-300 dark:border-primary-700 bg-primary-50/50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 font-semibold cursor-pointer"
                 title="Sync with parcel official municipal valuation"
               >
                 Parcel Roll ({formatZar(featureValuation)})
@@ -495,10 +593,10 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   setCapexZar(preset.value);
                   setCapexInputText(String(preset.value));
                 }}
-                className={`text-[11px] px-2 py-1 rounded border transition-colors cursor-pointer ${
+                className={`min-h-6 text-[11px] px-2 py-1 rounded border transition-colors cursor-pointer ${
                   capexZar === preset.value
                     ? 'bg-primary-50 text-primary-700 border-primary-300 dark:bg-primary-950 dark:text-primary-300 dark:border-primary-800 font-bold'
-                    : 'bg-surface-50 dark:bg-surface-800 text-surface-600 dark:text-surface-400 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                    : 'bg-elevated text-fg-secondary border-border-default hover:border-surface-300'
                 }`}
               >
                 {preset.label}
@@ -513,7 +611,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         </div>
 
         {/* Investor Marginal Tax Rate */}
-        <div className="bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+        <div className="bg-elevated/60 p-4 rounded-xl border border-border-default space-y-3">
           <label htmlFor="udz-tax-rate" className="text-xs font-bold uppercase tracking-wider text-surface-500 block">
             3. Marginal Tax Rate
           </label>
@@ -524,7 +622,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                 taxRatePercent === 27
                   ? 'bg-primary-50 text-primary-700 border-primary-400 dark:bg-primary-950 dark:text-primary-300'
-                  : 'bg-surface-50 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700'
+                  : 'bg-elevated text-fg-secondary border-border-default'
               }`}
             >
               Corporate (27%)
@@ -535,7 +633,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                 taxRatePercent === 45
                   ? 'bg-primary-50 text-primary-700 border-primary-400 dark:bg-primary-950 dark:text-primary-300'
-                  : 'bg-surface-50 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700'
+                  : 'bg-elevated text-fg-secondary border-border-default'
               }`}
             >
               Trust / Indiv (45%)
@@ -544,7 +642,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           <div className="pt-2">
             <div className="flex justify-between text-xs text-surface-500 mb-1">
               <span>Custom Bracket</span>
-              <span className="font-semibold text-surface-900 dark:text-surface-100">{taxRatePercent}%</span>
+              <span className="font-semibold text-fg-primary">{taxRatePercent}%</span>
             </div>
             <input
               id="udz-tax-rate"
@@ -557,19 +655,19 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               aria-valuemin={0}
               aria-valuemax={45}
               onChange={(e) => setTaxRatePercent(Number(e.target.value))}
-              className="w-full accent-primary-600 h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg cursor-pointer"
+              className="w-full accent-primary-600 h-1.5 bg-muted rounded-lg cursor-pointer"
             />
           </div>
         </div>
 
         {/* Discount Rate (Hurdle Rate) */}
-        <div className="bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+        <div className="bg-elevated/60 p-4 rounded-xl border border-border-default space-y-3">
           <label htmlFor="udz-discount-rate" className="text-xs font-bold uppercase tracking-wider text-surface-500 block">
             4. Discount Rate for NPV
           </label>
           <div className="flex items-center justify-between text-xs text-surface-500 pt-1">
             <span>Cost of Capital / Hurdle</span>
-            <span className="font-bold text-surface-900 dark:text-surface-100">{discountRatePercent}%</span>
+            <span className="font-bold text-fg-primary">{discountRatePercent}%</span>
           </div>
           <input
             id="udz-discount-rate"
@@ -583,7 +681,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             aria-valuemin={0}
             aria-valuemax={20}
             onChange={(e) => setDiscountRatePercent(Number(e.target.value))}
-            className="w-full accent-primary-600 h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg cursor-pointer mt-3"
+            className="w-full accent-primary-600 h-1.5 bg-muted rounded-lg cursor-pointer mt-3"
           />
         </div>
       </div>
@@ -591,12 +689,12 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       {/* KPI Financial Summary Cards */}
       <div className="@container">
         <div className="grid grid-cols-2 gap-3">
-          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+          <div className="bg-elevated p-4 rounded-xl border border-border-default">
             <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
               <Building className="w-3 h-3 text-surface-400" />
               Qualifying Capex
             </span>
-            <p className="text-base font-extrabold text-surface-900 dark:text-surface-50 mt-1 whitespace-nowrap tabular-nums">
+            <p className="text-base font-extrabold text-fg-primary mt-1 whitespace-nowrap tabular-nums">
               {formatZar(amortization.totalQualifyingCapexZar)}
             </p>
             <span className="text-[10px] text-surface-500">
@@ -604,7 +702,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </span>
           </div>
 
-          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+          <div className="bg-elevated p-4 rounded-xl border border-border-default">
             <span className="text-[10px] font-bold uppercase tracking-wider text-state-success flex items-center gap-1">
               <Percent className="w-3 h-3" />
               Total Tax Savings
@@ -617,7 +715,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </span>
           </div>
 
-          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+          <div className="bg-elevated p-4 rounded-xl border border-border-default">
             <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1">
               <Sparkles className="w-3 h-3" />
               Year 1 Tax Shelter
@@ -630,7 +728,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </span>
           </div>
 
-          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+          <div className="bg-elevated p-4 rounded-xl border border-border-default">
             <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1">
               <Clock className="w-3 h-3" />
               NPV of Tax Savings
@@ -648,7 +746,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       {/* Statutory Land Cost Warning Banner (§13quat(1)) */}
       <div className="p-3.5 rounded-xl bg-state-warning/10 border border-state-warning/20 text-xs flex items-start gap-2.5">
         <Info className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
-        <div className="text-surface-700 dark:text-surface-300 leading-relaxed">
+        <div className="text-fg-secondary leading-relaxed">
           <strong className="text-state-warning">Statutory Land Cost Exclusion (Section 13quat(1)):</strong>{' '}
           Section 13quat accelerated allowances apply solely to the cost of erecting, extending, or refurbishing a building.
           The cost of acquiring the underlying land is <em>strictly non-qualifying</em> and cannot be amortized for tax write-offs.
@@ -656,18 +754,63 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       </div>
 
       {/* Amortization Schedule Table */}
-      <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between">
-          <h3 id="udz-amortization-schedule-heading" className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-primary-500" />
-            Annual Depreciation Amortization Schedule ({amortization.annualSchedule.length} Years)
-          </h3>
-          <span className="text-xs text-surface-500 font-medium">
-            Section 13quat Schedule
-          </span>
+      <div className="bg-elevated rounded-xl border border-border-default overflow-hidden shadow-xs">
+        <div className="p-4 border-b border-border-default flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 id="udz-amortization-schedule-heading" className="text-sm font-bold text-fg-primary flex items-center gap-2">
+              <FileText className="w-4 h-4 text-primary-500" aria-hidden="true" />
+              Annual Depreciation Amortization Schedule ({amortization.annualSchedule.length} Years)
+            </h3>
+            <span className="text-xs text-surface-500 font-medium">
+              Section 13quat Schedule
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleCompareScenario}
+              disabled={pinnedScenarios.length >= MAX_PINNED_SCENARIOS}
+              className="text-xs gap-1.5 cursor-pointer"
+            >
+              <GitCompareArrows className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {pinnedScenarios.length >= MAX_PINNED_SCENARIOS
+                  ? `Compare (${MAX_PINNED_SCENARIOS}/${MAX_PINNED_SCENARIOS})`
+                  : 'Compare Scenario'}
+              </span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={isExportingPdf}
+              className="text-xs gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Export CSV</span>
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={handleExportPdf}
+              disabled={isExportingPdf}
+              className="text-xs gap-1.5 cursor-pointer"
+            >
+              {isExportingPdf ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{isExportingPdf ? 'Building PDF...' : 'Export PDF'}</span>
+            </Button>
+          </div>
         </div>
         <Table aria-labelledby="udz-amortization-schedule-heading" className="w-full text-xs text-left">
-          <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
+          <thead className="bg-muted/60 text-fg-secondary border-b border-border-default uppercase font-semibold">
             <tr>
               <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit">Period</TableHead>
               <TableHead className="h-auto py-2.5 px-3 font-semibold text-inherit text-right">Allowance %</TableHead>
@@ -677,15 +820,15 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <TableHead className="h-auto py-2.5 px-4 font-semibold text-right text-primary-600 dark:text-primary-400">NPV Present Value</TableHead>
             </tr>
           </thead>
-            <tbody className="divide-y divide-surface-200/60 dark:divide-surface-800">
+            <tbody className="divide-y divide-border-default/60">
               {amortization.annualSchedule.map((row) => (
                 <tr
                   key={row.year}
-                  className={`hover:bg-surface-100/80 dark:hover:bg-surface-800/40 transition-colors ${
+                  className={`hover:bg-muted/80 transition-colors ${
                     row.year === 1 ? 'bg-primary-50/30 dark:bg-primary-950/20 font-medium' : ''
                   }`}
                 >
-                  <td className="py-2 px-4 font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                  <td className="py-2 px-4 font-semibold text-fg-primary flex items-center gap-1.5">
                     Year {row.year}
                     {row.year === 1 && (
                       <span className="text-[9px] bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200 px-1 py-0.2 rounded font-bold">
@@ -693,16 +836,16 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                       </span>
                     )}
                   </td>
-                  <td className="py-2 px-3 text-right font-medium text-surface-600 dark:text-surface-300">
+                  <td className="py-2 px-3 text-right font-medium text-fg-secondary">
                     {row.ratePercent}%
                   </td>
-                  <td className="py-2 px-4 text-right font-medium text-surface-800 dark:text-surface-200">
+                  <td className="py-2 px-4 text-right font-medium text-fg-primary">
                     {formatZar(row.writeOffZar)}
                   </td>
                   <td className="py-2 px-4 text-right font-bold text-state-success">
                     {formatZar(row.taxSavingsZar)}
                   </td>
-                  <td className="py-2 px-4 text-right text-surface-600 dark:text-surface-400">
+                  <td className="py-2 px-4 text-right text-fg-secondary">
                     {formatZar(row.cumulativeTaxSavingsZar)}
                   </td>
                   <td className="py-2 px-4 text-right font-medium text-primary-600 dark:text-primary-400">
@@ -714,12 +857,85 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           </Table>
       </div>
 
+      {/* Pinned Scenarios Side-by-Side Comparison Table */}
+      {pinnedScenarios.length > 0 && (
+        <div
+          aria-label="Pinned UDZ scenarios comparison"
+          className="bg-elevated rounded-xl border border-border-default overflow-hidden shadow-xs"
+        >
+          <div className="p-4 border-b border-border-default flex items-center justify-between gap-2">
+            <div>
+              <h3 id="udz-scenario-comparison-heading" className="text-sm font-bold text-fg-primary flex items-center gap-2">
+                <GitCompareArrows className="w-4 h-4 text-primary-500" aria-hidden="true" />
+                Scenario Comparison ({pinnedScenarios.length}/{MAX_PINNED_SCENARIOS} Pinned)
+              </h3>
+              <p className="text-[11px] text-surface-500">
+                Side-by-side comparison of qualifying capex, Year 1 shelter, total savings, and NPV.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPinnedScenarios([])}
+              className="min-h-6 text-xs font-medium text-surface-500 hover:text-state-error transition-colors cursor-pointer"
+            >
+              Clear All
+            </button>
+          </div>
+          <Table aria-labelledby="udz-scenario-comparison-heading" className="w-full text-xs text-left">
+            <thead className="bg-muted/60 text-fg-secondary border-b border-border-default uppercase font-semibold">
+              <tr>
+                <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit">Scenario</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-inherit text-right">Qualifying Capex</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-inherit text-right">Year 1 Shelter</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-right text-state-success">Total Savings</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-right text-primary-600 dark:text-primary-400">NPV Savings</TableHead>
+                <TableHead className="h-auto py-2.5 px-3 font-semibold text-inherit text-right">Remove</TableHead>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-default/60">
+              {pinnedScenarios.map((pin) => (
+                <tr key={pin.id} className="hover:bg-muted/80 transition-colors">
+                  <td className="py-2.5 px-4">
+                    <div className="font-semibold text-fg-primary">{pin.label}</div>
+                    <div className="text-[10px] text-surface-500">
+                      {pin.marginalTaxRatePercent}% tax • {pin.discountRatePercent}% discount
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums">
+                    {formatZar(pin.totalQualifyingCapexZar)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-medium text-primary-600 dark:text-primary-400 tabular-nums">
+                    {formatZar(pin.year1TaxShelterZar)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-bold text-state-success tabular-nums">
+                    {formatZar(pin.totalTaxSavingsZar)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-semibold text-primary-600 dark:text-primary-400 tabular-nums">
+                    {formatZar(pin.npvTaxSavingsZar)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePinnedScenario(pin.id)}
+                      aria-label={`Remove ${pin.label}`}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-surface-400 hover:bg-muted hover:text-state-error transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </div>
+      )}
+
       {/* SARS Statutory Requirements Accordion */}
-      <div className="bg-surface-50 dark:bg-surface-900/60 rounded-xl border border-surface-200 dark:border-surface-800 p-4">
+      <div className="bg-elevated/60 rounded-xl border border-border-default p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-state-success" />
-            <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+            <span className="text-xs font-bold text-fg-primary">
               SARS Statutory Compliance Requirements (Section 13quat Verification)
             </span>
           </div>
@@ -734,16 +950,16 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         </div>
 
         {showComplianceDetails && (
-          <div className="mt-4 pt-4 border-t border-surface-200 dark:border-surface-800 grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in">
+          <div className="mt-4 pt-4 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in">
             {amortization.sarsRequirements.map(req => (
-              <div key={req.id} className="p-3 bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700">
+              <div key={req.id} className="p-3 bg-muted rounded-lg border border-border-default">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-surface-900 dark:text-surface-100">{req.title}</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 dark:bg-surface-700 text-surface-600 dark:text-surface-300">
+                  <span className="text-xs font-bold text-fg-primary">{req.title}</span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-fg-secondary">
                     {req.code}
                   </span>
                 </div>
-                <p className="text-[11px] text-surface-600 dark:text-surface-400 mt-1 leading-relaxed">
+                <p className="text-[11px] text-fg-secondary mt-1 leading-relaxed">
                   {req.description}
                 </p>
                 {req.mandatoryForClaim && (
@@ -758,10 +974,10 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       </div>
 
       {/* Statutory Disclaimer */}
-      <div className="p-3 rounded-lg bg-surface-100/70 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-700/50 flex items-start gap-2 text-[11px] text-surface-500 leading-relaxed">
+      <div className="p-3 rounded-lg bg-muted/70 border border-border-default flex items-start gap-2 text-[11px] text-surface-500 leading-relaxed">
         <HelpCircle className="w-4 h-4 text-surface-400 shrink-0 mt-0.5" />
         <div>
-          <strong className="text-surface-700 dark:text-surface-300">Statutory Notice:</strong> {amortization.disclaimer}
+          <strong className="text-fg-secondary">Statutory Notice:</strong> {amortization.disclaimer}
         </div>
       </div>
     </div>

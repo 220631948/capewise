@@ -54,8 +54,30 @@ import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import type { AuditLogInput } from '../../services/audit/AuditLogService.ts';
 
+export interface WorkspaceFirestoreDocSnap {
+  id: string;
+  exists: boolean;
+  data: () => Record<string, unknown> | undefined;
+}
+
+export interface WorkspaceFirestoreDocRef {
+  get: () => Promise<WorkspaceFirestoreDocSnap>;
+  set: (data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<unknown>;
+}
+
+export interface WorkspaceFirestoreCollectionRef {
+  doc: (id: string) => WorkspaceFirestoreDocRef;
+  limit: (n: number) => {
+    get: () => Promise<{ docs: WorkspaceFirestoreDocSnap[] }>;
+  };
+}
+
+export interface WorkspaceFirestoreLike {
+  collection: (name: string) => WorkspaceFirestoreCollectionRef;
+}
+
 export interface WorkspacesRouteDependencies {
-  getDb: () => any;
+  getDb: () => WorkspaceFirestoreLike | null;
 }
 
 export interface AuditLogWriter {
@@ -63,12 +85,12 @@ export interface AuditLogWriter {
 }
 
 export interface UpdateWorkspaceSeatsDependencies {
-  getDb: () => any;
+  getDb: () => WorkspaceFirestoreLike | null;
   getAuditLogService: () => AuditLogWriter;
 }
 
 export interface SwitchWorkspaceDependencies {
-  getDb: () => any;
+  getDb: () => WorkspaceFirestoreLike | null;
   getAdminAuth: () => Auth | null;
   getAuditLogService: () => AuditLogWriter;
 }
@@ -102,29 +124,31 @@ export function createWorkspacesHandler(
             const doc = await db.collection('tenants').doc(callerTenantId).get();
             if (doc.exists) {
               const data = doc.data() || {};
-              dbWorkspaces = [{ id: doc.id, name: data.name || doc.id }];
+              const name = typeof data.name === 'string' && data.name ? data.name : doc.id;
+              dbWorkspaces = [{ id: doc.id, name }];
             }
-          } catch (dbErr) {
-            console.warn('[API Workspaces DB fetch fallback]', (dbErr as any)?.message);
+          } catch (dbErr: unknown) {
+            console.warn('[API Workspaces DB fetch fallback]', dbErr instanceof Error ? dbErr.message : String(dbErr));
           }
         }
       } else if (db) {
         try {
           const snapshots = await db.collection('tenants').limit(100).get();
-          dbWorkspaces = snapshots.docs.map((doc: any) => {
+          dbWorkspaces = snapshots.docs.map((doc) => {
             const data = doc.data() || {};
+            const name = typeof data.name === 'string' && data.name ? data.name : doc.id;
             return {
               id: doc.id,
-              name: data.name || doc.id,
+              name,
             };
           });
-        } catch (dbErr) {
-          console.warn('[API Workspaces DB fetch fallback]', (dbErr as any)?.message);
+        } catch (dbErr: unknown) {
+          console.warn('[API Workspaces DB fetch fallback]', dbErr instanceof Error ? dbErr.message : String(dbErr));
         }
       }
 
       res.json({ success: true, workspaces: dbWorkspaces });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[API Workspaces Error]', err);
       res.status(500).json({ success: false, error: 'Failed to fetch workspaces', code: 'WORKSPACES_FETCH_FAILED' });
     }
@@ -242,7 +266,7 @@ export function createUpdateWorkspaceSeatsHandler(
         currentUsers,
         updatedAt,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[API Admin Workspace Seats Error]', err);
       return res.status(500).json({
         success: false,
@@ -373,7 +397,7 @@ export function createSwitchWorkspaceHandler(
         tenantName,
         customToken,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[API Admin Workspace Switch Error]', err);
       return res.status(500).json({
         success: false,
