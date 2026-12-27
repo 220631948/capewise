@@ -200,7 +200,7 @@ export const LibraryPage: React.FC = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search titles, notes, places…"
             aria-label="Search across library"
-            className="w-full min-h-[44px] rounded-xl border border-surface-200 bg-surface-50 py-2.5 pl-10 pr-4 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+            className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-50 py-2.5 pl-10 pr-4 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
           />
         </div>
 
