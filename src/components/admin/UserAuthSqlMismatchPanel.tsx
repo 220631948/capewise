@@ -375,7 +375,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
               placeholder="Filter mismatches by UID, email, or issue..."
               value={filter}
               onChange={e => setFilter(e.target.value)}
-              className="px-2.5 py-1 text-xs bg-elevated border border-border-default rounded outline-none focus:border-primary-500 text-surface-900 dark:text-white w-64"
+              className="px-2.5 py-1 text-xs bg-elevated border border-border-control rounded outline-none focus:border-primary-500 text-surface-900 dark:text-white w-64"
             />
           </div>
 
