@@ -48,7 +48,15 @@ import {
   releaseTenantSeatSafe,
   sendSeatReservationError,
   type SeatQuotaDbLike,
+  type SeatQuotaTransactionLike,
 } from './addMemberSeatQuota.ts';
+
+interface FakeDocRef {
+  __col: string;
+  __id: string;
+  get(): Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+  set(payload: Record<string, unknown>, opts?: { merge?: boolean }): Promise<void>;
+}
 
 interface InMemoryStore {
   tenants: Map<string, Record<string, unknown>>;
@@ -72,11 +80,11 @@ function createInMemoryDb(seed?: Partial<Record<keyof InMemoryStore, Record<stri
     return store[name as keyof InMemoryStore];
   };
 
-  const db: SeatQuotaDbLike = {
+  const db: SeatQuotaDbLike<FakeDocRef> = {
     collection(name: string) {
       const col = getMap(name);
       return {
-        doc(id: string) {
+        doc(id: string): FakeDocRef {
           return {
             __col: name,
             __id: id,
@@ -95,9 +103,9 @@ function createInMemoryDb(seed?: Partial<Record<keyof InMemoryStore, Record<stri
         },
       };
     },
-    async runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
-      const tx = {
-        async get(docRef: { __col: string; __id: string }) {
+    async runTransaction<T>(fn: (tx: SeatQuotaTransactionLike<FakeDocRef>) => Promise<T>): Promise<T> {
+      const tx: SeatQuotaTransactionLike<FakeDocRef> = {
+        async get(docRef: FakeDocRef) {
           const col = getMap(docRef.__col);
           const data = col.get(docRef.__id);
           return {
@@ -105,7 +113,7 @@ function createInMemoryDb(seed?: Partial<Record<keyof InMemoryStore, Record<stri
             data: () => (data ? { ...data } : undefined),
           };
         },
-        update(docRef: { __col: string; __id: string }, patch: Record<string, unknown>) {
+        update(docRef: FakeDocRef, patch: Record<string, unknown>) {
           const col = getMap(docRef.__col);
           const existing = col.get(docRef.__id);
           if (!existing) throw new Error(`Doc not found: ${docRef.__col}/${docRef.__id}`);
@@ -204,7 +212,7 @@ test('releaseTenantSeat rolls back incremented currentUsers without going below 
 
 async function withAddMemberServer(
   options: {
-    db: SeatQuotaDbLike;
+    db: SeatQuotaDbLike<FakeDocRef>;
     existingAuthUsers?: Map<string, { uid: string; email: string; customClaims?: Record<string, unknown> }>;
     failOnCreateUser?: boolean;
     failOnSetClaims?: boolean;

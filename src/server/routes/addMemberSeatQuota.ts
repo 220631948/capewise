@@ -51,11 +51,23 @@ import { PLAN_CATALOG } from '../../services/billing/planCatalog.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import type { SubscriptionRecord } from '../../services/billing/types.ts';
 
-export interface SeatQuotaDbLike {
-  collection: (name: string) => {
-    doc: (id: string) => any;
+export interface SeatQuotaDocSnapshotLike {
+  readonly exists: boolean;
+  data(): Record<string, unknown> | undefined;
+}
+
+export interface SeatQuotaTransactionLike<TDocRef = unknown> {
+  get(docRef: TDocRef): Promise<SeatQuotaDocSnapshotLike>;
+  update(docRef: TDocRef, data: Record<string, unknown>): unknown;
+}
+
+export interface SeatQuotaDbLike<TDocRef = unknown> {
+  collection(name: string): {
+    doc(id: string): TDocRef;
   };
-  runTransaction: <T>(updateFunction: (tx: any) => Promise<T>) => Promise<T>;
+  runTransaction<T>(
+    updateFunction: (tx: SeatQuotaTransactionLike<TDocRef>) => Promise<T>,
+  ): Promise<T>;
 }
 
 export type SeatReservationResult =
@@ -81,15 +93,15 @@ export type SeatReservationResult =
       maxUsers: number;
     };
 
-export interface ReserveTenantSeatParams {
-  db: SeatQuotaDbLike;
+export interface ReserveTenantSeatParams<TDocRef = unknown> {
+  db: SeatQuotaDbLike<TDocRef>;
   targetTenantId: string;
   serverTimestamp: () => unknown;
   getSubscription?: (tenantId: string) => Promise<SubscriptionRecord | null>;
 }
 
-export interface ReleaseTenantSeatParams {
-  db: SeatQuotaDbLike;
+export interface ReleaseTenantSeatParams<TDocRef = unknown> {
+  db: SeatQuotaDbLike<TDocRef>;
   targetTenantId: string;
   serverTimestamp: () => unknown;
 }
@@ -122,8 +134,8 @@ export function isExistingTenantMember(
  * Atomically verifies tenant existence and seat availability, then increments
  * tenants/{targetTenantId}.currentUsers inside a Firestore transaction.
  */
-export async function reserveTenantSeat(
-  params: ReserveTenantSeatParams,
+export async function reserveTenantSeat<TDocRef>(
+  params: ReserveTenantSeatParams<TDocRef>,
 ): Promise<SeatReservationResult> {
   const { db, targetTenantId, serverTimestamp } = params;
   const loadSubscription =
@@ -187,7 +199,9 @@ export async function reserveTenantSeat(
  * Rolls back a previously reserved seat when downstream Auth account creation,
  * custom claims update, or Firestore user document writes fail.
  */
-export async function releaseTenantSeat(params: ReleaseTenantSeatParams): Promise<void> {
+export async function releaseTenantSeat<TDocRef>(
+  params: ReleaseTenantSeatParams<TDocRef>,
+): Promise<void> {
   const { db, targetTenantId, serverTimestamp } = params;
   const tenantRef = db.collection('tenants').doc(targetTenantId);
   await db.runTransaction(async (tx) => {
@@ -207,7 +221,9 @@ export async function releaseTenantSeat(params: ReleaseTenantSeatParams): Promis
  * Best-effort wrapper around releaseTenantSeat that logs rollback failures
  * without masking the original provisioning error.
  */
-export async function releaseTenantSeatSafe(params: ReleaseTenantSeatParams): Promise<void> {
+export async function releaseTenantSeatSafe<TDocRef>(
+  params: ReleaseTenantSeatParams<TDocRef>,
+): Promise<void> {
   try {
     await releaseTenantSeat(params);
   } catch (rollbackErr) {

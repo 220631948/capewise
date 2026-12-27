@@ -8326,8 +8326,8 @@ async function startServer() {
       let existingUser = null;
       try {
          existingUser = await getAdminAuth()!.getUserByEmail(email);
-      } catch (e: any) {
-         if (e?.code !== 'auth/user-not-found') {
+      } catch (e: unknown) {
+         if ((e as { code?: string })?.code !== 'auth/user-not-found') {
              throw e;
          }
       }
