@@ -264,7 +264,7 @@ describe('Tenant Branding API Routes (/api/tenants/branding)', () => {
       }),
     });
     assert.equal(res.status, 403);
-    const json: any = await res.json();
+    const json = (await res.json()) as { code?: string };
     assert.equal(json.code, 'ENTERPRISE_REQUIRED');
   });
 
@@ -299,7 +299,7 @@ describe('Tenant Branding API Routes (/api/tenants/branding)', () => {
       }),
     });
     assert.equal(superRes.status, 200);
-    const superJson: any = await superRes.json();
+    const superJson = (await superRes.json()) as { branding: { customDisclaimer: string } };
     assert.equal(superJson.branding.customDisclaimer, 'Super admin override notice.');
 
     const entUrl = await startBrandingApp({
@@ -317,7 +317,9 @@ describe('Tenant Branding API Routes (/api/tenants/branding)', () => {
       }),
     });
     assert.equal(clearRes.status, 200);
-    const clearJson: any = await clearRes.json();
+    const clearJson = (await clearRes.json()) as {
+      branding: { logoUrl: string; customDisclaimer: string; whiteLabeling: boolean };
+    };
     assert.equal(clearJson.branding.logoUrl, '');
     assert.equal(clearJson.branding.customDisclaimer, '');
     assert.equal(clearJson.branding.whiteLabeling, false);

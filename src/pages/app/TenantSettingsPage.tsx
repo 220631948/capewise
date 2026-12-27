@@ -1809,14 +1809,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                               className="hidden"
                             />
                           </label>
-                          {(logoPreview || pendingLogoFile) && (
+                          {(logoPreview || persistedLogoUrl || pendingLogoFile) && (
                             <button
                               type="button"
                               disabled={removingLogo || saving}
                               onClick={() => { void handleRemoveLogo(); }}
-                              className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-state-error bg-state-error-bg rounded-lg cursor-pointer hover:bg-state-error/15 transition shadow-xs border border-state-error-border disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-state-error bg-state-error-bg rounded-lg cursor-pointer hover:bg-state-error/15 transition shadow-xs border border-state-error-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                              <Trash2 className="w-3 h-3 mr-1.5" />
+                              <Trash2 aria-hidden="true" className="w-3 h-3 mr-1.5" />
                               {removingLogo ? 'Removing...' : 'Remove logo'}
                             </button>
                           )}
