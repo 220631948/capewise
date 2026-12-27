@@ -39,7 +39,7 @@
  * ============================================================
  */
 import assert from 'node:assert/strict';
-import type { Bookmark } from '../useBookmarks';
+import { assertValidBookmarkId, type Bookmark } from '../useBookmarks';
 
 console.log('Running useBookmarks unit tests...');
 
@@ -143,7 +143,8 @@ class BookmarksHarness {
   }
 
   public async deleteBookmark(id: string): Promise<void> {
-    if (!this.user) return;
+    if (!this.user) throw new Error('Must be logged in.');
+    assertValidBookmarkId(id);
     this.store.delete(id);
     await this.fetchBookmarks();
   }
@@ -275,6 +276,62 @@ class BookmarksHarness {
 
   await harness.deleteBookmark(bmId);
   assert.equal(harness.bookmarks.length, 0, 'Bookmark successfully deleted');
+}
+
+// 5. Map state with activeLayers persistence
+{
+  const harness = new BookmarksHarness({ uid: 'analyst-3', tenantId: 'firm-3' });
+  await harness.createBookmark({
+    label: 'Flood Risk Overlay View',
+    type: 'map-state',
+    sourceRefs: [],
+    projectId: null,
+    mapState: {
+      zoom: 15,
+      lat: -33.9249,
+      lng: 18.4241,
+      activeLayers: ['cadastre', 'flood_risk'],
+    },
+  });
+
+  assert.equal(harness.bookmarks.length, 1);
+  assert.deepEqual(harness.bookmarks[0].mapState, {
+    zoom: 15,
+    lat: -33.9249,
+    lng: 18.4241,
+    activeLayers: ['cadastre', 'flood_risk'],
+  });
+}
+
+// 6. Invalid or empty ID rejection in deleteBookmark / assertValidBookmarkId
+{
+  const harness = new BookmarksHarness({ uid: 'analyst-4', tenantId: 'firm-4' });
+  const existingId = await harness.createBookmark({
+    label: 'Preserved Bookmark',
+    type: 'feature',
+    sourceRefs: [],
+    projectId: null,
+  });
+
+  for (const invalidId of ['', '   ', undefined, null] as unknown as string[]) {
+    assert.throws(
+      () => assertValidBookmarkId(invalidId),
+      /Invalid bookmark ID/,
+      `assertValidBookmarkId must reject ${JSON.stringify(invalidId)}`
+    );
+
+    await assert.rejects(
+      async () => {
+        await harness.deleteBookmark(invalidId);
+      },
+      /Invalid bookmark ID/,
+      `deleteBookmark must reject ${JSON.stringify(invalidId)}`
+    );
+  }
+
+  assert.equal(harness.store.size, 1, 'Stored bookmarks must remain intact after invalid delete attempts');
+  assert.equal(harness.bookmarks.length, 1, 'Visible bookmarks must remain intact after invalid delete attempts');
+  assert.equal(harness.bookmarks[0].id, existingId);
 }
 
 console.log('All useBookmarks tests passed successfully!');

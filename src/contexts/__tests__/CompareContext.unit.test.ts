@@ -375,6 +375,87 @@ describe('CompareContext persistence & logout cleanup', () => {
       );
     });
   });
+
+  it('cleans up temporary loading state when hydrateItem is aborted directly and supports forced retry after error', async () => {
+    await withDom(async ({ dom, mount }) => {
+      dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      let mode: 'hang' | 'fail' | 'succeed' = 'hang';
+      let resolveHang: ((val: Record<string, unknown> | null) => void) | null = null;
+
+      const mockFetcher = async (id: string) => {
+        if (mode === 'hang') {
+          return new Promise<Record<string, unknown> | null>((resolve) => {
+            resolveHang = resolve;
+          });
+        }
+        if (mode === 'fail') {
+          throw new Error('Municipal upstream 503');
+        }
+        return {
+          id: `wcgp-${id}`,
+          erfNumber: id,
+          suburb: 'Claremont',
+          municipality: 'City of Cape Town',
+          zoning: 'SR1',
+          marketValuation: 4_800_000,
+          extentM2: 640,
+        };
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { fetcher: mockFetcher, autoHydrate: false },
+          React.createElement(Consumer)
+        )
+      );
+
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-303'));
+      });
+
+      // 1) Direct abort must reset hydrationStatus and remove placeholder loading entry
+      const controller = new AbortController();
+      let pendingPromise: Promise<unknown> | null = null;
+      await act(async () => {
+        pendingPromise = api!.hydrateItem('cct-303', { signal: controller.signal });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-303'], 'loading');
+      assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationStatus, 'loading');
+
+      await act(async () => {
+        controller.abort();
+        resolveHang?.(null);
+        await pendingPromise;
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-303'], undefined, 'aborted loading status must be cleared');
+      assert.strictEqual(api!.dossierEntries['cct-303'], undefined, 'placeholder loading entry must be removed');
+
+      // 2) Failed hydration transitions to error, and forced retry recovers to hydrated/partial
+      mode = 'fail';
+      await act(async () => {
+        await api!.hydrateItem('cct-303');
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-303'], 'error');
+      assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationError, 'Municipal upstream 503');
+
+      mode = 'succeed';
+      await act(async () => {
+        await api!.hydrateItem('cct-303', { force: true });
+      });
+      assert.notStrictEqual(api!.hydrationStatus['cct-303'], 'error');
+      assert.notStrictEqual(api!.hydrationStatus['cct-303'], 'loading');
+      assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationError, null);
+      assert.strictEqual(api!.dossierEntries['cct-303']?.valuationZar, 4_800_000);
+    });
+  });
 });
 
 function createDeferred<T>() {
@@ -681,6 +762,113 @@ describe('CompareContext per-item AbortController & hydration lifecycle', () => 
 
       assert.strictEqual(api!.hydrationStatus['cct-501'], 'hydrated');
       assert.strictEqual(api!.dossierEntries['cct-501']?.valuationZar, 2_222_222);
+    });
+  });
+
+  it('auto-hydrates type: area items via suburbFetcher, strips polygon geometry in localStorage, and supports per-item abort and retry', async () => {
+    await withDom(async ({ dom, mount }) => {
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, api.compareItems.map((i) => i.title).join('|'));
+      };
+
+      let shouldFailBoKaap = true;
+      const signals = new Map<string, AbortSignal | undefined>();
+
+      const mockSuburbFetcher = async (areaId: string, options?: { signal?: AbortSignal }) => {
+        signals.set(areaId, options?.signal);
+        if (areaId === 'bo-kaap' && shouldFailBoKaap) {
+          throw new Error('The City of Cape Town valuation roll timed out before responding.');
+        }
+        return {
+          suburb: {
+            suburb: areaId === 'camps-bay-ext-2' ? 'CAMPS BAY EXT 2' : 'BO-KAAP',
+            medianValueZar: areaId === 'camps-bay-ext-2' ? 14_500_000 : 4_100_000,
+            zarPerSqm: areaId === 'camps-bay-ext-2' ? 52_000 : 35_000,
+            propertyCount: areaId === 'camps-bay-ext-2' ? 420 : 680,
+            valueChangePct: areaId === 'camps-bay-ext-2' ? 11.4 : 9.8,
+            provenanceBadge: 'GV2025',
+            geometry: {
+              type: 'Polygon' as const,
+              coordinates: [
+                [
+                  [18.37, -33.96],
+                  [18.39, -33.96],
+                  [18.39, -33.94],
+                  [18.37, -33.94],
+                  [18.37, -33.96],
+                ],
+              ],
+            },
+          },
+          source: 'City of Cape Town Open Data Portal — GV2025',
+        };
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { suburbFetcher: mockSuburbFetcher, autoHydrate: true },
+          React.createElement(Consumer)
+        )
+      );
+
+      await act(async () => {
+        api!.addToCompare({
+          id: 'camps-bay-ext-2',
+          type: 'area',
+          title: 'Camps Bay Ext 2',
+          projectId: null,
+        });
+        api!.addToCompare({
+          id: 'bo-kaap',
+          type: 'area',
+          title: 'Bo Kaap',
+          projectId: null,
+        });
+      });
+
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+
+      assert.strictEqual(api!.hydrationStatus['camps-bay-ext-2'], 'hydrated');
+      assert.strictEqual(api!.dossierEntries['camps-bay-ext-2']?.title, 'CAMPS BAY EXT 2');
+      assert.strictEqual(api!.dossierEntries['camps-bay-ext-2']?.valuationZar, 14_500_000);
+      assert.strictEqual(api!.dossierEntries['camps-bay-ext-2']?.zarPerSqm, 52_000);
+      assert.strictEqual(api!.dossierEntries['camps-bay-ext-2']?.propertyCount, 420);
+      assert.strictEqual(
+        api!.dossierEntries['camps-bay-ext-2']?.provenance.verificationStatus,
+        'verified-source-record'
+      );
+
+      // Persisted localStorage payload must strip polygon geometry while keeping slim metrics
+      const rawStored = dom.window.localStorage.getItem(COMPARE_STORAGE_KEY);
+      assert.ok(rawStored, 'must persist hydrated area items');
+      const parsedStored = JSON.parse(rawStored!) as { items: CompareItem[] };
+      const storedCampsBay = parsedStored.items.find((i) => i.id === 'camps-bay-ext-2');
+      assert.ok(storedCampsBay, 'must persist camps-bay-ext-2');
+      assert.strictEqual(storedCampsBay!.data?.geometry, undefined, 'must strip polygon geometry from localStorage');
+      assert.strictEqual(storedCampsBay!.data?.medianValueZar, 14_500_000);
+      assert.strictEqual(storedCampsBay!.data?.propertyCount, 420);
+
+      // Failed area shows error state and recovers on forced retry
+      assert.strictEqual(api!.hydrationStatus['bo-kaap'], 'error');
+      assert.ok(
+        api!.dossierEntries['bo-kaap']?.hydrationError?.includes('timed out'),
+        'must capture area hydration error'
+      );
+
+      shouldFailBoKaap = false;
+      await act(async () => {
+        await api!.hydrateItem('bo-kaap', { force: true });
+      });
+
+      assert.strictEqual(api!.hydrationStatus['bo-kaap'], 'hydrated');
+      assert.strictEqual(api!.dossierEntries['bo-kaap']?.title, 'BO-KAAP');
+      assert.strictEqual(api!.dossierEntries['bo-kaap']?.valuationZar, 4_100_000);
+      assert.ok(signals.get('camps-bay-ext-2'), 'must pass AbortSignal to suburbFetcher');
     });
   });
 });

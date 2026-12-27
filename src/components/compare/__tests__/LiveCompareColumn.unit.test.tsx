@@ -137,6 +137,7 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
 
     assert.ok(text.includes('No market valuation available from source.'));
     assert.ok(!text.includes('Monthly Municipal Rates'));
+    assert.ok(!text.includes('Retry'), 'must not render Retry button when there is no hydration error');
   });
 
   it('renders an error notice and Retry button when hydration fails and invokes onRetry(id) on click', async () => {
@@ -209,5 +210,52 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
       (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
       dom.window.close();
     }
+  });
+
+  it('renders LIVE AREA badge, GV2025 suburb valuation metrics, and verified provenance for hydrated area items', async () => {
+    const { normalizeParcelToDossierEntry } = await import('@/services/comparisonDossierService');
+    const areaItem: CompareItem = {
+      id: 'camps-bay-ext-2',
+      type: 'area',
+      title: 'CAMPS BAY EXT 2',
+      projectId: null,
+    };
+    const areaEntry = normalizeParcelToDossierEntry(
+      areaItem,
+      {
+        suburb: 'CAMPS BAY EXT 2',
+        municipality: 'City of Cape Town',
+        medianValueZar: 14_500_000,
+        zarPerSqm: 52_000,
+        propertyCount: 420,
+        valueChangePct: 11.4,
+        provenanceBadge: 'GV2025',
+        provenance: {
+          sourceId: 'coct-valuations-suburbs-gv2025',
+          sourceName: 'City of Cape Town Open Data Portal — GV2025',
+          retrievalTimestamp: '2026-12-27T10:00:00.000Z',
+          verificationStatus: 'verified-source-record',
+        },
+      },
+      'hydrated',
+      null
+    );
+
+    const text = await renderToHtml(
+      React.createElement(LiveCompareColumn, {
+        item: areaItem,
+        entry: areaEntry,
+        getIcon: mockIcon,
+        getProjectName: mockProjectName,
+        onRemove: noopRemove,
+      })
+    );
+
+    assert.ok(text.includes('LIVE AREA'), 'must render LIVE AREA badge');
+    assert.ok(text.includes('CAMPS BAY EXT 2'), 'must render full multi-word area title');
+    assert.ok(text.includes('Median Valuation (GV2025)'), 'must render suburb median valuation label');
+    assert.ok(text.includes('Rated Properties (GV2025)'), 'must render rated property count');
+    assert.ok(text.includes('+11.4%'), 'must render valuation roll change');
+    assert.ok(text.includes('verified-source-record'), 'must render verified provenance');
   });
 });

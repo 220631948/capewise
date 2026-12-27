@@ -59,6 +59,7 @@ import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 
 export const TenantsPage: React.FC = () => {
   useRouteMeta({ title: 'Tenant Directory — CapeWise GIS' });
@@ -82,6 +83,7 @@ export const TenantsPage: React.FC = () => {
   const { isSuperAdmin } = useAuth();
   const { toast } = useToast();
   const [tenantToDelete, setTenantToDelete] = useState<any | null>(null);
+  const tenantIds = useActionLabelIds('tenant');
 
   const fetchTenants = async () => {
     if (!isSuperAdmin()) return;
@@ -223,7 +225,7 @@ export const TenantsPage: React.FC = () => {
     <div id="tenants-directory-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
+          <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
             CapeWise — Multi-Tenant GIS Directory
           </h1>
           <p className="text-surface-500 text-xs mt-1">
@@ -234,7 +236,7 @@ export const TenantsPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={fetchTenants}
-            className="p-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-500 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer shadow-xs"
+            className="p-2 bg-elevated border border-border-default text-surface-500 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer shadow-xs"
             title="Refresh list"
             aria-label="Refresh tenants list"
           >
@@ -252,7 +254,7 @@ export const TenantsPage: React.FC = () => {
       </div>
 
       {/* Control bar */}
-      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-state-success shadow-xs transition-all">
+      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-elevated border border-border-default focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="tenants-search-input" className="sr-only">Filter tenants by name, ID or primary email</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
@@ -263,16 +265,16 @@ export const TenantsPage: React.FC = () => {
           value={search}
           onChange={e => setSearch(e.target.value)}
           aria-label="Filter tenants by name, ID or primary email"
-          className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-fg-primary outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
       </div>
 
       {/* Tenants Table Grid */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
+      <div className="p-5 rounded-xl bg-elevated border border-border-default shadow-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
+          <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Registered tenant organizations with workspace, admin contact, license tier and creation date.</caption>
-            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-3 px-4">Organization Name</th>
                 <th scope="col" className="py-3 px-4">Workspace ID</th>
@@ -282,7 +284,7 @@ export const TenantsPage: React.FC = () => {
                 <th scope="col" className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
+            <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-surface-400">
@@ -296,13 +298,17 @@ export const TenantsPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredTenants.map((tenant) => (
-                  <tr key={tenant.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
-                    <td className="py-4 px-4 font-semibold text-surface-900 dark:text-surface-300 flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center text-state-success shrink-0">
+                filteredTenants.map((tenant) => {
+                  const itemIds = tenantIds.forItem(tenant.id);
+                  const editAction = itemIds.action('edit');
+                  const deleteAction = itemIds.action('delete');
+                  return (
+                  <tr key={tenant.id} className="hover:bg-muted/20 transition-colors">
+                    <td className="py-4 px-4 font-semibold text-fg-primary flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded bg-elevated border border-border-default flex items-center justify-center text-state-success shrink-0">
                         <Building2 className="w-4 h-4" />
                       </div>
-                      <span>{tenant.name}</span>
+                      <span id={itemIds.headingId}>{tenant.name}</span>
                     </td>
                     <td className="py-4 px-4 font-mono text-surface-400 dark:text-surface-500 text-[11px]">
                       {tenant.id}
@@ -310,7 +316,7 @@ export const TenantsPage: React.FC = () => {
                     <td className="py-4 px-4">
                       <div className="flex items-center gap-1.5">
                         <Mail className="w-3.5 h-3.5 text-surface-400 dark:text-surface-600" />
-                        <span className="text-surface-700 dark:text-surface-300 font-medium">{tenant.adminEmail}</span>
+                        <span className="text-fg-secondary font-medium">{tenant.adminEmail}</span>
                       </div>
                     </td>
                     <td className="py-4 px-4">
@@ -329,24 +335,27 @@ export const TenantsPage: React.FC = () => {
                       <div className="flex justify-end gap-2">
                         <button
                           onClick={() => handleEditClick(tenant)}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px] font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-white hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs"
+                          aria-labelledby={editAction.labelledBy}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-elevated border border-border-default text-[10px] font-semibold text-fg-secondary hover:text-surface-900 dark:hover:text-white hover:bg-muted cursor-pointer transition-colors shadow-xs"
                         >
                           <Edit2 className="w-3 h-3" aria-hidden="true" />
-                          <span>Edit</span>
+                          <span id={editAction.labelId}>Edit</span>
                           <ActionItemContext itemName={tenant.name} />
                         </button>
                         <button
                           onClick={() => handleDeleteTenant(tenant)}
+                          aria-labelledby={deleteAction.labelledBy}
                           className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-state-error-bg hover:bg-state-error/15 dark:hover:bg-state-error-bg text-[10px] font-semibold text-state-error border border-state-error-border cursor-pointer transition-colors"
                         >
                           <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          <span>Delete</span>
+                          <span id={deleteAction.labelId}>Delete</span>
                           <ActionItemContext itemName={tenant.name} />
                         </button>
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -377,7 +386,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgName}
                 onChange={e => setNewOrgName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -393,7 +402,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgEmail}
                 onChange={e => setNewOrgEmail(e.target.value)}
                 aria-label="Admin Email (Optional)"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -407,7 +416,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgTier}
                 onChange={e => setNewOrgTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>
@@ -419,7 +428,7 @@ export const TenantsPage: React.FC = () => {
               <DialogClose asChild>
                 <button
                   type="button"
-                  className="px-4 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white cursor-pointer"
+                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -460,7 +469,7 @@ export const TenantsPage: React.FC = () => {
                 value={editName}
                 onChange={e => setEditName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -477,7 +486,7 @@ export const TenantsPage: React.FC = () => {
                 value={editEmail}
                 onChange={e => setEditEmail(e.target.value)}
                 aria-label="Admin Email"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
@@ -491,7 +500,7 @@ export const TenantsPage: React.FC = () => {
                 value={editTier}
                 onChange={e => setEditTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-state-success"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>
@@ -503,7 +512,7 @@ export const TenantsPage: React.FC = () => {
               <DialogClose asChild>
                 <button
                   type="button"
-                  className="px-4 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white cursor-pointer"
+                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
