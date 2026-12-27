@@ -26,10 +26,12 @@
  *   - lucide-react
  *
  * DATA FLOW:
- *   Input: Optional ?erfNumber=&suburb= query params from PayFast cancel_url
+ *   Input: Optional ?erfNumber=&suburb=&profile= query params from PayFast cancel_url
  *   Output: Retry modal launch or navigation back to /app/map or /
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Parsed and validated profile query param (TIER_1_FACTUAL | TIER_2_FEASIBILITY),
+ *     displayed selected tier in parcel summary card, and passed initialProfile to retry modal.
  *   - 2026-12-21: Created to mount /commercial/cancel return route.
  *
  * AI AGENT NOTES:
@@ -43,6 +45,14 @@ import { Link, useSearchParams } from 'react-router';
 import { ArrowRight, CreditCard, RotateCcw, XCircle } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  DOSSIER_TIERS,
+  type DossierProfile,
+} from '@/components/commercial/DossierTierComparisonTable';
+
+function parseDossierProfile(raw: string | null): DossierProfile {
+  return raw === 'TIER_2_FEASIBILITY' || raw === 'TIER_1_FACTUAL' ? raw : 'TIER_1_FACTUAL';
+}
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -63,6 +73,9 @@ export const CommercialCancelPage: React.FC = () => {
 
   const erfNumber = searchParams.get('erfNumber') || '';
   const suburb = searchParams.get('suburb') || '';
+  const rawProfile = searchParams.get('profile');
+  const selectedProfile = parseDossierProfile(rawProfile);
+  const selectedTier = DOSSIER_TIERS[selectedProfile];
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -96,11 +109,20 @@ export const CommercialCancelPage: React.FC = () => {
         </header>
 
         <section className="rounded-2xl border border-surface-800 bg-surface-900 p-6 sm:p-8 space-y-5">
-          {erfNumber && (
-            <div className="rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-sm text-surface-200">
-              <span className="text-surface-400">Selected parcel: </span>
-              <strong className="text-surface-50">Erf {erfNumber}</strong>
-              {suburb ? <span className="text-surface-300"> · {suburb}</span> : null}
+          {(erfNumber || rawProfile) && (
+            <div className="rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-sm text-surface-200 space-y-1">
+              {erfNumber && (
+                <div>
+                  <span className="text-surface-400">Selected parcel: </span>
+                  <strong className="text-surface-50">Erf {erfNumber}</strong>
+                  {suburb ? <span className="text-surface-300"> · {suburb}</span> : null}
+                </div>
+              )}
+              <div>
+                <span className="text-surface-400">Selected tier: </span>
+                <strong className="text-surface-50">{selectedTier.shortLabel}</strong>
+                <span className="text-surface-300"> · {selectedTier.title}</span>
+              </div>
             </div>
           )}
 
@@ -140,7 +162,7 @@ export const CommercialCancelPage: React.FC = () => {
             user={user}
             erfNumber={erfNumber}
             suburb={suburb}
-            initialProfile="TIER_1_FACTUAL"
+            initialProfile={selectedProfile}
           />
         </Suspense>
       )}

@@ -25,18 +25,17 @@
  *
  * DEPENDENCIES:
  *   - @/types/spatial (ErfRecord)
- *   - @/services/permitwise/FeasibilityDossierService (FeasibilityDossierService, DossierProfile)
+ *   - @/services/permitwise/FeasibilityDossierService (type-only: FeasibilityDossierPayload, DossierProfile)
  *   - @/services/dossierPdfService (buildDossierPdfFromPayload, dynamically imported on PDF download)
  *   - @/lib/firebase (auth)
  *   - @/utils/apiConfig (resolveApiUrl)
  *   - @/components/ui/Button
+ *   - @/components/ui/ErrorState
  *   - lucide-react
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Added generationError state, retryNonce recovery via ErrorState,
- *     DialogDescription failure subtitle, and effect cleanup cancellation guards
- *     so failed generations and rapid profile switches never trap users in a spinner
- *     or display stale dossiers.
+ *   - 2026-12-25: Moved dossier compilation to POST /api/permitwise/parcels/:sg26/dossier/compile
+ *     with AbortController cancellation, stale-dossier clearing on switch, and ErrorState retry UI.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
  *     lazy-loaded CommercialSnapshotCheckoutModal via React.lazy + Suspense.
  *   - 2026-11-11 (Priority 1A): Aligned tier labels/prices with DOSSIER_TIERS from
@@ -56,14 +55,15 @@
 
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { ErfRecord } from '@/types/spatial';
-import {
-  FeasibilityDossierService,
+import type {
   FeasibilityDossierPayload,
   DossierProfile,
 } from '@/services/permitwise/FeasibilityDossierService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { downloadBlob } from '@/utils/blobDownload';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -120,7 +120,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
   const [generationError, setGenerationError] = useState<string | null>(null);
-  const [retryNonce, setRetryNonce] = useState(0);
+  const [compileAttempt, setCompileAttempt] = useState(0);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedSeal, setCopiedSeal] = useState(false);
@@ -169,11 +169,17 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setSelectedProfile(initialProfile);
   }, [initialProfile, isOpen]);
 
-  // Generate / refresh dossier when parcel, profile, or retry changes
+  // Compile / refresh dossier server-side when parcel, profile, or retry changes
   useEffect(() => {
     if (!isOpen) return;
 
-    let cancelled = false;
+    const controller = new AbortController();
+    const compileParcelId = (
+      feature.propertyId ||
+      (feature as unknown as { sg26Code?: string }).sg26Code ||
+      feature.id ||
+      (feature.erfNumber ? `ERF-${feature.erfNumber}` : 'parcel')
+    ).trim();
 
     setDossier(null);
     setGenerationError(null);
@@ -183,36 +189,65 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setSealError(null);
     setPdfError(null);
 
-    FeasibilityDossierService.generateDossier(feature, {
-      profile: selectedProfile,
-      opportunityScore,
-      departuresCount,
-      hardBlockers,
-    })
-      .then((res) => {
-        if (cancelled) return;
-        setDossier(res);
+    const compileDossier = async () => {
+      try {
+        const resp = await fetch(
+          resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(compileParcelId)}/dossier/compile`),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              feature,
+              profile: selectedProfile,
+              opportunityScore,
+              departuresCount,
+              hardBlockers,
+            }),
+          }
+        );
+
+        const body = await resp.json().catch(() => null as Record<string, unknown> | null);
+
+        if (!resp.ok) {
+          const message =
+            (body && typeof body.error === 'string' && body.error.trim()) ||
+            `Failed to compile feasibility dossier (HTTP ${resp.status}).`;
+          throw new Error(message);
+        }
+
+        if (
+          !body ||
+          typeof body !== 'object' ||
+          !('property' in body) ||
+          !('legalAndProvenance' in body)
+        ) {
+          throw new Error('Server returned an invalid feasibility dossier payload.');
+        }
+
+        if (controller.signal.aborted) return;
+        setDossier(body as unknown as FeasibilityDossierPayload);
         setIsGenerating(false);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        console.error('Failed to generate feasibility dossier:', err);
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          return;
+        }
+        console.error('Failed to compile feasibility dossier:', err);
         const message =
-          err instanceof Error && err.message.trim().length > 0
+          err instanceof Error && err.message.trim()
             ? err.message
-            : 'Unable to compile the feasibility dossier snapshot. Please try again.';
+            : 'Unable to compile feasibility dossier. Please check your connection and try again.';
         setGenerationError(message);
         setIsGenerating(false);
-      });
+      }
+    };
+
+    void compileDossier();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers, retryNonce]);
-
-  const handleRetryGeneration = () => {
-    setRetryNonce((prev) => prev + 1);
-  };
+  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers, compileAttempt]);
 
   if (!isOpen) return null;
 
@@ -317,14 +352,23 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       }
 
       // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
+      const brandingPromise = fetchActiveTenantBranding();
       const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
-      const pdfBytes = await buildDossierPdfFromPayload(dossier);
+      const resolvedBranding = await brandingPromise;
+      const pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });
 
       // Trigger browser download
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const erf = dossier.property.erfNumber || 'Parcel';
       const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
-      downloadBlob(blob, `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`);
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`,
+        {
+          defaultFilename: `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`,
+        }
+      );
+      downloadBlob(blob, filename);
     } catch (err) {
       console.error('Failed to generate vector PDF:', err);
       setPdfError(err instanceof Error ? err.message : 'Vector PDF generation failed.');
@@ -341,23 +385,23 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       <DialogContent
         size="2xl"
         hideCloseButton
-        className="bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden p-0 gap-0"
+        className="bg-elevated border-border-default rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden p-0 gap-0"
       >
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-100 dark:bg-surface-800/80">
+        <div className="px-6 py-4 border-b border-border-default flex items-center justify-between bg-muted/80">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-primary-600 text-white flex items-center justify-center shadow-sm">
               <FileText className="w-4 h-4" />
             </div>
             <div>
-              <DialogTitle className="text-sm font-bold text-surface-900 dark:text-surface-100">
+              <DialogTitle className="text-sm font-bold text-fg-primary">
                 Statutory Feasibility Dossier
               </DialogTitle>
               <DialogDescription className="text-[11px] text-surface-500 font-mono">
-                {generationError
-                  ? 'Snapshot generation failed'
-                  : dossier
+                {dossier
                   ? dossier.dossierId
+                  : generationError
+                  ? 'Compilation failed — retry required'
                   : 'Generating report snapshot…'}
               </DialogDescription>
             </div>
@@ -373,7 +417,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-surface-700 dark:text-surface-300">
+        <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-fg-secondary">
           {/* Dual-Profile Segmented Selector */}
           <div className="flex rounded-xl bg-surface-200/60 p-1 border border-surface-200">
             <button
@@ -408,19 +452,19 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             </button>
           </div>
 
-          {generationError ? (
-            <ErrorState
-              title="Failed to compile feasibility dossier"
-              error={generationError}
-              onRetry={handleRetryGeneration}
-            />
-          ) : isGenerating || !dossier ? (
-            <div className="py-12 text-center space-y-3">
+          {isGenerating ? (
+            <div className="py-12 text-center space-y-3" role="status" aria-busy="true">
               <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" />
               <p className="text-xs text-surface-600">
                 Compiling {DOSSIER_TIERS[selectedProfile].shortLabel} records…
               </p>
             </div>
+          ) : generationError || !dossier ? (
+            <ErrorState
+              title="Unable to compile feasibility dossier"
+              error={generationError || 'The feasibility dossier could not be compiled. Please try again.'}
+              onRetry={() => setCompileAttempt((attempt) => attempt + 1)}
+            />
           ) : (
             <>
               {/* Print Watermark Style (ADVISORY PREVIEW when unentitled) */}
@@ -581,8 +625,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
               {/* 1. Cadastral & Zoning Schedule */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-800 pb-1">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                <div className="flex items-center justify-between border-b border-border-default pb-1">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5">
                     <Building2 className="w-3.5 h-3.5 text-primary-600" />
                     1. Statutory Zoning Schedule (DMS 2015)
                   </h4>
@@ -594,36 +638,36 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 {/* Profile B: Dimensional Envelope Parameters */}
                 {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.statutoryEnvelope ? (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div className="p-2.5 rounded-lg bg-surface-100/50 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-800">
+                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
                       <span className="text-[10px] text-surface-400 block">Permissible Height</span>
-                      <span className="font-bold text-surface-900 dark:text-surface-100">
+                      <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.permissibleHeightM}m
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-surface-100/50 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-800">
+                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
                       <span className="text-[10px] text-surface-400 block">Floor Factor</span>
-                      <span className="font-bold text-surface-900 dark:text-surface-100">
+                      <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.floorFactor}
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-surface-100/50 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-800">
+                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
                       <span className="text-[10px] text-surface-400 block">Max Permissible GFA</span>
-                      <span className="font-bold text-surface-900 dark:text-surface-100">
+                      <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.permissibleGfaM2.toLocaleString()} m²
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-surface-100/50 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-800">
+                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
                       <span className="text-[10px] text-surface-400 block">Max Coverage Footprint</span>
-                      <span className="font-bold text-surface-900 dark:text-surface-100">
+                      <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.maxCoverageFootprintM2.toLocaleString()} m²
                       </span>
                     </div>
                   </div>
                 ) : (
                   /* Profile A: Factual Safe-Harbor Display */
-                  <div className="p-3 rounded-lg bg-surface-100/60 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-800">
-                    <p className="text-[11px] text-surface-700 dark:text-surface-300">
-                      <span className="font-semibold text-surface-900 dark:text-surface-100">Zoning Designation:</span>{' '}
+                  <div className="p-3 rounded-lg bg-muted/60 border border-border-default">
+                    <p className="text-[11px] text-fg-secondary">
+                      <span className="font-semibold text-fg-primary">Zoning Designation:</span>{' '}
                       {dossier.zoning.code} ({dossier.zoning.category} • {dossier.zoning.schemeName})
                     </p>
                     <p className="text-[10px] text-surface-500 mt-1">
@@ -635,18 +679,18 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
                 <div className="pt-2 space-y-1.5">
                   <div>
-                    <span className="text-[11px] font-semibold text-surface-800 dark:text-surface-200">
+                    <span className="text-[11px] font-semibold text-fg-primary">
                       Primary Permitted Uses:{' '}
                     </span>
-                    <span className="text-[11px] text-surface-600 dark:text-surface-400">
+                    <span className="text-[11px] text-fg-secondary">
                       {dossier.zoning.primaryRights.length > 0 ? dossier.zoning.primaryRights.join(', ') : 'None listed'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[11px] font-semibold text-surface-800 dark:text-surface-200">
+                    <span className="text-[11px] font-semibold text-fg-primary">
                       Consent Uses (Application Required):{' '}
                     </span>
-                    <span className="text-[11px] text-surface-600 dark:text-surface-400">
+                    <span className="text-[11px] text-fg-secondary">
                       {dossier.zoning.consentUses.length > 0 ? dossier.zoning.consentUses.join(', ') : 'None listed'}
                     </span>
                   </div>
@@ -655,8 +699,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
               {/* 2. Municipal Rates & Dual-Model Judicial Notice */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-800 pb-1">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                <div className="flex items-center justify-between border-b border-border-default pb-1">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5">
                     <Scale className="w-3.5 h-3.5 text-primary-600" />
                     2. Municipal Rates Assessment & Judicial Notice
                   </h4>
@@ -666,11 +710,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="p-2.5 rounded-lg bg-surface-100/50 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-800">
+                  <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
                     <span className="text-[10px] text-surface-500 font-semibold block">
                       Promulgated Tariff (coctFY2025)
                     </span>
-                    <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                    <span className="text-xs font-bold text-fg-primary">
                       {dossier.municipalRates.promulgatedModel.monthlyRatesZar != null
                         ? `R${dossier.municipalRates.promulgatedModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
@@ -680,11 +724,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     </span>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-surface-100/50 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-800">
+                  <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
                     <span className="text-[10px] text-surface-500 font-semibold block">
                       City Amended 2026/27 Rate
                     </span>
-                    <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                    <span className="text-xs font-bold text-fg-primary">
                       {dossier.municipalRates.interimUniformModel.monthlyRatesZar != null
                         ? `R${dossier.municipalRates.interimUniformModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
@@ -704,12 +748,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               {/* 3. Section 42 Departure Variance Status (Profile B Only) */}
               {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.departures ? (
                 <div className="space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100 border-b border-surface-200 dark:border-surface-800 pb-1">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary border-b border-border-default pb-1">
                     3. Section 42 Departure Variance Assessment
                   </h4>
-                  <div className="p-3 rounded-lg bg-surface-100/50 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-800 flex items-center justify-between">
+                  <div className="p-3 rounded-lg bg-muted/50 border border-border-default flex items-center justify-between">
                     <div>
-                      <span className="font-semibold block text-surface-900 dark:text-surface-100">
+                      <span className="font-semibold block text-fg-primary">
                         {dossier.departures.hasDepartures
                           ? `${dossier.departures.requiredDeparturesCount} Departure(s) Identified`
                           : '0 Statutory Departures Required (Compliant Envelope)'}
@@ -741,7 +785,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               ) : null}
 
               {/* 4. Cryptographic Provenance & Legal Seal */}
-              <div className="p-3.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800/50 space-y-2.5">
+              <div className="p-3.5 rounded-xl border border-border-default bg-muted/50 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-state-success">
                     <ShieldCheck className="w-4 h-4" />
@@ -750,19 +794,19 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <button
                     type="button"
                     onClick={handleCopySeal}
-                    className="text-[10px] font-mono text-surface-500 hover:text-surface-700 dark:hover:text-surface-300 flex items-center gap-1 cursor-pointer"
+                    className="min-h-6 text-[10px] font-mono text-surface-500 hover:text-fg-secondary flex items-center gap-1 cursor-pointer"
                   >
                     {copiedSeal ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
                     <span>{copiedSeal ? 'Copied' : 'Copy Seal'}</span>
                   </button>
                 </div>
 
-                <div className="font-mono text-[10px] bg-surface-200/60 dark:bg-surface-900 px-2 py-1.5 rounded border border-surface-300 dark:border-surface-700 break-all select-all">
+                <div className="font-mono text-[10px] bg-muted/60 px-2 py-1.5 rounded border border-border-default break-all select-all">
                   SHA256: {dossier.legalAndProvenance.cryptographicSealSha256}
                 </div>
 
                 {/* Ledger Registration Surface */}
-                <div className="pt-1 border-t border-surface-200 dark:border-surface-800 space-y-1.5">
+                <div className="pt-1 border-t border-border-default space-y-1.5">
                   {sealState === 'registered' && sealInfo ? (
                     <div className="flex items-center justify-between bg-state-success/10 border border-state-success/20 px-2.5 py-1.5 rounded-lg">
                       <p className="text-[10px] text-state-success font-mono">
@@ -795,8 +839,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       )}
                     </button>
                   ) : (
-                    <div className="p-2 rounded-lg bg-surface-200/50 dark:bg-surface-800/80 border border-surface-300 dark:border-surface-700 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-[10px] text-surface-600 dark:text-surface-400">
+                    <div className="p-2 rounded-lg bg-muted/50 border border-border-default flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[10px] text-fg-secondary">
                         <AlertCircle className="w-3.5 h-3.5 text-state-warning shrink-0" />
                         <span>Sign in required to anchor seal on server ledger & export institutional PDF.</span>
                       </div>
@@ -811,7 +855,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <button
                         type="button"
                         onClick={() => handleRegisterSeal()}
-                        className="text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
+                        className="min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
                       >
                         Retry
                       </button>
@@ -825,7 +869,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <p className="text-[9px] text-surface-400 font-mono">
                   {dossier.legalAndProvenance.dataLicenseAttribution}
                 </p>
-                <div className="pt-2 border-t border-surface-200 dark:border-surface-800 text-[9px] text-surface-400 leading-tight">
+                <div className="pt-2 border-t border-border-default text-[9px] text-surface-400 leading-tight">
                   <span className="font-semibold text-surface-500 uppercase tracking-wider block mb-0.5">
                     Statutory Environmental Flood & Coastal Setback Screening Notice (National Water Act & Integrated Coastal Management Act):
                   </span>
@@ -863,7 +907,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               variant="outline"
               size="sm"
               onClick={handlePrint}
-              disabled={isGenerating || !dossier}
+              disabled={isGenerating || Boolean(generationError) || !dossier}
               className="min-h-[44px] text-xs flex items-center gap-1.5"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -881,7 +925,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     startCheckout();
                   }
                 }}
-                disabled={isGenerating || !dossier || isCheckingOut}
+                disabled={isGenerating || Boolean(generationError) || !dossier || isCheckingOut}
                 className="min-h-[44px] text-xs flex items-center gap-1.5 font-bold cursor-pointer"
               >
                 {isCheckingOut ? (
@@ -906,7 +950,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 variant="primary"
                 size="sm"
                 onClick={handleDownloadVectorPdf}
-                disabled={isGenerating || !dossier || isDownloadingPdf}
+                disabled={isGenerating || Boolean(generationError) || !dossier || isDownloadingPdf}
                 className="min-h-[44px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold cursor-pointer"
               >
                 {isDownloadingPdf ? (

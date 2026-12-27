@@ -53,6 +53,7 @@
  *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
  *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
  *   - 2026-12-26: Marked fixed bottom action bar with data-fixed-bottom-bar="true" so AppLayout's scroll container applies bottom scroll-padding clearance on non-billing tabs (WCAG 2.2 SC 2.4.11).
+ *   - 2026-12-26: Added brandingHydratedRef guard against Firestore/branding mount race, added Remove logo control persisting logoUrl: "", gated Custom Report Disclaimer on Enterprise + whiteLabeling, and differentiated Teal Lagoon swatch token (bg-layer-environment).
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
@@ -62,7 +63,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
-import { auth } from '@/lib/firebase';
+import { auth, storage } from '@/lib/firebase';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
   getTenant,
   updateTenant,
@@ -70,8 +72,11 @@ import {
   resolveTenantSettings,
   type Tenant,
 } from '@/lib/tenancy';
+import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
+import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
+import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
   Shield, 
   Building2, 
@@ -119,6 +124,7 @@ interface TenantSettingsPageProps {
   loadTenant?: typeof getTenant;
   saveTenant?: typeof updateTenant;
   getIdToken?: () => Promise<string | null>;
+  uploadLogo?: (tenantId: string, file: File) => Promise<string>;
 }
 
 interface ApiKey {
@@ -141,10 +147,18 @@ interface ProfileSyncWarningState {
 }
 
 const MAX_LOGO_SIZE_BYTES = 200 * 1024;
+
+async function defaultUploadTenantLogo(tenantId: string, file: File): Promise<string> {
+  const storageRef = ref(storage, `tenants/${tenantId}/branding/logo-${Date.now()}.png`);
+  await uploadBytes(storageRef, file, { contentType: 'image/png' });
+  return getDownloadURL(storageRef);
+}
+
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   loadTenant = getTenant,
   saveTenant = updateTenant,
   getIdToken,
+  uploadLogo = defaultUploadTenantLogo,
 }) => {
   useRouteMeta({ title: 'Organization Settings — CapeWise GIS' });
   const { profile, updateProfile } = useProfile();
@@ -228,9 +242,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [themeAccent, setThemeAccent] = useState(DEFAULT_TENANT_SETTINGS.themeAccent);
   const [whiteLabeling, setWhiteLabeling] = useState(DEFAULT_TENANT_SETTINGS.whiteLabeling);
   const [defaultZoom, setDefaultZoom] = useState(DEFAULT_TENANT_SETTINGS.defaultZoom);
+  const [persistedLogoUrl, setPersistedLogoUrl] = useState<string>('');
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
+  const [logoRemoved, setLogoRemoved] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
+  const [customDisclaimer, setCustomDisclaimer] = useState(DEFAULT_TENANT_SETTINGS.customDisclaimer);
+  const [enterpriseEligible, setEnterpriseEligible] = useState<boolean | null>(null);
+  const brandingHydratedRef = useRef(false);
+  const logoFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Feedback alerts
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -248,21 +268,34 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   // Maps Ingress Diagnostics state
   const [mapsEvents, setMapsEvents] = useState<MapsDiagnosticEvent[]>([]);
 
-  const applyTenantSettingsToForm = useCallback((t: Tenant | null) => {
-    const resolved = resolveTenantSettings(t);
-    setOrgName(resolved.name);
-    setPrimaryDomain(resolved.primaryDomain);
-    setCurrency(resolved.currency);
-    setLanguage(resolved.language);
-    setTimezone(resolved.timezone);
-    setMfaEnabled(resolved.mfaEnabled);
-    setPasswordExpiration(resolved.passwordExpiration);
-    setSessionTimeout(resolved.sessionTimeout);
-    setAuditLogEnabled(resolved.auditLogEnabled);
-    setThemeAccent(resolved.themeAccent);
-    setWhiteLabeling(resolved.whiteLabeling);
-    setDefaultZoom(resolved.defaultZoom);
-  }, []);
+  const applyTenantSettingsToForm = useCallback(
+    (t: Tenant | null, options?: { skipBranding?: boolean }) => {
+      const resolved = resolveTenantSettings(t);
+      setOrgName(resolved.name);
+      setPrimaryDomain(resolved.primaryDomain);
+      setCurrency(resolved.currency);
+      setLanguage(resolved.language);
+      setTimezone(resolved.timezone);
+      setMfaEnabled(resolved.mfaEnabled);
+      setPasswordExpiration(resolved.passwordExpiration);
+      setSessionTimeout(resolved.sessionTimeout);
+      setAuditLogEnabled(resolved.auditLogEnabled);
+      setDefaultZoom(resolved.defaultZoom);
+      if (!options?.skipBranding) {
+        setThemeAccent(resolved.themeAccent);
+        setWhiteLabeling(resolved.whiteLabeling);
+        setPersistedLogoUrl(resolved.logoUrl);
+        setLogoPreview(resolved.logoUrl || null);
+        setCustomDisclaimer(resolved.customDisclaimer);
+        if (t?.tier === 'enterprise') {
+          setEnterpriseEligible(true);
+        } else if (t?.tier) {
+          setEnterpriseEligible(false);
+        }
+      }
+    },
+    []
+  );
 
   const resolveIdToken = useCallback(async (): Promise<string | null> => {
     if (getIdToken) {
@@ -330,7 +363,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         const t = await loadTenant(profile.tenantId);
         if (!isMountedRef.current) return;
         setTenant(t);
-        applyTenantSettingsToForm(t);
+        applyTenantSettingsToForm(t, { skipBranding: brandingHydratedRef.current });
       } catch (e: unknown) {
         console.error("Error loading tenant", e);
         if (!isMountedRef.current) return;
@@ -347,10 +380,58 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     }
   }, [profile?.tenantId, loadTenant, applyTenantSettingsToForm]);
 
+  const loadTenantBranding = useCallback(async () => {
+    if (!profile?.tenantId) return;
+    let idToken: string | null = null;
+    try {
+      idToken = await resolveIdToken();
+    } catch {
+      idToken = null;
+    }
+    if (!idToken) return;
+
+    try {
+      const res = await fetch('/api/tenants/branding', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (!isMountedRef.current || !data?.branding) return;
+
+      if (typeof data.enterpriseEligible === 'boolean') {
+        setEnterpriseEligible(data.enterpriseEligible);
+      }
+      if (!data.isDefault) {
+        brandingHydratedRef.current = true;
+        setLogoRemoved(false);
+        if (typeof data.branding.themeAccent === 'string' && data.branding.themeAccent) {
+          setThemeAccent(data.branding.themeAccent);
+        }
+        if (typeof data.branding.whiteLabeling === 'boolean') {
+          setWhiteLabeling(data.branding.whiteLabeling);
+        }
+        if (typeof data.branding.logoUrl === 'string') {
+          setPersistedLogoUrl(data.branding.logoUrl);
+          setLogoPreview(data.branding.logoUrl || null);
+        }
+        if (typeof data.branding.customDisclaimer === 'string') {
+          setCustomDisclaimer(data.branding.customDisclaimer);
+        }
+      }
+    } catch {
+      // Non-fatal: fall back to tenant document branding fields
+    }
+  }, [profile?.tenantId, resolveIdToken]);
+
   useEffect(() => {
     isMountedRef.current = true;
+    brandingHydratedRef.current = false;
     void loadTenantData();
     void loadApiKeys();
+    void loadTenantBranding();
 
     // Load map diagnostics
     setMapsEvents(MapsDiagnostics.getEvents());
@@ -363,7 +444,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       isMountedRef.current = false;
       unsubscribeDiagnostics();
     };
-  }, [loadTenantData, loadApiKeys]);
+  }, [loadTenantData, loadTenantBranding, loadApiKeys]);
 
   const isPersonalWorkspace =
     (tenant?.workspaceType || profile?.workspaceType) === 'personal';
@@ -392,6 +473,22 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setProfileSyncWarning(null);
     try {
       const trimmedName = orgName.trim();
+      const trimmedDisclaimer = customDisclaimer.trim();
+      let effectiveLogoUrl = persistedLogoUrl;
+
+      if (pendingLogoFile) {
+        if (pendingLogoFile.type !== 'image/png') {
+          throw new Error('Invalid logo file type. Only PNG images (image/png) are supported.');
+        }
+        if (pendingLogoFile.size > MAX_LOGO_SIZE_BYTES) {
+          throw new Error('Logo file exceeds the 200KB maximum size limit.');
+        }
+        effectiveLogoUrl = await uploadLogo(profile.tenantId, pendingLogoFile);
+      }
+
+      const effectiveWhiteLabeling =
+        enterpriseEligible === false ? false : whiteLabeling;
+
       const settingsPatch: Partial<Tenant> = {
         name: trimmedName,
         primaryDomain,
@@ -403,10 +500,49 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         sessionTimeout,
         auditLogEnabled,
         themeAccent,
-        whiteLabeling,
+        whiteLabeling: effectiveWhiteLabeling,
         defaultZoom,
+        ...(effectiveLogoUrl || tenant?.logoUrl || logoRemoved ? { logoUrl: effectiveLogoUrl } : {}),
+        ...(trimmedDisclaimer || tenant?.customDisclaimer ? { customDisclaimer: trimmedDisclaimer } : {}),
       };
+
       await saveTenant(profile.tenantId, settingsPatch);
+
+      let idToken: string | null = null;
+      try {
+        idToken = await resolveIdToken();
+      } catch {
+        idToken = null;
+      }
+
+      if (idToken) {
+        const brandingRes = await fetch('/api/tenants/branding', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            agencyName: trimmedName,
+            themeAccent,
+            primaryColorHex: resolveAccentColorHex(themeAccent),
+            logoUrl: effectiveLogoUrl,
+            whiteLabeling: effectiveWhiteLabeling,
+            customDisclaimer: trimmedDisclaimer,
+          }),
+        });
+        const brandingData = await brandingRes.json().catch(() => ({}));
+        if (!brandingRes.ok) {
+          throw new Error(brandingData.error || 'Failed to persist workspace branding.');
+        }
+      }
+
+      setPersistedLogoUrl(effectiveLogoUrl);
+      setLogoPreview(effectiveLogoUrl || null);
+      setPendingLogoFile(null);
+      setLogoRemoved(false);
+      setLogoError(null);
+      invalidateTenantBrandingCache();
       setTenant((prev) => (prev ? { ...prev, ...settingsPatch } : prev));
       setSuccessMsg('Workspace configurations saved successfully.');
       try {
@@ -654,6 +790,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     }
 
     setPendingLogoFile(file);
+    setLogoRemoved(false);
     const reader = new FileReader();
     reader.onloadend = () => {
       if (isMountedRef.current && typeof reader.result === 'string') {
@@ -663,13 +800,26 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const handleRemoveLogo = () => {
+    setPendingLogoFile(null);
+    setLogoPreview(null);
+    setPersistedLogoUrl('');
+    setLogoRemoved(true);
+    setLogoError(null);
+    if (logoFileInputRef.current) {
+      logoFileInputRef.current.value = '';
+    }
+  };
+
   const resetChanges = () => {
     setShowResetConfirm(true);
   };
 
   const handleResetConfirm = () => {
     applyTenantSettingsToForm(tenant);
-    setLogoPreview(null);
+    setPendingLogoFile(null);
+    setLogoRemoved(false);
+    setLogoError(null);
     setErrorMsg(null);
     toast({
       title: "Changes Discarded",
@@ -771,8 +921,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         
         {/* Navigation Sidebar/Tabs Trigger */}
         <div className="lg:col-span-1 space-y-4">
-          <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
-            <h2 className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</h2>
+          <HeadingSection>
+            <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
+              <SectionHeading className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</SectionHeading>
             <TabsList
               aria-label="Tenant settings sections"
               className="flex flex-col items-stretch gap-1 bg-transparent border-0 p-0 h-auto w-full"
@@ -822,6 +973,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
               </TabsTrigger>
             </TabsList>
           </div>
+          </HeadingSection>
 
           {/* Quick Metrics Widget - persistent underneath tab navigation */}
           {tenant && (
@@ -883,12 +1035,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             
             {/* General Settings Tab content */}
             <TabsContent value="general" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                       <Building2 className="w-5 h-5 text-primary-600" />
                       Workspace Identity & Localization
-                    </h2>
+                    </SectionHeading>
                     <p className="text-xs text-surface-500 mt-1">
                       Rename your workspace, upgrade to a team organization, and configure municipal defaults.
                     </p>
@@ -906,11 +1059,12 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 </div>
 
                 {isPersonalWorkspace && (
-                  <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <h3 className="text-sm font-bold text-surface-900">
-                        Upgrade Personal Workspace to Organization
-                      </h3>
+                  <HeadingSection>
+                    <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <SectionHeading className="text-sm font-bold text-surface-900">
+                          Upgrade Personal Workspace to Organization
+                        </SectionHeading>
                       <p className="text-xs text-surface-600">
                         Set your company or firm name below and convert this personal workspace into a team tenant with role-based member invites.
                       </p>
@@ -924,6 +1078,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       {upgrading ? 'Upgrading...' : 'Upgrade to Organization'}
                     </Button>
                   </div>
+                  </HeadingSection>
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
@@ -1053,15 +1208,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     </dl>
                   </details>
                 </div>
+              </HeadingSection>
             </TabsContent>
 
             {/* Security Policies Tab content */}
             <TabsContent value="security" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Shield className="w-5 h-5 text-primary-600" />
                     Organization Security Mandates
-                  </h2>
+                  </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
                     Enforce multi-factor authentication, access token life cycles, session timeouts, and spatial boundaries.
                   </p>
@@ -1070,17 +1227,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 <div className="space-y-4 pt-3">
                   
                   {/* Dynamic security cards */}
-                  <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success-border rounded-xl shadow-xs">
-                    <div className="p-1.5 bg-state-success/10 border border-state-success/20 rounded-lg">
-                      <Lock className="w-4 h-4 text-state-success" />
+                  <HeadingSection>
+                    <div className="flex items-start gap-4 p-4 bg-state-success-bg border border-state-success-border rounded-xl shadow-xs">
+                      <div className="p-1.5 bg-state-success/10 border border-state-success/20 rounded-lg">
+                        <Lock className="w-4 h-4 text-state-success" />
+                      </div>
+                      <div>
+                        <SectionHeading className="text-xs font-bold text-state-success">Workspace Data Isolation</SectionHeading>
+                        <p className="text-[11px] text-state-success leading-relaxed mt-0.5">
+                          Organization boundaries are enforced at the server level so members can only view and manage records belonging to their workspace.
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-state-success">Workspace Data Isolation</h4>
-                      <p className="text-[11px] text-state-success leading-relaxed mt-0.5">
-                        Organization boundaries are enforced at the server level so members can only view and manage records belonging to their workspace.
-                      </p>
-                    </div>
-                  </div>
+                  </HeadingSection>
 
                   <div className="border border-surface-200 rounded-2xl divide-y divide-surface-100 overflow-hidden bg-surface-50/45">
                     
@@ -1171,26 +1330,29 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 </div>
 
                 {/* Live Diagnostics Log Panel */}
-                <div className="border-t border-surface-100 pt-5 space-y-4">
-                  <div className="flex justify-between items-center">
-                    <div>
-                      <h3 className="text-xs font-bold text-surface-900 flex items-center gap-2">
-                        <Globe className="w-4 h-4 text-primary-500" />
-                        Maps Ingress Live Engine Diagnostic logs
-                      </h3>
+                <HeadingSection>
+                  <div className="border-t border-surface-100 pt-5 space-y-4">
+                    <div className="flex justify-between items-center">
+                      <div>
+                        <SectionHeading className="text-xs font-bold text-surface-900 flex items-center gap-2">
+                          <Globe className="w-4 h-4 text-primary-500" />
+                          Maps Ingress Live Engine Diagnostic logs
+                        </SectionHeading>
                       <p className="text-[10px] text-surface-400">Live monitoring of municipal geocoding layer activities.</p>
                     </div>
                     <div className="flex gap-2 shrink-0">
-                      <button 
+                      <IconButton
+                        type="button"
+                        size="compact"
+                        icon={RefreshCw}
+                        label="Refresh maps diagnostic logs"
                         onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
-                        aria-label="Refresh maps diagnostic logs"
-                        className="p-1 hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600 transition cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                      </button>
-                      <button 
+                        className="hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600"
+                      />
+                      <button
+                        type="button"
                         onClick={() => { MapsDiagnostics.clearEvents(); setMapsEvents([]); }}
-                        className="p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
+                        className="min-h-6 p-1 px-2.5 bg-state-error-bg text-state-error hover:bg-state-error/15 rounded text-[10px] font-bold transition flex items-center gap-1.5"
                       >
                         <Trash2 className="w-3" /> Clear
                       </button>
@@ -1217,16 +1379,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       ))}
                     </div>
                   )}
-                </div>
+                  </div>
+                </HeadingSection>
+              </HeadingSection>
             </TabsContent>
 
             {/* Privacy & Analytics Tab content */}
             <TabsContent value="privacy" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <BarChart3 className="w-5 h-5 text-primary-600" />
                     Privacy & Analytics
-                  </h2>
+                  </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
                     Control Google Analytics (GA4) data collection for this workspace. Consent is denied by default.
                   </p>
@@ -1277,15 +1442,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     </p>
                   </div>
                 </div>
+              </HeadingSection>
             </TabsContent>
 
             {/* API Keys Tab content */}
             <TabsContent value="api" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Key className="w-5 h-5 text-primary-600" />
                     Developer Tokens & API Authorization
-                  </h2>
+                  </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
                     Manage service account access tokens. Masked values can be toggled using security controls.
                   </p>
@@ -1407,15 +1574,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     );})
                   )}
                 </div>
+              </HeadingSection>
             </TabsContent>
 
             {/* Customization Tab content */}
             <TabsContent value="customization" className="mt-0 space-y-6">
+              <HeadingSection>
                 <div>
-                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
                     <Palette className="w-5 h-5 text-primary-600" />
                     Custom Branding & Themes
-                  </h2>
+                  </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
                     Fine-tune spatial interface configurations, presets, and organization icons.
                   </p>
@@ -1431,7 +1600,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <div className="grid grid-cols-4 gap-2">
                       {[
                         { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
-                        { id: 'teal', name: 'Teal Lagoon', class: 'bg-state-success-solid border-state-success-border' },
+                        { id: 'teal', name: 'Teal Lagoon', class: 'bg-layer-environment border-border-default' },
                         { id: 'emerald', name: 'Bio Emerald', class: 'bg-state-success-solid border-state-success-border' },
                         { id: 'slate', name: 'Raw Slate', class: 'bg-surface-800 border-surface-200' }
                       ].map((preset) => (
@@ -1468,17 +1637,30 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         )}
                       </div>
                       <div className="space-y-1.5">
-                        <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
-                          <Upload className="w-3 h-3 mr-1.5" />
-                          Upload PNG
-                          <input 
-                            type="file" 
-                            accept="image/png" 
-                            onChange={handleLogoUpload} 
-                            aria-label="Upload PNG Brand Icon"
-                            className="hidden" 
-                          />
-                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
+                            <Upload className="w-3 h-3 mr-1.5" />
+                            Upload PNG
+                            <input 
+                              ref={logoFileInputRef}
+                              type="file" 
+                              accept="image/png" 
+                              onChange={handleLogoUpload} 
+                              aria-label="Upload PNG Brand Icon"
+                              className="hidden" 
+                            />
+                          </label>
+                          {(logoPreview || persistedLogoUrl || pendingLogoFile) && (
+                            <button
+                              type="button"
+                              onClick={handleRemoveLogo}
+                              className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-state-error bg-state-error-bg rounded-lg cursor-pointer hover:bg-state-error/15 transition border border-state-error-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                            >
+                              <Trash2 aria-hidden="true" className="w-3 h-3 mr-1.5" />
+                              Remove logo
+                            </button>
+                          )}
+                        </div>
                         <p className="text-[11px] text-surface-500 max-w-xs leading-normal">
                           PNG only, max size 200KB. Saved to workspace storage when you click Save Configurations.
                         </p>
@@ -1520,19 +1702,53 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
                   {/* Custom labeling Toggle */}
                   <div className="flex items-center justify-between p-4 bg-surface-50/50 border border-surface-200 rounded-2xl">
-                    <div>
+                    <div className="pr-3">
                       <span className="text-xs font-bold text-surface-900 block">Remove CapeWise Branding</span>
                       <span className="text-[10px] text-surface-500 leading-relaxed block mt-0.5">
-                        Replace platform assets with custom organization banners.
+                        {enterpriseEligible === false
+                          ? 'Requires an active Enterprise plan to replace CapeWise headers on exported PDFs.'
+                          : 'Replace platform assets with custom organization banners on exported PDFs. Statutory notices remain intact.'}
                       </span>
                     </div>
                     <Switch
-                    checked={whiteLabeling}
-                    onCheckedChange={setWhiteLabeling}
-                    aria-label="Remove CapeWise Branding"
+                      checked={enterpriseEligible === false ? false : whiteLabeling}
+                      onCheckedChange={(checked) => {
+                        if (enterpriseEligible === false && checked) {
+                          setErrorMsg('White-label branding removal requires an active Enterprise plan.');
+                          return;
+                        }
+                        setWhiteLabeling(checked);
+                      }}
+                      disabled={enterpriseEligible === false}
+                      aria-label="Remove CapeWise Branding"
                     />
                   </div>
                 </div>
+
+                {/* Custom PDF Report Disclaimer */}
+                <div className="space-y-1.5 border-t border-surface-100 pt-5">
+                  <label htmlFor="tenant-custom-disclaimer" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    Custom Report Disclaimer (Optional)
+                  </label>
+                  <textarea
+                    id="tenant-custom-disclaimer"
+                    rows={3}
+                    maxLength={500}
+                    value={customDisclaimer}
+                    onChange={(e) => setCustomDisclaimer(e.target.value)}
+                    disabled={enterpriseEligible === false || !whiteLabeling}
+                    placeholder="Optional agency confidentiality or advisory notice appended to white-label PDF reports."
+                    className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-xs text-surface-800 outline-none focus:ring-1 focus:ring-primary-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                  />
+                  <p className="text-[11px] text-surface-500">
+                    {enterpriseEligible === false
+                      ? 'Requires an active Enterprise plan to add a custom disclaimer on exported PDFs.'
+                      : !whiteLabeling
+                        ? 'Enable Remove CapeWise Branding above to add a custom disclaimer on exported PDFs.'
+                        : 'Displayed alongside mandatory municipal and statutory compliance notices on Enterprise white-label exports.'}
+                  </p>
+                </div>
+              </HeadingSection>
             </TabsContent>
 
             {/* Billing and Plans Tab content */}

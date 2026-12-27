@@ -35,6 +35,7 @@
  * CHANGE NOTES:
  *   - Subscriptions use useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Keeps non-optimistic CRUD handlers local to this hook
+ *   - Removed post-mutation fetchSavedMaps() scans in favor of live listener sync
  *
  * AI AGENT NOTES:
  *   - SavedMap.viewport drives a MapLibre viewport restore on selection.
@@ -108,7 +109,6 @@ export function useSavedMaps(projectId?: string) {
     };
     
     await setDoc(doc(db, 'saved_views', id), sanitizeForFirestore(newSavedMap));
-    await fetchSavedMaps();
     return id;
   };
 
@@ -119,13 +119,11 @@ export function useSavedMaps(projectId?: string) {
       updatedAt: serverTimestamp()
     };
     await updateDoc(doc(db, 'saved_views', id), payload);
-    await fetchSavedMaps();
   };
 
   const deleteSavedMap = async (id: string) => {
     if (!user) return;
     await deleteDoc(doc(db, 'saved_views', id));
-    await fetchSavedMaps();
   };
 
   return { savedMaps, isLoading, error, fetchSavedMaps, createSavedMap, updateSavedMap, deleteSavedMap };
