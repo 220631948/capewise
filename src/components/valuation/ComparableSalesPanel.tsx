@@ -261,17 +261,17 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     return (
       <div
         className={cn(
-          'p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-state-error-border space-y-2 text-center',
+          'p-5 rounded-xl bg-elevated border border-state-error-border space-y-2 text-center',
           className
         )}
         role="alert"
         aria-label="Comparable Market Analysis unavailable"
       >
         <AlertCircle className="w-5 h-5 text-state-error mx-auto" aria-hidden="true" />
-        <p className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+        <p className="text-xs font-semibold text-fg-primary">
           Comparable Market Analysis Unavailable
         </p>
-        <p className="text-xs text-surface-500 dark:text-surface-400">{contextError}</p>
+        <p className="text-xs text-fg-secondary">{contextError}</p>
       </div>
     );
   }
