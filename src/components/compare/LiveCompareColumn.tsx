@@ -41,6 +41,8 @@
  *   - 2026-12-26: Removed component-local `getLiveErfRecordById` fetches and
  *     hardcoded `null` Permitted Uses; now renders directly from
  *     `ComparisonDossierEntry` including DMS 2015 rules and computed rates.
+ *   - 2026-12-26: Added optional `onRetry` callback and accessible error notice
+ *     with Retry control when parcel loading fails.
  *
  * AI AGENT NOTES:
  *   - Do not reintroduce local `getLiveErfRecordById` calls here; hydration
@@ -48,7 +50,7 @@
  * ============================================================
  */
 import React, { useMemo } from 'react';
-import { X } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
 import type { CompareItem, CompareItemType } from '@/contexts/CompareContext';
 import {
   COCT_DMS_2015_STATUTORY_DISCLAIMER,
@@ -56,7 +58,8 @@ import {
   type ComparisonDossierEntry,
   type ScenarioScore,
 } from '@/services/comparisonDossierService';
-import { ProvenanceCard, Skeleton } from '@/components/ui';
+import { Button, ProvenanceCard, Skeleton } from '@/components/ui';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import type { NormalizedCompareParcelData } from '@/utils/compareParcelData';
 
 export interface LiveCompareColumnProps {
@@ -68,6 +71,7 @@ export interface LiveCompareColumnProps {
   getIcon: (type: CompareItemType) => React.ReactNode;
   getProjectName: (projectId?: string | null) => string;
   onRemove: (id: string) => void;
+  onRetry?: (id: string) => void;
 }
 
 const ComparisonCard = ({ children }: { children: React.ReactNode }) => (
@@ -106,6 +110,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   getIcon,
   getProjectName,
   onRemove,
+  onRetry,
 }) => {
   const entry = useMemo(() => {
     if (suppliedEntry) return suppliedEntry;
@@ -119,6 +124,8 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   }, [suppliedEntry, liveDataProp, item]);
 
   const isLoading = isLoadingProp ?? entry.hydrationStatus === 'loading';
+  const hasHydrationError =
+    !isLoading && (entry.hydrationStatus === 'error' || Boolean(entry.hydrationError));
   const isHydratedLive =
     entry.type === 'parcel' &&
     (entry.hydrationStatus === 'hydrated' || entry.hydrationStatus === 'partial') &&
@@ -169,6 +176,25 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
           <Skeleton className="h-24 w-full" />
         ) : (
           <>
+            {hasHydrationError && (
+              <InlineAlert variant="error" className="p-2.5 text-xs">
+                <p className="leading-snug">
+                  {entry.hydrationError || 'Unable to load live municipal parcel record.'}
+                </p>
+                {onRetry && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onRetry(item.id)}
+                    className="mt-1.5 h-7 px-2.5 text-xs"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                    Retry
+                  </Button>
+                )}
+              </InlineAlert>
+            )}
             <DataRow label="Identifier" value={valueOrDefault(entry.erfNumber || entry.id)} />
             <DataRow
               label="Location Context"
