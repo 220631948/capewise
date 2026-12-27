@@ -99,7 +99,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
   return (
     <section
       aria-label="Data Provenance & Terms of Use"
-      className="rounded-xl border border-primary-200 dark:border-primary-800 bg-surface-100 dark:bg-surface-900 p-4 sm:p-5 text-sm text-surface-700 dark:text-surface-300 shadow-xs"
+      className="rounded-xl border border-primary-200 dark:border-primary-800 bg-muted p-4 sm:p-5 text-sm text-fg-secondary shadow-xs"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
@@ -108,7 +108,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
             aria-hidden="true"
           />
           <div className="space-y-2 min-w-0">
-            <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+            <h2 className="text-sm font-semibold text-fg-primary">
               Data Provenance &amp; Terms of Use
             </h2>
             <p className="leading-relaxed">
@@ -124,7 +124,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
               . All statistics are derived from the official General Valuation 2025 (GV2025)
               roll published by the City of Cape Town.
             </p>
-            <p className="text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
+            <p className="text-xs text-fg-secondary leading-relaxed">
               Data is provided &ldquo;as-is&rdquo; without warranty of any kind. The City of Cape
               Town does not guarantee the accuracy or completeness of the data, and CapeWise is not
               the custodian of official municipal valuation records. Values reflect the published
@@ -144,7 +144,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss data provenance and terms notice"
-          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-xs font-medium text-surface-700 dark:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
         >
           <span>Dismiss</span>
           <X className="h-4 w-4 shrink-0" aria-hidden="true" />
