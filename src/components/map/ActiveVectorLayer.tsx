@@ -688,16 +688,16 @@ export const ActiveVectorLayer: React.FC<{
     return (
       <div
         role="alert"
-        className="pointer-events-auto absolute top-14 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl border border-state-error/20 bg-surface-50 dark:bg-surface-900 px-3.5 py-2 shadow-xl"
+        className="pointer-events-auto absolute top-14 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl border border-state-error/20 bg-elevated px-3.5 py-2 shadow-xl"
       >
         <AlertCircle className="h-5 w-5 shrink-0 text-state-error" />
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-surface-700 dark:text-surface-200">
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg-secondary">
           Failed to load {config.name}: {error}
         </span>
         {onRetry && (
           <button
             onClick={onRetry}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2 py-1 text-[11px] font-semibold text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border-default bg-elevated px-2 py-1 text-[11px] font-semibold text-fg-secondary hover:bg-muted"
           >
             <RefreshCw className="h-3 w-3" /> Retry
           </button>
@@ -784,7 +784,7 @@ export const ActiveVectorLayer: React.FC<{
         )}
         {archiveAgeText && (
           <div
-            className="absolute bottom-2 left-2 z-[var(--z-tool-strip,30)] text-xs font-medium bg-surface-50 dark:bg-surface-900 px-2 py-1.5 rounded border border-surface-200 dark:border-surface-800 shadow-sm"
+            className="absolute bottom-2 left-2 z-[var(--z-tool-strip,30)] text-xs font-medium bg-elevated px-2 py-1.5 rounded border border-border-default shadow-sm"
           >
             {archiveAgeText}
           </div>
