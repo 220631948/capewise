@@ -31,9 +31,9 @@
  * DEPENDENCIES:
  *   - React, react-router, lucide-react
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineGeometry)
- *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders)
- *   - @/hooks/useRecentSearches, @/hooks/useErfSearch, @/hooks/useVectorLayer
- *   - @/services/geminiService, @/services/geocodingService (via useErfSearch)
+ *   - @/hooks/useOmniSearchController (unified Algolia/proxy/Tier2, Google Places, and ERF async lifecycle)
+ *   - @/hooks/useRecentSearches, @/hooks/useVectorLayer
+ *   - @/services/geminiService
  *   - @/types/domain (isValidLngLat, assertValidLngLat, LngLatTuple)
  *   - @/contexts/AuthContext + useProfile for tenantId
  *   - @/components/ui/useToast for silent error feedback
@@ -47,6 +47,9 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Extracted Algolia/proxy/Tier2, Google Places, and supplemental ERF
+ *     provider orchestration into useOmniSearchController with shared AbortController,
+ *     monotonic generation guards, and composite LRU/in-flight keying.
  *   - 2026-12-26: Added WAI-ARIA 1.2 combobox attributes (role="combobox",
  *     aria-autocomplete="list", aria-expanded, aria-controls, clamped
  *     aria-activedescendant), listbox/group/option semantics, aria-pressed on
@@ -123,13 +126,11 @@ import {
   ArrowRight,
   Navigation
 } from 'lucide-react';
-import { searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders } from '@/lib/algolia';
 import { searchOfflineCadastre, getOfflineGeometry } from '@/services/offlineCadastreService';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
 import { VECTOR_LAYERS, VectorLayerConfig } from '@/hooks/useVectorLayer';
 import { geminiService, SpatialQueryFilters } from '@/services/geminiService';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
-import { useErfSearch } from '@/hooks/useErfSearch';
+import { useOmniSearchController } from '@/hooks/useOmniSearchController';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { InlineAlert } from '@/components/ui/InlineAlert';
@@ -153,8 +154,6 @@ import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 export { OmniSearchErrorBoundary };
 
 export type FilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
-
-const ALGOLIA_INDEX_NAME = PROPERTIES_INDEX;
 
 const getSpeechRecognitionCtor = (): (new () => any) | null =>
   typeof window !== 'undefined'
@@ -181,13 +180,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
-  const [results, setResults] = useState<any[]>([]);
   const [instantCadastreResults, setInstantCadastreResults] = useState<any[]>([]);
-  const [googleResults, setGoogleResults] = useState<any[]>([]);
   const [matchingSuburbs, setMatchingSuburbs] = useState<SuburbListItem[]>([]);
   const [matchingLayers, setMatchingLayers] = useState<VectorLayerConfig[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [isGoogleSearching, setIsGoogleSearching] = useState(false);
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -211,17 +206,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const tenantId = (claims?.tenantId as string) || (profile?.tenantId as string) || (user as any)?.tenantId || null;
   const { recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches } = useRecentSearches(8);
-  const { searchSuggestions: erfSearchSuggestions, results: erfResults, authNotice: erfAuthNotice } = useErfSearch();
 
   // Google Places session token + map center bias
   const [sessionToken, setSessionToken] = useState<string>('');
-  const lastQueryRef = useRef<string>('');
-  const algoliaTimerRef = useRef<number | null>(null);
-  const googleTimerRef = useRef<number | null>(null);
-  const erfTimerRef = useRef<number | null>(null);
   const suburbTimerRef = useRef<number | null>(null);
-  // In-memory LRU query cache for sub-16ms instant response on repeat/backspace typing
-  const searchCacheRef = useRef<Map<string, any[]>>(new Map());
 
   const effectiveMapCenter = mapCenter || { latitude: -33.9249, longitude: 18.4241 } as any;
   // Normalize mapCenter shape: allow {lat,lng} or {latitude,longitude}
@@ -268,9 +256,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       }, 50);
     } else {
       setQuery('');
-      setResults([]);
       setInstantCadastreResults([]);
-      setGoogleResults([]);
       setMatchingSuburbs([]);
       setMatchingLayers([]);
       setSelectedIndex(0);
@@ -469,204 +455,31 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     };
   }, [query, filterMode, biasCenter.latitude, biasCenter.longitude, normalizeAndGuard]);
 
-  // Debounced Algolia search 250ms + tenant isolation + EPSG guards, no duplicate per keystroke
-  useEffect(() => {
-    if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'pages') {
-      if (filterMode !== 'layers') setResults(prev => (prev.length === 0 ? prev : []));
-      return;
-    }
-    if (filterMode === 'places') {
-      setResults(prev => (prev.length === 0 ? prev : []));
-      return;
-    }
-    if (!query.trim()) {
-      setResults(prev => (prev.length === 0 ? prev : []));
-      setIsSearching(prev => (prev === false ? prev : false));
-      return;
-    }
-    const cacheKey = `${filterMode}:${tenantId || 'global'}:${query.trim().toLowerCase()}`;
-    if (searchCacheRef.current.has(cacheKey)) {
-      setResults(searchCacheRef.current.get(cacheKey) || []);
-      setIsSearching(false);
-      return;
-    }
-    if (lastQueryRef.current === `algolia:${query}`) return;
-    if (algoliaTimerRef.current) window.clearTimeout(algoliaTimerRef.current);
-    const timer = window.setTimeout(async () => {
-      if (lastQueryRef.current === `algolia:${query}`) return;
-      lastQueryRef.current = `algolia:${query}`;
-      setIsSearching(true);
-      try {
-        let hits: any[] = [];
-        try {
-          const filters = buildAlgoliaFilters(tenantId);
-          const { results: searchResults } = await searchClient.search({
-            requests: [
-              {
-                indexName: ALGOLIA_INDEX_NAME,
-                query,
-                hitsPerPage: 6,
-                ...(filters ? { filters, params: { filters } } as any : {}),
-              } as any
-            ]
-          } as any);
-          const firstResult: any = (searchResults as any)?.[0];
-          hits = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
-          // EPSG guard
-          hits = hits.map(normalizeAndGuard).filter(Boolean);
-        } catch (algoliaErr) {
-          // Fallback to backend API search proxy with tenantId
-          try {
-            const url = new URL('/api/search', window.location.origin);
-            url.searchParams.set('q', query);
-            if (tenantId) url.searchParams.set('tenantId', tenantId);
-            const res = await fetch(url.toString(), { headers: await buildAuthHeaders() });
-            if (res.ok) {
-              const data = await res.json();
-              hits = (data.hits || []).map(normalizeAndGuard).filter(Boolean);
-            }
-          } catch {
-            // silent
-          }
-        }
-        // Direct Tier 2 cadastre match if Algolia/Proxy returned 0 results
-        if (hits.length === 0) {
-          const qLower = query.toLowerCase();
-          const matchedParcels = CADASTRE_PARCELS_STORE.filter(p =>
-            p.address.toLowerCase().includes(qLower) ||
-            p.erfNumber.toLowerCase().includes(qLower) ||
-            p.suburb.toLowerCase().includes(qLower) ||
-            p.allotmentArea.toLowerCase().includes(qLower)
-          );
-          if (matchedParcels.length > 0) {
-            hits = matchedParcels.map(p => normalizeAndGuard({
-              objectID: p.id,
-              id: p.id,
-              name: p.address,
-              formattedAddress: p.address,
-              erfNumber: p.erfNumber,
-              suburb: p.suburb,
-              municipality: p.municipality,
-              zoning: p.zoningCode,
-              zoningDescription: p.zoningDescription,
-              lastValuation: p.valuationZar,
-              valuationZar: p.valuationZar,
-              extentM2: (p as any).extentM2,
-              extentSqm: (p as any).extentM2 || (p as any).extentSqm,
-              areaSqm: (p as any).extentM2 || (p as any).areaSqm,
-              center: p.center,
-              lng: p.center.lng,
-              lat: p.center.lat,
-              geometry: { type: 'Polygon', coordinates: p.coordinates }
-            })).filter(Boolean);
-          }
-        }
-        searchCacheRef.current.set(cacheKey, hits);
-        if (searchCacheRef.current.size > 100) {
-          const firstKey = searchCacheRef.current.keys().next().value;
-          if (firstKey) searchCacheRef.current.delete(firstKey);
-        }
-        setResults(hits as any[]);
-        if (hits.length === 0) {
-          // trigger Google fallback implicitly via google effect
-        }
-      } catch (err) {
-        console.warn('Search fallback error:', err);
-        setResults([]);
-        toast({ title: 'Search unavailable', description: 'Parcel search is temporarily unavailable.', variant: 'destructive' } as any);
-      } finally {
-        setIsSearching(false);
-      }
-    }, 250);
-    algoliaTimerRef.current = timer as unknown as number;
-    return () => {
-      if (algoliaTimerRef.current) window.clearTimeout(algoliaTimerRef.current);
-    };
-  }, [query, filterMode, tenantId, normalizeAndGuard, toast]);
+  const handleSearchError = useCallback(() => {
+    toast({
+      title: 'Search unavailable',
+      description: 'Parcel search is temporarily unavailable.',
+      variant: 'destructive',
+    } as any);
+  }, [toast]);
 
-  // Debounced Google Places 300ms, sessionToken, bias to mapCenter — used for mode:'places' only (all/address use Algolia/CCT fallback)
-  // Verification track: restrict Places to explicit mode to avoid cascade loops with results.length
-  useEffect(() => {
-    const shouldRunGoogle = filterMode === 'places';
-    if (!shouldRunGoogle) {
-      setGoogleResults(prev => (prev.length === 0 ? prev : []));
-      setIsGoogleSearching(prev => (prev === false ? prev : false));
-      return;
-    }
-    if (!query.trim() || query.trim().length < 3) {
-      setGoogleResults(prev => (prev.length === 0 ? prev : []));
-      return;
-    }
-    if (googleTimerRef.current) window.clearTimeout(googleTimerRef.current);
-    const timer = window.setTimeout(async () => {
-      setIsGoogleSearching(true);
-      try {
-        const response = await fetchWithAuthRetry('/api/maps/autocomplete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            input: query,
-            sessionToken,
-            locationBias: {
-              circle: {
-                center: { latitude: biasCenter.latitude, longitude: biasCenter.longitude },
-                radius: 50000.0
-              }
-            }
-          })
-        });
-        if (!response.ok) {
-          setGoogleResults([]);
-          return;
-        }
-        const data = await response.json();
-        const suggestions: any[] = data.suggestions || [];
-        // Map suggestions to normalized hits; we store placePrediction and will fetch details on select
-        // For immediate list, we show structuredFormat mainText; coordinates resolved on selection
-        // To allow EPSG guard, we cannot guard yet (no coords); so keep as google-type hits
-        const mapped = suggestions.slice(0, 6).map((s: any) => ({
-          objectID: s.placePrediction.placeId,
-          id: s.placePrediction.placeId,
-          name: s.placePrediction.structuredFormat?.mainText?.text || s.placePrediction.text?.text || query,
-          formattedAddress: s.placePrediction.text?.text || '',
-          suburb: s.placePrediction.structuredFormat?.secondaryText?.text || 'Cape Town',
-          _isGooglePlace: true,
-          _placePrediction: s.placePrediction,
-          // no lng/lat yet, will resolve on select
-        }));
-        setGoogleResults(mapped);
-      } catch (err) {
-        console.warn('Google autocomplete failed:', err);
-        setGoogleResults([]);
-      } finally {
-        setIsGoogleSearching(false);
-      }
-    }, 300);
-    googleTimerRef.current = timer as unknown as number;
-    return () => {
-      if (googleTimerRef.current) window.clearTimeout(googleTimerRef.current);
-    };
-  }, [query, filterMode, sessionToken, biasCenter.latitude, biasCenter.longitude, results.length]);
-
-  // useErfSearch as sole ERF/geocoding client — debounce and merge when Algolia+Google have <3 hits
-  useEffect(() => {
-    if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'places' || filterMode === 'pages') return;
-    if (!query.trim() || query.trim().length < 2) return;
-    const shouldSupplement = results.length < 3 && googleResults.length < 3;
-    if (!shouldSupplement) return;
-    if (erfTimerRef.current) window.clearTimeout(erfTimerRef.current);
-    const timer = window.setTimeout(async () => {
-      try {
-        await erfSearchSuggestions(query, { lat: biasCenter.latitude, lng: biasCenter.longitude } as any);
-      } catch (_e) {
-        // silent — erf supplement is best-effort
-      }
-    }, 250);
-    erfTimerRef.current = timer as unknown as number;
-    return () => {
-      if (erfTimerRef.current) window.clearTimeout(erfTimerRef.current);
-    };
-  }, [query, filterMode, results.length, googleResults.length, biasCenter.latitude, biasCenter.longitude, erfSearchSuggestions]);
+  const {
+    results,
+    googleResults,
+    erfResults,
+    erfAuthNotice,
+    isSearching,
+    isGoogleSearching,
+  } = useOmniSearchController({
+    isOpen,
+    query,
+    filterMode,
+    tenantId,
+    sessionToken,
+    biasCenter,
+    normalizeAndGuard,
+    onSearchError: handleSearchError,
+  });
 
   // Merge erfResults into display when supplementing
   const erfHitsNormalized = (erfResults || []).map((r: any) => {
