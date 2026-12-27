@@ -33,6 +33,10 @@
  *   - @/services/permitwise/FeasibilityDossierService (FeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Replaced inline rates math, DMS 2015 zoning mapping, statutory
+ *     provenance strings, and sha256HexBrowserSafe with pure helpers
+ *     (municipalRatesCalculator.ts, dmsZoningRightsMapper.ts,
+ *     dossierStatutoryConstants.ts) and browserSealDigest.ts.
  *   - 2026-12-25: Removed runtime FeasibilityDossierService import so browser
  *     bundles never pull ReportSealEngine or node:crypto; buildDossierPdfDocument
  *     now delegates to POST /api/permitwise/parcels/:sg26/dossier/compile in browsers.
@@ -50,9 +54,13 @@
 
 import type { PDFPage, PDFFont, RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
-import { getDmsZoningRules } from '@/services/permitwise/dms2015RulesMatrix';
-import { getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { calculateDualModelMunicipalRates } from '@/utils/municipalRatesCalculator';
+import { mapDmsZoningRights } from '@/utils/dmsZoningRightsMapper';
+import {
+  computeCanonicalPayloadDigestAsync,
+  deriveShortCode,
+} from '@/services/reports/browserSealDigest';
+import type { CanonicalSealPayload } from '@/services/reports/types';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
   embedBrandingLogoInPdf,
@@ -62,7 +70,12 @@ import type {
   BrandingResolutionInput,
   ResolvedPdfBranding,
 } from '@/services/branding/types';
-import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import {
+  DOSSIER_CADASTRAL_SOURCE,
+  DOSSIER_DATA_LICENSE_ATTRIBUTION,
+  DOSSIER_PROVENANCE_STATUTORY_DISCLAIMER,
+  DOSSIER_STATUTORY_DISCLAIMER,
+} from '@/services/dossierStatutoryConstants';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
 
@@ -936,14 +949,6 @@ export async function buildDossierPdfFromPayload(
   return await pdfDoc.save();
 }
 
-async function sha256HexBrowserSafe(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
 async function buildLocalTier1FallbackPayload(
   options: DossierPdfReportOptions
 ): Promise<FeasibilityDossierPayload> {
@@ -957,83 +962,29 @@ async function buildLocalTier1FallbackPayload(
   const generatedIso = new Date().toISOString();
   const dossierId = `DOS-${erf}-${Date.now().toString(36).toUpperCase()}`;
 
-  const isCommercial =
-    zoningCode.includes('GB') ||
-    zoningCode.includes('MU') ||
-    zoningCode.includes('CO') ||
-    zoningCode.includes('IN') ||
-    zoningCode.includes('GI');
+  const municipalRates = calculateDualModelMunicipalRates({
+    valuationZar: rawValuation,
+    zoningCode,
+    includeUnvaluedExplanatoryNote: false,
+  });
 
-  const judicialNotice =
-    'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
+  const { zoningResolved, zoning } = mapDmsZoningRights(zoningCode);
 
-  let municipalRates: FeasibilityDossierPayload['municipalRates'];
-  if (hasValuation) {
-    const promulgated = coctFY2025(rawValuation, zoningCode);
-    const promulgatedRateFactor = promulgated.isCommercial
-      ? promulgated.band.commercialRateFactor
-      : promulgated.band.residentialRateFactor;
-    const interimFactor = isCommercial ? 0.01308 : 0.00654;
-    const residentialRebate = isCommercial ? 0 : promulgated.exemptValueZar;
-    const interimTaxable = Math.max(0, rawValuation - residentialRebate);
-    const interimMonthly = (interimTaxable * interimFactor) / 12;
+  const canonicalPayload = {
+    erf,
+    extentM2,
+    generatedAt: generatedIso,
+    profile: 'TIER_1_FACTUAL',
+    sg26Code,
+    tenantId: 'public',
+    valuationZar: hasValuation ? rawValuation : 0,
+    zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
+  };
 
-    municipalRates = {
-      valuationStatus: 'VALUED',
-      valuationZar: rawValuation,
-      promulgatedModel: {
-        monthlyRatesZar: promulgated.monthlyPropertyRatesZar,
-        rateFactor: promulgatedRateFactor,
-        annualRatesZar: promulgated.monthlyPropertyRatesZar * 12,
-        description: `City of Cape Town Promulgated Sliding Scale Tariff (coctFY2025 - ${promulgated.band.tier})`,
-      },
-      interimUniformModel: {
-        monthlyRatesZar: interimMonthly,
-        rateFactor: interimFactor,
-        annualRatesZar: interimMonthly * 12,
-        description: isCommercial
-          ? 'Post-Judgment Interim Uniform Rate (1.308% Commercial Base)'
-          : 'Post-Judgment Interim Uniform Rate (0.654% Residential Base)',
-      },
-      judicialNotice,
-    };
-  } else {
-    municipalRates = {
-      valuationStatus: 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED',
-      valuationZar: null,
-      promulgatedModel: {
-        monthlyRatesZar: null,
-        rateFactor: 0,
-        annualRatesZar: null,
-        description: 'Not Assessed on General Valuation Roll',
-      },
-      interimUniformModel: {
-        monthlyRatesZar: null,
-        rateFactor: 0,
-        annualRatesZar: null,
-        description: 'Not Assessed on General Valuation Roll',
-      },
-      judicialNotice,
-    };
-  }
-
-  const rules = getDmsZoningRules(zoningCode);
-  const baseParams = getDmsZoningParams(zoningCode);
-  const zoningResolved = zoningCode.length > 0 && rules.category !== 'OTHER';
-
-  const seal = await sha256HexBrowserSafe(
-    JSON.stringify({
-      erf,
-      extentM2,
-      generatedAt: generatedIso,
-      profile: 'TIER_1_FACTUAL',
-      sg26Code,
-      tenantId: 'public',
-      valuationZar: hasValuation ? rawValuation : 0,
-      zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
-    })
+  const seal = await computeCanonicalPayloadDigestAsync(
+    canonicalPayload as unknown as CanonicalSealPayload
   );
-  const shortCode = `CW-${seal.slice(0, 8).toUpperCase()}`;
+  const shortCode = deriveShortCode(seal);
 
   return {
     dossierId,
@@ -1048,26 +999,13 @@ async function buildLocalTier1FallbackPayload(
       registeredOwner: 'Private Individual (POPIA Protected)',
     },
     municipalRates,
-    zoning: {
-      code: zoningResolved ? zoningCode : 'UNAVAILABLE',
-      schemeName: zoningResolved
-        ? rules.name
-        : 'Not confirmed against the CoCT DMS 2015 scheme map',
-      category: zoningResolved ? rules.category || baseParams.category : 'UNAVAILABLE',
-      primaryRights: zoningResolved ? rules.primaryUses.map((u) => u.useName) : [],
-      consentUses: zoningResolved ? rules.consentUses.map((u) => u.useName) : [],
-      prohibitedUses: zoningResolved
-        ? rules.prohibitedUses || ['Prohibited uses per DMS 2015 schedule']
-        : ['Not determined — zoning unavailable'],
-    },
+    zoning,
     legalAndProvenance: {
       cryptographicSealSha256: seal,
       shortCode,
-      statutoryDisclaimer:
-        'STATUTORY NOTICE: This dossier provides automated spatial intelligence compiled from City of Cape Town open spatial datasets. It does not constitute statutory land use approval or professional town planning representation under the Planning Profession Act 36 of 2002.',
-      dataLicenseAttribution:
-        'Data derived under City of Cape Town Council Open Data Policy 27781 (Sections 2.1.3, 7.2) and Chief Surveyor-General cadastral feeds under the Spatial Data Infrastructure Act 54 of 2003.',
-      cadastralSource: 'Surveyor-General SG26 Cadastre • CoCT Development Management Scheme (DMS 2015)',
+      statutoryDisclaimer: DOSSIER_PROVENANCE_STATUTORY_DISCLAIMER,
+      dataLicenseAttribution: DOSSIER_DATA_LICENSE_ATTRIBUTION,
+      cadastralSource: DOSSIER_CADASTRAL_SOURCE,
     },
   };
 }
