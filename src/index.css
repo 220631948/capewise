@@ -75,6 +75,10 @@
  *   - 2026-12-26: Added WCAG 2.2 SC 2.4.11 / Technique C43 global scroll-padding CSS custom
  *     properties (--scroll-padding-top/bottom/sticky-header/project-header/bottom-bar/frozen-cols),
  *     applied scroll-padding-top/bottom to html, and added reusable scroll-pad-* utilities.
+ *   - 2026-12-27: Added WCAG 2.2 SC 1.4.1 / Technique G183 inline prose link tokens
+ *     (--link-prose, --link-prose-hover) across :root, .dark, and .public-editorial plus
+ *     the shared @utility inline-prose-link class (>=3.0:1 link-to-prose, >=4.5:1 text-to-bg,
+ *     hover/focus-visible underline, and focus-visible ring).
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -276,7 +280,8 @@
 
   /* Semantic role tokens (preferred standard — defined in :root, .dark, and .public-editorial).
      Generates bg-canvas, bg-elevated, bg-muted, bg-inverse, bg-primary-fill, bg-primary-fill-hover,
-     text-fg-primary, text-fg-secondary, text-fg-inverse, text-fg-on-primary, border-border-default. */
+     text-fg-primary, text-fg-secondary, text-fg-inverse, text-fg-on-primary, text-fg-placeholder,
+     border-border-default, border-border-control. */
   --color-canvas: var(--bg-canvas);
   --color-elevated: var(--bg-elevated);
   --color-muted: var(--bg-muted);
@@ -287,7 +292,9 @@
   --color-fg-secondary: var(--fg-secondary);
   --color-fg-inverse: var(--fg-inverse);
   --color-fg-on-primary: var(--fg-on-primary);
+  --color-fg-placeholder: var(--fg-placeholder);
   --color-border-default: var(--border-default);
+  --color-border-control: var(--border-control);
 
   /* Semantic status tokens (define --state-* in :root / .dark) */
   --color-state-success: var(--state-success);
@@ -446,7 +453,9 @@
   --fg-secondary: #475569;
   --fg-inverse: #F8FAFC;
   --fg-on-primary: #FFFFFF;
+  --fg-placeholder: #5A677A;
   --border-default: #CBD5E1;
+  --border-control: #64748B;
 
   /*
    * WCAG AA text contrast (Wave 3, 2026-11-29). The @theme primary-500 (#0e98d9)
@@ -498,6 +507,13 @@
   --state-info-border: #bae6fd;
   --state-info-solid: #0369a1;
   --focus-ring: #006699;
+
+  /* Inline prose link tokens (WCAG 2.2 SC 1.4.1 / Technique G183 + SC 1.4.3).
+     Light mode: #041f33 clears >=3.0:1 against surface-500 prose (#64748B -> 3.53:1)
+     and >=4.5:1 against surface-50 (#F8FAFC -> 16.07:1) and bg-elevated (#FFFFFF -> 16.82:1).
+     Hover/focus-visible pairs with underline + --link-prose-hover (#004e73 -> 8.62:1 on #F8FAFC). */
+  --link-prose: #041f33;
+  --link-prose-hover: #004e73;
 
   /* Semantic chart tokens (light mode — WCAG 2.2 AA verified on #FFFFFF / #F8FAFC / #F1F5F9) */
   --chart-axis: #475569;
@@ -633,7 +649,9 @@
   --fg-secondary: #CBD5E1;
   --fg-inverse: #F8FAFC;
   --fg-on-primary: #0F172A;
+  --fg-placeholder: #A3B2C6;
   --border-default: #334155;
+  --border-control: #94A3B8;
 
   /*
    * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
@@ -706,6 +724,12 @@
   --state-info-border: rgba(125, 211, 252, 0.28);
   --state-info-solid: #0369a1;
   --focus-ring: #38bdf8;
+
+  /* Inline prose link tokens (dark mode — WCAG 2.2 SC 1.4.1 / G183 + SC 1.4.3).
+     #0689cc clears >=3.0:1 against surface-700 prose (#E2E8F0 -> 3.12:1) and fg-primary
+     (#F8FAFC -> 3.68:1), and >=4.5:1 against surface-50 (#0F172A -> 4.64:1). */
+  --link-prose: #0689cc;
+  --link-prose-hover: #38bdf8;
 
   /* Semantic chart tokens (dark mode — WCAG 2.2 AA verified on #0F172A / #1E293B) */
   --chart-axis: #CBD5E1;
@@ -941,6 +965,11 @@ body {
   --color-state-info-border: rgba(125, 211, 252, 0.28);
   --color-state-info-solid: #0369a1;
   --color-focus-ring: #38bdf8;
+  /* Inline prose link tokens (.public-editorial dark shell — WCAG 2.2 SC 1.4.1 / G183 + SC 1.4.3).
+     #0689cc clears >=3.0:1 against surface-200 prose (#E2E8F0 -> 3.12:1) and fg-primary
+     (#F8FAFC -> 3.68:1), and >=4.5:1 against bg-elevated (#0F172A -> 4.64:1) and bg-canvas (#020617 -> 5.24:1). */
+  --link-prose: #0689cc;
+  --link-prose-hover: #38bdf8;
   /* Semantic role tokens for .public-editorial dark shell.
      Both raw variables and @theme --color-* aliases are pinned here so descendants
      resolve consistently regardless of <html class="dark"> inheritance. */
@@ -954,7 +983,9 @@ body {
   --fg-secondary: #CBD5E1;
   --fg-inverse: #F8FAFC;
   --fg-on-primary: #0F172A;
+  --fg-placeholder: #A3B2C6;
   --border-default: #1E293B;
+  --border-control: #94A3B8;
   --color-canvas: #020617;
   --color-elevated: #0F172A;
   --color-muted: #1E293B;
@@ -965,7 +996,9 @@ body {
   --color-fg-secondary: #CBD5E1;
   --color-fg-inverse: #F8FAFC;
   --color-fg-on-primary: #0F172A;
+  --color-fg-placeholder: #A3B2C6;
   --color-border-default: #1E293B;
+  --color-border-control: #94A3B8;
   /* Default top HUD inset for public routes (header + mobile nav fallback before ResizeObserver) */
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 12.25rem);
 }
@@ -1221,6 +1254,35 @@ body {
     min-height: 24px;
     width: 100%;
     height: 100%;
+  }
+}
+
+/* ============================================================
+   WCAG 2.2 SC 1.4.1 / Technique G183 Inline Prose Link Utility (2026-12-27)
+   Applies contrast-verified --link-prose tokens (>=3.0:1 vs surrounding
+   prose and >=4.5:1 vs background across :root, .dark, and .public-editorial)
+   plus hover and focus-visible underlines and a visible focus ring.
+   ============================================================ */
+@utility inline-prose-link {
+  color: var(--link-prose);
+  font-weight: 600;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+  border-radius: 0.125rem;
+  transition-property: color, text-decoration-color;
+  transition-timing-function: var(--default-transition-timing-function);
+  transition-duration: var(--default-transition-duration);
+
+  &:hover {
+    color: var(--link-prose-hover);
+    text-decoration-line: underline;
+  }
+
+  &:focus-visible {
+    color: var(--link-prose-hover);
+    text-decoration-line: underline;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 }
 
