@@ -36,6 +36,9 @@
  *     Comparison columns UI; compare-tray mutations; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Extended URL hydration, query sync, and buildCompareShareUrl
+ *     to preserve `?areas=slug1,slug2` alongside `?erfs=` with combined
+ *     MAX_COMPARE_ITEMS enforcement and area retry support.
  *   - Compare list capped at MAX_COMPARE_ITEMS (add column hidden beyond that);
  *     the cap is read from the context, never restated as a literal.
  *   - 2026-09-04 UI/UX: empty state uses shared EmptyState; columns scroll
@@ -54,6 +57,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import {
   ArrowLeft,
   Trash2,
@@ -98,6 +102,7 @@ import {
   type ScenarioWeights,
 } from '@/services/comparisonDossierService';
 import { generateComparisonDossierPDF } from '@/utils/pdfGenerator';
+import { normalizeAreaSlug } from '@/utils/areaSlug';
 
 const WEIGHT_PARAM_KEYS = {
   extent: 'w_extent',
@@ -131,6 +136,26 @@ export function parseCompareErfsParam(raw: string | null): string[] {
 }
 
 /**
+ * Parses a comma-separated `?areas=slug1,slug2` query value into deduplicated,
+ * non-empty area slugs capped at MAX_COMPARE_ITEMS.
+ */
+export function parseCompareAreasParam(raw: string | null): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(',')) {
+    const cleaned = part.trim();
+    if (!cleaned) continue;
+    const normalizedKey = normalizeAreaSlug(cleaned).toLowerCase() || cleaned.toLowerCase();
+    if (seen.has(normalizedKey)) continue;
+    seen.add(normalizedKey);
+    result.push(cleaned);
+    if (result.length >= MAX_COMPARE_ITEMS) break;
+  }
+  return result;
+}
+
+/**
  * Parses optional scenario weight query parameters (`w_extent`, `w_affordability`,
  * `w_evidence`), clamping valid integers to `[0, 5]` and falling back to defaults.
  */
@@ -150,20 +175,37 @@ export function parseCompareWeightsParam(params: URLSearchParams): ScenarioWeigh
 
 /**
  * Builds the canonical shareable URL for `/app/compare` preserving existing
- * query parameters while setting or removing `erfs` and optionally encoding
- * scenario weights (`w_extent`, `w_affordability`, `w_evidence`).
+ * query parameters while setting or removing `erfs` and `areas` (capped
+ * jointly at MAX_COMPARE_ITEMS) and optionally encoding scenario weights
+ * (`w_extent`, `w_affordability`, `w_evidence`).
  */
 export function buildCompareShareUrl(
   origin: string,
   pathname: string,
   currentParams: URLSearchParams,
   parcelIds: string[],
-  weights?: ScenarioWeights
+  weights?: ScenarioWeights,
+  areaIds: string[] = []
 ): string {
   const nextParams = new URLSearchParams(currentParams);
-  const capped = parseCompareErfsParam(parcelIds.join(','));
-  if (capped.length > 0) {
-    nextParams.set('erfs', capped.join(','));
+  const cappedErfs = parseCompareErfsParam(parcelIds.join(','));
+  const remainingSlots = Math.max(0, MAX_COMPARE_ITEMS - cappedErfs.length);
+  const cappedAreas = parseCompareAreasParam(areaIds.join(',')).slice(0, remainingSlots);
+  const hasAnyTargets = cappedErfs.length > 0 || cappedAreas.length > 0;
+
+  if (cappedErfs.length > 0) {
+    nextParams.set('erfs', cappedErfs.join(','));
+  } else {
+    nextParams.delete('erfs');
+  }
+
+  if (cappedAreas.length > 0) {
+    nextParams.set('areas', cappedAreas.join(','));
+  } else {
+    nextParams.delete('areas');
+  }
+
+  if (hasAnyTargets) {
     if (weights) {
       nextParams.set(WEIGHT_PARAM_KEYS.extent, String(clampWeight(String(weights.extent), DEFAULT_SCENARIO_WEIGHTS.extent)));
       nextParams.set(
@@ -175,13 +217,10 @@ export function buildCompareShareUrl(
         String(clampWeight(String(weights.evidence), DEFAULT_SCENARIO_WEIGHTS.evidence))
       );
     }
-  } else {
-    nextParams.delete('erfs');
-    if (weights) {
-      nextParams.delete(WEIGHT_PARAM_KEYS.extent);
-      nextParams.delete(WEIGHT_PARAM_KEYS.affordability);
-      nextParams.delete(WEIGHT_PARAM_KEYS.evidence);
-    }
+  } else if (weights) {
+    nextParams.delete(WEIGHT_PARAM_KEYS.extent);
+    nextParams.delete(WEIGHT_PARAM_KEYS.affordability);
+    nextParams.delete(WEIGHT_PARAM_KEYS.evidence);
   }
   const qs = nextParams.toString();
   return `${origin}${pathname}${qs ? `?${qs}` : ''}`;
@@ -230,22 +269,37 @@ export const ComparePage = () => {
   const hasHydratedErfsRef = useRef(false);
   const skipNextSyncRef = useRef(false);
 
-  // Hydrate parcel stubs from `?erfs=id1,id2` on mount so CompareContext hydrates live records.
+  // Hydrate parcel and area stubs from `?erfs=id1,id2` and `?areas=slug1,slug2` on mount
+  // so CompareContext auto-hydrates live records while enforcing MAX_COMPARE_ITEMS jointly.
   useEffect(() => {
     if (hasHydratedErfsRef.current) return;
     hasHydratedErfsRef.current = true;
     const erfIds = parseCompareErfsParam(searchParams.get('erfs'));
-    if (erfIds.length === 0) return;
+    const areaIds = parseCompareAreasParam(searchParams.get('areas'));
+    if (erfIds.length === 0 && areaIds.length === 0) return;
 
     const existingIds = new Set(compareItems.map((item) => item.id));
-    const existingNormalized = new Set(
-      compareItems.map((item) => item.id.replace(/^cct-/i, '').toLowerCase())
+    const existingNormalizedParcels = new Set(
+      compareItems
+        .filter((item) => item.type === 'parcel')
+        .map((item) => item.id.replace(/^cct-/i, '').toLowerCase())
+    );
+    const existingNormalizedAreas = new Set(
+      compareItems
+        .filter((item) => item.type === 'area')
+        .map((item) => normalizeAreaSlug(item.id).toLowerCase())
     );
 
+    let totalCount = compareItems.length;
     let addedAny = false;
+
     for (const id of erfIds) {
+      if (totalCount >= MAX_COMPARE_ITEMS) break;
       const normalized = id.replace(/^cct-/i, '').toLowerCase();
-      if (existingIds.has(id) || existingNormalized.has(normalized)) continue;
+      if (existingIds.has(id) || existingNormalizedParcels.has(normalized)) continue;
+      existingIds.add(id);
+      existingNormalizedParcels.add(normalized);
+      totalCount += 1;
       addedAny = true;
       addToCompare({
         id,
@@ -254,24 +308,49 @@ export const ComparePage = () => {
         projectId: null,
       });
     }
+
+    for (const slug of areaIds) {
+      if (totalCount >= MAX_COMPARE_ITEMS) break;
+      const normalized = normalizeAreaSlug(slug).toLowerCase();
+      if (existingIds.has(slug) || (normalized && existingNormalizedAreas.has(normalized))) continue;
+      existingIds.add(slug);
+      if (normalized) existingNormalizedAreas.add(normalized);
+      totalCount += 1;
+      addedAny = true;
+      const formattedTitle =
+        normalizeAreaSlug(slug).replace(/\b\w/g, (c) => c.toUpperCase()) || slug;
+      addToCompare({
+        id: slug,
+        type: 'area',
+        title: formattedTitle,
+        projectId: null,
+      });
+    }
+
     if (addedAny) {
       skipNextSyncRef.current = true;
     }
   }, [searchParams, compareItems, addToCompare]);
 
-  // Sync parcel compare items and scenario weights back to URL params with `{ replace: true }`.
+  // Sync parcel/area compare items and scenario weights back to URL params with `{ replace: true }`.
   useEffect(() => {
     if (!hasHydratedErfsRef.current) return;
     if (skipNextSyncRef.current) {
       skipNextSyncRef.current = false;
       return;
     }
-    const parcelIds = compareItems
+    const cappedItems = compareItems.slice(0, MAX_COMPARE_ITEMS);
+    const parcelIds = cappedItems
       .filter((item) => item.type === 'parcel')
-      .map((item) => item.id)
-      .slice(0, MAX_COMPARE_ITEMS);
+      .map((item) => item.id);
+    const areaIds = cappedItems
+      .filter((item) => item.type === 'area')
+      .map((item) => item.id);
     const targetErfs = parcelIds.join(',');
+    const targetAreas = areaIds.join(',');
     const currentErfs = searchParams.get('erfs') ?? '';
+    const currentAreas = searchParams.get('areas') ?? '';
+    const hasAnyTargets = parcelIds.length > 0 || areaIds.length > 0;
     const hasCustomWeights =
       weights.extent !== DEFAULT_SCENARIO_WEIGHTS.extent ||
       weights.affordability !== DEFAULT_SCENARIO_WEIGHTS.affordability ||
@@ -281,7 +360,7 @@ export const ComparePage = () => {
       searchParams.has(WEIGHT_PARAM_KEYS.affordability) ||
       searchParams.has(WEIGHT_PARAM_KEYS.evidence);
 
-    const shouldEncodeWeights = parcelIds.length > 0 && (hasCustomWeights || hasUrlWeights);
+    const shouldEncodeWeights = hasAnyTargets && (hasCustomWeights || hasUrlWeights);
 
     const nextParams = new URLSearchParams(searchParams);
     if (parcelIds.length > 0) {
@@ -290,29 +369,43 @@ export const ComparePage = () => {
       nextParams.delete('erfs');
     }
 
+    if (areaIds.length > 0) {
+      nextParams.set('areas', targetAreas);
+    } else {
+      nextParams.delete('areas');
+    }
+
     if (shouldEncodeWeights) {
       nextParams.set(WEIGHT_PARAM_KEYS.extent, String(weights.extent));
       nextParams.set(WEIGHT_PARAM_KEYS.affordability, String(weights.affordability));
       nextParams.set(WEIGHT_PARAM_KEYS.evidence, String(weights.evidence));
-    } else if (parcelIds.length === 0) {
+    } else if (!hasAnyTargets) {
       nextParams.delete(WEIGHT_PARAM_KEYS.extent);
       nextParams.delete(WEIGHT_PARAM_KEYS.affordability);
       nextParams.delete(WEIGHT_PARAM_KEYS.evidence);
     }
 
-    if (nextParams.toString() === searchParams.toString() && targetErfs === currentErfs) {
+    if (
+      nextParams.toString() === searchParams.toString() &&
+      targetErfs === currentErfs &&
+      targetAreas === currentAreas
+    ) {
       return;
     }
     setSearchParams(nextParams, { replace: true });
   }, [compareItems, weights, searchParams, setSearchParams]);
 
   const handleCopyCompareLink = useCallback(async () => {
-    const parcelIds = compareItems
+    const cappedItems = compareItems.slice(0, MAX_COMPARE_ITEMS);
+    const parcelIds = cappedItems
       .filter((item) => item.type === 'parcel')
+      .map((item) => item.id);
+    const areaIds = cappedItems
+      .filter((item) => item.type === 'area')
       .map((item) => item.id);
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/compare';
-    const shareUrl = buildCompareShareUrl(origin, pathname, searchParams, parcelIds, weights);
+    const shareUrl = buildCompareShareUrl(origin, pathname, searchParams, parcelIds, weights, areaIds);
     try {
       if (!navigator?.clipboard?.writeText) {
         throw new Error('Clipboard API unavailable');
@@ -320,7 +413,7 @@ export const ComparePage = () => {
       await navigator.clipboard.writeText(shareUrl);
       toast({
         title: 'Comparison link copied',
-        description: 'Share this URL to restore the exact parcels and scenario weights.',
+        description: 'Share this URL to restore the selected parcels, areas, and scenario weights.',
         variant: 'success',
       });
     } catch {
@@ -350,24 +443,32 @@ export const ComparePage = () => {
   );
   const isHydratingParcels = compareItems.some(
     (item) =>
-      item.type === 'parcel' &&
+      (item.type === 'parcel' || item.type === 'area') &&
       (hydrationStatus[item.id] === 'loading' ||
         entryById.get(item.id)?.hydrationStatus === 'loading')
   );
 
-  const failedParcelIds = useMemo(
+  const failedItems = useMemo(
     () =>
-      compareItems
-        .filter((item) => {
-          if (item.type !== 'parcel') return false;
-          const status = hydrationStatus[item.id] ?? entryById.get(item.id)?.hydrationStatus;
-          if (status === 'loading') return false;
-          const entryError = entryById.get(item.id)?.hydrationError;
-          return status === 'error' || Boolean(entryError);
-        })
-        .map((item) => item.id),
+      compareItems.filter((item) => {
+        if (item.type !== 'parcel' && item.type !== 'area') return false;
+        const status = hydrationStatus[item.id] ?? entryById.get(item.id)?.hydrationStatus;
+        if (status === 'loading') return false;
+        const entryError = entryById.get(item.id)?.hydrationError;
+        return status === 'error' || Boolean(entryError);
+      }),
     [compareItems, hydrationStatus, entryById]
   );
+
+  const failedParcelIds = useMemo(
+    () => failedItems.map((item) => item.id),
+    [failedItems]
+  );
+
+  const allFailedAreAreas =
+    failedItems.length > 0 && failedItems.every((item) => item.type === 'area');
+  const allFailedAreParcels =
+    failedItems.length > 0 && failedItems.every((item) => item.type === 'parcel');
 
   const handleRetryParcel = useCallback(
     (id: string) => {
@@ -378,8 +479,10 @@ export const ComparePage = () => {
 
   const handleRetryFailedParcels = useCallback(() => {
     if (failedParcelIds.length === 0) return;
-    const totalParcels = compareItems.filter((item) => item.type === 'parcel').length;
-    if (failedParcelIds.length === totalParcels) {
+    const totalHydratable = compareItems.filter(
+      (item) => item.type === 'parcel' || item.type === 'area'
+    ).length;
+    if (failedParcelIds.length === totalHydratable) {
       void hydrateAllItems({ force: true });
       return;
     }
@@ -491,12 +594,14 @@ export const ComparePage = () => {
             />
 
             {hasBookmarks && (
-              <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
-                <h3 className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</h3>
-                <p className="text-sm text-state-success">
-                  Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.
-                </p>
-              </div>
+              <HeadingSection>
+                <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
+                  <SectionHeading className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</SectionHeading>
+                  <p className="text-sm text-state-success">
+                    Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.
+                  </p>
+                </div>
+              </HeadingSection>
             )}
           </div>
 
@@ -514,15 +619,16 @@ export const ComparePage = () => {
               <AIComparisonSummary items={compareItems} dossier={dossier} />
 
               {compareItems.length >= 2 ? (
-                <section
-                  aria-label="Scenario weighting"
-                  className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                        Scenario weighting
-                      </h2>
+                <HeadingSection>
+                  <section
+                    aria-label="Scenario weighting"
+                    className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <SectionHeading className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                          Scenario weighting
+                        </SectionHeading>
                       <p className="text-xs text-surface-500">
                         Deterministic ranking from observed dossier fields only. Missing fields show as insufficient data.
                       </p>
@@ -597,9 +703,15 @@ export const ComparePage = () => {
                     <InlineAlert variant="error" className="mt-3 items-center">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <span>
-                          {failedParcelIds.length === 1
-                            ? '1 parcel failed to load live municipal data.'
-                            : `${failedParcelIds.length} parcels failed to load live municipal data.`}
+                          {allFailedAreAreas
+                            ? failedParcelIds.length === 1
+                              ? '1 area failed to load live municipal data.'
+                              : `${failedParcelIds.length} areas failed to load live municipal data.`
+                            : allFailedAreParcels
+                              ? failedParcelIds.length === 1
+                                ? '1 parcel failed to load live municipal data.'
+                                : `${failedParcelIds.length} parcels failed to load live municipal data.`
+                              : `${failedParcelIds.length} items failed to load live municipal data.`}
                         </span>
                         <Button
                           type="button"
@@ -609,12 +721,21 @@ export const ComparePage = () => {
                           className="h-7 px-2.5 text-xs"
                         >
                           <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-                          {failedParcelIds.length === 1 ? 'Retry Failed Parcel' : 'Retry Failed Parcels'}
+                          {allFailedAreAreas
+                            ? failedParcelIds.length === 1
+                              ? 'Retry Failed Area'
+                              : 'Retry Failed Areas'
+                            : allFailedAreParcels
+                              ? failedParcelIds.length === 1
+                                ? 'Retry Failed Parcel'
+                                : 'Retry Failed Parcels'
+                              : 'Retry Failed Items'}
                         </Button>
                       </div>
                     </InlineAlert>
                   )}
                 </section>
+                </HeadingSection>
               ) : (
                 <p
                   role="status"

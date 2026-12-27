@@ -239,7 +239,8 @@ export const SignInPage = () => {
                 <InlineAlert
                   variant="error"
                   aria-live="assertive"
-                  title={<span className="font-bold uppercase tracking-wider">{AUTH_COPY.credentialAlertTitle}</span>}
+                  title={AUTH_COPY.credentialAlertTitle}
+                  titleClassName="font-bold uppercase tracking-wider"
                   className="mb-4 p-4 rounded-xl space-y-2.5 animate-fade-in shadow-xl leading-relaxed"
                 >
                   <p className="font-sans text-xs opacity-100">
@@ -410,7 +411,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                New to CapeWise? <Link to="/sign-up" state={location.state} className="text-primary-400 hover:text-primary-300 font-medium transition-colors">Create an account</Link>
+                New to CapeWise? <Link to="/sign-up" state={location.state} className="inline-prose-link">Create an account</Link>
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">

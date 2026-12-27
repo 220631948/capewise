@@ -272,17 +272,19 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
 function makeWatchlistsHook(options: {
   watchlists?: Watchlist[];
+  matchLogs?: ReturnType<typeof useWatchlists>['matchLogs'];
   deleteWatchlist?: (id: string) => Promise<void>;
   updateWatchlist?: (id: string, updates: Partial<Watchlist>) => Promise<void>;
   createWatchlist?: (name: string, filters: Watchlist['filters'], alertsEnabled?: boolean) => Promise<string>;
 }): typeof useWatchlists {
   const items = options.watchlists ?? SAMPLE_WATCHLISTS;
+  const logs = options.matchLogs ?? [];
   const deleteFn = options.deleteWatchlist ?? (async () => {});
   const updateFn = options.updateWatchlist ?? (async () => {});
   const createFn = options.createWatchlist ?? (async () => 'new-id');
   return () => ({
     watchlists: items,
-    matchLogs: [],
+    matchLogs: logs,
     isLoading: false,
     error: null,
     retry: () => {},
@@ -664,5 +666,45 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('renders an explicit Unread Badge for unread match alerts and omits color-only dots', async () => {
+    const hook = makeWatchlistsHook({
+      matchLogs: [
+        {
+          id: 'log-unread',
+          watchlistId: 'wl-1',
+          ownerUid: 'user-1',
+          erfNumber: '1234',
+          allotmentArea: 'CAMPS BAY',
+          matchedAt: '2026-12-27T08:00:00Z',
+          read: false,
+        },
+        {
+          id: 'log-read',
+          watchlistId: 'wl-2',
+          ownerUid: 'user-1',
+          erfNumber: '5678',
+          allotmentArea: 'CLAREMONT',
+          matchedAt: '2026-12-26T08:00:00Z',
+          read: true,
+        },
+      ],
+    });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80);
+
+      const badges = Array.from(h.doc.querySelectorAll('span')).filter(
+        (el) => el.textContent?.trim() === 'Unread'
+      );
+      assert.equal(badges.length, 1, 'Expected exactly one Unread Badge for the unread match alert');
+      assert.match(badges[0].className, /\btext-state-error\b/);
+
+      const dots = h.doc.querySelectorAll('.h-2.w-2.rounded-full');
+      assert.equal(dots.length, 0, 'Expected zero color-only 8px status dots in match alert cards');
+
+      await h.unmount();
+    });
   });
 });
