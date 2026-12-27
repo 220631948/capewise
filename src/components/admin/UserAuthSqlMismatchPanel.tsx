@@ -261,7 +261,12 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
 
       {/* Fix Execution Log Feedback */}
       {fixResults && (
-        <InlineAlert variant="success" title={<span className="font-bold text-sm">Reconciliation Complete</span>} className="p-4">
+        <InlineAlert
+          variant="success"
+          title="Reconciliation Complete"
+          titleClassName="font-bold text-sm"
+          className="p-4"
+        >
           <p>{fixResults.message}</p>
           {fixResults.actionsTaken.length > 0 && (
             <ul className="list-disc pl-5 space-y-1 font-mono text-[11px] text-state-success mt-1">
