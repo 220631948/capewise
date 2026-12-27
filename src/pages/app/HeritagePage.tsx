@@ -386,7 +386,7 @@ export const HeritagePage: React.FC = () => {
                 setSelectedProjectId(e.target.value);
                 setSavedDossierId(null);
               }}
-              className="rounded-lg border border-border-default bg-elevated px-2.5 py-2 text-xs text-fg-primary min-h-[44px]"
+              className="rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary min-h-[44px]"
             >
               {projects.length === 0 && (
                 <option value={selectedProjectId}>Default Workspace</option>
@@ -434,7 +434,7 @@ export const HeritagePage: React.FC = () => {
               value={erfInput}
               onChange={(e) => setErfInput(e.target.value)}
               placeholder="Enter Erf number (e.g. 1423, 2045)..."
-              className="w-full pl-9 pr-4 py-2.5 text-sm rounded-xl border border-border-default bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
+              className="w-full pl-9 pr-4 py-2.5 text-sm rounded-xl border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
             />
           </div>
         </div>
@@ -451,7 +451,7 @@ export const HeritagePage: React.FC = () => {
             value={yearBuiltInput}
             onChange={(e) => setYearBuiltInput(e.target.value)}
             placeholder="e.g. 1954 (leave blank if unknown)"
-            className="w-full px-3 py-2.5 text-sm rounded-xl border border-border-default bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
+            className="w-full px-3 py-2.5 text-sm rounded-xl border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
           />
         </div>
 
