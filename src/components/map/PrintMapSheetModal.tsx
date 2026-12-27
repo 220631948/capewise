@@ -275,13 +275,13 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) { handleCancel(); onClose(); } }}>
-      <DialogContent className="sm:max-w-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-surface-100">
+      <DialogContent className="sm:max-w-lg bg-elevated border border-border-default text-fg-primary">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base font-bold text-surface-900 dark:text-surface-100">
+          <DialogTitle className="flex items-center gap-2 text-base font-bold text-fg-primary">
             <Printer className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
             <span>Print Map Sheet (PDF)</span>
           </DialogTitle>
-          <DialogDescription className="text-xs text-surface-500">
+          <DialogDescription className="text-xs text-fg-secondary">
             Generate a print-resolution A4 or A3 cartographic sheet with title block, active layer legend,
             north arrow, geodesic scale bar, and WGS84 / Lo19 coordinates.
           </DialogDescription>
@@ -292,7 +292,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
           <div className="space-y-1.5">
             <label
               htmlFor="print-sheet-title"
-              className="block text-xs font-semibold text-surface-700 dark:text-surface-300"
+              className="block text-xs font-semibold text-fg-secondary"
             >
               Sheet Title
             </label>
@@ -303,17 +303,17 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
               maxLength={120}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Claremont Rezoning Annexure — Sheet 1"
-              className="w-full min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 px-3 py-2 text-sm text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full min-h-[44px] rounded-xl border border-border-control bg-muted px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
           {/* Paper Size & Orientation */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <span className="block text-xs font-semibold text-surface-700 dark:text-surface-300">
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs font-semibold text-fg-secondary">
                 Paper Size
-              </span>
-              <div className="grid grid-cols-2 gap-2" role="group" aria-label="Paper Size">
+              </legend>
+              <div className="grid grid-cols-2 gap-2">
                 {(['A4', 'A3'] as PrintPaperSize[]).map((size) => (
                   <button
                     key={size}
@@ -324,20 +324,23 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                       'min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       paperSize === size
                         ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                        : 'border-surface-200 dark:border-surface-700 bg-surface-100/60 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-700',
+                        : 'border-border-default bg-muted text-fg-secondary hover:bg-muted/70',
                     )}
                   >
                     {size}
+                    <span className="block text-[10px] font-mono font-normal opacity-80">
+                      {size === 'A4' ? '210 x 297 mm' : '297 x 420 mm'}
+                    </span>
                   </button>
                 ))}
               </div>
-            </div>
+            </fieldset>
 
-            <div className="space-y-1.5">
-              <span className="block text-xs font-semibold text-surface-700 dark:text-surface-300">
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs font-semibold text-fg-secondary">
                 Orientation
-              </span>
-              <div className="grid grid-cols-2 gap-2" role="group" aria-label="Orientation">
+              </legend>
+              <div className="grid grid-cols-2 gap-2">
                 {(['landscape', 'portrait'] as PrintOrientation[]).map((orient) => (
                   <button
                     key={orient}
@@ -348,22 +351,25 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                       'min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       orientation === orient
                         ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                        : 'border-surface-200 dark:border-surface-700 bg-surface-100/60 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-700',
+                        : 'border-border-default bg-muted text-fg-secondary hover:bg-muted/70',
                     )}
                   >
                     {orient}
+                    <span className="block text-[10px] font-mono font-normal opacity-80">
+                      {orient === 'landscape' ? 'Wide map' : 'Tall brief'}
+                    </span>
                   </button>
                 ))}
               </div>
-            </div>
+            </fieldset>
           </div>
 
           {/* Print Resolution */}
-          <div className="space-y-1.5">
-            <span className="block text-xs font-semibold text-surface-700 dark:text-surface-300">
+          <fieldset className="space-y-1.5">
+            <legend className="text-xs font-semibold text-fg-secondary">
               Print Resolution
-            </span>
-            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Print Resolution">
+            </legend>
+            <div className="grid grid-cols-2 gap-2">
               {([150, 300] as PrintDpi[]).map((value) => (
                 <button
                   key={value}
@@ -374,17 +380,17 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                     'min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     dpi === value
                       ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                      : 'border-surface-200 dark:border-surface-700 bg-surface-100/60 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-700',
+                      : 'border-border-default bg-muted text-fg-secondary hover:bg-muted/70',
                   )}
                 >
                   {value === 300 ? '300 DPI (Submission Quality)' : '150 DPI (Standard Draft)'}
                 </button>
               ))}
             </div>
-          </div>
+          </fieldset>
 
           {/* Statutory Verification Seal Toggle */}
-          <div className="flex items-start gap-3 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/60 dark:bg-surface-800/70 p-3 min-h-[44px]">
+          <div className="flex items-start gap-3 rounded-xl border border-border-default bg-muted/80 p-3 min-h-[44px]">
             <Checkbox
               id="print-sheet-attestation"
               checked={attestation}
@@ -395,11 +401,11 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
               htmlFor="print-sheet-attestation"
               className="flex-1 space-y-0.5 cursor-pointer"
             >
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-surface-900 dark:text-surface-100">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-fg-primary">
                 <ShieldCheck className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 Attach statutory verification seal
               </span>
-              <span className="block text-[11px] text-surface-500">
+              <span className="block text-[11px] text-fg-secondary">
                 Records a tamper-evident SHA-256 verification code in the CapeWise ledger and prints
                 the short code in the sheet footer.
               </span>
@@ -407,22 +413,22 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
           </div>
 
           {/* Extent & Active Layers Summary */}
-          <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/50 p-3 space-y-2 text-xs">
-            <div className="flex items-center justify-between text-surface-700 dark:text-surface-300">
+          <div className="rounded-xl border border-border-default bg-muted/80 p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between text-fg-primary">
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 <Compass className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                 Map Frame Extent
               </span>
-              <span className="font-mono text-[11px] text-surface-500">
+              <span className="font-mono text-[11px] text-fg-secondary">
                 {centerLng.toFixed(4)}E, {centerLat.toFixed(4)}N · Z{viewport.zoom.toFixed(1)} · {Math.round(viewport.bearing)}°
               </span>
             </div>
-            <div className="flex items-start justify-between gap-2 text-surface-700 dark:text-surface-300">
+            <div className="flex items-start justify-between gap-2 text-fg-primary">
               <span className="inline-flex items-center gap-1.5 font-semibold shrink-0">
                 <Layers className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                 Legend Layers ({resolvedLayers.length})
               </span>
-              <span className="text-[11px] text-surface-500 text-right truncate">
+              <span className="text-[11px] text-fg-secondary text-right truncate">
                 {resolvedLayers.length > 0
                   ? resolvedLayers.slice(0, 4).map((l) => l.name).join(', ') +
                     (resolvedLayers.length > 4 ? ` +${resolvedLayers.length - 4} more` : '')
@@ -443,7 +449,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 <span>Composing {paperSize} {orientation} print sheet ({dpi} DPI)…</span>
               </div>
               {isSlowNetwork && (
-                <p className="text-[11px] text-surface-600 dark:text-surface-300">
+                <p className="text-[11px] text-fg-secondary">
                   Upstream map layers are taking longer than usual. You may wait or cancel and retry.
                 </p>
               )}
@@ -457,8 +463,8 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
               className={cn(
                 'rounded-xl border p-3 text-xs space-y-2',
                 errorState.kind === 'offline' || errorState.kind === 'partial_failure'
-                  ? 'border-state-warning/40 bg-state-warning/10 text-surface-900 dark:text-surface-100'
-                  : 'border-state-error/40 bg-state-error/10 text-surface-900 dark:text-surface-100',
+                  ? 'border-state-warning/40 bg-state-warning/10 text-fg-primary'
+                  : 'border-state-error/40 bg-state-error/10 text-fg-primary',
               )}
             >
               <div className="flex items-start gap-2">
@@ -476,7 +482,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 <div className="space-y-1 flex-1">
                   <p className="font-semibold">{errorState.message}</p>
                   {errorState.unavailableLayers.length > 0 && (
-                    <ul className="list-disc pl-4 text-[11px] text-surface-600 dark:text-surface-300 space-y-0.5">
+                    <ul className="list-disc pl-4 text-[11px] text-fg-secondary space-y-0.5">
                       {errorState.unavailableLayers.map((layer) => (
                         <li key={layer.layerId}>
                           <span className="font-semibold">{layer.layerName}</span>: {layer.reason}
@@ -538,13 +544,13 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 <span>Downloaded {lastResult.filename}</span>
               </div>
               {lastResult.sealShortCode && (
-                <div className="flex items-center gap-1.5 text-[11px] text-surface-700 dark:text-surface-300 font-mono">
+                <div className="flex items-center gap-1.5 text-[11px] text-fg-secondary font-mono">
                   <FileCheck2 className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                   <span>Verification Code: {lastResult.sealShortCode}</span>
                 </div>
               )}
               {lastResult.unavailableLayers.length > 0 && (
-                <p className="text-[11px] text-surface-600 dark:text-surface-300">
+                <p className="text-[11px] text-fg-secondary">
                   Omitted unavailable layers: {lastResult.unavailableLayers.join(', ')}.
                 </p>
               )}

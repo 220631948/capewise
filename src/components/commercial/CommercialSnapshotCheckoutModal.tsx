@@ -40,6 +40,10 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
+ *     rendered error alerts whenever error is non-null (including INVALID_BUYER_EMAIL),
+ *     reserved Try again for transient/session/download failures, replaced copy-pasted
+ *     UDZ tax disclaimer with profile-specific advisory copy, and added profile to cancelQuery.
  *   - 2026-11-28 (C10): Previously sent `buyerEmail: ''` on
  *     POST /api/commercial/checkout/snapshot. server.ts rejects a falsy
  *     buyerEmail with 400 MISSING_CHECKOUT_FIELDS, so every checkout POST
@@ -121,6 +125,20 @@ interface CheckoutError {
   retryable: boolean;
 }
 
+const INPUT_EDITABLE_ERROR_CODES = new Set([
+  'ERF_NOT_FOUND',
+  'ERF_NOT_FOUND_IN_SUBURB',
+  'INVALID_BUYER_EMAIL',
+]);
+
+export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
+  const tier = DOSSIER_TIERS[profile];
+  if (profile === 'TIER_2_FEASIBILITY') {
+    return `I acknowledge that ${tier.title} (${tier.shortLabel}) is a mathematical pre-feasibility screening based on indicative municipal data and requires independent verification by a registered town planner, architect, or conveyancer before relying on it for development or investment decisions.`;
+  }
+  return `I acknowledge that ${tier.title} (${tier.shortLabel}) is an indicative cadastral and municipal valuation record compiled from public City of Cape Town data and should be verified against the official Deeds Office and Surveyor-General records.`;
+}
+
 export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckoutModalProps> = ({
   isOpen,
   onClose,
@@ -130,7 +148,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   initialProfile = 'TIER_1_FACTUAL',
   onComplete,
 }) => {
-  const isParcelLocked = initialErfNumber.trim().length > 0;
+  const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
+  const isParcelLocked = initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
   const [state, setState] = useState<CheckoutState>('idle');
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
@@ -152,11 +171,13 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setErfNumber(initialErfNumber);
     setSelectedProfile(initialProfile);
     setSelectedSuburb(suburb);
+    setParcelUnlockedOnError(false);
   }, [initialErfNumber, initialProfile, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
@@ -173,12 +194,16 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // A valid email is also required by the PSP session, so validate before enabling the CTA.
   const buyerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim());
   const erfNumberValid = erfNumber.trim().length > 0;
-  const clearError = useCallback(() => setError(null), []);
+  const clearError = useCallback(() => {
+    setError(null);
+    setState((prev) => (prev === 'error' ? 'idle' : prev));
+  }, []);
 
   const handleClose = useCallback(() => {
     setState('idle');
     setSelectedProfile(initialProfile);
     setBuyerEmail('');
+    setParcelUnlockedOnError(false);
     setIsLoading(false);
     setSession(null);
     setEntitlement(null);
@@ -197,6 +222,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       try {
         const cancelQuery = new URLSearchParams({
           erfNumber: resolvedErf,
+          profile: selectedProfile,
           ...(targetSuburb ? { suburb: targetSuburb } : {}),
         }).toString();
 
@@ -267,11 +293,23 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
           if (response.status === 404) {
-            throw new Error(
+            const lookupCode =
               errorData.code === 'ERF_NOT_FOUND_IN_SUBURB'
+                ? 'ERF_NOT_FOUND_IN_SUBURB'
+                : 'ERF_NOT_FOUND';
+            const lookupMessage =
+              lookupCode === 'ERF_NOT_FOUND_IN_SUBURB'
                 ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
-                : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`
-            );
+                : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
+            setParcelUnlockedOnError(true);
+            setState('idle');
+            setIsLoading(false);
+            setError({
+              message: lookupMessage,
+              code: lookupCode,
+              retryable: false,
+            });
+            return;
           }
           throw new Error(errorData.error || `Lookup failed: ${response.status}`);
         }
@@ -288,8 +326,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           setError({
             message: 'Enter a valid email address so we can send your receipt and download link.',
             code: 'INVALID_BUYER_EMAIL',
-            retryable: true,
+            retryable: false,
           });
+          buyerEmailInputRef.current?.focus();
           return;
         }
         // Lookup succeeded — proceed to checkout session
@@ -386,6 +425,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   if (!isOpen) return null;
 
+  const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
+  const showTryAgainButton =
+    Boolean(error?.retryable) &&
+    Boolean(error && !INPUT_EDITABLE_ERROR_CODES.has(error.code));
+  const showCheckoutForm =
+    !entitlement &&
+    (state === 'idle' || state === 'lookup' || state === 'session' || state === 'error');
+
   const modalContent = (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
       <DialogContent
@@ -415,8 +462,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* State: Error */}
-          {state === 'error' && error && (
+          {/* State: Error alert (rendered for any non-null error, including inline validation) */}
+          {error && (
             <div
               className="rounded-lg bg-state-error/10 border border-state-error/30 p-4"
               role="alert"
@@ -432,14 +479,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                     >
                       Recover expired report link
                     </a>
-                  ) : error.retryable ? (
+                  ) : showTryAgainButton ? (
                     <Button
                       variant="outline"
                       size="sm"
                       className="min-h-[44px] mt-2"
                       onClick={() => {
                         clearError();
-                        void handleLookup();
+                        if (entitlement) {
+                          void handleDownload();
+                        } else {
+                          void handleLookup();
+                        }
                       }}
                     >
                       Try again
@@ -479,8 +530,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             </div>
           )}
 
-          {/* State: Idle / Lookup / Session */}
-          {(state === 'idle' || state === 'lookup' || state === 'session') && (
+          {/* State: Idle / Lookup / Session / Editable Error */}
+          {showCheckoutForm && (
             <div className="space-y-4">
               {/* Erf info — locked when launched from a selected map parcel, editable for guest self-serve */}
               {isParcelLocked ? (
@@ -497,7 +548,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   <div className="space-y-1">
                     <label
                       htmlFor="checkout-erf-number"
-                      className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                      className="text-xs font-medium text-fg-secondary"
                     >
                       City of Cape Town Erf Number
                     </label>
@@ -505,17 +556,20 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       type="text"
                       id="checkout-erf-number"
                       value={erfNumber}
-                      onChange={(e) => setErfNumber(e.target.value)}
+                      onChange={(e) => {
+                        setErfNumber(e.target.value);
+                        if (error) clearError();
+                      }}
                       required
                       aria-required="true"
                       placeholder="e.g. 1029 or 55443"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-100 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
                     <label
                       htmlFor="checkout-suburb"
-                      className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                      className="text-xs font-medium text-fg-secondary"
                     >
                       Suburb (optional — prompted if multiple match)
                     </label>
@@ -523,9 +577,12 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       type="text"
                       id="checkout-suburb"
                       value={selectedSuburb}
-                      onChange={(e) => setSelectedSuburb(e.target.value)}
+                      onChange={(e) => {
+                        setSelectedSuburb(e.target.value);
+                        if (error) clearError();
+                      }}
                       placeholder="e.g. Claremont or Camps Bay"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-100 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                     />
                   </div>
                 </div>
@@ -535,24 +592,27 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <DossierTierComparisonTable
                 variant="full"
                 selectedProfile={selectedProfile}
-                onSelectTier={setSelectedProfile}
+                onSelectTier={(profile) => {
+                  setSelectedProfile(profile);
+                  if (error) clearError();
+                }}
               />
 
-              {/* Acknowledgement gate: zone boundaries are indicative; not tax advice */}
-              <div className="flex items-start gap-3 p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/50">
+              {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
+              <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-elevated/50">
                 <input
                   type="checkbox"
                   id="checkout-acknowledge"
                   checked={acknowledged}
                   onChange={(e) => setAcknowledged(e.target.checked)}
-                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-surface-300 rounded focus-visible:ring-2 focus-visible:ring-primary-500"
-                  aria-label="I acknowledge that zone boundaries are indicative, this is not tax advice, and I will verify against the official cadastre and a registered tax practitioner"
+                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-border-control rounded focus-visible:ring-2 focus-visible:ring-primary-500"
+                  aria-label={acknowledgementCopy}
                 />
                 <label
                   htmlFor="checkout-acknowledge"
-                  className="text-xs leading-relaxed text-surface-700 dark:text-surface-300 cursor-pointer"
+                  className="text-xs leading-relaxed text-fg-secondary cursor-pointer"
                 >
-                  I acknowledge that UDZ zone polygons are indicative approximations — verify against the official cadastre and gazetted demarcation. This simulation is not tax advice; confirm eligibility and write-off rates with a registered tax practitioner before claiming.
+                  {acknowledgementCopy}
                 </label>
               </div>
 
@@ -562,25 +622,37 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <div className="space-y-1.5">
                 <label
                   htmlFor="checkout-buyer-email"
-                  className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                  className="text-xs font-medium text-fg-secondary"
                 >
                   Email for your receipt and download link
                 </label>
                 <input
+                  ref={buyerEmailInputRef}
                   type="email"
                   id="checkout-buyer-email"
                   value={buyerEmail}
-                  onChange={(e) => setBuyerEmail(e.target.value)}
+                  onChange={(e) => {
+                    setBuyerEmail(e.target.value);
+                    if (error) clearError();
+                  }}
                   autoComplete="email"
                   inputMode="email"
                   required
                   aria-required="true"
-                  aria-invalid={buyerEmail.length > 0 && !buyerEmailValid ? true : undefined}
+                  aria-invalid={
+                    error?.code === 'INVALID_BUYER_EMAIL' || (buyerEmail.length > 0 && !buyerEmailValid)
+                      ? true
+                      : undefined
+                  }
                   aria-describedby="checkout-buyer-email-help"
                   placeholder="you@example.com"
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-50 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                  className={`w-full min-h-[44px] px-3 rounded-lg border ${
+                    error?.code === 'INVALID_BUYER_EMAIL'
+                      ? 'border-state-error'
+                      : 'border-border-control'
+                  } bg-surface-50 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
                 />
-                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
+                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-fg-secondary">
                   The payment provider sends your receipt here, and your download link is valid for 24 hours.
                   {buyerEmail.length > 0 && !buyerEmailValid && (
                     <span className="block font-medium text-state-error">Enter a valid email address.</span>
