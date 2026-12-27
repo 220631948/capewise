@@ -298,7 +298,7 @@ export const TenantInviteManager: React.FC = () => {
               id="invite-role-select"
               value={role}
               onChange={(e) => setRole(e.target.value as any)}
-              className="w-full text-xs rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full text-xs rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
             >
               <option value="standard_user">Standard User (Analyst)</option>
               <option value="tenant_admin">Tenant Administrator</option>
@@ -320,7 +320,7 @@ export const TenantInviteManager: React.FC = () => {
               max="100"
               value={maxUses}
               onChange={(e) => setMaxUses(Math.max(1, parseInt(e.target.value, 10) || 1))}
-              className="w-full text-xs rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full text-xs rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
 
@@ -333,7 +333,7 @@ export const TenantInviteManager: React.FC = () => {
               id="invite-expires-in-hours-select"
               value={expiresInHours}
               onChange={(e) => setExpiresInHours(parseInt(e.target.value, 10))}
-              className="w-full text-xs rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full text-xs rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
             >
               <option value="24">24 hours (1 day)</option>
               <option value="72">72 hours (3 days)</option>
@@ -353,7 +353,7 @@ export const TenantInviteManager: React.FC = () => {
               placeholder="analyst@domain.co.za"
               value={targetEmail}
               onChange={(e) => setTargetEmail(e.target.value)}
-              className="w-full text-xs rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full text-xs rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
 
@@ -369,7 +369,7 @@ export const TenantInviteManager: React.FC = () => {
                 placeholder="tenant_primary (leave blank for caller's default)"
                 value={targetTenantId}
                 onChange={(e) => setTargetTenantId(e.target.value)}
-                className="w-full text-xs rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500 font-mono"
+                className="w-full text-xs rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500 font-mono"
               />
             </div>
           )}
