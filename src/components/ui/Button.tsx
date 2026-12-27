@@ -88,6 +88,8 @@
  *     bg-muted, text-fg-primary, text-fg-secondary, border-border-default, ring-offset-canvas)
  *     so buttons maintain >=4.5:1 text and >=3:1 boundary contrast across light, dark,
  *     and .public-editorial themes without double-inversion.
+ *   - 2026-12-27: Migrated secondary and outline borders from border-border-default
+ *     to border-border-control for WCAG 2.2 SC 1.4.11 AA boundary contrast.
  *
  * AI AGENT NOTES:
  *   - Keep variant/size style maps centralized; avoid inline overrides

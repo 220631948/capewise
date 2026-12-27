@@ -24,8 +24,9 @@
  *     Themed <textarea> element
  *
  * CHANGE NOTES:
- *   - 2026-12-27: Migrated from double-inverted dark:bg-surface-900 / dark:text-surface-50
- *     to canonical semantic tokens (bg-elevated, text-fg-primary, border-border-default).
+ *   - 2026-12-27: Removed double-inverted dark:* overrides and migrated to
+ *     canonical semantic tokens (bg-elevated, text-fg-primary, border-border-control,
+ *     placeholder:text-fg-placeholder) for WCAG 2.2 AA.
  *   - Min-height 80px; dark-mode styling via semantic tokens
  *   - Added focus-visible:ring-2 focus:ring-focus-ring; placeholder AA (2026-09)
  *
