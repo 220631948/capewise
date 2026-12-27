@@ -200,7 +200,7 @@ export const LibraryPage: React.FC = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search titles, notes, places…"
             aria-label="Search across library"
-            className="w-full min-h-[44px] rounded-xl border border-surface-200 bg-surface-50 py-2.5 pl-10 pr-4 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+            className="w-full min-h-[44px] rounded-xl border border-border-control bg-surface-50 py-2.5 pl-10 pr-4 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
           />
         </div>
 
@@ -267,8 +267,8 @@ export const LibraryPage: React.FC = () => {
                 </div>
               }
               emptyFallback={
-                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                  No drawings match. <Link to="/app/drawings" className="font-semibold text-primary-600 hover:underline">Manage drawings</Link>
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
+                  No drawings match. <Link to="/app/drawings" className="inline-prose-link">Manage drawings</Link>
                 </p>
               }
             >
@@ -296,8 +296,8 @@ export const LibraryPage: React.FC = () => {
                 </div>
               }
               emptyFallback={
-                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                  No notes match. <Link to="/app/annotations" className="font-semibold text-primary-600 hover:underline">Manage notes</Link>
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
+                  No notes match. <Link to="/app/annotations" className="inline-prose-link">Manage notes</Link>
                 </p>
               }
             >
@@ -325,8 +325,8 @@ export const LibraryPage: React.FC = () => {
                 </div>
               }
               emptyFallback={
-                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                  No bookmarks match. <Link to="/app/bookmarks" className="font-semibold text-primary-600 hover:underline">Manage bookmarks</Link>
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
+                  No bookmarks match. <Link to="/app/bookmarks" className="inline-prose-link">Manage bookmarks</Link>
                 </p>
               }
             >
@@ -354,8 +354,8 @@ export const LibraryPage: React.FC = () => {
                 </div>
               }
               emptyFallback={
-                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                  No saved maps match. <Link to="/app/saved-maps" className="font-semibold text-primary-600 hover:underline">Manage saved maps</Link>
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
+                  No saved maps match. <Link to="/app/saved-maps" className="inline-prose-link">Manage saved maps</Link>
                 </p>
               }
             >
@@ -383,8 +383,8 @@ export const LibraryPage: React.FC = () => {
                 </div>
               }
               emptyFallback={
-                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500">
-                  No watchlists match. <Link to="/app/watchlists" className="font-semibold text-primary-600 hover:underline">Manage watchlists</Link>
+                <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
+                  No watchlists match. <Link to="/app/watchlists" className="inline-prose-link">Manage watchlists</Link>
                 </p>
               }
             >

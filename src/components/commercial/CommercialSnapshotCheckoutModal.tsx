@@ -548,7 +548,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   <div className="space-y-1">
                     <label
                       htmlFor="checkout-erf-number"
-                      className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                      className="text-xs font-medium text-fg-secondary"
                     >
                       City of Cape Town Erf Number
                     </label>
@@ -563,13 +563,13 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       required
                       aria-required="true"
                       placeholder="e.g. 1029 or 55443"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-100 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
                     <label
                       htmlFor="checkout-suburb"
-                      className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                      className="text-xs font-medium text-fg-secondary"
                     >
                       Suburb (optional — prompted if multiple match)
                     </label>
@@ -582,7 +582,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                         if (error) clearError();
                       }}
                       placeholder="e.g. Claremont or Camps Bay"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-100 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                     />
                   </div>
                 </div>
@@ -599,18 +599,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               />
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
-              <div className="flex items-start gap-3 p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/50">
+              <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-elevated/50">
                 <input
                   type="checkbox"
                   id="checkout-acknowledge"
                   checked={acknowledged}
                   onChange={(e) => setAcknowledged(e.target.checked)}
-                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-surface-300 rounded focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-border-control rounded focus-visible:ring-2 focus-visible:ring-primary-500"
                   aria-label={acknowledgementCopy}
                 />
                 <label
                   htmlFor="checkout-acknowledge"
-                  className="text-xs leading-relaxed text-surface-700 dark:text-surface-300 cursor-pointer"
+                  className="text-xs leading-relaxed text-fg-secondary cursor-pointer"
                 >
                   {acknowledgementCopy}
                 </label>
@@ -622,7 +622,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <div className="space-y-1.5">
                 <label
                   htmlFor="checkout-buyer-email"
-                  className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                  className="text-xs font-medium text-fg-secondary"
                 >
                   Email for your receipt and download link
                 </label>
@@ -649,10 +649,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   className={`w-full min-h-[44px] px-3 rounded-lg border ${
                     error?.code === 'INVALID_BUYER_EMAIL'
                       ? 'border-state-error'
-                      : 'border-surface-300'
-                  } bg-surface-50 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
+                      : 'border-border-control'
+                  } bg-surface-50 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
                 />
-                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
+                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-fg-secondary">
                   The payment provider sends your receipt here, and your download link is valid for 24 hours.
                   {buyerEmail.length > 0 && !buyerEmailValid && (
                     <span className="block font-medium text-state-error">Enter a valid email address.</span>

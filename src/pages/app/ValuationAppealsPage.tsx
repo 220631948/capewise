@@ -509,7 +509,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   setSelectedProjectId(e.target.value);
                   setSavedDossierId(null);
                 }}
-                className="rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-1.5 text-xs text-surface-800 min-h-[36px]"
+                className="rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-800 min-h-[36px]"
               >
                 {projects.length === 0 && (
                   <option value={selectedProjectId}>Default Workspace</option>
@@ -594,7 +594,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Enter Erf number (e.g. 1029, 1423)..."
-                  className="w-full rounded-xl border border-surface-300 bg-surface-50 py-2 pl-9 pr-3 text-sm text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full rounded-xl border border-border-control bg-surface-50 py-2 pl-9 pr-3 text-sm text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
               </div>
               <Button type="submit" size="sm" variant="primary" disabled={isSearching}>
@@ -689,7 +689,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     setProposedValuation(null);
                   }}
                   placeholder="e.g. 3200000"
-                  className="w-full rounded-xl border border-surface-300 bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full rounded-xl border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
               </div>
             </div>
@@ -829,7 +829,7 @@ export const ValuationAppealsPage: React.FC = () => {
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => handleToggleGround(ground.code)}
-                        className="mt-1 h-4 w-4 rounded border-surface-300 text-primary-600 focus:ring-focus-ring"
+                        className="mt-1 h-4 w-4 rounded border-border-control text-primary-600 focus:ring-focus-ring"
                       />
                       <div className="flex-1">
                         <div className="flex items-center justify-between">
@@ -1010,7 +1010,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     rows={3}
                     value={motivationText}
                     onChange={(e) => setMotivationText(e.target.value)}
-                    className="w-full rounded-xl border border-surface-300 bg-surface-50 p-2.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full rounded-xl border border-border-control bg-surface-50 p-2.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                 </div>
 

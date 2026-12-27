@@ -573,7 +573,7 @@ export const SupportPage: React.FC = () => {
                     placeholder="you@example.com"
                     aria-invalid={Boolean(fieldErrors.email)}
                     aria-describedby={fieldErrors.email ? 'support-email-error' : undefined}
-                    className="w-full min-h-[44px] rounded-md border border-surface-700 bg-surface-950/60 px-3 text-sm text-surface-50 placeholder:text-surface-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-950/60 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   />
                   {fieldErrors.email && (
                     <p id="support-email-error" role="alert" className="text-xs text-state-error">
@@ -595,7 +595,7 @@ export const SupportPage: React.FC = () => {
                     value={category}
                     onChange={(e) => setCategory(e.target.value as SupportTicketCategory)}
                     aria-describedby="support-category-hint"
-                    className="w-full min-h-[44px] rounded-md border border-surface-700 bg-surface-950/60 px-3 text-sm text-surface-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-950/60 px-3 text-sm text-surface-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     {SUPPORT_CATEGORY_OPTIONS.map((option) => (
                       <option
@@ -629,7 +629,7 @@ export const SupportPage: React.FC = () => {
                     value={erfNumber}
                     onChange={(e) => setErfNumber(e.target.value)}
                     placeholder="e.g. 12345"
-                    className="w-full min-h-[44px] rounded-md border border-surface-700 bg-surface-950/60 px-3 text-sm text-surface-50 placeholder:text-surface-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-950/60 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   />
                 </div>
 
@@ -648,7 +648,7 @@ export const SupportPage: React.FC = () => {
                     value={suburb}
                     onChange={(e) => setSuburb(e.target.value)}
                     placeholder="e.g. Sea Point"
-                    className="w-full min-h-[44px] rounded-md border border-surface-700 bg-surface-950/60 px-3 text-sm text-surface-50 placeholder:text-surface-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-950/60 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   />
                 </div>
               </div>
@@ -681,7 +681,7 @@ export const SupportPage: React.FC = () => {
                   placeholder="Describe your question, the parcel discrepancy you observed, or your compliance request."
                   aria-invalid={Boolean(fieldErrors.message)}
                   aria-describedby={fieldErrors.message ? 'support-message-error' : undefined}
-                  className="w-full rounded-md border border-surface-700 bg-surface-950/60 p-3 text-sm text-surface-50 placeholder:text-surface-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="w-full rounded-md border border-border-control bg-surface-950/60 p-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 />
                 {fieldErrors.message && (
                   <p id="support-message-error" role="alert" className="text-xs text-state-error">

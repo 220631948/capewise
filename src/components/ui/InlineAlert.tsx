@@ -45,6 +45,7 @@ import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 
 const inlineAlertVariants = cva(
   'flex items-start gap-2.5 rounded-lg border p-3 text-xs',
@@ -75,7 +76,11 @@ const defaultIconMap: Record<InlineAlertVariant, React.ReactNode> = {
 export interface InlineAlertProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   variant?: InlineAlertVariant;
-  title?: React.ReactNode;
+  title?: string;
+  /** Render `title` using context-driven `SectionHeading` instead of a plain `div`. Defaults to `false`. */
+  titleAsHeading?: boolean;
+  /** Optional className overrides applied to the title element. */
+  titleClassName?: string;
   /** Custom decorative icon element, or `false` to omit the icon. */
   icon?: React.ReactNode | false;
   ref?: React.Ref<HTMLDivElement>;
@@ -85,6 +90,8 @@ export const InlineAlert = ({
   className,
   variant = 'error',
   title,
+  titleAsHeading = false,
+  titleClassName,
   icon,
   role,
   children,
@@ -103,7 +110,15 @@ export const InlineAlert = ({
     >
       {resolvedIcon}
       <div className="min-w-0 flex-1 space-y-1">
-        {title && <div className="font-semibold">{title}</div>}
+        {title && (
+          titleAsHeading ? (
+            <SectionHeading className={cn('font-semibold', titleClassName)}>
+              {title}
+            </SectionHeading>
+          ) : (
+            <div className={cn('font-semibold', titleClassName)}>{title}</div>
+          )
+        )}
         {children}
       </div>
     </div>
