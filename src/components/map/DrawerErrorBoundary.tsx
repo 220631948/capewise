@@ -78,7 +78,7 @@ export class DrawerErrorBoundary extends React.Component<
           <button
             type="button"
             onClick={() => this.setState({ hasError: false, error: null })}
-            className="px-3.5 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+            className="px-3.5 py-2 min-h-[44px] bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
           >
             Retry Analytics
           </button>
