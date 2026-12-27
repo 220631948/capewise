@@ -206,9 +206,9 @@ class RouteErrorBoundaryInner extends Component<
               <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-state-error">
                 {chunkError ? 'Module Load Error' : 'View Recovery'}
               </p>
-              <h2 className={headingClass}>
+              <h1 className={headingClass}>
                 {title}
-              </h2>
+              </h1>
               <p className={bodyClass}>
                 {description}
               </p>

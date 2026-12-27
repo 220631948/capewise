@@ -59,6 +59,8 @@ export interface TenantSettingsValues {
   themeAccent: string;
   whiteLabeling: boolean;
   defaultZoom: string;
+  logoUrl: string;
+  customDisclaimer: string;
 }
 
 export const DEFAULT_TENANT_SETTINGS: Omit<TenantSettingsValues, 'name'> = {
@@ -73,6 +75,8 @@ export const DEFAULT_TENANT_SETTINGS: Omit<TenantSettingsValues, 'name'> = {
   themeAccent: 'indigo',
   whiteLabeling: false,
   defaultZoom: '11',
+  logoUrl: '',
+  customDisclaimer: '',
 };
 
 export interface Tenant {
@@ -103,6 +107,8 @@ export interface Tenant {
   themeAccent?: string;
   whiteLabeling?: boolean;
   defaultZoom?: string;
+  logoUrl?: string;
+  customDisclaimer?: string;
 }
 
 export function resolveTenantSettings(tenant?: Partial<Tenant> | null): TenantSettingsValues {
@@ -119,6 +125,8 @@ export function resolveTenantSettings(tenant?: Partial<Tenant> | null): TenantSe
     themeAccent: tenant?.themeAccent ?? DEFAULT_TENANT_SETTINGS.themeAccent,
     whiteLabeling: tenant?.whiteLabeling ?? DEFAULT_TENANT_SETTINGS.whiteLabeling,
     defaultZoom: tenant?.defaultZoom ?? DEFAULT_TENANT_SETTINGS.defaultZoom,
+    logoUrl: tenant?.logoUrl ?? DEFAULT_TENANT_SETTINGS.logoUrl,
+    customDisclaimer: tenant?.customDisclaimer ?? DEFAULT_TENANT_SETTINGS.customDisclaimer,
   };
 }
 
@@ -202,50 +210,6 @@ export const deleteTenantRole = async (tenantId: string, roleId: string) => {
   
   // Since we don't have safe deleteDoc imported, let's just use updateDoc and mark it deleted if we want, or import deleteDoc
   await deleteDoc(doc(db, 'tenants', tenantId, 'roles', roleId));
-};
-
-
-export const createTenant = async (name: string) => {
-  const user = auth.currentUser;
-  if (!user) throw new Error('User must be authenticated to create a tenant.');
-
-  // Check if user already has a tenant
-  const userProfileRef = doc(db, 'users', user.uid);
-  const userProfile = await getDoc(userProfileRef);
-  if (userProfile.exists() && userProfile.data().tenantId) {
-    throw new Error('User is already associated with a tenant.');
-  }
-
-  const tenantId = `tenant-${Math.random().toString(36).substring(2, 9)}`;
-  const tenantRef = doc(db, 'tenants', tenantId);
-
-  const newTenant: Tenant = {
-    id: tenantId,
-    name,
-    ownerId: user.uid,
-    createdAt: serverTimestamp(),
-    maxUsers: 50,
-    currentUsers: 1,
-    status: 'active'
-  };
-
-  await setDoc(tenantRef, newTenant);
-
-  // Seed default tenant roles
-  const rolesRef = doc(db, 'tenants', tenantId, 'config', 'roles');
-  await setDoc(rolesRef, {
-    available: ['owner', 'analyst', 'viewer'],
-    updatedAt: serverTimestamp()
-  });
-
-  // Update user profile with tenant ID and owner role
-  await updateDoc(userProfileRef, {
-    tenantId,
-    role: 'owner',
-    updatedAt: serverTimestamp()
-  });
-
-  return tenantId;
 };
 
 export const getTenant = async (tenantId: string) => {
