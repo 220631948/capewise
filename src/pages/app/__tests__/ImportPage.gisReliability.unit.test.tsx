@@ -594,7 +594,9 @@ describe('ImportPage GIS preview cancellation, fallback messaging, and geometry-
     assert.deepEqual(retryRequests[0].body.features[0].geometry, sampleGeom);
 
     // Action 2: Retry Selected (select row 1 checkbox)
-    const row1Checkbox = env.container.querySelector('input[aria-label="Select row 1 for retry"]') as HTMLInputElement;
+    const row1Checkbox = env.container.querySelector(
+      '[role="checkbox"][aria-label="Select row 1 for retry"], input[aria-label="Select row 1 for retry"]',
+    ) as HTMLElement | null;
     assert.ok(row1Checkbox, 'expected row 1 retry checkbox');
     await act(async () => {
       row1Checkbox.click();
