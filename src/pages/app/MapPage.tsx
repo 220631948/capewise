@@ -3285,6 +3285,31 @@ export const MapPage = () => {
     [deferDelete, deleteDrawing, drawings, setSelectedDrawingId],
   );
 
+  const activeMeasurementFeatureIdRef = useRef<string | null>(null);
+
+  const handleClearMeasurement = useCallback(() => {
+    const draw = drawRef.current;
+    const targetId = activeMeasurementFeatureIdRef.current ?? selectedDrawingId;
+    const isPersisted = Boolean(targetId && drawings.some((d) => d.id === targetId));
+
+    if (targetId && isPersisted) {
+      handleDeleteRailDrawing(targetId);
+    } else if (draw) {
+      if (targetId && draw.get(targetId)) {
+        draw.delete(targetId);
+      } else {
+        const selectedIds = draw.getSelectedIds?.() ?? [];
+        if (selectedIds.length > 0) {
+          draw.delete(selectedIds);
+        }
+      }
+    }
+
+    activeMeasurementFeatureIdRef.current = null;
+    setSelectedDrawingId(null);
+    setLiveMeasurement(null);
+  }, [drawings, handleDeleteRailDrawing, selectedDrawingId, setLiveMeasurement, setSelectedDrawingId]);
+
   const handleFocusAnnotation = useCallback(
     (annotation: Annotation) => {
       let center = extractGeometryAnchor(annotation.geometry);
@@ -3962,6 +3987,8 @@ export const MapPage = () => {
       return;
     }
     checkProximityToCriticalUtilities(feature);
+    activeMeasurementFeatureIdRef.current =
+      feature?.id !== undefined && feature?.id !== null ? String(feature.id) : null;
     calculateLiveMeasurement(feature);
     let newDrawingId: string | null;
     try {
@@ -3986,6 +4013,7 @@ export const MapPage = () => {
         console.error("Create drawing error:", err);
       }
       drawRef.current?.delete(feature.id);
+      activeMeasurementFeatureIdRef.current = null;
       return;
     }
     // Sync the Draw ID with our DB ID
@@ -4001,12 +4029,15 @@ export const MapPage = () => {
         user_title: "New Drawing" 
       },
     });
+    activeMeasurementFeatureIdRef.current = newDrawingId;
     setDrawMode("select");
   };
 
   const onDrawUpdate = async (evt: any) => {
     const feature = evt.features[0];
     checkProximityToCriticalUtilities(feature);
+    activeMeasurementFeatureIdRef.current =
+      feature?.id !== undefined && feature?.id !== null ? String(feature.id) : null;
     calculateLiveMeasurement(feature);
     if (feature.id) {
       await updateDrawing(feature.id as string, {
@@ -4016,11 +4047,39 @@ export const MapPage = () => {
     }
   };
 
+  const onDrawRender = useCallback((evt: { features?: GeoJSON.Feature[] }) => {
+    if (spatialSelection.mode === 'lasso' || spatialSelection.mode === 'box') return;
+    const feature = evt?.features?.[0];
+    if (!feature || !feature.geometry) return;
+    if (feature.id !== undefined && feature.id !== null) {
+      activeMeasurementFeatureIdRef.current = String(feature.id);
+    }
+    calculateLiveMeasurement(feature);
+  }, [calculateLiveMeasurement, spatialSelection.mode]);
+
+  const onDrawDelete = useCallback((evt: { features?: GeoJSON.Feature[] }) => {
+    const deletedIds = new Set(
+      (evt?.features ?? [])
+        .map((f) => (f?.id !== undefined && f?.id !== null ? String(f.id) : null))
+        .filter((id): id is string => id !== null),
+    );
+    if (
+      deletedIds.size === 0 ||
+      (activeMeasurementFeatureIdRef.current && deletedIds.has(activeMeasurementFeatureIdRef.current)) ||
+      (selectedDrawingId && deletedIds.has(selectedDrawingId))
+    ) {
+      activeMeasurementFeatureIdRef.current = null;
+      setLiveMeasurement(null);
+    }
+  }, [selectedDrawingId, setLiveMeasurement]);
+
   const onSelectionChange = (evt: any) => {
     const feature = evt.features[0];
     if (feature) {
       checkProximityToCriticalUtilities(feature);
       setSelectedDrawingId(feature.id as string);
+      activeMeasurementFeatureIdRef.current =
+        feature.id !== undefined && feature.id !== null ? String(feature.id) : null;
       calculateLiveMeasurement(feature);
       const d = drawings.find((draw) => draw.id === feature.id);
       if (d) {
@@ -4055,6 +4114,7 @@ export const MapPage = () => {
       setShowStyleEditor(false);
       setShowAnnotationEditor(false);
       setProximityAlert(null);
+      activeMeasurementFeatureIdRef.current = null;
       setLiveMeasurement(null);
     }
   };
@@ -5119,6 +5179,7 @@ export const MapPage = () => {
                 setSimilarParcelsState={setSimilarParcelsState}
                 liveMeasurement={liveMeasurement}
                 setLiveMeasurement={setLiveMeasurement}
+                onClearMeasurement={handleClearMeasurement}
                 selectedErf={selectedErf}
                 showGeoprocessing={showGeoprocessing}
                 setShowGeoprocessing={setShowGeoprocessing}
@@ -6270,6 +6331,8 @@ export const MapPage = () => {
                     onReady={handleDrawReady}
                     onCreate={onDrawCreate}
                     onUpdate={onDrawUpdate}
+                    onDelete={onDrawDelete}
+                    onRender={onDrawRender}
                     onSelectionChange={onSelectionChange}
                   />
                 </Suspense>

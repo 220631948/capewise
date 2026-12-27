@@ -34,6 +34,8 @@
  *   - Requires the map instance to be loaded before initialization.
  *   - Mode changes must be applied through the draw API, not directly.
  *   - 2026-09-07 perf: added onReady callback for deferred/lazy mounting lifecycle synchronization.
+ *   - 2026-12-26: added onRender callback subscribed to draw.render for immediate
+ *     live measurement updates during draw_line_string, draw_polygon, and draw_rectangle modes.
  *
  * AI AGENT NOTES:
  *   - Clean up the draw instance on unmount to avoid listeners leaking.
@@ -53,12 +55,15 @@ import {
 
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css';
 
+const LIVE_DRAW_MODES = new Set(['draw_line_string', 'draw_polygon', 'draw_rectangle']);
+
 interface DrawControlProps {
   onReady?: (draw: MapboxDraw) => void;
   onCreate?: (evt: any) => void;
   onUpdate?: (evt: any) => void;
   onDelete?: (evt: any) => void;
   onSelectionChange?: (evt: any) => void;
+  onRender?: (evt: { features: GeoJSON.Feature[]; mode: string }) => void;
   mode?: 'simple_select' | 'direct_select' | 'draw_point' | 'draw_line_string' | 'draw_polygon' | 'draw_rectangle';
   controls?: {
     point?: boolean;
@@ -252,6 +257,26 @@ export const DrawControl = (props: DrawControlProps) => {
     const onUpdate = (e: any) => propsRef.current.onUpdate?.(e);
     const onDelete = (e: any) => propsRef.current.onDelete?.(e);
     const onSelectionChange = (e: any) => propsRef.current.onSelectionChange?.(e);
+    const onRender = () => {
+      const drawInstance = drawRef.current;
+      const renderCb = propsRef.current.onRender;
+      if (!drawInstance || !renderCb) return;
+      const mode = drawInstance.getMode?.();
+      if (!mode || !LIVE_DRAW_MODES.has(mode)) return;
+
+      const selectedFeatures = drawInstance.getSelected?.()?.features ?? [];
+      const draftFeature =
+        selectedFeatures.find(
+          (f: GeoJSON.Feature) => f?.geometry && f?.properties?.user_isSnapGuide !== 'true',
+        ) ??
+        (drawInstance.getAll?.()?.features ?? [])
+          .slice()
+          .reverse()
+          .find((f: GeoJSON.Feature) => f?.geometry && f?.properties?.user_isSnapGuide !== 'true');
+
+      if (!draftFeature) return;
+      renderCb({ features: [draftFeature], mode });
+    };
 
     // @ts-expect-error - Mapbox Draw emits custom events (draw.create etc.) not part of MapEventType
     map.on('draw.create', onCreate);
@@ -261,6 +286,8 @@ export const DrawControl = (props: DrawControlProps) => {
     map.on('draw.delete', onDelete);
     // @ts-expect-error - Mapbox Draw emits custom events (draw.selectionchange etc.) not part of MapEventType
     map.on('draw.selectionchange', onSelectionChange);
+    // @ts-expect-error - Mapbox Draw emits custom events (draw.render etc.) not part of MapEventType
+    map.on('draw.render', onRender);
 
     return () => {
       if (map && drawRef.current) {
@@ -272,6 +299,8 @@ export const DrawControl = (props: DrawControlProps) => {
         map.off('draw.delete', onDelete);
         // @ts-expect-error - Mapbox Draw emits custom events not part of MapEventType
         map.off('draw.selectionchange', onSelectionChange);
+        // @ts-expect-error - Mapbox Draw emits custom events not part of MapEventType
+        map.off('draw.render', onRender);
         
         // Remove the control from the map
         const mapboxMap = map.getMap();

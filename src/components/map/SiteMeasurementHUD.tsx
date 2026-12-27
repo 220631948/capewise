@@ -44,6 +44,7 @@
  *     formatted display strings.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Rendered LiveMeasurementData.segments readouts in metric/imperial units and appended formatted segment lengths to handleCopy.
  *   - Hard-coded conversion factors (3.28084, 10.7639, 43560, 5280).
  *   - Empty state shows instructions until a measurement arrives.
  *   - Copy output only includes the coverage line when both values exist.
@@ -60,7 +61,7 @@
  *     map overlays.
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   Ruler, 
   Square, 
@@ -75,14 +76,14 @@ import {
 import { cn } from '@/lib/utils';
 import { DrawMode } from './DrawToolbar';
 
-interface LiveMeasurementData {
+export interface LiveMeasurementData {
   length?: number; // in meters
   area?: number;   // in sqm
   featureType?: string;
   segments?: number[]; // lengths of individual boundary segments in meters
 }
 
-interface SiteMeasurementHUDProps {
+export interface SiteMeasurementHUDProps {
   activeMode: DrawMode;
   onModeChange: (mode: DrawMode) => void;
   measurement: LiveMeasurementData | null;
@@ -103,9 +104,19 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [unitSystem, setUnitSystem] = useState<'metric' | 'imperial'>('metric');
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const lengthMeters = measurement?.length;
   const areaSqm = measurement?.area;
+  const segments = measurement?.segments ?? [];
 
   // Unit conversions
   const formatLength = (meters?: number) => {
@@ -146,12 +157,19 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       '--- CapeWise GIS Site Dimension Measurement ---',
       lengthMeters !== undefined ? `Distance / Perimeter: ${formatLength(lengthMeters)} (${lengthMeters.toFixed(2)} m)` : null,
       areaSqm !== undefined ? `Site Land Area: ${formatArea(areaSqm)} (${areaSqm.toFixed(2)} m²)` : null,
-      selectedErfArea && areaSqm ? `Parcel Coverage Ratio: ${((areaSqm / selectedErfArea) * 100).toFixed(1)}%` : null
+      selectedErfArea && areaSqm ? `Parcel Coverage Ratio: ${((areaSqm / selectedErfArea) * 100).toFixed(1)}%` : null,
+      ...segments.map((seg, idx) => `Segment ${idx + 1}: ${formatLength(seg)} (${seg.toFixed(2)} m)`),
     ].filter(Boolean).join('\n');
 
     navigator.clipboard.writeText(lines);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 2000);
   };
 
   return (
@@ -270,7 +288,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       </div>
 
       {/* Real-Time Measurement Results Display */}
-      {measurement && (lengthMeters !== undefined || areaSqm !== undefined) ? (
+      {measurement && (lengthMeters !== undefined || areaSqm !== undefined || segments.length > 0) ? (
         <div className="space-y-2 bg-surface-100/80 dark:bg-surface-800/80 rounded-xl p-3 border border-surface-200/80 dark:border-surface-700/60">
           {/* Distance / Perimeter */}
           {lengthMeters !== undefined && (
@@ -308,6 +326,38 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
               <span className="tabular-nums font-mono text-xs font-semibold text-state-warning">
                 {((areaSqm / selectedErfArea) * 100).toFixed(1)}%
               </span>
+            </div>
+          )}
+
+          {/* Per-Segment Geodesic Lengths */}
+          {segments.length > 0 && (
+            <div className="pt-2 border-t border-surface-200/70 dark:border-surface-700/60">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                  Segments
+                </span>
+                <span className="tabular-nums font-mono text-[10px] font-semibold text-surface-500 dark:text-surface-400">
+                  {segments.length}
+                </span>
+              </div>
+              <ul
+                aria-label="Measurement segment lengths"
+                className="max-h-32 overflow-y-auto space-y-1 pr-0.5"
+              >
+                {segments.map((segmentMeters, index) => (
+                  <li
+                    key={`segment-${index}`}
+                    className="flex items-center justify-between text-xs py-0.5 px-2 rounded-lg bg-surface-50/80 dark:bg-surface-900/60 border border-surface-200/60 dark:border-surface-700/50"
+                  >
+                    <span className="text-surface-600 dark:text-surface-400 font-medium">
+                      Segment {index + 1}
+                    </span>
+                    <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">
+                      {formatLength(segmentMeters)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </div>
