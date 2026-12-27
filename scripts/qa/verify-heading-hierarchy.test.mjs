@@ -87,23 +87,110 @@ function walkAst(node, visitor) {
 }
 
 /**
- * Extracts all native JSX heading elements (`h1`..`h6`) from an AST node in
- * source order, returning `{ level, line }[]`.
+ * Extracts all native JSX heading elements (`h1`..`h6`) as well as context-driven
+ * `<SectionHeading>` and `<InlineAlert titleAsHeading>` elements from an AST node
+ * in source order, returning `{ level, line }[]`.
+ *
+ * Raw `<h1..h6>` tags continue to report their literal hardcoded level so raw
+ * skips on non-migrated pages are still caught fail-closed.
  */
-function extractHeadingsFromNode(astNode) {
+function extractHeadingsFromNode(astNode, initialDepth = 1) {
   const headings = [];
-  walkAst(astNode, (node) => {
-    if (
-      node.type === 'JSXOpeningElement' &&
-      node.name?.type === 'JSXIdentifier' &&
-      /^h([1-6])$/.test(node.name.name)
-    ) {
-      headings.push({
-        level: Number(node.name.name.slice(1)),
-        line: node.loc?.start?.line ?? 0,
-      });
+
+  function clampLevel(level) {
+    return Math.min(6, Math.max(1, level));
+  }
+
+  function readExplicitHeadingLevel(opening) {
+    if (!opening || !Array.isArray(opening.attributes)) return null;
+    for (const attr of opening.attributes) {
+      if (attr.type !== 'JSXAttribute' || attr.name?.name !== 'level') continue;
+      if (
+        attr.value?.type === 'JSXExpressionContainer' &&
+        attr.value.expression?.type === 'Literal' &&
+        typeof attr.value.expression.value === 'number'
+      ) {
+        return clampLevel(attr.value.expression.value);
+      }
     }
-  });
+    return null;
+  }
+
+  function hasTruthyTitleAsHeading(opening) {
+    if (!opening || !Array.isArray(opening.attributes)) return false;
+    for (const attr of opening.attributes) {
+      if (attr.type !== 'JSXAttribute' || attr.name?.name !== 'titleAsHeading') continue;
+      if (attr.value === null) return true; // shorthand `titleAsHeading`
+      if (
+        attr.value?.type === 'JSXExpressionContainer' &&
+        attr.value.expression?.type === 'Literal' &&
+        attr.value.expression.value === true
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function visit(node, depth) {
+    if (!node || typeof node !== 'object') return;
+
+    if (node.type === 'JSXElement') {
+      const opening = node.openingElement;
+      const tagName =
+        opening?.name?.type === 'JSXIdentifier' ? opening.name.name : null;
+
+      if (tagName === 'HeadingSection') {
+        const explicit = readExplicitHeadingLevel(opening);
+        const nextDepth = explicit !== null ? explicit : clampLevel(depth + 1);
+        for (const child of node.children ?? []) {
+          visit(child, nextDepth);
+        }
+        return;
+      }
+
+      if (tagName && /^h([1-6])$/.test(tagName)) {
+        headings.push({
+          level: Number(tagName.slice(1)),
+          line: opening.loc?.start?.line ?? 0,
+        });
+      } else if (tagName === 'SectionHeading') {
+        headings.push({
+          level: clampLevel(depth),
+          line: opening.loc?.start?.line ?? 0,
+        });
+      } else if (tagName === 'InlineAlert' && hasTruthyTitleAsHeading(opening)) {
+        headings.push({
+          level: clampLevel(depth),
+          line: opening.loc?.start?.line ?? 0,
+        });
+      }
+
+      for (const attr of opening?.attributes ?? []) {
+        visit(attr, depth);
+      }
+      for (const child of node.children ?? []) {
+        visit(child, depth);
+      }
+      return;
+    }
+
+    for (const key of Object.keys(node)) {
+      if (key === 'parent' || key === 'loc' || key === 'range') continue;
+      const child = node[key];
+      if (Array.isArray(child)) {
+        for (const item of child) {
+          if (item && typeof item === 'object' && typeof item.type === 'string') {
+            visit(item, depth);
+          }
+        }
+      } else if (child && typeof child === 'object' && typeof child.type === 'string') {
+        visit(child, depth);
+      }
+    }
+  }
+
+  visit(astNode, clampLevel(initialDepth));
   return headings;
 }
 
@@ -196,6 +283,16 @@ test('validateHeadingSequence catches missing h1 and skipped heading levels', ()
     'ValidOutline'
   );
   assert.deepStrictEqual(valid, [], 'valid sequential outline must pass');
+
+  const sectionHeadingValid = validateHeadingSequence(
+    extractHeadingsFromNode(
+      parseTsx(
+        'const E = () => <main><h1>Root</h1><HeadingSection><SectionHeading>Sec</SectionHeading><HeadingSection><SectionHeading>Sub</SectionHeading></HeadingSection><InlineAlert title="Alert" titleAsHeading /></HeadingSection></main>;'
+      )
+    ),
+    'SectionHeadingValid'
+  );
+  assert.deepStrictEqual(sectionHeadingValid, [], 'SectionHeading + InlineAlert titleAsHeading outline must pass');
 });
 
 test('RouteErrorBoundary renders an h1 heading on route crashes', () => {
@@ -223,10 +320,44 @@ test('MapPage renders an h1 heading in both SuperAdmin barrier mode and normal w
   const normalNode = findJsxElementByAttr(ast, 'id', 'app-root-container');
   assert.ok(normalNode, 'MapPage.tsx must contain #app-root-container normal branch');
   const normalHeadings = extractHeadingsFromNode(normalNode);
-  assert.ok(
-    normalHeadings.some((h) => h.level === 1),
-    'MapPage.tsx normal branch must render an <h1> element'
-  );
+  const normalErrors = validateHeadingSequence(normalHeadings, `${relPath} (normal workspace)`);
+  assert.deepStrictEqual(normalErrors, [], normalErrors.join('\n'));
+});
+
+test('Migrated SectionHeading pages (Map3DPage, ComparePage, TenantSettingsPage, VerifyReportPage) have valid outlines', () => {
+  // Map3DPage: SuperAdmin barrier (wrapped in HeadingSection level={1}) and normal explorer view
+  {
+    const relPath = 'src/pages/app/Map3DPage.tsx';
+    const ast = parseTsx(readSource(relPath), relPath);
+    const barrierNode = findJsxElementByAttr(ast, 'id', 'superadmin-map3d-restriction');
+    assert.ok(barrierNode, 'Map3DPage.tsx must contain #superadmin-map3d-restriction barrier branch');
+    // The barrier div is wrapped in <HeadingSection level={1}>, so initial depth is 1
+    const barrierHeadings = extractHeadingsFromNode(barrierNode, 1);
+    const barrierErrors = validateHeadingSequence(barrierHeadings, `${relPath} (SuperAdmin barrier)`);
+    assert.deepStrictEqual(barrierErrors, [], barrierErrors.join('\n'));
+
+    const viewportNode = findJsxElementByAttr(
+      ast,
+      'className',
+      'map3d-viewport flex h-full w-full relative bg-surface-50 dark:bg-surface-100 text-surface-900 font-sans'
+    );
+    assert.ok(viewportNode, 'Map3DPage.tsx must contain .map3d-viewport main branch');
+    const viewportHeadings = extractHeadingsFromNode(viewportNode, 1);
+    const viewportErrors = validateHeadingSequence(viewportHeadings, `${relPath} (3D viewport)`);
+    assert.deepStrictEqual(viewportErrors, [], viewportErrors.join('\n'));
+  }
+
+  // ComparePage, TenantSettingsPage, and VerifyReportPage single-return outlines
+  for (const relPath of [
+    'src/pages/app/ComparePage.tsx',
+    'src/pages/app/TenantSettingsPage.tsx',
+    'src/pages/VerifyReportPage.tsx',
+  ]) {
+    const ast = parseTsx(readSource(relPath), relPath);
+    const headings = extractHeadingsFromNode(ast, 1);
+    const errors = validateHeadingSequence(headings, relPath);
+    assert.deepStrictEqual(errors, [], errors.join('\n'));
+  }
 });
 
 test('AnnotationCard supports headingAs with default h3 and AnnotationsPage passes headingAs="h2"', () => {

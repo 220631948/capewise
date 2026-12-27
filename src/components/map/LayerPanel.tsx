@@ -72,6 +72,8 @@
  * ============================================================
  */
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { Link } from "react-router";
+import { STATUS_ICON_MAP } from "./statusIconMap";
 import {
   Search,
   X,
@@ -257,13 +259,19 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             : "bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100"
         )}
       >
-        <Palette className="h-4 w-4" />
-        {layerRights !== 'approved' && (
-          <span
-            aria-hidden="true"
-            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-state-warning"
-          />
-        )}
+        <Palette className="h-4 w-4" aria-hidden="true" />
+        {layerRights !== 'approved' && (() => {
+          const WarningIcon = STATUS_ICON_MAP.warning.icon;
+          return (
+            <>
+              <WarningIcon
+                aria-hidden="true"
+                className={cn("absolute top-1 right-1 h-3 w-3 shrink-0", STATUS_ICON_MAP.warning.colorClass)}
+              />
+              <span className="sr-only">Data rights not cleared</span>
+            </>
+          );
+        })()}
       </button>
     </div>
   );
@@ -1254,6 +1262,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       className="hidden"
                       onChange={async (e) => {
                       const file = e.target.files?.[0];
+                      e.target.value = '';
                       if (file && profile.tenantId) {
                          try {
                            const result = await importGeoJSON(file, profile.tenantId);
@@ -1262,15 +1271,24 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                               detail: { message: `Layer imported (${result.validFeatureCount} features)${crsNote}.`, type: 'success' } 
                            }));
                          } catch (err: unknown) {
-                           const msg = err instanceof Error ? err.message : 'Unknown error';
+                           const message = err instanceof Error ? err.message : 'Unable to import layer.';
                            window.dispatchEvent(new CustomEvent('map:notify', { 
-                              detail: { message: 'Import failed: ' + msg, type: 'error' } 
+                              detail: { message: 'Import failed: ' + message, type: 'error' } 
                            }));
                          }
                       }
                    }}
                  />
                  </label>
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[10px] text-surface-500">
+                <span>.geojson, .kml, .kmz, Shapefile (.zip)</span>
+                <Link
+                  to="/app/import"
+                  className="font-semibold text-primary-600 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                >
+                  Enrich on Import
+                </Link>
               </div>
 
               {isImporting && (
