@@ -3,10 +3,10 @@
  * FILE: scripts/qa/run-discovered-tests.mjs
  * PURPOSE:
  *   Deterministic test discovery runner for CI and local verification.
- *   Discovers all git-tracked `src/**\/*.test.{ts,tsx}` and CI-safe
- *   `scripts/**\/*.test.{ts,mjs}` files (plus the 4 legacy-named CI-safe
- *   `scripts/test-*.ts` suites from `test:quality`) and executes them
- *   via `tsx --test` without manual registration in package.json.
+ *   Discovers all git-tracked `src/**\/*.test.{ts,tsx}`, CI-safe
+ *   `scripts/**\/*.test.{ts,mjs}`, and legacy-named `scripts/test_*.ts` /
+ *   `scripts/test-*.ts` files (excluding `scripts/archive/`) and executes
+ *   them via `tsx --test` without manual registration in package.json.
  *
  * RESPONSIBILITIES:
  *   - Enumerate tracked test files deterministically via `git ls-files`
@@ -31,9 +31,9 @@
  *   silently bypass merge gates.
  *
  * KEY ELEMENTS:
- *   - DISCOVERY_PATTERNS: tracked `src/**\/*.test.{ts,tsx}` and `scripts/**\/*.test.{ts,mjs}`
- *   - LEGACY_INCLUDED_TESTS: 4 CI-safe `scripts/test-*.ts` suites from `test:quality`
- *   - ENV_EXCLUDED_TESTS: Map<path, reason> for suites blocked by stateless CI environment
+ *   - DISCOVERY_PATTERNS: tracked `src/**\/*.test.{ts,tsx}`, `scripts/**\/*.test.{ts,mjs}`,
+ *     and `scripts/test[-_]*.ts` (excluding `scripts/archive/`)
+ *   - ENV_EXCLUDED_TESTS: Map<path, reason> for suites blocked by stateless CI environment or duplicate bridge shims
  *   - QUARANTINED_TESTS: Map<path, reason> for pre-existing failing CI-safe suites (ratchet-capped)
  *   - EXCLUDED_TESTS: combined Map<path, reason> of ENV_EXCLUDED_TESTS + QUARANTINED_TESTS
  *   - ISOLATED_TIMING_TESTS: Set<path> of microbenchmark suites executed in a
@@ -68,17 +68,22 @@
  *     added `$GITHUB_STEP_SUMMARY` quarantine banner emission on unsharded and
  *     shard 1/N runs, and added `--quarantined` mode with per-suite reporting,
  *     promotion-candidate highlighting, and `$GITHUB_STEP_SUMMARY` Markdown output.
+ *   - 2026-12-27: Expanded discovery regex to auto-discover tracked `scripts/test_*.ts`
+ *     and `scripts/test-*.ts` files (excluding `scripts/archive/`), removed hardcoded
+ *     `LEGACY_INCLUDED_TESTS`, locked 8 Playwright live-browser scripts and the
+ *     `scripts/test_pbi001_route_auth_parity.ts` bridge shim in `ENV_EXCLUDED_TESTS` (12),
+ *     activated 20 newly discovered passing suites in blocking CI, and quarantined 4
+ *     verified failing legacy suites in `QUARANTINED_TESTS` (17).
  *
  * AI AGENT NOTES:
  *   - Never add a test to `ENV_EXCLUDED_TESTS` or `QUARANTINED_TESTS` without
  *     a concrete, verifiable reason. `scripts/qa/run-discovered-tests.test.mjs`
  *     locks `ENV_EXCLUDED_TESTS` and enforces a strict ratchet ceiling on
  *     `QUARANTINED_TESTS` (`MAX_QUARANTINED_TESTS`).
- *   - Lighthouse/browser scripts (`scripts/qa/test-lh-dev.mjs`,
- *     `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`,
- *     `scripts/test-browser-fetch.ts`), `scripts/archive/*`, and Playwright
- *     E2E specs (`e2e-verification/*`) are intentionally outside the
- *     `*.test.{ts,tsx,mjs}` discovery pattern because they require live
+ *   - Lighthouse/browser `.mjs` scripts (`scripts/qa/test-lh-dev.mjs`,
+ *     `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`),
+ *     `scripts/archive/*`, and Playwright E2E specs (`e2e-verification/*`) are
+ *     intentionally outside the discovery pattern because they require live
  *     browsers, dev servers, or external infrastructure.
  * ============================================================
  */
@@ -92,27 +97,16 @@ const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(__filename), '..', '..');
 
 /**
- * Legacy-named CI-safe test scripts from `package.json` `test:quality` that do
- * not follow the `*.test.{ts,tsx,mjs}` naming convention. Keeping them here
- * guarantees `npm run test:discover` is a strict superset of `test:quality`.
- */
-export const LEGACY_INCLUDED_TESTS = [
-  'scripts/test-p0-security-fixes.ts',
-  'scripts/test-p1-tenant-isolation.ts',
-  'scripts/test-p2-spatial-analysis.ts',
-  'scripts/test-planning-heritage.ts',
-];
-
-/**
- * Explicit, locked exclusion list for tracked `*.test.{ts,tsx,mjs}` files
+ * Explicit, locked exclusion list for tracked test files matched by discovery
  * that cannot run in stateless GitHub Actions CI runners due to external
- * infrastructure or loader constraints.
+ * infrastructure, live-browser/dev-server requirements, loader constraints,
+ * or duplicate bridge shims.
  *
- * Note: Environment-bound browser/Lighthouse scripts (`scripts/qa/test-lh-dev.mjs`,
- * `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`,
- * `scripts/test-browser-fetch.ts`), Playwright suites (`e2e-verification/`),
- * Firestore emulator rules (`npm run test:rules`), and `scripts/archive/*` are
- * outside the `*.test.{ts,tsx,mjs}` pattern and therefore never matched.
+ * Note: Lighthouse/browser `.mjs` scripts (`scripts/qa/test-lh-dev.mjs`,
+ * `scripts/test-lh-profile.mjs`, `scripts/qa/test-phase-b-collapsed.mjs`),
+ * Playwright specs (`e2e-verification/`), Firestore emulator rules
+ * (`npm run test:rules`), and `scripts/archive/*` are outside the discovery
+ * regexes and therefore never matched.
  */
 export const ENV_EXCLUDED_TESTS = new Map([
   [
@@ -120,12 +114,48 @@ export const ENV_EXCLUDED_TESTS = new Map([
     'Live E2E test requiring STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, PAYMENT_HMAC_SECRET, and a running local server (http://localhost:5173).',
   ],
   [
+    'scripts/fetchWithAuthRetry.test.ts',
+    'Requires Node --experimental-test-module-mocks and currently fails under tsx ESM loader because mock.module(\'@/lib/firebase\') is not intercepted.',
+  ],
+  [
     'scripts/field/test_survey_pipeline.test.ts',
     'Integration test requiring Python GDAL (osgeo module) to generate GeoPackages; unavailable on standard GitHub Actions ubuntu-latest runners.',
   ],
   [
-    'scripts/fetchWithAuthRetry.test.ts',
-    'Requires Node --experimental-test-module-mocks and currently fails under tsx ESM loader because mock.module(\'@/lib/firebase\') is not intercepted.',
+    'scripts/test-browser-fetch.ts',
+    'Playwright live-browser script launching local /opt/google/chrome/chrome against http://localhost:3000/app/map and live ArcGIS FeatureServer; requires local server and browser.',
+  ],
+  [
+    'scripts/test-direct-render.ts',
+    'Playwright live-browser script launching local /opt/google/chrome/chrome against http://localhost:3000/app/map to verify direct vector layer rendering; requires local server and browser.',
+  ],
+  [
+    'scripts/test-map-layer-rendering.ts',
+    'Playwright live-browser probe launching local /opt/google/chrome/chrome against http://localhost:3000/app/map to inspect MapLibre canvas layers and capture screenshots; requires local server and browser.',
+  ],
+  [
+    'scripts/test-parcel-fetch.ts',
+    'Playwright live-browser script launching local /opt/google/chrome/chrome against http://localhost:3000/app/map to trace proxy and ArcGIS parcel network requests; requires local server and browser.',
+  ],
+  [
+    'scripts/test-touch-targets-mobile.ts',
+    'Playwright live-browser accessibility script launching headless Chromium at mobile viewport against http://localhost:3000/app/map to measure WCAG 2.5.5/2.5.8 touch targets; requires local server and browser.',
+  ],
+  [
+    'scripts/test-zoom-interaction.ts',
+    'Playwright live-browser script launching local /opt/google/chrome/chrome against http://localhost:3000/app/map to verify zoom interaction and vector layer loading; requires local server and browser.',
+  ],
+  [
+    'scripts/test-zoom-timing.ts',
+    'Playwright live-browser diagnostic launching local /opt/google/chrome/chrome against http://localhost:3000/app/map to sample MapLibre zoom and layer loading timeline; requires local server and browser.',
+  ],
+  [
+    'scripts/test-zoom14-cadastre.ts',
+    'Playwright live-browser script launching local /opt/google/chrome/chrome against http://localhost:3000/app/map to verify zoom-14 cadastre and zoning layers; requires local server and browser.',
+  ],
+  [
+    'scripts/test_pbi001_route_auth_parity.ts',
+    'Duplicate bridge shim that only imports scripts/route-auth-parity.test.ts, which is already discovered and executed directly in blocking CI.',
   ],
 ]);
 
@@ -147,6 +177,22 @@ export const QUARANTINED_TESTS = new Map([
   [
     'scripts/qa/verify-focus-reveal-and-tooltips.test.mjs',
     'Pre-existing failure on master (src/layouts/AppRouteShell.tsx no longer renders <TooltipProvider>); tracked for dedicated tooltip-provider remediation rather than weakening assertions.',
+  ],
+  [
+    'scripts/test-gemini-auth.ts',
+    'Pre-existing failure on master (fails 5 of 18 static Gemini auth gate assertions against server.ts while unwired from CI); tracked for dedicated security remediation rather than weakening assertions.',
+  ],
+  [
+    'scripts/test-task-1-layout.ts',
+    'Pre-existing failure on master (throws TypeError reading hostname in src/utils/apiConfig.ts when importing GoogleMapsSource.ts in Node); tracked for dedicated test-harness remediation.',
+  ],
+  [
+    'scripts/test_bigquery_security.ts',
+    'Pre-existing failure on master (fails 1 of 1 static BigQuery parameterized-query assertion against server.ts while unwired from CI); tracked for dedicated security remediation rather than weakening assertions.',
+  ],
+  [
+    'scripts/test_security_tenant_isolation.ts',
+    'Pre-existing failure on master (fails 7 of 27 static tenant-isolation security assertions against server.ts and storage rules while unwired from CI); tracked for dedicated security remediation rather than weakening assertions.',
   ],
   [
     'src/components/map/__tests__/FilterPanel.unit.test.tsx',
@@ -215,11 +261,13 @@ export const ISOLATED_TIMING_TESTS = new Set([
 ]);
 
 const SRC_TEST_RE = /^src\/.*\.test\.tsx?$/;
-const SCRIPTS_TEST_RE = /^scripts\/.*\.test\.(ts|mjs)$/;
+const SCRIPTS_TEST_RE = /^scripts\/(?!archive\/).*\.test\.(ts|mjs)$/;
+const SCRIPTS_LEGACY_TEST_RE = /^scripts\/test[-_][^/]+\.ts$/;
 
 /**
  * Deterministically discover all tracked CI-safe test files under `src/` and
- * `scripts/` using `git ls-files`.
+ * `scripts/` (including legacy `scripts/test_*.ts` and `scripts/test-*.ts`,
+ * excluding `scripts/archive/`) using `git ls-files`.
  */
 export function discoverTestFiles(repoRoot = REPO_ROOT) {
   const raw = execFileSync('git', ['ls-files', '-z'], {
@@ -231,14 +279,15 @@ export function discoverTestFiles(repoRoot = REPO_ROOT) {
   const matched = new Set();
 
   for (const file of tracked) {
-    if (SRC_TEST_RE.test(file) || SCRIPTS_TEST_RE.test(file)) {
-      matched.add(file);
+    if (file.startsWith('scripts/archive/')) {
+      continue;
     }
-  }
-
-  for (const legacy of LEGACY_INCLUDED_TESTS) {
-    if (existsSync(resolve(repoRoot, legacy))) {
-      matched.add(legacy);
+    if (
+      SRC_TEST_RE.test(file) ||
+      SCRIPTS_TEST_RE.test(file) ||
+      SCRIPTS_LEGACY_TEST_RE.test(file)
+    ) {
+      matched.add(file);
     }
   }
 

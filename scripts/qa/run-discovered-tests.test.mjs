@@ -12,9 +12,12 @@
  *   - Assert discovery output is deterministic and lexicographically sorted
  *   - Assert every environment-excluded and quarantined test carries a non-empty
  *     documented reason and exists on disk
- *   - Lock `ENV_EXCLUDED_TESTS` to the 3 environment-blocked suites
+ *   - Lock `ENV_EXCLUDED_TESTS` to the 12 environment-blocked and duplicate-shim suites
  *   - Enforce `QUARANTINED_TESTS.size <= MAX_QUARANTINED_TESTS` ratchet ceiling
  *     and disjoint keys between `ENV_EXCLUDED_TESTS` and `QUARANTINED_TESTS`
+ *   - Assert zero tracked `scripts/test_*.ts` or `scripts/test-*.ts` files outside
+ *     `scripts/archive/` are orphaned from discovery, while keeping `scripts/archive/*`
+ *     and browser `.mjs` scripts outside blocking discovery
  *   - Assert all tests in existing CI/route suites are covered by discovery
  *   - Assert shard parsing fails closed on invalid arguments
  *   - Assert shards are disjoint, their union equals discoverTestFiles(), and
@@ -39,6 +42,10 @@
  *     cap (`MAX_QUARANTINED_TESTS = 13`), disjointness + disk-existence assertions,
  *     `$GITHUB_STEP_SUMMARY` banner tests, and unit tests for
  *     `formatQuarantineSummaryMarkdown` and `appendStepSummary`.
+ *   - 2026-12-27: Expanded locked `ENV_EXCLUDED_TESTS` to 12 (8 Playwright scripts +
+ *     1 duplicate bridge shim), updated `MAX_QUARANTINED_TESTS` ratchet to 17 (4 newly
+ *     discovered failing legacy suites), and added zero-orphan `scripts/test[-_]*.ts`
+ *     contract test.
  * ============================================================
  */
 
@@ -71,16 +78,25 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
  * promoted back into blocking CI, remove it from `QUARANTINED_TESTS` and
  * decrement `MAX_QUARANTINED_TESTS` in the same PR.
  */
-const MAX_QUARANTINED_TESTS = 13;
+const MAX_QUARANTINED_TESTS = 17;
 
 /**
- * Locked set of environment-blocked suites that cannot run on stateless GitHub
- * Actions runners. Any change to this list requires explicit review.
+ * Locked set of environment-blocked and duplicate-shim suites that cannot run
+ * on stateless GitHub Actions runners. Any change to this list requires explicit review.
  */
 const EXPECTED_ENV_EXCLUDED_FILES = [
   'scripts/e2e/stripe-checkout-roundtrip.test.ts',
   'scripts/fetchWithAuthRetry.test.ts',
   'scripts/field/test_survey_pipeline.test.ts',
+  'scripts/test-browser-fetch.ts',
+  'scripts/test-direct-render.ts',
+  'scripts/test-map-layer-rendering.ts',
+  'scripts/test-parcel-fetch.ts',
+  'scripts/test-touch-targets-mobile.ts',
+  'scripts/test-zoom-interaction.ts',
+  'scripts/test-zoom-timing.ts',
+  'scripts/test-zoom14-cadastre.ts',
+  'scripts/test_pbi001_route_auth_parity.ts',
 ].sort();
 
 test('discoverTestFiles returns a deterministic, lexicographically sorted list', () => {
@@ -146,7 +162,7 @@ test('every environment-excluded and quarantined test has a documented reason an
   }
 });
 
-test('ENV_EXCLUDED_TESTS is locked to the 3 environment-blocked suites', () => {
+test('ENV_EXCLUDED_TESTS is locked to the 12 environment-blocked and duplicate-shim suites', () => {
   assert.equal(
     ENV_EXCLUDED_TESTS.size,
     EXPECTED_ENV_EXCLUDED_FILES.length,
@@ -191,6 +207,53 @@ test('QUARANTINED_TESTS enforces strict ratchet cap and disjoint keys from ENV_E
     QUARANTINED_TESTS.size,
     'Every entry in QUARANTINED_TESTS must correspond to a tracked discovered test file',
   );
+});
+
+test('every tracked scripts/test_*.ts and scripts/test-*.ts outside scripts/archive/ is accounted for', () => {
+  const raw = execFileSync('git', ['ls-files', '-z'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  const tracked = raw.split('\0').filter(Boolean);
+  const legacyScriptTests = tracked
+    .filter((file) => !file.startsWith('scripts/archive/') && /^scripts\/test[-_][^/]+\.ts$/.test(file))
+    .sort();
+
+  assert.ok(
+    legacyScriptTests.length > 0,
+    'Expected tracked legacy scripts/test_*.ts or scripts/test-*.ts files',
+  );
+
+  const { included, envExcluded, quarantined } = discoverTestFiles(REPO_ROOT);
+  const includedSet = new Set(included);
+  const envExcludedSet = new Set(envExcluded.map((e) => e.file));
+  const quarantinedSet = new Set(quarantined.map((e) => e.file));
+
+  const orphaned = legacyScriptTests.filter(
+    (file) => !includedSet.has(file) && !envExcludedSet.has(file) && !quarantinedSet.has(file),
+  );
+  assert.deepStrictEqual(
+    orphaned,
+    [],
+    `Tracked legacy script tests outside scripts/archive/ were orphaned from discovery: ${orphaned.join(', ')}`,
+  );
+
+  for (const excludedPath of [
+    'scripts/qa/test-lh-dev.mjs',
+    'scripts/test-lh-profile.mjs',
+    'scripts/qa/test-phase-b-collapsed.mjs',
+  ]) {
+    assert.ok(
+      !includedSet.has(excludedPath),
+      `Browser/Lighthouse script must remain outside blocking CI discovery: ${excludedPath}`,
+    );
+  }
+  for (const file of included) {
+    assert.ok(
+      !file.startsWith('scripts/archive/'),
+      `Archived script must never enter blocking CI discovery: ${file}`,
+    );
+  }
 });
 
 test('discovery is a strict superset of test:quality, test:authz, test:domain, test:unit, test:health, and test:spatial', () => {
@@ -438,8 +501,8 @@ test('writeStepSummary writes quarantine banner on unsharded runs and shard 1 on
     );
 
     const unshardedContent = readFileSync(unshardedPath, 'utf8');
-    assert.match(unshardedContent, /Quarantined failing suites \(13\)/);
-    assert.match(unshardedContent, /Environment-excluded suites \(3\)/);
+    assert.match(unshardedContent, /Quarantined failing suites \(17\)/);
+    assert.match(unshardedContent, /Environment-excluded suites \(12\)/);
     for (const file of QUARANTINED_TESTS.keys()) {
       assert.ok(
         unshardedContent.includes(file),
