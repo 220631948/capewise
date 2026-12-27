@@ -42,7 +42,11 @@ import React, { lazy, Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ArrowRight, CreditCard, RotateCcw, XCircle } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import {
+  DOSSIER_PROFILE_SUMMARY,
+  parseDossierProfile,
+} from '@/shared/commercialCheckoutContract';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -58,11 +62,14 @@ export const CommercialCancelPage: React.FC = () => {
   });
 
   const [searchParams] = useSearchParams();
-  const { user } = useAuth();
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   const erfNumber = searchParams.get('erfNumber') || '';
   const suburb = searchParams.get('suburb') || '';
+  const selectedProfile = parseDossierProfile(searchParams.get('profile'));
+  const selectedTier = DOSSIER_PROFILE_SUMMARY[selectedProfile];
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -96,13 +103,20 @@ export const CommercialCancelPage: React.FC = () => {
         </header>
 
         <section className="rounded-2xl border border-surface-800 bg-surface-900 p-6 sm:p-8 space-y-5">
-          {erfNumber && (
-            <div className="rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-sm text-surface-200">
-              <span className="text-surface-400">Selected parcel: </span>
-              <strong className="text-surface-50">Erf {erfNumber}</strong>
-              {suburb ? <span className="text-surface-300"> · {suburb}</span> : null}
+          <div className="rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-sm text-surface-200 space-y-1.5">
+            {erfNumber && (
+              <div>
+                <span className="text-surface-400">Selected parcel: </span>
+                <strong className="text-surface-50">Erf {erfNumber}</strong>
+                {suburb ? <span className="text-surface-300"> · {suburb}</span> : null}
+              </div>
+            )}
+            <div>
+              <span className="text-surface-400">Selected dossier tier: </span>
+              <strong className="text-surface-50">{selectedTier.title}</strong>
+              <span className="text-surface-300"> · {selectedTier.shortLabel}</span>
             </div>
-          )}
+          </div>
 
           <div className="flex flex-wrap gap-3">
             <button
@@ -140,7 +154,7 @@ export const CommercialCancelPage: React.FC = () => {
             user={user}
             erfNumber={erfNumber}
             suburb={suburb}
-            initialProfile="TIER_1_FACTUAL"
+            initialProfile={selectedProfile}
           />
         </Suspense>
       )}

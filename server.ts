@@ -513,6 +513,14 @@ import {
   resolvePaymentSecretKey,
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
+import {
+  isTerminalNonPaidOrderStatus,
+  parseDossierProfile,
+} from './src/shared/commercialCheckoutContract.ts';
+import {
+  persistTerminalCommercialWebhookStatus,
+  resolveCommercialOrderStatus,
+} from './src/server/routes/commercialOrderStatusHelpers.ts';
 import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
 import {
   PLAN_CATALOG,
@@ -7294,40 +7302,13 @@ async function startServer() {
         return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
       }
 
-      const bySession = await db
-        .collection('commercial_transactions')
-        .where('sessionId', '==', reference)
-        .limit(1)
-        .get();
-      const txData: Record<string, any> | null = !bySession.empty
-        ? (bySession.docs[0].data() as Record<string, any>)
-        : null;
-
-      if (!txData) {
-        return res.json({ status: 'PENDING' });
-      }
-
-      const sealId = txData.sealId ? String(txData.sealId) : undefined;
-      let shortCode: string | undefined = txData.shortCode ? String(txData.shortCode) : undefined;
-      if (sealId && !shortCode) {
+      const payload = await resolveCommercialOrderStatus(db, reference, async (sealId) => {
         const sealStore = new ReportSealStore({ db });
         const seal = await sealStore.getSealByIdOrShortCode(sealId);
-        if (seal) shortCode = seal.shortCode;
-      }
-
-      res.json({
-        status: txData.status || 'PENDING',
-        sealId,
-        shortCode,
-        entitlementToken: txData.entitlementToken,
-        erfNumber: txData.erfNumber,
-        suburb: txData.suburb,
-        profile: txData.profile,
-        downloadUrl:
-          sealId && txData.entitlementToken
-            ? `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(txData.entitlementToken)}`
-            : undefined,
+        return seal?.shortCode;
       });
+
+      res.json(payload);
     } catch (err) {
       planningError(res, err);
     }
@@ -7356,17 +7337,42 @@ async function startServer() {
       const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
       const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
       const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
-      const profile = (
-        String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim() === 'TIER_2_FEASIBILITY'
-          ? 'TIER_2_FEASIBILITY'
-          : 'TIER_1_FACTUAL'
-      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+      const profile = parseDossierProfile(rawBody.custom_str3 || rawBody.profile);
       const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
 
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
       if (!signatureValid) {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
+      }
+
+      if (isTerminalNonPaidOrderStatus(normalizedStatus)) {
+        const db = getDb();
+        if (!db) {
+          return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
+        }
+        if (!pspReference && !sessionId) {
+          return res.status(400).json({ error: 'Missing transaction reference', code: 'MISSING_TRANSACTION_REFERENCE' });
+        }
+        const persistResult = await persistTerminalCommercialWebhookStatus(db, {
+          status: normalizedStatus,
+          pspReference,
+          sessionId,
+          erfNumber,
+          suburb,
+          profile,
+        });
+        if (persistResult.alreadyProcessed) {
+          return res.status(200).json({
+            success: true,
+            alreadyProcessed: true,
+            status: persistResult.existingStatus,
+          });
+        }
+        return res.status(200).json({
+          success: true,
+          recordedTerminalStatus: normalizedStatus,
+        });
       }
 
       if (normalizedStatus !== 'COMPLETE') {

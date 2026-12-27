@@ -28,8 +28,9 @@ import { Check, Minus, FileDown, Shield } from 'lucide-react';
 import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
+import type { DossierProfile } from '@/shared/commercialCheckoutContract';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type { DossierProfile };
 
 export interface DossierTierSpec {
   id: DossierProfile;

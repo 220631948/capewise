@@ -43,7 +43,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   ArrowRight,
@@ -53,10 +53,20 @@ import {
   ShieldCheck,
   AlertCircle,
   Clock,
+  RotateCcw,
+  XCircle,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import {
+  ORDER_STATUS_MAX_POLL_ATTEMPTS,
+  ORDER_STATUS_POLL_INTERVAL_MS,
+  buildCommercialCancelQuery,
+  isTerminalNonPaidOrderStatus,
+  parseDossierProfile,
+  type DossierProfile,
+} from '@/shared/commercialCheckoutContract';
 
 interface OrderEntitlement {
   sealId: string;
@@ -67,7 +77,22 @@ interface OrderEntitlement {
   suburb?: string;
 }
 
-type PageStatus = 'loading' | 'pending' | 'ready' | 'downloading' | 'downloaded' | 'error';
+interface OrderRetryContext {
+  erfNumber?: string;
+  suburb?: string;
+  profile?: DossierProfile;
+}
+
+type PageStatus =
+  | 'loading'
+  | 'pending'
+  | 'timed_out'
+  | 'failed'
+  | 'cancelled'
+  | 'ready'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
 
 export const CommercialSuccessPage: React.FC = () => {
   useRouteMeta({
@@ -79,8 +104,10 @@ export const CommercialSuccessPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [status, setStatus] = useState<PageStatus>('loading');
   const [entitlement, setEntitlement] = useState<OrderEntitlement | null>(null);
+  const [retryContext, setRetryContext] = useState<OrderRetryContext | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [isExpired, setIsExpired] = useState(false);
+  const pollAttemptsRef = useRef(0);
 
   const directToken = searchParams.get('token');
   const directSealId = searchParams.get('sealId');
@@ -116,8 +143,21 @@ export const CommercialSuccessPage: React.FC = () => {
           suburb: data.suburb,
         });
         setStatus('ready');
+      } else if (isTerminalNonPaidOrderStatus(data?.status)) {
+        const normalizedTerminal = String(data.status).trim().toUpperCase();
+        setRetryContext({
+          erfNumber: data.erfNumber ? String(data.erfNumber) : undefined,
+          suburb: data.suburb ? String(data.suburb) : undefined,
+          profile: data.profile ? parseDossierProfile(data.profile) : undefined,
+        });
+        setStatus(normalizedTerminal === 'FAILED' ? 'failed' : 'cancelled');
       } else {
-        setStatus('pending');
+        pollAttemptsRef.current += 1;
+        if (pollAttemptsRef.current >= ORDER_STATUS_MAX_POLL_ATTEMPTS) {
+          setStatus('timed_out');
+        } else {
+          setStatus('pending');
+        }
       }
     } catch (err: any) {
       setStatus('error');
@@ -125,7 +165,15 @@ export const CommercialSuccessPage: React.FC = () => {
     }
   }, []);
 
+  const handleCheckAgain = useCallback(() => {
+    if (!orderRef) return;
+    pollAttemptsRef.current = 0;
+    setStatus('loading');
+    void checkOrderStatus(orderRef);
+  }, [orderRef, checkOrderStatus]);
+
   useEffect(() => {
+    pollAttemptsRef.current = 0;
     if (directToken && directSealId) {
       setEntitlement({
         sealId: directSealId,
@@ -148,7 +196,7 @@ export const CommercialSuccessPage: React.FC = () => {
     if (status !== 'pending' || !orderRef) return;
     const timer = window.setInterval(() => {
       void checkOrderStatus(orderRef);
-    }, 3000);
+    }, ORDER_STATUS_POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [status, orderRef, checkOrderStatus]);
 
@@ -189,6 +237,16 @@ export const CommercialSuccessPage: React.FC = () => {
     }
   };
 
+  const retryCancelQuery = buildCommercialCancelQuery({
+    erfNumber: retryContext?.erfNumber,
+    suburb: retryContext?.suburb,
+    profile: retryContext?.profile,
+  });
+  const retryCheckoutHref = retryCancelQuery
+    ? `/commercial/cancel?${retryCancelQuery}`
+    : '/commercial/cancel';
+  const isTerminalNonPaid = status === 'failed' || status === 'cancelled';
+
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
       <nav
@@ -202,22 +260,44 @@ export const CommercialSuccessPage: React.FC = () => {
           <ArrowRight className="w-3 h-3 rotate-180" aria-hidden="true" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Payment Complete</span>
+        <span className="text-surface-200">
+          {isTerminalNonPaid ? 'Payment Not Completed' : 'Payment Complete'}
+        </span>
       </nav>
 
       <div className="max-w-2xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-state-success text-xs font-semibold tracking-wide uppercase">
-            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-            Order Confirmation
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
-            Thank you for your purchase
-          </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-            Your City of Cape Town feasibility dossier is cryptographically sealed with a SHA-256
-            fingerprint. Your download link remains active for 24 hours.
-          </p>
+          {isTerminalNonPaid ? (
+            <>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-state-error text-xs font-semibold tracking-wide uppercase">
+                <XCircle className="w-4 h-4" aria-hidden="true" />
+                {status === 'cancelled' ? 'Payment Cancelled' : 'Payment Failed'}
+              </div>
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+                {status === 'cancelled'
+                  ? 'Your payment was cancelled'
+                  : 'Your payment could not be completed'}
+              </h1>
+              <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+                No dossier was issued for this checkout session. You can retry checkout with your
+                selected parcel and dossier tier, or contact our support team for assistance.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-state-success text-xs font-semibold tracking-wide uppercase">
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                Order Confirmation
+              </div>
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+                Thank you for your purchase
+              </h1>
+              <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+                Your City of Cape Town feasibility dossier is cryptographically sealed with a SHA-256
+                fingerprint. Your download link remains active for 24 hours.
+              </p>
+            </>
+          )}
         </header>
 
         {status === 'loading' && (
@@ -251,12 +331,93 @@ export const CommercialSuccessPage: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => void checkOrderStatus(orderRef)}
+              onClick={handleCheckAgain}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
               Check again
             </button>
+          </div>
+        )}
+
+        {status === 'timed_out' && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-state-warning/40 bg-surface-900 p-6 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <Clock className="w-5 h-5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold text-surface-50">
+                  Payment confirmation is taking longer than expected
+                </h2>
+                <p className="text-sm text-surface-300 leading-relaxed">
+                  We have not yet received final confirmation from PayFast. Automatic checks have
+                  paused — you can check again now, request your report link via Report Recovery
+                  once your receipt arrives, or contact support.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={handleCheckAgain}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-surface-50 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                Check again
+              </button>
+              <Link
+                to="/support/report-recovery"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Report Recovery
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/support"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-800 bg-surface-950 px-4 text-sm font-semibold text-surface-200 hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Contact support
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {isTerminalNonPaid && (
+          <div
+            role="alert"
+            className="rounded-xl border border-state-error/40 bg-state-error/10 p-6 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <XCircle className="w-5 h-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold text-surface-50">
+                  {status === 'cancelled' ? 'Payment cancelled — no dossier issued' : 'Payment failed — no dossier issued'}
+                </h2>
+                <p className="text-sm text-surface-200 leading-relaxed">
+                  {status === 'cancelled'
+                    ? 'PayFast reported that this payment was cancelled. No dossier was issued for this order.'
+                    : 'PayFast reported that this payment did not complete. No dossier was issued for this order.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                to={retryCheckoutHref}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-surface-50 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                Retry checkout
+              </Link>
+              <Link
+                to="/support"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Contact support
+              </Link>
+            </div>
           </div>
         )}
 
