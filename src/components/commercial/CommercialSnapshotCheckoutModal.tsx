@@ -40,6 +40,10 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
+ *     rendered error alerts whenever error is non-null (including INVALID_BUYER_EMAIL),
+ *     reserved Try again for transient/session/download failures, replaced copy-pasted
+ *     UDZ tax disclaimer with profile-specific advisory copy, and added profile to cancelQuery.
  *   - 2026-11-28 (C10): Previously sent `buyerEmail: ''` on
  *     POST /api/commercial/checkout/snapshot. server.ts rejects a falsy
  *     buyerEmail with 400 MISSING_CHECKOUT_FIELDS, so every checkout POST
@@ -126,6 +130,16 @@ interface CheckoutError {
   retryable: boolean;
 }
 
+const INPUT_EDITABLE_ERROR_CODES = new Set([
+  'ERF_NOT_FOUND',
+  'ERF_NOT_FOUND_IN_SUBURB',
+  'INVALID_BUYER_EMAIL',
+]);
+
+export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
+  return DOSSIER_ACKNOWLEDGEMENT_COPY[profile].label;
+}
+
 export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckoutModalProps> = ({
   isOpen,
   onClose,
@@ -135,7 +149,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   initialProfile = 'TIER_1_FACTUAL',
   onComplete,
 }) => {
-  const isParcelLocked = initialErfNumber.trim().length > 0;
+  const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
+  const isParcelLocked = initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
   const [state, setState] = useState<CheckoutState>('idle');
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
@@ -158,6 +173,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const errorAlertRef = React.useRef<HTMLDivElement | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (error && typeof errorAlertRef.current?.scrollIntoView === 'function') {
@@ -169,6 +185,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setErfNumber(initialErfNumber);
     setSelectedProfile(initialProfile);
     setSelectedSuburb(suburb);
+    setParcelUnlockedOnError(false);
   }, [initialErfNumber, initialProfile, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
@@ -185,12 +202,16 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // A valid email is also required by the PSP session, so validate before enabling the CTA.
   const buyerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim());
   const erfNumberValid = erfNumber.trim().length > 0;
-  const clearError = useCallback(() => setError(null), []);
+  const clearError = useCallback(() => {
+    setError(null);
+    setState((prev) => (prev === 'error' ? 'idle' : prev));
+  }, []);
 
   const handleClose = useCallback(() => {
     setState('idle');
     setSelectedProfile(initialProfile);
     setBuyerEmail('');
+    setParcelUnlockedOnError(false);
     setIsLoading(false);
     setSession(null);
     setEntitlement(null);
@@ -280,16 +301,22 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
           if (response.status === 404) {
-            const isSuburbMismatch = errorData.code === 'ERF_NOT_FOUND_IN_SUBURB';
-            setState('error');
-            setError({
-              message: isSuburbMismatch
+            const lookupCode =
+              errorData.code === 'ERF_NOT_FOUND_IN_SUBURB'
+                ? 'ERF_NOT_FOUND_IN_SUBURB'
+                : 'ERF_NOT_FOUND';
+            const lookupMessage =
+              lookupCode === 'ERF_NOT_FOUND_IN_SUBURB'
                 ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb to search city-wide or check the spelling.`
-                : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`,
-              code: isSuburbMismatch ? 'ERF_NOT_FOUND_IN_SUBURB' : 'ERF_NOT_FOUND',
-              retryable: true,
-            });
+                : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
+            setParcelUnlockedOnError(true);
+            setState('idle');
             setIsLoading(false);
+            setError({
+              message: lookupMessage,
+              code: lookupCode,
+              retryable: false,
+            });
             return;
           }
           if (response.status === 503) {
@@ -326,8 +353,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           setError({
             message: 'Enter a valid email address so we can send your receipt and download link.',
             code: 'INVALID_BUYER_EMAIL',
-            retryable: true,
+            retryable: false,
           });
+          buyerEmailInputRef.current?.focus();
           return;
         }
         // Lookup succeeded — proceed to checkout session
@@ -424,6 +452,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   if (!isOpen) return null;
 
+  const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
+  const showTryAgainButton =
+    Boolean(error?.retryable) &&
+    Boolean(error && !INPUT_EDITABLE_ERROR_CODES.has(error.code));
+  const showCheckoutForm =
+    !entitlement &&
+    (state === 'idle' || state === 'lookup' || state === 'session' || state === 'error');
+
   const modalContent = (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
       <DialogContent
@@ -453,7 +489,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Inline error alert (renders in both idle and error states so validation errors stay visible) */}
+          {/* Inline error alert (rendered for any non-null error, including inline validation) */}
           {error && (
             <div
               ref={errorAlertRef}
@@ -464,50 +500,54 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 <AlertCircle className="w-5 h-5 text-state-error shrink-0" />
                 <div>
                   <h3 className="text-sm font-semibold text-state-error">{error.message}</h3>
-                  <div className="flex flex-wrap items-center gap-2 mt-2">
-                    {error.code === 'TOKEN_EXPIRED' || error.code === 'TOKEN_INVALID_OR_EXPIRED' ? (
-                      <a
-                        href={`/support/report-recovery${entitlement?.sealId ? `?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED` : '?reason=TOKEN_EXPIRED'}`}
-                        className="inline-flex items-center min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-50 text-xs font-semibold text-primary-600 hover:bg-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                      >
-                        Recover expired report link
-                      </a>
-                    ) : (
-                      <>
-                        {error.code === 'ERF_NOT_FOUND_IN_SUBURB' && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="min-h-[44px]"
-                            onClick={() => {
-                              setSelectedSuburb('');
-                              clearError();
-                              setState('idle');
-                            }}
-                          >
-                            Clear suburb
-                          </Button>
-                        )}
-                        {error.retryable && error.code !== 'INVALID_BUYER_EMAIL' && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="min-h-[44px]"
-                            onClick={() => {
-                              clearError();
-                              if (entitlement) {
-                                void handleDownload();
-                              } else {
-                                void handleLookup();
-                              }
-                            }}
-                          >
-                            Try again
-                          </Button>
-                        )}
-                      </>
-                    )}
-                  </div>
+                  {(error.code === 'TOKEN_EXPIRED' ||
+                    error.code === 'TOKEN_INVALID_OR_EXPIRED' ||
+                    error.code === 'ERF_NOT_FOUND_IN_SUBURB' ||
+                    showTryAgainButton) && (
+                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                      {error.code === 'TOKEN_EXPIRED' || error.code === 'TOKEN_INVALID_OR_EXPIRED' ? (
+                        <a
+                          href={`/support/report-recovery${entitlement?.sealId ? `?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED` : '?reason=TOKEN_EXPIRED'}`}
+                          className="inline-flex items-center min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-50 text-xs font-semibold text-primary-600 hover:bg-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        >
+                          Recover expired report link
+                        </a>
+                      ) : (
+                        <>
+                          {error.code === 'ERF_NOT_FOUND_IN_SUBURB' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="min-h-[44px]"
+                              onClick={() => {
+                                setSelectedSuburb('');
+                                clearError();
+                              }}
+                            >
+                              Clear suburb
+                            </Button>
+                          )}
+                          {showTryAgainButton && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="min-h-[44px]"
+                              onClick={() => {
+                                clearError();
+                                if (entitlement) {
+                                  void handleDownload();
+                                } else {
+                                  void handleLookup();
+                                }
+                              }}
+                            >
+                              Try again
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -542,8 +582,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             </div>
           )}
 
-          {/* State: Idle / Lookup / Session / Recoverable pre-payment Error */}
-          {(state === 'idle' || state === 'lookup' || state === 'session' || (state === 'error' && !entitlement)) && (
+          {/* State: Idle / Lookup / Session / Editable Error */}
+          {showCheckoutForm && (
             <div className="space-y-4">
               {/* Erf info — locked when launched from a selected map parcel, editable for guest self-serve */}
               {isParcelLocked ? (
@@ -570,10 +610,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       value={erfNumber}
                       onChange={(e) => {
                         setErfNumber(e.target.value);
-                        if (error) {
-                          clearError();
-                          if (state === 'error') setState('idle');
-                        }
+                        if (error) clearError();
                       }}
                       required
                       aria-required="true"
@@ -594,10 +631,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       value={selectedSuburb}
                       onChange={(e) => {
                         setSelectedSuburb(e.target.value);
-                        if (error) {
-                          clearError();
-                          if (state === 'error') setState('idle');
-                        }
+                        if (error) clearError();
                       }}
                       placeholder="e.g. Claremont or Camps Bay"
                       className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-100 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
@@ -610,7 +644,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <DossierTierComparisonTable
                 variant="full"
                 selectedProfile={selectedProfile}
-                onSelectTier={setSelectedProfile}
+                onSelectTier={(profile) => {
+                  setSelectedProfile(profile);
+                  if (error) clearError();
+                }}
               />
 
               {/* Profile-specific advisory acknowledgement gate */}
@@ -621,13 +658,13 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   checked={acknowledged}
                   onChange={(e) => setAcknowledged(e.target.checked)}
                   className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-surface-300 rounded focus-visible:ring-2 focus-visible:ring-primary-500"
-                  aria-label={DOSSIER_ACKNOWLEDGEMENT_COPY[selectedProfile].ariaLabel}
+                  aria-label={acknowledgementCopy}
                 />
                 <label
                   htmlFor="checkout-acknowledge"
                   className="text-xs leading-relaxed text-surface-700 dark:text-surface-300 cursor-pointer"
                 >
-                  {DOSSIER_ACKNOWLEDGEMENT_COPY[selectedProfile].label}
+                  {acknowledgementCopy}
                 </label>
               </div>
 
@@ -642,23 +679,30 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   Email for your receipt and download link
                 </label>
                 <input
+                  ref={buyerEmailInputRef}
                   type="email"
                   id="checkout-buyer-email"
                   value={buyerEmail}
                   onChange={(e) => {
                     setBuyerEmail(e.target.value);
-                    if (error?.code === 'INVALID_BUYER_EMAIL') {
-                      clearError();
-                    }
+                    if (error) clearError();
                   }}
                   autoComplete="email"
                   inputMode="email"
                   required
                   aria-required="true"
-                  aria-invalid={buyerEmail.length > 0 && !buyerEmailValid ? true : undefined}
+                  aria-invalid={
+                    error?.code === 'INVALID_BUYER_EMAIL' || (buyerEmail.length > 0 && !buyerEmailValid)
+                      ? true
+                      : undefined
+                  }
                   aria-describedby="checkout-buyer-email-help"
                   placeholder="you@example.com"
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-50 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                  className={`w-full min-h-[44px] px-3 rounded-lg border ${
+                    error?.code === 'INVALID_BUYER_EMAIL'
+                      ? 'border-state-error'
+                      : 'border-surface-300'
+                  } bg-surface-50 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
                 />
                 <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
                   The payment provider sends your receipt here, and your download link is valid for 24 hours.

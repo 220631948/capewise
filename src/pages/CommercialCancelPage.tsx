@@ -26,10 +26,12 @@
  *   - lucide-react
  *
  * DATA FLOW:
- *   Input: Optional ?erfNumber=&suburb= query params from PayFast cancel_url
+ *   Input: Optional ?erfNumber=&suburb=&profile= query params from PayFast cancel_url
  *   Output: Retry modal launch or navigation back to /app/map or /
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Parsed and validated profile query param (TIER_1_FACTUAL | TIER_2_FEASIBILITY),
+ *     displayed selected tier in parcel summary card, and passed initialProfile to retry modal.
  *   - 2026-12-21: Created to mount /commercial/cancel return route.
  *
  * AI AGENT NOTES:

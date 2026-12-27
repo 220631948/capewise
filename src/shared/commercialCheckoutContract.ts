@@ -144,16 +144,12 @@ export interface DossierAcknowledgementCopy {
 
 export const DOSSIER_ACKNOWLEDGEMENT_COPY: Record<DossierProfile, DossierAcknowledgementCopy> = {
   TIER_1_FACTUAL: {
-    label:
-      'I acknowledge that this Official Property & Valuation Fact Pack summarises public City of Cape Town cadastral, zoning, and municipal valuation records for reference only. I will verify critical boundaries, title restrictions, and municipal charges against official City records before transacting.',
-    ariaLabel:
-      'I acknowledge that the Official Property and Valuation Fact Pack is a reference summary of public City of Cape Town records and will be verified against official records before transacting',
+    label: `I acknowledge that ${DOSSIER_PROFILE_SUMMARY.TIER_1_FACTUAL.title} (${DOSSIER_PROFILE_SUMMARY.TIER_1_FACTUAL.shortLabel}) is an indicative cadastral and municipal valuation record compiled from public City of Cape Town data and should be verified against the official Deeds Office and Surveyor-General records.`,
+    ariaLabel: `I acknowledge that ${DOSSIER_PROFILE_SUMMARY.TIER_1_FACTUAL.title} (${DOSSIER_PROFILE_SUMMARY.TIER_1_FACTUAL.shortLabel}) is an indicative cadastral and municipal valuation record compiled from public City of Cape Town data and should be verified against the official Deeds Office and Surveyor-General records.`,
   },
   TIER_2_FEASIBILITY: {
-    label:
-      'I acknowledge that this Development Feasibility & Sealed Report provides indicative zoning envelope, hazard screening, and departure analysis from municipal records and is not formal town-planning, engineering, or legal advice. I will confirm final development rights with the City of Cape Town and registered professionals before submitting plans or transacting.',
-    ariaLabel:
-      'I acknowledge that the Development Feasibility and Sealed Report is indicative analysis and not formal town-planning, engineering, or legal advice',
+    label: `I acknowledge that ${DOSSIER_PROFILE_SUMMARY.TIER_2_FEASIBILITY.title} (${DOSSIER_PROFILE_SUMMARY.TIER_2_FEASIBILITY.shortLabel}) is a mathematical pre-feasibility screening based on indicative municipal data and requires independent verification by a registered town planner, architect, or conveyancer before relying on it for development or investment decisions.`,
+    ariaLabel: `I acknowledge that ${DOSSIER_PROFILE_SUMMARY.TIER_2_FEASIBILITY.title} (${DOSSIER_PROFILE_SUMMARY.TIER_2_FEASIBILITY.shortLabel}) is a mathematical pre-feasibility screening based on indicative municipal data and requires independent verification by a registered town planner, architect, or conveyancer before relying on it for development or investment decisions.`,
   },
 };
 

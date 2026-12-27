@@ -33,6 +33,9 @@
  *   Output: Verified sealed PDF download and verification links
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Bounded PENDING order polling to 20 attempts (60s at 3s intervals),
+ *     handled explicit FAILED/CANCELLED statuses immediately, and added delayed-confirmation
+ *     recovery UI with manual Check again, /support/report-recovery, and /support links.
  *   - 2026-12-25: Prioritized high-entropy `session_id` query parameter ahead of
  *     `ref` and `m_payment_id` when polling GET /api/commercial/orders/:reference/status.
  *   - 2026-12-21: Created to mount /commercial/success return route.
@@ -83,6 +86,9 @@ interface OrderRetryContext {
   profile?: DossierProfile;
 }
 
+export const POLL_INTERVAL_MS = ORDER_STATUS_POLL_INTERVAL_MS;
+export const MAX_POLL_ATTEMPTS = ORDER_STATUS_MAX_POLL_ATTEMPTS;
+
 type PageStatus =
   | 'loading'
   | 'pending'
@@ -108,6 +114,14 @@ export const CommercialSuccessPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [isExpired, setIsExpired] = useState(false);
   const pollAttemptsRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const directToken = searchParams.get('token');
   const directSealId = searchParams.get('sealId');
@@ -131,7 +145,9 @@ export const CommercialSuccessPage: React.FC = () => {
         throw new Error(body?.error || 'Could not confirm your order status yet.');
       }
       const data = await res.json();
+      if (!isMountedRef.current) return;
       if (data?.status === 'PAID' && data?.sealId && data?.entitlementToken) {
+        pollAttemptsRef.current = 0;
         setEntitlement({
           sealId: data.sealId,
           shortCode: data.shortCode || `CW-${String(data.sealId).slice(0, 8).toUpperCase()}`,
@@ -144,6 +160,7 @@ export const CommercialSuccessPage: React.FC = () => {
         });
         setStatus('ready');
       } else if (isTerminalNonPaidOrderStatus(data?.status)) {
+        pollAttemptsRef.current = 0;
         const normalizedTerminal = String(data.status).trim().toUpperCase();
         setRetryContext({
           erfNumber: data.erfNumber ? String(data.erfNumber) : undefined,
@@ -153,24 +170,26 @@ export const CommercialSuccessPage: React.FC = () => {
         setStatus(normalizedTerminal === 'FAILED' ? 'failed' : 'cancelled');
       } else {
         pollAttemptsRef.current += 1;
-        if (pollAttemptsRef.current >= ORDER_STATUS_MAX_POLL_ATTEMPTS) {
+        if (pollAttemptsRef.current >= MAX_POLL_ATTEMPTS) {
           setStatus('timed_out');
         } else {
           setStatus('pending');
         }
       }
     } catch (err: any) {
+      if (!isMountedRef.current) return;
       setStatus('error');
       setErrorMessage(err?.message || 'Unable to verify payment status right now. Please retry.');
     }
   }, []);
 
-  const handleCheckAgain = useCallback(() => {
+  const handleManualRecheck = useCallback(() => {
     if (!orderRef) return;
     pollAttemptsRef.current = 0;
+    setErrorMessage('');
     setStatus('loading');
     void checkOrderStatus(orderRef);
-  }, [orderRef, checkOrderStatus]);
+  }, [checkOrderStatus, orderRef]);
 
   useEffect(() => {
     pollAttemptsRef.current = 0;
@@ -196,7 +215,7 @@ export const CommercialSuccessPage: React.FC = () => {
     if (status !== 'pending' || !orderRef) return;
     const timer = window.setInterval(() => {
       void checkOrderStatus(orderRef);
-    }, ORDER_STATUS_POLL_INTERVAL_MS);
+    }, POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [status, orderRef, checkOrderStatus]);
 
@@ -331,7 +350,7 @@ export const CommercialSuccessPage: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={handleCheckAgain}
+              onClick={handleManualRecheck}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
@@ -353,8 +372,8 @@ export const CommercialSuccessPage: React.FC = () => {
                   Payment confirmation is taking longer than expected
                 </h2>
                 <p className="text-sm text-surface-300 leading-relaxed">
-                  We have not yet received final confirmation from PayFast. Automatic checks have
-                  paused — you can check again now, request your report link via Report Recovery
+                  Automatic checks paused after 60 seconds while we wait for final confirmation from
+                  PayFast. You can check again now, request your report link via Report Recovery
                   once your receipt arrives, or contact support.
                 </p>
               </div>
@@ -362,24 +381,24 @@ export const CommercialSuccessPage: React.FC = () => {
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={handleCheckAgain}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-surface-50 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                onClick={handleManualRecheck}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
                 Check again
               </button>
               <Link
                 to="/support/report-recovery"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Report Recovery
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
               <Link
                 to="/support"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-800 bg-surface-950 px-4 text-sm font-semibold text-surface-200 hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-800 bg-surface-950 px-4 text-sm font-semibold text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                Contact support
+                Contact Support
               </Link>
             </div>
           </div>
@@ -394,28 +413,36 @@ export const CommercialSuccessPage: React.FC = () => {
               <XCircle className="w-5 h-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
                 <h2 className="text-base font-semibold text-surface-50">
-                  {status === 'cancelled' ? 'Payment cancelled — no dossier issued' : 'Payment failed — no dossier issued'}
+                  {status === 'cancelled'
+                    ? 'Payment cancelled — no dossier issued'
+                    : 'Payment failed — no dossier issued'}
                 </h2>
                 <p className="text-sm text-surface-200 leading-relaxed">
                   {status === 'cancelled'
                     ? 'PayFast reported that this payment was cancelled. No dossier was issued for this order.'
-                    : 'PayFast reported that this payment did not complete. No dossier was issued for this order.'}
+                    : 'PayFast reported that this payment could not be completed. No dossier was issued for this order.'}
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap gap-3">
               <Link
                 to={retryCheckoutHref}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-surface-50 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <RotateCcw className="w-4 h-4" aria-hidden="true" />
                 Retry checkout
               </Link>
               <Link
-                to="/support"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                to="/support/report-recovery"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                Contact support
+                Report Recovery
+              </Link>
+              <Link
+                to="/support"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-800 bg-surface-950 px-4 text-sm font-semibold text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Contact Support
               </Link>
             </div>
           </div>
@@ -429,7 +456,9 @@ export const CommercialSuccessPage: React.FC = () => {
             <div className="flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-surface-50">Download unavailable</h2>
+                <h2 className="text-base font-semibold text-surface-50">
+                  {entitlement ? 'Download unavailable' : 'Payment confirmation unavailable'}
+                </h2>
                 <p className="text-sm text-surface-200">{errorMessage}</p>
               </div>
             </div>
@@ -443,14 +472,28 @@ export const CommercialSuccessPage: React.FC = () => {
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => (entitlement ? void handleDownload() : void checkOrderStatus(orderRef))}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
-                  Try again
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => (entitlement ? void handleDownload() : handleManualRecheck())}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                    Try again
+                  </button>
+                  <Link
+                    to="/support/report-recovery"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    Report Recovery
+                  </Link>
+                  <Link
+                    to="/support"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-800 bg-surface-950 px-4 text-sm font-semibold text-surface-200 hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    Contact Support
+                  </Link>
+                </>
               )}
             </div>
           </div>
