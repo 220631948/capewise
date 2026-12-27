@@ -98,10 +98,10 @@ test('renders standardized legend, SA ID label, Authorized Representative option
       `${density}: must not render legacy drifted Authorized Agent label`
     );
     assert.ok(
-      html.includes('dark:bg-surface-900') &&
-        html.includes('dark:text-surface-100') &&
-        html.includes('dark:border-surface-700'),
-      `${density}: must include explicit dark-mode input classes`
+      html.includes('bg-elevated') &&
+        html.includes('text-fg-primary') &&
+        html.includes('border-border-default'),
+      `${density}: must include semantic theme-aware input classes`
     );
   }
 
