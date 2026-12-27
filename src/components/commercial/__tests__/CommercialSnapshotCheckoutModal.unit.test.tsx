@@ -31,6 +31,8 @@
  *   Output: assertions on DOM visibility, alert content, form inputs, and checkout payload
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added unit test verifying onComplete reports purchased dossier profile
+ *     on payment return.
  *   - 2026-12-26: Created unit test suite covering checkout error recovery, profile-specific
  *     acknowledgement copy, and cancelUrl profile round-trip.
  * ============================================================
@@ -392,5 +394,74 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /mathematical pre-feasibility screening/i);
       assert.match(tier2Expected, /independent verification/i);
     });
+  });
+
+  it('reports the purchased profile in onComplete when payment returns with query parameters', async () => {
+    const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+    let completedPayload: {
+      sealId: string;
+      shortCode: string;
+      entitlementToken: string;
+      downloadUrl: string;
+      profile: string;
+    } | null = null;
+
+    await withCheckoutModal(
+      {
+        initialProfile: 'TIER_1_FACTUAL',
+        onComplete: (result) => {
+          completedPayload = result;
+        },
+      },
+      mockFetch,
+      async ({ dom, rootNode }) => {
+        // Verify switching to Tier 2 and receiving payment-return query params reports TIER_2_FEASIBILITY
+        const tier2Button = findButtonByText(rootNode, 'Tier 2')!;
+        await act(async () => {
+          tier2Button.click();
+        });
+
+        dom.reconfigure({
+          url: 'http://localhost/pricing?token=tok-tier2-abc&sealId=seal-tier2-99&shortCode=CW-T299&profile=TIER_2_FEASIBILITY',
+        });
+
+        // Re-trigger open/return effect by mounting a modal against the return URL
+        const { createRoot } = await import('react-dom/client');
+        const container2 = dom.window.document.createElement('div');
+        dom.window.document.body.appendChild(container2);
+        const root2 = createRoot(container2);
+        try {
+          await act(async () => {
+            root2.render(
+              React.createElement(CommercialSnapshotCheckoutModal, {
+                isOpen: true,
+                onClose: () => {},
+                erfNumber: '1029',
+                suburb: 'Claremont',
+                initialProfile: 'TIER_1_FACTUAL',
+                onComplete: (result) => {
+                  completedPayload = result;
+                },
+              })
+            );
+          });
+
+          assert.ok(completedPayload, 'onComplete must be invoked on payment return');
+          assert.strictEqual(completedPayload.sealId, 'seal-tier2-99');
+          assert.strictEqual(completedPayload.shortCode, 'CW-T299');
+          assert.strictEqual(completedPayload.entitlementToken, 'tok-tier2-abc');
+          assert.strictEqual(completedPayload.profile, 'TIER_2_FEASIBILITY');
+          assert.strictEqual(
+            completedPayload.downloadUrl,
+            '/api/commercial/artifacts/seal-tier2-99/download?token=tok-tier2-abc'
+          );
+        } finally {
+          await act(async () => {
+            root2.unmount();
+          });
+          container2.remove();
+        }
+      }
+    );
   });
 });

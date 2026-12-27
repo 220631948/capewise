@@ -34,6 +34,11 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Scoped guest commercial entitlements to (sg26, profile) with expiry
+ *     tracking and optional sessionStorage persistence, preserved matching guest seal
+ *     metadata across dossier recompiles, and routed guest PDF downloads directly to
+ *     GET /api/commercial/artifacts/:sealId/download with TOKEN_EXPIRED and
+ *     ARTIFACT_STORAGE_UNAVAILABLE recovery guidance.
  *   - 2026-12-25: Moved dossier compilation to POST /api/permitwise/parcels/:sg26/dossier/compile
  *     with AbortController cancellation, stale-dossier clearing on switch, and ErrorState retry UI.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
@@ -53,7 +58,7 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { ErfRecord } from '@/types/spatial';
 import type {
   FeasibilityDossierPayload,
@@ -97,6 +102,123 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
   }))
 );
 
+export interface GuestEntitlementRecord {
+  sg26: string;
+  profile: DossierProfile;
+  sealId: string;
+  shortCode: string;
+  entitlementToken: string;
+  downloadUrl: string;
+  expiresAt: number;
+}
+
+const GUEST_ENTITLEMENT_STORAGE_KEY = 'capewise.guestDossierEntitlements.v1';
+const DEFAULT_GUEST_ENTITLEMENT_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function buildGuestEntitlementKey(sg26: string, profile: DossierProfile): string {
+  return `${sg26.trim()}::${profile}`;
+}
+
+export function isGuestEntitlementActive(
+  record: GuestEntitlementRecord | null | undefined,
+  now = Date.now()
+): boolean {
+  return Boolean(record && Number.isFinite(record.expiresAt) && now < record.expiresAt);
+}
+
+export function parseEntitlementTokenMetadata(token: string): {
+  expiresAt?: number;
+  sg26?: string;
+  profile?: DossierProfile;
+} {
+  if (!token || typeof token !== 'string') return {};
+  const [encodedPayload] = token.split('.');
+  if (!encodedPayload) return {};
+  try {
+    const normalized = encodedPayload.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const decoded =
+      typeof atob === 'function'
+        ? atob(padded)
+        : Buffer.from(padded, 'base64').toString('utf8');
+    const parsed = JSON.parse(decoded) as Record<string, unknown>;
+    const expiresAt =
+      typeof parsed.expiresAt === 'number' && Number.isFinite(parsed.expiresAt)
+        ? parsed.expiresAt
+        : undefined;
+    const sg26 =
+      typeof parsed.sg26 === 'string' && parsed.sg26.trim()
+        ? parsed.sg26.trim()
+        : undefined;
+    const profile: DossierProfile | undefined =
+      parsed.profile === 'TIER_1_FACTUAL' || parsed.profile === 'TIER_2_FEASIBILITY'
+        ? parsed.profile
+        : undefined;
+    return { expiresAt, sg26, profile };
+  } catch {
+    return {};
+  }
+}
+
+export function buildGuestArtifactDownloadUrl(record: GuestEntitlementRecord): string {
+  const rawUrl = record.downloadUrl?.trim();
+  if (rawUrl) {
+    const hasTokenParam = /[?&]token=/.test(rawUrl);
+    const withToken = hasTokenParam
+      ? rawUrl
+      : `${rawUrl}${rawUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(record.entitlementToken)}`;
+    return resolveApiUrl(withToken);
+  }
+  return resolveApiUrl(
+    `/api/commercial/artifacts/${encodeURIComponent(record.sealId)}/download?token=${encodeURIComponent(record.entitlementToken)}`
+  );
+}
+
+function readStoredGuestEntitlements(): Record<string, GuestEntitlementRecord> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.sessionStorage?.getItem(GUEST_ENTITLEMENT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const now = Date.now();
+    const active: Record<string, GuestEntitlementRecord> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== 'object') continue;
+      const candidate = value as Partial<GuestEntitlementRecord>;
+      if (
+        typeof candidate.sg26 === 'string' &&
+        (candidate.profile === 'TIER_1_FACTUAL' || candidate.profile === 'TIER_2_FEASIBILITY') &&
+        typeof candidate.sealId === 'string' &&
+        typeof candidate.shortCode === 'string' &&
+        typeof candidate.entitlementToken === 'string' &&
+        typeof candidate.downloadUrl === 'string' &&
+        typeof candidate.expiresAt === 'number' &&
+        Number.isFinite(candidate.expiresAt) &&
+        now < candidate.expiresAt
+      ) {
+        active[key] = candidate as GuestEntitlementRecord;
+      }
+    }
+    return active;
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredGuestEntitlements(records: Record<string, GuestEntitlementRecord>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (Object.keys(records).length === 0) {
+      window.sessionStorage?.removeItem(GUEST_ENTITLEMENT_STORAGE_KEY);
+    } else {
+      window.sessionStorage?.setItem(GUEST_ENTITLEMENT_STORAGE_KEY, JSON.stringify(records));
+    }
+  } catch {
+    // Ignore storage quota or private-mode restrictions
+  }
+}
+
 export interface FeasibilityDossierExportModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -123,14 +245,30 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [compileAttempt, setCompileAttempt] = useState(0);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfRecoveryPath, setPdfRecoveryPath] = useState<string | null>(null);
   const [copiedSeal, setCopiedSeal] = useState(false);
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
   const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
   const [isCommercialCheckoutOpen, setIsCommercialCheckoutOpen] = useState(false);
-  const [guestEntitledToken, setGuestEntitledToken] = useState<string | null>(null);
+  const [guestEntitlements, setGuestEntitlements] = useState<Record<string, GuestEntitlementRecord>>(
+    () => readStoredGuestEntitlements()
+  );
+  const guestEntitlementsRef = useRef(guestEntitlements);
+  guestEntitlementsRef.current = guestEntitlements;
 
-  const sg26Code = feature.propertyId || dossier?.property?.sg26Code || '';
+  const isAuthenticated = Boolean(auth.currentUser);
+  const sg26Code = (
+    feature.propertyId ||
+    (feature as unknown as { sg26Code?: string }).sg26Code ||
+    dossier?.property?.sg26Code ||
+    ''
+  ).trim();
+  const activeParcelKey = (
+    sg26Code ||
+    feature.id ||
+    (feature.erfNumber ? `ERF-${feature.erfNumber}` : '')
+  ).trim();
   const erfLabel = dossier?.property?.erfNumber || feature.erfNumber || 'Parcel';
   const suburbLabel = dossier?.property?.suburb || feature.suburb || 'Cape Town';
 
@@ -154,8 +292,19 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     suburb: suburbLabel,
   });
 
-  const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
-  const effectiveToken = entitlementToken || guestEntitledToken;
+  const activeGuestKey = activeParcelKey
+    ? buildGuestEntitlementKey(activeParcelKey, selectedProfile)
+    : null;
+  const rawGuestEntitlement = activeGuestKey ? guestEntitlements[activeGuestKey] ?? null : null;
+  const isGuestEntitlementExpired =
+    rawGuestEntitlement !== null && !isGuestEntitlementActive(rawGuestEntitlement);
+  const activeGuestEntitlement =
+    rawGuestEntitlement && isGuestEntitlementActive(rawGuestEntitlement)
+      ? rawGuestEntitlement
+      : null;
+
+  const effectiveIsEntitled = isEntitled || Boolean(activeGuestEntitlement);
+  const effectiveToken = entitlementToken || activeGuestEntitlement?.entitlementToken || null;
   const isSubscriptionEntitled = isEntitled && entitlementSource === 'subscription';
   const remainingSubscriptionExports =
     subscriptionExportQuota !== null && subscriptionExportsUsed !== null
@@ -169,6 +318,38 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setSelectedProfile(initialProfile);
   }, [initialProfile, isOpen]);
 
+  // Prune expired guest entitlement for the active (sg26, profile) and clear stale seal state
+  useEffect(() => {
+    if (!activeGuestKey || !isGuestEntitlementExpired) return;
+    setGuestEntitlements((prev) => {
+      if (!(activeGuestKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeGuestKey];
+      writeStoredGuestEntitlements(next);
+      return next;
+    });
+    if (!isAuthenticated) {
+      setSealState('idle');
+      setSealInfo(null);
+    }
+  }, [activeGuestKey, isGuestEntitlementExpired, isAuthenticated]);
+
+  // Keep guest seal metadata synchronized with the active (sg26, profile) entitlement
+  useEffect(() => {
+    if (isAuthenticated) return;
+    if (activeGuestEntitlement) {
+      setSealState('registered');
+      setSealInfo({
+        shortCode: activeGuestEntitlement.shortCode,
+        verificationPath: `/verify/${activeGuestEntitlement.sealId}`,
+      });
+      setSealError(null);
+    } else {
+      setSealState('idle');
+      setSealInfo(null);
+    }
+  }, [isAuthenticated, activeGuestEntitlement]);
+
   // Compile / refresh dossier server-side when parcel, profile, or retry changes
   useEffect(() => {
     if (!isOpen) return;
@@ -181,13 +362,26 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       (feature.erfNumber ? `ERF-${feature.erfNumber}` : 'parcel')
     ).trim();
 
+    const matchingGuest = !auth.currentUser
+      ? guestEntitlementsRef.current[buildGuestEntitlementKey(compileParcelId, selectedProfile)]
+      : undefined;
+
     setDossier(null);
     setGenerationError(null);
     setIsGenerating(true);
-    setSealState('idle');
-    setSealInfo(null);
+    if (matchingGuest && isGuestEntitlementActive(matchingGuest)) {
+      setSealState('registered');
+      setSealInfo({
+        shortCode: matchingGuest.shortCode,
+        verificationPath: `/verify/${matchingGuest.sealId}`,
+      });
+    } else {
+      setSealState('idle');
+      setSealInfo(null);
+    }
     setSealError(null);
     setPdfError(null);
+    setPdfRecoveryPath(null);
 
     const compileDossier = async () => {
       try {
@@ -318,26 +512,139 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     }
   };
 
-  // Real Vector PDF download using pdf-lib (buildDossierPdfFromPayload)
+  // Real Vector PDF download:
+  // - Guest buyers stream the already server-sealed PDF via GET /api/commercial/artifacts/:sealId/download
+  //   using their scoped entitlementToken (bypassing Firebase-gated seal registration).
+  // - Signed-in and workspace subscription users register the seal via POST /api/permitwise/parcels/:sg26/dossier
+  //   and generate the branded vector PDF via pdf-lib (buildDossierPdfFromPayload).
   const handleDownloadVectorPdf = async () => {
     if (!dossier) return;
 
-    if (!auth.currentUser && !effectiveToken) {
-      setIsCommercialCheckoutOpen(true);
+    const clearGuestRecord = (key: string | null) => {
+      if (!key) return;
+      setGuestEntitlements((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        writeStoredGuestEntitlements(next);
+        return next;
+      });
+      setSealState('idle');
+      setSealInfo(null);
+    };
+
+    if (!auth.currentUser) {
+      if (!activeGuestEntitlement) {
+        if (rawGuestEntitlement && isGuestEntitlementExpired) {
+          clearGuestRecord(activeGuestKey);
+          setPdfError(
+            'Your 24-hour download link has expired. Use Report Recovery to request a fresh link or unlock this dossier again.'
+          );
+          setPdfRecoveryPath(
+            `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(rawGuestEntitlement.sealId)}`
+          );
+          return;
+        }
+        setIsCommercialCheckoutOpen(true);
+        return;
+      }
+
+      if (!isGuestEntitlementActive(activeGuestEntitlement)) {
+        clearGuestRecord(activeGuestKey);
+        setPdfError(
+          'Your 24-hour download link has expired. Use Report Recovery to request a fresh link or unlock this dossier again.'
+        );
+        setPdfRecoveryPath(
+          `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(activeGuestEntitlement.sealId)}`
+        );
+        return;
+      }
+
+      setIsDownloadingPdf(true);
+      setPdfError(null);
+      setPdfRecoveryPath(null);
+
+      try {
+        const artifactUrl = buildGuestArtifactDownloadUrl(activeGuestEntitlement);
+        const resp = await fetch(artifactUrl, {
+          headers: { Accept: 'application/pdf, application/json' },
+        });
+
+        if (!resp.ok) {
+          const body = await resp.json().catch(() => ({} as Record<string, unknown>));
+          const code = typeof body.code === 'string' ? body.code : '';
+          const serverError =
+            typeof body.error === 'string' && body.error.trim() ? body.error.trim() : '';
+          const defaultRecoveryPath = `/support/report-recovery?sealId=${encodeURIComponent(activeGuestEntitlement.sealId)}`;
+          const recoveryPath =
+            typeof body.recoveryPath === 'string' && body.recoveryPath.trim()
+              ? body.recoveryPath.trim()
+              : defaultRecoveryPath;
+
+          if (
+            (resp.status === 403 && code === 'TOKEN_EXPIRED') ||
+            (resp.status === 401 && (code === 'TOKEN_INVALID_OR_EXPIRED' || code === 'TOKEN_REQUIRED'))
+          ) {
+            clearGuestRecord(activeGuestKey);
+            setPdfError(
+              serverError ||
+                'Your 24-hour download link has expired. Use Report Recovery to request a fresh link or unlock this dossier again.'
+            );
+            setPdfRecoveryPath(
+              recoveryPath.includes('reason=')
+                ? recoveryPath
+                : `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(activeGuestEntitlement.sealId)}`
+            );
+            return;
+          }
+
+          if (
+            resp.status === 503 &&
+            (code === 'ARTIFACT_STORAGE_UNAVAILABLE' ||
+              code === 'SEAL_STORE_UNAVAILABLE' ||
+              code === 'PSP_NOT_CONFIGURED')
+          ) {
+            setPdfError(
+              serverError ||
+                'Sealed PDF storage is temporarily unavailable. Please retry shortly or use Report Recovery to request your dossier.'
+            );
+            setPdfRecoveryPath(recoveryPath);
+            return;
+          }
+
+          setPdfError(
+            serverError ||
+              `Unable to download sealed PDF (HTTP ${resp.status}). Please retry or use Report Recovery.`
+          );
+          setPdfRecoveryPath(recoveryPath);
+          return;
+        }
+
+        const blob = await resp.blob();
+        downloadBlob(blob, `capewise-dossier-${activeGuestEntitlement.shortCode}.pdf`);
+      } catch (err) {
+        setPdfError(
+          err instanceof Error && err.message.trim()
+            ? err.message
+            : 'Unable to download sealed PDF. Please retry or use Report Recovery.'
+        );
+        setPdfRecoveryPath(
+          `/support/report-recovery?sealId=${encodeURIComponent(activeGuestEntitlement.sealId)}`
+        );
+      } finally {
+        setIsDownloadingPdf(false);
+      }
       return;
     }
 
     if (!effectiveIsEntitled) {
-      if (!auth.currentUser) {
-        setIsCommercialCheckoutOpen(true);
-        return;
-      }
       const unlocked = await startCheckout();
       if (!unlocked) return;
     }
 
     setIsDownloadingPdf(true);
     setPdfError(null);
+    setPdfRecoveryPath(null);
 
     try {
       // Auto-register seal if not yet registered. Block the download until
@@ -376,8 +683,6 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       setIsDownloadingPdf(false);
     }
   };
-
-  const isAuthenticated = Boolean(auth.currentUser);
 
   return (
     <>
@@ -878,8 +1183,18 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               </div>
 
               {pdfError && (
-                <InlineAlert variant="error" className="p-2.5 text-[11px] items-center gap-1.5">
-                  <span>{pdfError}</span>
+                <InlineAlert variant="error" className="p-2.5 text-[11px] items-start gap-2">
+                  <div className="space-y-1.5">
+                    <span className="block">{pdfError}</span>
+                    {pdfRecoveryPath && (
+                      <a
+                        href={pdfRecoveryPath}
+                        className="inline-flex items-center min-h-[36px] px-2.5 py-1 rounded-lg border border-surface-300 bg-surface-50 text-[11px] font-semibold text-primary-600 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        Recover report download link
+                      </a>
+                    )}
+                  </div>
                 </InlineAlert>
               )}
             </>
@@ -986,9 +1301,38 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             initialProfile={selectedProfile}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);
-              setGuestEntitledToken(result.entitlementToken);
-              setSealState('registered');
-              setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
+              const tokenMeta = parseEntitlementTokenMetadata(result.entitlementToken);
+              const purchasedProfile: DossierProfile =
+                result.profile || tokenMeta.profile || selectedProfile;
+              const purchasedSg26 = (tokenMeta.sg26 || activeParcelKey).trim();
+              const expiresAt =
+                tokenMeta.expiresAt ?? Date.now() + DEFAULT_GUEST_ENTITLEMENT_TTL_MS;
+              const record: GuestEntitlementRecord = {
+                sg26: purchasedSg26,
+                profile: purchasedProfile,
+                sealId: result.sealId,
+                shortCode: result.shortCode,
+                entitlementToken: result.entitlementToken,
+                downloadUrl:
+                  result.downloadUrl ||
+                  `/api/commercial/artifacts/${encodeURIComponent(result.sealId)}/download?token=${encodeURIComponent(result.entitlementToken)}`,
+                expiresAt,
+              };
+              const recordKey = buildGuestEntitlementKey(purchasedSg26, purchasedProfile);
+              setGuestEntitlements((prev) => {
+                const next = { ...prev, [recordKey]: record };
+                writeStoredGuestEntitlements(next);
+                return next;
+              });
+              if (purchasedSg26 === activeParcelKey && purchasedProfile === selectedProfile) {
+                setSealState('registered');
+                setSealInfo({
+                  shortCode: result.shortCode,
+                  verificationPath: `/verify/${result.sealId}`,
+                });
+                setPdfError(null);
+                setPdfRecoveryPath(null);
+              }
               if (result.downloadUrl) {
                 window.open(result.downloadUrl, '_blank');
               }

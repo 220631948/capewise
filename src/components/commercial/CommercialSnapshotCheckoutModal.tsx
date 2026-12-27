@@ -40,6 +40,9 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Extended onComplete callback payload to report the purchased dossier
+ *     profile alongside sealId, shortCode, entitlementToken, and downloadUrl, and read
+ *     optional profile query param on payment return.
  *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
  *     rendered error alerts whenever error is non-null (including INVALID_BUYER_EMAIL),
  *     reserved Try again for transient/session/download failures, replaced copy-pasted
@@ -106,6 +109,7 @@ export interface CommercialSnapshotCheckoutModalProps {
     shortCode: string;
     entitlementToken: string;
     downloadUrl: string;
+    profile: DossierProfile;
   }) => void;
 }
 
@@ -167,6 +171,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     shortCode: string;
     entitlementToken: string;
     downloadUrl: string;
+    profile: DossierProfile;
   } | null>(null);
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -347,23 +352,30 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)
-  const handlePaymentComplete = useCallback((token: string, sealId: string, shortCode: string) => {
-    setState('paid');
-    setEntitlement({
-      sealId,
-      shortCode,
-      entitlementToken: token,
-      downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
-    });
-    setIsLoading(false);
+  const handlePaymentComplete = useCallback(
+    (token: string, sealId: string, shortCode: string, completedProfile?: DossierProfile) => {
+      const resolvedProfile = completedProfile ?? session?.profile ?? selectedProfile;
+      const downloadUrl = `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`;
+      setState('paid');
+      setEntitlement({
+        sealId,
+        shortCode,
+        entitlementToken: token,
+        downloadUrl,
+        profile: resolvedProfile,
+      });
+      setIsLoading(false);
 
-    onComplete?.({
-      sealId,
-      shortCode,
-      entitlementToken: token,
-      downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
-    });
-  }, [onComplete]);
+      onComplete?.({
+        sealId,
+        shortCode,
+        entitlementToken: token,
+        downloadUrl,
+        profile: resolvedProfile,
+      });
+    },
+    [onComplete, selectedProfile, session?.profile]
+  );
 
   // Step 4: Download the sealed dossier
   const handleDownload = useCallback(async () => {
@@ -416,10 +428,15 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     const token = params.get('token');
     const sealId = params.get('sealId');
     const shortCode = params.get('shortCode');
+    const profileParam = params.get('profile');
+    const completedProfile: DossierProfile | undefined =
+      profileParam === 'TIER_1_FACTUAL' || profileParam === 'TIER_2_FEASIBILITY'
+        ? profileParam
+        : undefined;
     if (token && sealId && shortCode) {
       // Clean the URL
       window.history.replaceState({}, document.title, window.location.pathname);
-      handlePaymentComplete(token, sealId, shortCode);
+      handlePaymentComplete(token, sealId, shortCode, completedProfile);
     }
   }, [isOpen, handlePaymentComplete]);
 

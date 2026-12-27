@@ -28,7 +28,14 @@ import { fileURLToPath } from 'node:url';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
-import { FeasibilityDossierExportModal } from '../FeasibilityDossierExportModal';
+import {
+  FeasibilityDossierExportModal,
+  buildGuestEntitlementKey,
+  parseEntitlementTokenMetadata,
+  isGuestEntitlementActive,
+  buildGuestArtifactDownloadUrl,
+} from '../FeasibilityDossierExportModal';
+import { auth } from '@/lib/firebase';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { mapDossierToSealPayload } from '@/services/permitwise/dossierSealMapping';
@@ -683,5 +690,560 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
     });
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+function makeMockEntitlementToken(payload: {
+  sealId: string;
+  sg26: string;
+  profile: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+  expiresAt: number;
+}): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  return `${encoded}.mock-sig`;
+}
+
+const mockFeatureParcelA: ErfRecord = {
+  ...mockFeature,
+  id: 'parcel-a',
+  propertyId: 'C01600000000102900000',
+  erfNumber: '1029',
+  suburb: 'Claremont',
+};
+
+const mockFeatureParcelB: ErfRecord = {
+  ...mockFeature,
+  id: 'parcel-b',
+  propertyId: 'C01600000000204800000',
+  erfNumber: '2048',
+  suburb: 'Sea Point',
+  allotmentArea: 'Sea Point',
+  properties: {
+    ERF_NO: '2048',
+    SUBURB: 'Sea Point',
+    ZONING: 'GR4',
+    REGISTERED_OWNER: 'John Smith',
+  },
+};
+
+test('14. Guest entitlement helpers scope keys by (sg26, profile), parse token metadata, check expiry, and build artifact download URLs', () => {
+  assert.strictEqual(
+    buildGuestEntitlementKey('C01600000000102900000', 'TIER_1_FACTUAL'),
+    'C01600000000102900000::TIER_1_FACTUAL'
+  );
+  assert.notStrictEqual(
+    buildGuestEntitlementKey('C01600000000102900000', 'TIER_1_FACTUAL'),
+    buildGuestEntitlementKey('C01600000000102900000', 'TIER_2_FEASIBILITY')
+  );
+
+  const futureExpiry = Date.now() + 3600 * 1000;
+  const token = makeMockEntitlementToken({
+    sealId: 'seal-abc',
+    sg26: 'C01600000000102900000',
+    profile: 'TIER_1_FACTUAL',
+    expiresAt: futureExpiry,
+  });
+  const parsed = parseEntitlementTokenMetadata(token);
+  assert.strictEqual(parsed.sg26, 'C01600000000102900000');
+  assert.strictEqual(parsed.profile, 'TIER_1_FACTUAL');
+  assert.strictEqual(parsed.expiresAt, futureExpiry);
+
+  const activeRecord = {
+    sg26: 'C01600000000102900000',
+    profile: 'TIER_1_FACTUAL' as const,
+    sealId: 'seal-abc',
+    shortCode: 'CW-ABC123',
+    entitlementToken: token,
+    downloadUrl: `/api/commercial/artifacts/seal-abc/download?token=${encodeURIComponent(token)}`,
+    expiresAt: futureExpiry,
+  };
+  assert.strictEqual(isGuestEntitlementActive(activeRecord, futureExpiry - 1000), true);
+  assert.strictEqual(isGuestEntitlementActive(activeRecord, futureExpiry + 1000), false);
+  assert.ok(
+    buildGuestArtifactDownloadUrl(activeRecord).includes('/api/commercial/artifacts/seal-abc/download?token='),
+    'artifact download URL must target GET /api/commercial/artifacts/:sealId/download with token'
+  );
+});
+
+test('15. Guest entitlement is scoped to purchased (sg26, profile): switching tiers or parcels hides UNLOCKED and returning restores it + downloads sealed PDF without Firebase sign-in', async () => {
+  const parcelATier1 = await FeasibilityDossierService.generateDossier(mockFeatureParcelA, {
+    profile: 'TIER_1_FACTUAL',
+  });
+  const parcelATier2 = await FeasibilityDossierService.generateDossier(mockFeatureParcelA, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 84,
+  });
+  const parcelBTier1 = await FeasibilityDossierService.generateDossier(mockFeatureParcelB, {
+    profile: 'TIER_1_FACTUAL',
+  });
+
+  const guestToken = makeMockEntitlementToken({
+    sealId: 'seal-guest-001',
+    sg26: 'C01600000000102900000',
+    profile: 'TIER_1_FACTUAL',
+    expiresAt: Date.now() + 24 * 3600 * 1000,
+  });
+
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  const fetchedUrls: string[] = [];
+
+  URL.createObjectURL = () => 'blob:mock-guest-pdf';
+  URL.revokeObjectURL = () => {};
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    fetchedUrls.push(`${init?.method || 'GET'} ${url}`);
+
+    if (url.includes('/dossier/compile')) {
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        feature?: { propertyId?: string };
+        profile?: string;
+      };
+      if (body.feature?.propertyId === mockFeatureParcelB.propertyId) {
+        return new Response(JSON.stringify(parcelBTier1), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify(body.profile === 'TIER_2_FEASIBILITY' ? parcelATier2 : parcelATier1),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    if (url.includes('/api/commercial/artifacts/seal-guest-001/download')) {
+      return new Response(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]), {
+        status: 200,
+        headers: { 'content-type': 'application/pdf' },
+      });
+    }
+
+    return new Response(JSON.stringify({ isEntitled: false }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document, window }) => {
+      window.open = () => null;
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeatureParcelA,
+              initialProfile: 'TIER_1_FACTUAL',
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        // Initially locked on Tier 1
+        assert.equal((document.body.textContent || '').includes('24-Hour Parcel Access Active'), false);
+        const unlockBtn = findButtonByText(document, 'Unlock PDF with PayFast (R199)');
+        assert.ok(unlockBtn, 'Guest must see R199 PayFast unlock CTA on Tier 1');
+
+        // Simulate PayFast return URL params before opening checkout modal so onComplete fires
+        window.history.replaceState(
+          {},
+          '',
+          `/app/map?token=${encodeURIComponent(guestToken)}&sealId=seal-guest-001&shortCode=CW-GUEST1&profile=TIER_1_FACTUAL`
+        );
+        await act(async () => {
+          unlockBtn.click();
+        });
+        await flushMicrotasks(10);
+
+        // Purchased (Parcel A, Tier 1) is now UNLOCKED with registered seal
+        assert.ok(
+          (document.body.textContent || '').includes('24-Hour Parcel Access Active'),
+          'Purchased (Parcel A, Tier 1) must display unlocked banner'
+        );
+        assert.ok(
+          (document.body.textContent || '').includes('UNLOCKED'),
+          'Purchased (Parcel A, Tier 1) must display UNLOCKED badge'
+        );
+        assert.ok(
+          (document.body.textContent || '').includes('CW-GUEST1'),
+          'Purchased (Parcel A, Tier 1) must show registered short code'
+        );
+
+        // Switch to Tier 2 (unpaid): unlocked banner & badge must immediately hide and R450 PayFast CTA must show
+        const tier2Btn = findButtonByText(document, '3D Massing, Departures');
+        assert.ok(tier2Btn, 'Tier 2 button must exist');
+        await act(async () => {
+          tier2Btn.click();
+        });
+        await flushMicrotasks();
+
+        assert.equal(
+          (document.body.textContent || '').includes('24-Hour Parcel Access Active'),
+          false,
+          'Unpaid Tier 2 must NOT show unlocked banner'
+        );
+        assert.equal(
+          (document.body.textContent || '').includes('UNLOCKED'),
+          false,
+          'Unpaid Tier 2 must NOT show UNLOCKED badge'
+        );
+        assert.ok(
+          findButtonByText(document, 'Unlock PDF with PayFast (R450)'),
+          'Unpaid Tier 2 must show PayFast unlock CTA for R450'
+        );
+
+        // Switch back to Tier 1 on Parcel A: unlocked status and seal must restore after recompile
+        const tier1Btn = findButtonByText(document, 'Public Records & Rates');
+        assert.ok(tier1Btn, 'Tier 1 button must exist');
+        await act(async () => {
+          tier1Btn.click();
+        });
+        await flushMicrotasks();
+
+        assert.ok(
+          (document.body.textContent || '').includes('24-Hour Parcel Access Active'),
+          'Returning to purchased (Parcel A, Tier 1) must restore unlocked banner'
+        );
+        assert.ok(
+          (document.body.textContent || '').includes('CW-GUEST1'),
+          'Returning to purchased (Parcel A, Tier 1) must preserve registered short code across recompile'
+        );
+
+        // Switch to a different parcel (Parcel B, Tier 1): must NOT be unlocked
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeatureParcelB,
+              initialProfile: 'TIER_1_FACTUAL',
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        assert.equal(
+          (document.body.textContent || '').includes('24-Hour Parcel Access Active'),
+          false,
+          'Different parcel (Parcel B) must NOT show unlocked banner'
+        );
+        assert.ok(
+          findButtonByText(document, 'Unlock PDF with PayFast (R199)'),
+          'Different parcel (Parcel B) must require checkout'
+        );
+
+        // Switch back to Parcel A (Tier 1) and click Download Official PDF
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeatureParcelA,
+              initialProfile: 'TIER_1_FACTUAL',
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        const downloadBtn = findButtonByText(document, 'Download Official PDF');
+        assert.ok(downloadBtn, 'Returning to purchased Parcel A must render Download Official PDF button');
+        await act(async () => {
+          downloadBtn.click();
+        });
+        await flushMicrotasks();
+
+        assert.ok(
+          fetchedUrls.some((u) =>
+            u.startsWith('GET ') && u.includes('/api/commercial/artifacts/seal-guest-001/download?token=')
+          ),
+          'Guest download must fetch GET /api/commercial/artifacts/:sealId/download with scoped token'
+        );
+        assert.equal(
+          fetchedUrls.some((u) => u.includes('/dossier') && !u.includes('/dossier/compile')),
+          false,
+          'Guest download must bypass Firebase-gated POST /api/permitwise/parcels/:sg26/dossier'
+        );
+        assert.equal(
+          (document.body.textContent || '').includes('Sign in required to register official cryptographic seal'),
+          false,
+          'Guest download must never surface Firebase sign-in blocker'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  }
+});
+
+test('16. Guest artifact download handles 403 TOKEN_EXPIRED and 503 ARTIFACT_STORAGE_UNAVAILABLE with recovery guidance instead of sign-in prompt', async () => {
+  const parcelATier1 = await FeasibilityDossierService.generateDossier(mockFeatureParcelA, {
+    profile: 'TIER_1_FACTUAL',
+  });
+
+  const validToken = makeMockEntitlementToken({
+    sealId: 'seal-expiry-002',
+    sg26: 'C01600000000102900000',
+    profile: 'TIER_1_FACTUAL',
+    expiresAt: Date.now() + 24 * 3600 * 1000,
+  });
+
+  const origFetch = globalThis.fetch;
+  let artifactMode: '503' | '403' = '503';
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(parcelATier1), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/commercial/artifacts/seal-expiry-002/download')) {
+      if (artifactMode === '503') {
+        return new Response(
+          JSON.stringify({
+            error: 'Artifact storage is not configured on this server',
+            code: 'ARTIFACT_STORAGE_UNAVAILABLE',
+            recoveryPath: '/support/report-recovery?sealId=seal-expiry-002',
+          }),
+          { status: 503, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          error: 'Download link has expired after the 24-hour entitlement window.',
+          code: 'TOKEN_EXPIRED',
+          recoveryPath: '/support/report-recovery?reason=TOKEN_EXPIRED&sealId=seal-expiry-002',
+        }),
+        { status: 403, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({ isEntitled: false }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document, window }) => {
+      window.open = () => null;
+      // Pre-seed sessionStorage with a valid scoped guest entitlement
+      window.sessionStorage.setItem(
+        'capewise.guestDossierEntitlements.v1',
+        JSON.stringify({
+          'C01600000000102900000::TIER_1_FACTUAL': {
+            sg26: 'C01600000000102900000',
+            profile: 'TIER_1_FACTUAL',
+            sealId: 'seal-expiry-002',
+            shortCode: 'CW-EXP002',
+            entitlementToken: validToken,
+            downloadUrl: `/api/commercial/artifacts/seal-expiry-002/download?token=${encodeURIComponent(validToken)}`,
+            expiresAt: Date.now() + 24 * 3600 * 1000,
+          },
+        })
+      );
+
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeatureParcelA,
+              initialProfile: 'TIER_1_FACTUAL',
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        // 1) 503 ARTIFACT_STORAGE_UNAVAILABLE: show storage outage guidance + recovery link, keep UNLOCKED for retry
+        const downloadBtn1 = findButtonByText(document, 'Download Official PDF');
+        assert.ok(downloadBtn1, 'Download Official PDF must render for active guest entitlement');
+        await act(async () => {
+          downloadBtn1.click();
+        });
+        await flushMicrotasks();
+
+        assert.ok(
+          (document.body.textContent || '').includes('Artifact storage is not configured on this server'),
+          '503 storage outage message must be surfaced'
+        );
+        const recoveryLink503 = document.querySelector('a[href="/support/report-recovery?sealId=seal-expiry-002"]');
+        assert.ok(recoveryLink503, '503 error must render Report Recovery link');
+        assert.ok(
+          (document.body.textContent || '').includes('UNLOCKED'),
+          '503 transient outage must preserve unlocked state for retry'
+        );
+
+        // 2) 403 TOKEN_EXPIRED: clear unlocked state, show recovery message + link, restore PayFast CTA
+        artifactMode = '403';
+        const downloadBtn2 = findButtonByText(document, 'Download Official PDF');
+        assert.ok(downloadBtn2);
+        await act(async () => {
+          downloadBtn2.click();
+        });
+        await flushMicrotasks();
+
+        assert.equal(
+          (document.body.textContent || '').includes('UNLOCKED'),
+          false,
+          '403 TOKEN_EXPIRED must clear stale UNLOCKED badge'
+        );
+        assert.ok(
+          (document.body.textContent || '').includes('Download link has expired after the 24-hour entitlement window.'),
+          '403 TOKEN_EXPIRED must surface server recovery message'
+        );
+        const recoveryLink403 = document.querySelector(
+          'a[href="/support/report-recovery?reason=TOKEN_EXPIRED&sealId=seal-expiry-002"]'
+        );
+        assert.ok(recoveryLink403, '403 TOKEN_EXPIRED must render recovery link with reason=TOKEN_EXPIRED');
+        assert.ok(
+          findButtonByText(document, 'Unlock PDF with PayFast (R199)'),
+          '403 TOKEN_EXPIRED must restore PayFast checkout CTA'
+        );
+        const alertText403 = Array.from(document.querySelectorAll('[role="alert"]'))
+          .map((el) => el.textContent || '')
+          .join(' ');
+        assert.equal(
+          alertText403.includes('Sign in required'),
+          false,
+          '403 TOKEN_EXPIRED alert must not surface a Firebase sign-in blocker'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('17. Signed-in entitled users still register seals via POST /api/permitwise/parcels/:sg26/dossier and generate vector PDFs', async () => {
+  const parcelATier2 = await FeasibilityDossierService.generateDossier(mockFeatureParcelA, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 88,
+  });
+
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  const authMutable = auth as unknown as { currentUser: unknown };
+  const origCurrentUser = authMutable.currentUser;
+
+  const calls: Array<{ method: string; url: string; authHeader: string | null }> = [];
+
+  URL.createObjectURL = () => 'blob:mock-signedin-pdf';
+  URL.revokeObjectURL = () => {};
+  authMutable.currentUser = {
+    uid: 'signed-in-uid-1',
+    email: 'planner@capewise.co.za',
+    getIdToken: async () => 'firebase-bearer-token-xyz',
+  };
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    calls.push({
+      method: init?.method || 'GET',
+      url,
+      authHeader: headers.get('Authorization'),
+    });
+
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(parcelATier2), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      return new Response(
+        JSON.stringify({
+          entitled: true,
+          entitlementSource: 'subscription',
+          token: 'sub-token-1',
+          planId: 'professional',
+          exportsUsed: 2,
+          exportQuota: 20,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (url.includes('/api/permitwise/parcels/') && url.endsWith('/dossier')) {
+      return new Response(
+        JSON.stringify({
+          shortCode: 'CW-SUB999',
+          verificationPath: '/api/reports/verify/CW-SUB999',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeatureParcelA,
+              initialProfile: 'TIER_2_FEASIBILITY',
+            })
+          );
+        });
+        await flushMicrotasks(10);
+
+        const downloadBtn = findButtonByText(document, 'Download Official PDF');
+        assert.ok(downloadBtn, 'Signed-in entitled user must see Download Official PDF button');
+
+        await act(async () => {
+          downloadBtn.click();
+        });
+        await flushMicrotasks(12);
+
+        const sealCall = calls.find(
+          (c) => c.method === 'POST' && c.url.includes('/api/permitwise/parcels/') && c.url.endsWith('/dossier')
+        );
+        assert.ok(sealCall, 'Signed-in user must register seal via POST /api/permitwise/parcels/:sg26/dossier');
+        assert.strictEqual(
+          sealCall.authHeader,
+          'Bearer firebase-bearer-token-xyz',
+          'Signed-in seal registration must send Firebase Bearer token'
+        );
+        assert.equal(
+          calls.some((c) => c.url.includes('/api/commercial/artifacts/')),
+          false,
+          'Signed-in user must not use guest artifact download route'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    authMutable.currentUser = origCurrentUser;
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
   }
 });
