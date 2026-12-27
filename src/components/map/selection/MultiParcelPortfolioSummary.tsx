@@ -79,6 +79,7 @@ import { cn } from '@/lib/utils';
 import type { ParcelRecord } from '@/types/domain';
 import { formatZar, formatExtent } from '@/utils/formatters';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
+import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
 
 export interface MultiParcelPortfolioSummaryProps {
@@ -360,17 +361,17 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                 </button>
 
                 {onRemoveParcel && (
-                  <button
+                  <IconButton
                     type="button"
+                    size="compact"
+                    icon={X}
+                    label={`Remove Erf ${parcel.erfNumber} from selection`}
+                    title="Remove from selection"
                     onClick={() => {
                       onRemoveParcel(parcel.erfNumber);
                     }}
-                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 inline-flex min-h-6 min-w-6 items-center justify-center p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-[color,background-color,border-color,opacity,transform] focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
-                    title="Remove from selection"
-                    aria-label={`Remove Erf ${parcel.erfNumber} from selection`}
-                  >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg focus:opacity-100"
+                  />
                 )}
               </div>
             ))}

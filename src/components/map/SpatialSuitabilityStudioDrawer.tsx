@@ -476,7 +476,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </h3>
                   <button
                     onClick={handleResetWeights}
-                    className="inline-flex min-h-6 items-center target-min-24 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
+                    className="min-h-6 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
                   >
                     Reset Defaults
                   </button>
@@ -668,7 +668,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                         </span>
                         <button
                           onClick={handleCopyHash}
-                          className="flex min-h-6 items-center gap-1 target-min-24 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
+                          className="min-h-6 flex items-center gap-1 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
                         >
                           {copiedHash ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedHash ? 'Copied' : 'Copy Hash'}</span>
@@ -759,7 +759,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     value={verifyInput}
                     onChange={(e) => setVerifyInput(e.target.value)}
                     placeholder="Enter SHA-256 hash or dossier ID"
-                    className="w-full px-3.5 py-2.5 text-xs font-mono rounded-lg border border-surface-200 bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="w-full px-3.5 py-2.5 text-xs font-mono rounded-lg border border-border-control bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
                   />
                 </div>
 
@@ -779,7 +779,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     <button
                       type="button"
                       onClick={() => setVerifyInput(dossierResponse.sha256Digest)}
-                      className="inline-flex min-h-6 items-center target-min-24 text-xs text-primary-600 dark:text-primary-400 hover:underline"
+                      className="min-h-6 text-xs text-primary-600 dark:text-primary-400 hover:underline"
                     >
                       Use Active Dossier Hash
                     </button>

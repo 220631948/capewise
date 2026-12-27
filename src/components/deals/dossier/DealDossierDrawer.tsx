@@ -71,6 +71,7 @@ import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
@@ -648,18 +649,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
                         )}
                       >
-                        <button
+                        <IconButton
                           type="button"
+                          size="compact"
+                          icon={isVerified ? CheckSquare : Square}
+                          label={`Toggle ${item.title}`}
                           onClick={() => handleToggleChecklistItem(item.id)}
-                          className="mt-0.5 target-min-24 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
-                          aria-label={`Toggle ${item.title}`}
-                        >
-                          {isVerified ? (
-                            <CheckSquare className="w-4 h-4 text-state-success" />
-                          ) : (
-                            <Square className="w-4 h-4 text-surface-500" />
-                          )}
-                        </button>
+                          iconClassName={isVerified ? 'w-4 h-4 text-state-success' : 'w-4 h-4 text-surface-500'}
+                          className="mt-0.5 text-surface-400 hover:text-primary-400 rounded"
+                        />
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-0.5">

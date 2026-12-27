@@ -341,7 +341,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               value={yearInputStr}
               onChange={(e) => handleInputChange(e.target.value)}
               onBlur={handleInputBlur}
-              className="w-28 px-2.5 py-1 text-xs font-mono rounded border border-border-default bg-elevated text-fg-primary focus:outline-none focus:ring-1 focus:ring-primary-500"
+              className="w-28 px-2.5 py-1 text-xs font-mono rounded border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-1 focus:ring-primary-500"
             />
             {effectiveYear && effectiveYear <= new Date().getFullYear() && (
               <span className="text-xs text-surface-500 font-mono">
