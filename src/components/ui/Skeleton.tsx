@@ -43,7 +43,7 @@ function Skeleton({
     <div
       role="status"
       aria-label="Loading"
-      className={cn("animate-pulse rounded-md bg-surface-200 dark:bg-surface-800", className)}
+      className={cn("animate-pulse rounded-md bg-muted", className)}
       {...props}
     />
   )
