@@ -72,6 +72,7 @@ import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain'
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { IconButton } from '@/components/ui/IconButton';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
@@ -625,7 +626,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       placeholder="Unverified"
                       value={editValues.netAnnualYield}
                       onChange={(e) => setEditValues((prev) => ({ ...prev, netAnnualYield: e.target.value }))}
-                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-fg-placeholder focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
 
@@ -739,7 +740,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       placeholder="e.g. MU2, GR4, GB5"
                       value={editValues.zoningCode}
                       onChange={(e) => setEditValues((prev) => ({ ...prev, zoningCode: e.target.value }))}
-                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-fg-placeholder focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
                   <div className="col-span-2">
@@ -752,7 +753,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       placeholder="e.g. Mixed Use 2"
                       value={editValues.zoningCategory}
                       onChange={(e) => setEditValues((prev) => ({ ...prev, zoningCategory: e.target.value }))}
-                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-sans placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-sans placeholder:text-fg-placeholder focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
                   <div>
@@ -767,7 +768,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       placeholder="Unverified"
                       value={editValues.floorFactor}
                       onChange={(e) => setEditValues((prev) => ({ ...prev, floorFactor: e.target.value }))}
-                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-fg-placeholder focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
                   <div>
@@ -782,7 +783,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       placeholder="Unverified"
                       value={editValues.maxHeightMeters}
                       onChange={(e) => setEditValues((prev) => ({ ...prev, maxHeightMeters: e.target.value }))}
-                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-fg-placeholder focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
                   <div>
@@ -798,7 +799,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       placeholder="Unverified"
                       value={editValues.maxCoveragePercent}
                       onChange={(e) => setEditValues((prev) => ({ ...prev, maxCoveragePercent: e.target.value }))}
-                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-mono placeholder:text-fg-placeholder focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
                   <div className="col-span-2 sm:col-span-3">
@@ -811,7 +812,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       placeholder="e.g. Flats, Business premises, Dwelling house"
                       value={editValues.primaryPermittedUses}
                       onChange={(e) => setEditValues((prev) => ({ ...prev, primaryPermittedUses: e.target.value }))}
-                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-sans placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
+                      className="w-full min-h-[44px] rounded-xl bg-surface-800 border border-surface-700 px-3 py-2 text-xs text-surface-100 font-sans placeholder:text-fg-placeholder focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
                 </div>
@@ -1147,18 +1148,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
                         )}
                       >
-                        <button
+                        <IconButton
                           type="button"
+                          size="compact"
+                          icon={isVerified ? CheckSquare : Square}
+                          label={`Toggle ${item.title}`}
                           onClick={() => handleToggleChecklistItem(item.id)}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
-                          aria-label={`Toggle ${item.title}`}
-                        >
-                          {isVerified ? (
-                            <CheckSquare className="w-4 h-4 text-state-success" />
-                          ) : (
-                            <Square className="w-4 h-4 text-surface-500" />
-                          )}
-                        </button>
+                          iconClassName={isVerified ? 'w-4 h-4 text-state-success' : 'w-4 h-4 text-surface-500'}
+                          className="mt-0.5 text-surface-400 hover:text-primary-400 rounded"
+                        />
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-0.5">
