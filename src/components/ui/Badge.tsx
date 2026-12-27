@@ -47,11 +47,20 @@ import { cn } from '@/lib/utils';
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   key?: React.Key;
   variant?: 'default' | 'secondary' | 'outline' | 'destructive' | 'success' | 'warning' | 'info';
+  emphasis?: 'subtle' | 'solid';
   className?: string;
   children?: React.ReactNode;
 }
 
-export function Badge({ className, variant = 'default', children, ...props }: BadgeProps) {
+export function Badge({
+  className,
+  variant = 'default',
+  emphasis = 'subtle',
+  children,
+  ...props
+}: BadgeProps) {
+  const isSolid = emphasis === 'solid';
+
   return (
     <span
       className={cn(
@@ -60,10 +69,14 @@ export function Badge({ className, variant = 'default', children, ...props }: Ba
           "border-transparent bg-inverse bg-muted text-fg-inverse hover:bg-surface-900/80 hover:bg-muted": variant === 'default',
           "border-transparent bg-muted/90 text-fg-primary font-semibold hover:bg-muted": variant === 'secondary',
           "border-border-default text-fg-primary font-medium": variant === 'outline',
-          "border-state-error-border bg-state-error-bg text-state-error": variant === 'destructive',
-          "border-state-success-border bg-state-success-bg text-state-success": variant === 'success',
-          "border-state-warning-border bg-state-warning-bg text-state-warning": variant === 'warning',
-          "border-state-info-border bg-state-info-bg text-state-info": variant === 'info',
+          "border-state-error-border bg-state-error-bg text-state-error": variant === 'destructive' && !isSolid,
+          "border-state-error-border bg-state-error-solid text-state-error-on-solid": variant === 'destructive' && isSolid,
+          "border-state-success-border bg-state-success-bg text-state-success": variant === 'success' && !isSolid,
+          "border-state-success-border bg-state-success-solid text-state-success-on-solid": variant === 'success' && isSolid,
+          "border-state-warning-border bg-state-warning-bg text-state-warning": variant === 'warning' && !isSolid,
+          "border-state-warning-border bg-state-warning-solid text-state-warning-on-solid": variant === 'warning' && isSolid,
+          "border-state-info-border bg-state-info-bg text-state-info": variant === 'info' && !isSolid,
+          "border-state-info-border bg-state-info-solid text-state-info-on-solid": variant === 'info' && isSolid,
         },
         className
       )}

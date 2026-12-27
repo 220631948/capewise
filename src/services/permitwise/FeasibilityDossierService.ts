@@ -36,7 +36,9 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Delegated base dossier construction (dual-model rates, SAPOA judicial
  *     notice, DMS 2015 zoning rights, canonical SHA-256 sealing, statutory provenance) to
- *     src/utils/feasibilityDossierBuilder.ts while keeping TIER_2_FEASIBILITY enrichment here.
+ *     src/utils/feasibilityDossierBuilder.ts (which composes municipalRatesCalculator.ts,
+ *     dmsZoningRightsMapper.ts, and dossierStatutoryConstants.ts) while keeping
+ *     TIER_2_FEASIBILITY enrichment here.
  *   - 2026-12-25: Switched SHA-256 sealing from Node-only ReportSealEngine.ts to
  *     browser-safe Web Crypto helpers in browserSealDigest.ts so Vite client bundles
  *     do not import node:crypto.

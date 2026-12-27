@@ -73,7 +73,7 @@ export function SolarPage() {
           <TabsList className="grid w-full grid-cols-3 bg-elevated rounded-xl p-1 border border-border-default">
             <TabsTrigger value="screen" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="h-3.5 w-3.5 rounded-full bg-state-warning-bg border border-state-warning-border text-state-warning flex items-center justify-center text-[10px] font-bold">S</span>
+                <span className="h-3 w-3 rounded-full bg-state-warning-solid text-state-warning-on-solid flex items-center justify-center text-[10px]">S</span>
                 Screen
               </span>
             </TabsTrigger>
@@ -85,7 +85,7 @@ export function SolarPage() {
             </TabsTrigger>
             <TabsTrigger value="insights" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="h-3.5 w-3.5 rounded-full bg-state-warning-bg border border-state-warning-border text-state-warning flex items-center justify-center text-[10px] font-bold">I</span>
+                <span className="h-3 w-3 rounded-full bg-state-warning-solid text-state-warning-on-solid flex items-center justify-center text-[10px]">I</span>
                 Insights
               </span>
             </TabsTrigger>

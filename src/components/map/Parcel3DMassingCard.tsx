@@ -193,7 +193,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               className={cn(
                 'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                 effectiveApplySetbacks
-                  ? 'bg-state-success-bg text-state-success border-state-success-border shadow-xs'
+                  ? 'bg-state-success-solid text-state-success-on-solid border-state-success-border shadow-xs'
                   : 'bg-muted text-fg-primary border-border-default hover:bg-muted'
               )}
             >

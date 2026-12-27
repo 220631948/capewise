@@ -715,7 +715,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             Cancel
           </Button>
           <Button
-            className="flex-1 font-bold text-[11px]"
+            className="flex-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold text-[11px]"
             onClick={handleStartExport}
             disabled={isExporting}
           >

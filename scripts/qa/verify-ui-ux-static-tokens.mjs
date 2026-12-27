@@ -209,6 +209,10 @@ const pairs = [
   ['Light Mode: Warning text on subtle bg (state-warning on state-warning-bg)', rootTokens['state-warning'], rootTokens['state-warning-bg'], 4.5],
   ['Light Mode: Error text on subtle bg (state-error on state-error-bg)', rootTokens['state-error'], rootTokens['state-error-bg'], 4.5],
   ['Light Mode: Info text on subtle bg (state-info on state-info-bg)', rootTokens['state-info'], rootTokens['state-info-bg'], 4.5],
+  ['Light Mode: Success text on solid bg (state-success-on-solid on state-success-solid)', rootTokens['state-success-on-solid'], rootTokens['state-success-solid'], 4.5],
+  ['Light Mode: Warning text on solid bg (state-warning-on-solid on state-warning-solid)', rootTokens['state-warning-on-solid'], rootTokens['state-warning-solid'], 4.5],
+  ['Light Mode: Error text on solid bg (state-error-on-solid on state-error-solid)', rootTokens['state-error-on-solid'], rootTokens['state-error-solid'], 4.5],
+  ['Light Mode: Info text on solid bg (state-info-on-solid on state-info-solid)', rootTokens['state-info-on-solid'], rootTokens['state-info-solid'], 4.5],
   ['Light Mode: Chart axis tick (chart-axis on bg-muted)', rootTokens['chart-axis'], rootTokens['bg-muted'], 4.5],
   ['Light Mode: Chart tooltip text (chart-tooltip-fg on chart-tooltip-bg)', rootTokens['chart-tooltip-fg'], rootTokens['chart-tooltip-bg'], 4.5],
   ['Light Mode: Chart series 1 (chart-series-1 on bg-muted)', rootTokens['chart-series-1'], rootTokens['bg-muted'], 3.0],
@@ -249,6 +253,10 @@ const pairs = [
   ['Dark Mode: Warning text on subtle bg over bg-muted', darkTokens['state-warning'], darkTokens['state-warning-bg'], 4.5, darkTokens['bg-muted']],
   ['Dark Mode: Error text on subtle bg over bg-muted', darkTokens['state-error'], darkTokens['state-error-bg'], 4.5, darkTokens['bg-muted']],
   ['Dark Mode: Info text on subtle bg over bg-muted', darkTokens['state-info'], darkTokens['state-info-bg'], 4.5, darkTokens['bg-muted']],
+  ['Dark Mode: Success text on solid bg (state-success-on-solid on state-success-solid)', darkTokens['state-success-on-solid'], darkTokens['state-success-solid'], 4.5],
+  ['Dark Mode: Warning text on solid bg (state-warning-on-solid on state-warning-solid)', darkTokens['state-warning-on-solid'], darkTokens['state-warning-solid'], 4.5],
+  ['Dark Mode: Error text on solid bg (state-error-on-solid on state-error-solid)', darkTokens['state-error-on-solid'], darkTokens['state-error-solid'], 4.5],
+  ['Dark Mode: Info text on solid bg (state-info-on-solid on state-info-solid)', darkTokens['state-info-on-solid'], darkTokens['state-info-solid'], 4.5],
   ['Dark Mode: Chart axis tick (chart-axis on bg-elevated)', darkTokens['chart-axis'], darkTokens['bg-elevated'], 4.5],
   ['Dark Mode: Chart tooltip text (chart-tooltip-fg on chart-tooltip-bg)', darkTokens['chart-tooltip-fg'], darkTokens['chart-tooltip-bg'], 4.5],
   ['Dark Mode: Chart series 1 (chart-series-1 on bg-elevated)', darkTokens['chart-series-1'], darkTokens['bg-elevated'], 3.0],
@@ -274,6 +282,10 @@ const pairs = [
   ['Public Editorial: Warning text on subtle bg (color-state-warning on color-state-warning-bg over bg-elevated)', editorialTokens['color-state-warning'], editorialTokens['color-state-warning-bg'], 4.5, editorialTokens['bg-elevated']],
   ['Public Editorial: Error text on subtle bg (color-state-error on color-state-error-bg over bg-elevated)', editorialTokens['color-state-error'], editorialTokens['color-state-error-bg'], 4.5, editorialTokens['bg-elevated']],
   ['Public Editorial: Info text on subtle bg (color-state-info on color-state-info-bg over bg-elevated)', editorialTokens['color-state-info'], editorialTokens['color-state-info-bg'], 4.5, editorialTokens['bg-elevated']],
+  ['Public Editorial: Success text on solid bg (color-state-success-on-solid on color-state-success-solid)', editorialTokens['color-state-success-on-solid'], editorialTokens['color-state-success-solid'], 4.5],
+  ['Public Editorial: Warning text on solid bg (color-state-warning-on-solid on color-state-warning-solid)', editorialTokens['color-state-warning-on-solid'], editorialTokens['color-state-warning-solid'], 4.5],
+  ['Public Editorial: Error text on solid bg (color-state-error-on-solid on color-state-error-solid)', editorialTokens['color-state-error-on-solid'], editorialTokens['color-state-error-solid'], 4.5],
+  ['Public Editorial: Info text on solid bg (color-state-info-on-solid on color-state-info-solid)', editorialTokens['color-state-info-on-solid'], editorialTokens['color-state-info-solid'], 4.5],
   ['Public Editorial: Control border on canvas (border-control on bg-canvas)', editorialTokens['border-control'], editorialTokens['bg-canvas'], 3.0],
   ['Public Editorial: Control border on elevated (border-control on bg-elevated)', editorialTokens['border-control'], editorialTokens['bg-elevated'], 3.0],
   ['Public Editorial: Control border on muted (border-control on bg-muted)', editorialTokens['border-control'], editorialTokens['bg-muted'], 3.0],
@@ -382,10 +394,14 @@ function containsJsx(node) {
   return found;
 }
 
-const STATE_SOLID_OR_HIGH_OPACITY_BG_RE =
-  /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-state-(?:success|warning|error|info)(?:-solid(?:\/\d{1,3})?\b|\/(?:2[5-9]|[3-9]\d|100)\b|(?![a-zA-Z0-9_/-]))/;
-const TEXT_COLOR_CLASS_RE =
-  /(?<![a-zA-Z0-9_:-])(?:[a-z-]+:)*text-(?:state-(?:success|warning|error|info)|surface-\d{2,3}|fg-[a-z-]+|primary-\d{2,3}|accent-[a-z]+-\d{2,3}|white|black|current|inherit|muted)(?:\/\d{1,3})?\b/;
+const STATE_SOLID_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-state-(?:success|warning|error|info)-solid(?:\/\d{1,3})?\b/;
+const STATE_HIGH_OPACITY_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-state-(?:success|warning|error|info)(?:\/(?:2[5-9]|[3-9]\d|100)\b|(?![-/a-zA-Z0-9]))/;
+const STATE_ON_SOLID_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|selection:)[a-z-]+:)*text-state-(?:success|warning|error|info)-on-solid\b/;
+const STATE_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|selection:)[a-z-]+:)*text-(?:state-(?:success|warning|error|info)(?!-on-solid)|surface-\d{2,3}|fg-[a-z-]+|primary-\d{2,3}|accent-[a-z]+-\d{2,3}|white|black|current|inherit|muted)(?:\/\d{1,3})?(?![-a-zA-Z0-9])/;
 const UNPREFIXED_BG_SURFACE_RE =
   /(?<![a-zA-Z0-9_:-])bg-surface-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\/\d{1,3})?\b/;
 const DARK_BG_OVERRIDE_RE = /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*bg-/;
@@ -415,6 +431,74 @@ function isTestOrEditorialOnlyFile(rel) {
   if (normalized === 'src/layouts/PublicLayout.tsx') return true;
   if (/^src\/pages\/[^/]+\.(?:tsx|jsx)$/.test(normalized)) return true;
   return false;
+}
+
+function extractClassVariants(node, sourceFile) {
+  if (!node) return [''];
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return [node.text];
+  }
+  if (ts.isJsxExpression(node)) {
+    return node.expression ? extractClassVariants(node.expression, sourceFile) : [''];
+  }
+  if (ts.isParenthesizedExpression(node)) {
+    return extractClassVariants(node.expression, sourceFile);
+  }
+  if (ts.isTemplateExpression(node)) {
+    let variants = [node.head.text];
+    for (const span of node.templateSpans) {
+      const exprVariants = extractClassVariants(span.expression, sourceFile);
+      const next = [];
+      for (const prefix of variants) {
+        for (const ev of exprVariants) {
+          next.push(`${prefix} ${ev} ${span.literal.text}`);
+        }
+      }
+      variants = next.slice(0, 64);
+    }
+    return variants;
+  }
+  if (ts.isConditionalExpression(node)) {
+    return [
+      ...extractClassVariants(node.whenTrue, sourceFile),
+      ...extractClassVariants(node.whenFalse, sourceFile),
+    ];
+  }
+  if (ts.isBinaryExpression(node)) {
+    if (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      return ['', ...extractClassVariants(node.right, sourceFile)];
+    }
+    if (node.operatorToken.kind === ts.SyntaxKind.BarBarToken || node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
+      return [
+        ...extractClassVariants(node.left, sourceFile),
+        ...extractClassVariants(node.right, sourceFile),
+      ];
+    }
+  }
+  if (ts.isObjectLiteralExpression(node)) {
+    const out = [''];
+    for (const prop of node.properties) {
+      if (ts.isPropertyAssignment(prop) && (ts.isStringLiteral(prop.name) || ts.isNoSubstitutionTemplateLiteral(prop.name))) {
+        out.push(prop.name.text);
+      }
+    }
+    return out;
+  }
+  if (ts.isCallExpression(node)) {
+    let variants = [''];
+    for (const arg of node.arguments) {
+      const argVariants = extractClassVariants(arg, sourceFile);
+      const next = [];
+      for (const prefix of variants) {
+        for (const av of argVariants) {
+          next.push(prefix && av ? `${prefix} ${av}` : prefix || av);
+        }
+      }
+      variants = next.slice(0, 64);
+    }
+    return variants;
+  }
+  return [stripComments(node.getText(sourceFile))];
 }
 
 function collectClassSegments(node) {
@@ -505,9 +589,9 @@ function scanAst(rel, raw, filePath) {
     if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) {
       return inheritedBg;
     }
-    const text = stripComments(classAttr.initializer.getText(sourceFile));
     const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
 
+    const text = stripComments(classAttr.initializer.getText(sourceFile));
     if (!skipSurfacePolarity) {
       const bgSurfaceMatch = text.match(UNPREFIXED_BG_SURFACE_RE);
       if (bgSurfaceMatch && !DARK_BG_OVERRIDE_RE.test(text)) {
@@ -523,13 +607,28 @@ function scanAst(rel, raw, filePath) {
       }
     }
 
-    if (STATE_SOLID_OR_HIGH_OPACITY_BG_RE.test(text)) {
-      const hasTextClass = TEXT_COLOR_CLASS_RE.test(text);
-      const hasTextChildren = jsxChildren.some(childrenNameTheButton);
-      if (hasTextClass || hasTextChildren) {
-        const bgMatch = text.match(STATE_SOLID_OR_HIGH_OPACITY_BG_RE)?.[0] ?? 'bg-state-*';
-        const fgMatch = text.match(TEXT_COLOR_CLASS_RE)?.[0] ?? 'text children';
-        findings.stateOpacityContrast.push(`${rel}:${line} (${bgMatch} + ${fgMatch})`);
+    const hasTextChildren = jsxChildren.some(childrenNameTheButton);
+    const variants = extractClassVariants(classAttr.initializer, sourceFile);
+    for (const variantText of variants) {
+      const highOpacityMatch = variantText.match(STATE_HIGH_OPACITY_BG_RE)?.[0];
+      if (highOpacityMatch) {
+        const fgMatch =
+          variantText.match(STATE_TEXT_RE)?.[0] ??
+          variantText.match(STATE_ON_SOLID_TEXT_RE)?.[0] ??
+          (hasTextChildren ? 'text children' : null);
+        if (fgMatch) {
+          findings.stateOpacityContrast.push(`${rel}:${line} (${highOpacityMatch} + ${fgMatch})`);
+          break;
+        }
+      }
+      const solidMatch = variantText.match(STATE_SOLID_BG_RE)?.[0];
+      if (solidMatch) {
+        const badFgMatch = variantText.match(STATE_TEXT_RE)?.[0];
+        const hasOnSolidText = STATE_ON_SOLID_TEXT_RE.test(variantText);
+        if (badFgMatch || (hasTextChildren && !hasOnSolidText)) {
+          findings.stateOpacityContrast.push(`${rel}:${line} (${solidMatch} + ${badFgMatch ?? 'text children'})`);
+          break;
+        }
       }
     }
 
@@ -680,7 +779,7 @@ gatesFailed += report('Nonexistent surface shade', findings.invalidShade);
 gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
 gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
-gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-*)', findings.stateOpacityContrast, { show: 50 });
+gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-* or bg-state-*-solid + text-state-*-on-solid)', findings.stateOpacityContrast, { show: 50 });
 gatesFailed += report('Unprefixed bg-surface-* or text-surface-* without dark: override (WCAG 2.2 F24)', findings.unpairedSurfacePolarity, { show: 50 });
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
