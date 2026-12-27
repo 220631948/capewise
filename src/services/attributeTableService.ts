@@ -84,7 +84,7 @@ export function buildAttributeColumns(features: GeoJSON.Feature[], maxColumns = 
 
     if (columnTypes.size < maxColumns) {
       for (const key in props) {
-        if (!Object.prototype.hasOwnProperty.call(props, key)) continue;
+        if (!Object.hasOwn(props, key)) continue;
         if (key.startsWith('__')) continue;
 
         const existing = columnTypes.get(key);
@@ -126,7 +126,7 @@ function matchesSearchNeedle(feature: GeoJSON.Feature, needle: string): boolean 
   const props = feature.properties as Record<string, unknown> | null | undefined;
   if (!props) return false;
   for (const key in props) {
-    if (!Object.prototype.hasOwnProperty.call(props, key)) continue;
+    if (!Object.hasOwn(props, key)) continue;
     const value = props[key];
     if (value === null || value === undefined) continue;
     if (typeof value === 'string') {

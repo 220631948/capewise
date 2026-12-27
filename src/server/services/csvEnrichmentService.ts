@@ -358,7 +358,7 @@ function getFieldValue(
   mappedColumn: string | undefined,
   fallbackAliases: string[],
 ): string {
-  if (mappedColumn && Object.prototype.hasOwnProperty.call(row, mappedColumn)) {
+  if (mappedColumn && Object.hasOwn(row, mappedColumn)) {
     const v = row[mappedColumn];
     return v == null ? '' : String(v).trim();
   }

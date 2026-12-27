@@ -58,6 +58,8 @@
  *     their named imports via no-restricted-syntax for src/ TS/TSX files.
  *   - 2026-12-25: blocked deprecated React 19 forwardRef (React.forwardRef and
  *     named forwardRef imports from react) via no-restricted-syntax for src/ TS/TSX files.
+ *   - 2026-12-27: enabled prefer-object-has-own as an error across all ES2022 flat config
+ *     blocks (src/, server.ts, bin/, scripts/learning/, scripts/qa/, scripts/data/, functions/src/).
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -116,6 +118,7 @@ export default defineConfig(
       'no-undefined': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
+      'prefer-object-has-own': 'error',
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
       'jsx-a11y/no-interactive-element-to-noninteractive-role': [
@@ -199,6 +202,7 @@ export default defineConfig(
       'no-undefined': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
+      'prefer-object-has-own': 'error',
       'no-empty': 'off',
       'prefer-const': 'off',
       'no-control-regex': 'off',
@@ -224,6 +228,7 @@ export default defineConfig(
       'no-undefined': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
+      'prefer-object-has-own': 'error',
     },
   },
   {
@@ -246,6 +251,7 @@ export default defineConfig(
       'no-undefined': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
+      'prefer-object-has-own': 'error',
     },
   },
   {
@@ -283,6 +289,7 @@ export default defineConfig(
       'no-undefined': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
+      'prefer-object-has-own': 'error',
     },
   }
 );

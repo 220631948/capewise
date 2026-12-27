@@ -62,7 +62,7 @@ export function sanitizeForFirestore<T>(data: T): T {
 
   const sanitized: any = {};
   for (const key in data) {
-    if (Object.prototype.hasOwnProperty.call(data, key)) {
+    if (Object.hasOwn(data, key)) {
       const value = data[key];
       if (value !== undefined) {
         sanitized[key] = sanitizeForFirestore(value);

@@ -148,7 +148,7 @@ export function resolveCctCadastreTargetUrl(
 
   const rawUpstream = typeof upstreamParam === 'string' ? upstreamParam : '';
   const upstreamKey = (rawUpstream || 'parcels').toLowerCase();
-  if (!Object.prototype.hasOwnProperty.call(CCT_UPSTREAMS, upstreamKey)) {
+  if (!Object.hasOwn(CCT_UPSTREAMS, upstreamKey)) {
     return {
       ok: false,
       status: 400,
