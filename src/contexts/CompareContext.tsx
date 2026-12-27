@@ -38,6 +38,8 @@
  *     and logout cleanup via `clearPersistedCompareItems()`.
  *   - Keeps geometry-field stripping local (zero non-React imports) so global
  *     mounting never pulls Turf/SpatialComputationService into eager landing chunks.
+ *   - 2026-12-26: Reset temporary loading state on aborted hydrations and re-queue
+ *     non-terminal parcels when compareItems changes concurrently.
  *
  * AI AGENT NOTES:
  *   - Storage reads/writes are guarded for SSR, private mode, and quota errors.
@@ -329,7 +331,9 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
   const isFirstRender = useRef(true);
   const compareItemsRef = useRef(compareItems);
   const dossierEntriesRef = useRef(dossierEntries);
-  const inFlightRef = useRef<Map<string, Promise<ComparisonDossierEntry | null>>>(new Map());
+  const inFlightRef = useRef<
+    Map<string, { promise: Promise<ComparisonDossierEntry | null>; signal?: AbortSignal }>
+  >(new Map());
   const mountedRef = useRef(true);
 
   compareItemsRef.current = compareItems;
@@ -401,6 +405,8 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
       id: string,
       options?: { force?: boolean; signal?: AbortSignal }
     ): Promise<ComparisonDossierEntry | null> => {
+      if (options?.signal?.aborted) return null;
+
       const target = compareItemsRef.current.find((item) => item.id === id);
       if (!target) return null;
 
@@ -413,14 +419,40 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
         return existing;
       }
 
-      const activePromise = inFlightRef.current.get(id);
-      if (activePromise && !options?.force) {
-        return activePromise;
+      const active = inFlightRef.current.get(id);
+      if (active && !active.signal?.aborted && !options?.force) {
+        return active.promise;
       }
 
       if (mountedRef.current) {
         setHydrationStatus((prev) => ({ ...prev, [id]: 'loading' }));
       }
+
+      const taskRecord: {
+        promise: Promise<ComparisonDossierEntry | null>;
+        signal?: AbortSignal;
+      } = {
+        promise: Promise.resolve(null),
+        signal: options?.signal,
+      };
+
+      const cleanupAbortedLoadingState = () => {
+        if (!mountedRef.current) return;
+        if (inFlightRef.current.get(id) !== taskRecord) return;
+        setHydrationStatus((prev) => {
+          if (prev[id] !== 'loading') return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setDossierEntries((prev) => {
+          const current = prev[id];
+          if (!current || current.hydrationStatus !== 'loading') return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      };
 
       const task = (async () => {
         try {
@@ -429,12 +461,17 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
             hydrateComparisonDossierItem,
             normalizeParcelToDossierEntry,
           } = await import('@/services/comparisonDossierService');
-          if (!mountedRef.current || options?.signal?.aborted) return null;
+          if (!mountedRef.current || options?.signal?.aborted) {
+            if (options?.signal?.aborted) {
+              cleanupAbortedLoadingState();
+            }
+            return null;
+          }
 
           setDossierEntries((prev) => ({
             ...prev,
             [id]: prev[id]
-              ? { ...prev[id], hydrationStatus: 'loading' }
+              ? { ...prev[id], hydrationStatus: 'loading', hydrationError: null }
               : normalizeParcelToDossierEntry(target, null, 'loading', null),
           }));
 
@@ -442,9 +479,15 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
             fetcher,
             signal: options?.signal,
           });
-          if (!mountedRef.current || options?.signal?.aborted) return null;
+          if (!mountedRef.current || options?.signal?.aborted) {
+            if (options?.signal?.aborted) {
+              cleanupAbortedLoadingState();
+            }
+            return null;
+          }
 
-          // Only apply if the item is still in the compare tray
+          // Ignore if superseded by a newer request or removed from the compare tray
+          if (inFlightRef.current.get(id) !== taskRecord) return null;
           const stillPresent = compareItemsRef.current.some((i) => i.id === id);
           if (!stillPresent) return null;
 
@@ -465,11 +508,14 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
           );
           return entry;
         } finally {
-          inFlightRef.current.delete(id);
+          if (inFlightRef.current.get(id) === taskRecord) {
+            inFlightRef.current.delete(id);
+          }
         }
       })();
 
-      inFlightRef.current.set(id, task);
+      taskRecord.promise = task;
+      inFlightRef.current.set(id, taskRecord);
       return task;
     },
     [fetcher]
@@ -485,14 +531,20 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
     [hydrateItem]
   );
 
-  // Automatically hydrate parcel stubs that lack a hydrated dossier entry
+  // Automatically hydrate parcel stubs that lack a terminal dossier entry
   useEffect(() => {
     if (!autoHydrate) return;
     const unhydrated = compareItems.filter((item) => {
       if (item.type !== 'parcel') return false;
-      const existing = dossierEntriesRef.current[item.id];
-      const inFlight = inFlightRef.current.has(item.id);
-      return !existing && !inFlight;
+      const status = dossierEntriesRef.current[item.id]?.hydrationStatus;
+      if (status === 'hydrated' || status === 'partial' || status === 'error') {
+        return false;
+      }
+      const active = inFlightRef.current.get(item.id);
+      if (active && !active.signal?.aborted) {
+        return false;
+      }
+      return true;
     });
     if (unhydrated.length === 0) return;
 

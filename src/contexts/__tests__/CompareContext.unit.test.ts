@@ -375,4 +375,169 @@ describe('CompareContext persistence & logout cleanup', () => {
       );
     });
   });
+
+  it('recovers aborted loading state and hydrates both parcels when parcel B is added while parcel A is loading', async () => {
+    await withDom(async ({ dom, mount }) => {
+      dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      const callsById = new Map<string, number>();
+      let resolveFirstA: ((value: Record<string, unknown> | null) => void) | null = null;
+      let firstASignal: AbortSignal | undefined;
+
+      const mockFetcher = (id: string, options?: { signal?: AbortSignal }) => {
+        const attempt = (callsById.get(id) ?? 0) + 1;
+        callsById.set(id, attempt);
+
+        if (id === '101' && attempt === 1) {
+          firstASignal = options?.signal;
+          return new Promise<Record<string, unknown> | null>((resolve) => {
+            resolveFirstA = resolve;
+          });
+        }
+
+        return Promise.resolve({
+          id: `wcgp-${id}`,
+          erfNumber: id,
+          suburb: id === '101' ? 'Gardens' : 'Sea Point',
+          municipality: 'City of Cape Town',
+          center: { lng: 18.41, lat: -33.92 },
+          zoning: 'SR1',
+          zoningCategory: 'Single Residential',
+          marketValuation: id === '101' ? 3_500_000 : 4_200_000,
+          extentM2: id === '101' ? 600 : 750,
+          provenance: {
+            sourceId: 'cct-cadastre',
+            sourceName: 'City of Cape Town Open Data',
+            retrievalTimestamp: '2026-12-26T10:00:00.000Z',
+            verificationStatus: 'verified-source-record',
+          },
+        });
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { fetcher: mockFetcher, autoHydrate: true },
+          React.createElement(Consumer)
+        )
+      );
+
+      // Add parcel A; its first fetch stays pending in-flight
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-101'));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-101'], 'loading');
+      assert.ok(firstASignal && !firstASignal.aborted, 'initial fetch for A should be active');
+
+      // Add parcel B while parcel A is still loading
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-202'));
+      });
+      assert.strictEqual(firstASignal?.aborted, true, 'adding parcel B aborts prior effect controller');
+
+      // Settle the aborted first promise and allow the second effect pass to complete
+      await act(async () => {
+        resolveFirstA?.(null);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+
+      assert.strictEqual(callsById.get('101'), 2, 'parcel A must be re-queued after abort');
+      assert.strictEqual(callsById.get('202'), 1, 'parcel B must be hydrated');
+      assert.notStrictEqual(api!.hydrationStatus['cct-101'], 'loading');
+      assert.notStrictEqual(api!.hydrationStatus['cct-202'], 'loading');
+      assert.strictEqual(api!.dossierEntries['cct-101']?.erfNumber, '101');
+      assert.strictEqual(api!.dossierEntries['cct-202']?.erfNumber, '202');
+      assert.strictEqual(api!.dossierEntries['cct-101']?.valuationZar, 3_500_000);
+      assert.strictEqual(api!.dossierEntries['cct-202']?.valuationZar, 4_200_000);
+    });
+  });
+
+  it('cleans up temporary loading state when hydrateItem is aborted directly and supports forced retry after error', async () => {
+    await withDom(async ({ dom, mount }) => {
+      dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      let mode: 'hang' | 'fail' | 'succeed' = 'hang';
+      let resolveHang: ((val: Record<string, unknown> | null) => void) | null = null;
+
+      const mockFetcher = async (id: string) => {
+        if (mode === 'hang') {
+          return new Promise<Record<string, unknown> | null>((resolve) => {
+            resolveHang = resolve;
+          });
+        }
+        if (mode === 'fail') {
+          throw new Error('Municipal upstream 503');
+        }
+        return {
+          id: `wcgp-${id}`,
+          erfNumber: id,
+          suburb: 'Claremont',
+          municipality: 'City of Cape Town',
+          zoning: 'SR1',
+          marketValuation: 4_800_000,
+          extentM2: 640,
+        };
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { fetcher: mockFetcher, autoHydrate: false },
+          React.createElement(Consumer)
+        )
+      );
+
+      await act(async () => {
+        api!.addToCompare(makeParcel('cct-303'));
+      });
+
+      // 1) Direct abort must reset hydrationStatus and remove placeholder loading entry
+      const controller = new AbortController();
+      let pendingPromise: Promise<unknown> | null = null;
+      await act(async () => {
+        pendingPromise = api!.hydrateItem('cct-303', { signal: controller.signal });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-303'], 'loading');
+      assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationStatus, 'loading');
+
+      await act(async () => {
+        controller.abort();
+        resolveHang?.(null);
+        await pendingPromise;
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-303'], undefined, 'aborted loading status must be cleared');
+      assert.strictEqual(api!.dossierEntries['cct-303'], undefined, 'placeholder loading entry must be removed');
+
+      // 2) Failed hydration transitions to error, and forced retry recovers to hydrated/partial
+      mode = 'fail';
+      await act(async () => {
+        await api!.hydrateItem('cct-303');
+      });
+      assert.strictEqual(api!.hydrationStatus['cct-303'], 'error');
+      assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationError, 'Municipal upstream 503');
+
+      mode = 'succeed';
+      await act(async () => {
+        await api!.hydrateItem('cct-303', { force: true });
+      });
+      assert.notStrictEqual(api!.hydrationStatus['cct-303'], 'error');
+      assert.notStrictEqual(api!.hydrationStatus['cct-303'], 'loading');
+      assert.strictEqual(api!.dossierEntries['cct-303']?.hydrationError, null);
+      assert.strictEqual(api!.dossierEntries['cct-303']?.valuationZar, 4_800_000);
+    });
+  });
 });

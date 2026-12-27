@@ -35,14 +35,16 @@
  *   - 2026-12-26: Driven from canonical `ComparisonDossier` snapshot; removed
  *     duplicate `getLiveErfRecordById` fetches, added `scrubParcelData`, and
  *     removed non-token `prose-indigo` class.
+ *   - 2026-12-26: Added dependency-key invalidation on parcel/hydration/weight
+ *     changes, monotonic `requestIdRef` stale-response guard, and Regenerate action.
  *
  * AI AGENT NOTES:
  *   - Always pass parcel data through `geminiService.scrubParcelData` before
  *     including it in a prompt.
  * ============================================================
  */
-import React, { useState } from 'react';
-import { Sparkles, Loader2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Sparkles, Loader2, RefreshCw } from 'lucide-react';
 import type { CompareItem } from '@/contexts/CompareContext';
 import {
   normalizeParcelToDossierEntry,
@@ -63,10 +65,42 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const entries = dossier?.entries ?? items.map((item) => normalizeParcelToDossierEntry(item));
+  const entries = useMemo(
+    () => dossier?.entries ?? items.map((item) => normalizeParcelToDossierEntry(item)),
+    [dossier?.entries, items]
+  );
+
+  const inputKey = useMemo(() => {
+    const entryKey = entries
+      .map((entry) => `${entry.id}:${entry.hydrationStatus}`)
+      .join('|');
+    const weightsKey = dossier?.weights
+      ? `${dossier.weights.extent},${dossier.weights.affordability},${dossier.weights.evidence}`
+      : 'default';
+    return `${entryKey}#${weightsKey}`;
+  }, [entries, dossier?.weights]);
+
+  const requestIdRef = useRef(0);
+  const prevInputKeyRef = useRef(inputKey);
+
+  useEffect(() => {
+    if (prevInputKeyRef.current === inputKey) return;
+    prevInputKeyRef.current = inputKey;
+    requestIdRef.current += 1;
+    setInsight(null);
+    setError(null);
+    setLoading(false);
+  }, [inputKey]);
+
+  useEffect(() => {
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, []);
 
   const fetchInsights = async () => {
     if (entries.length < 2) return;
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -114,12 +148,16 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
         prompt,
         'You are an expert Cape Town real estate spatial analyst.'
       );
+      if (requestIdRef.current !== requestId) return;
       if (!text) throw new Error('Failed to generate insight from Gemini');
       setInsight(text);
     } catch (e: unknown) {
+      if (requestIdRef.current !== requestId) return;
       setError(e instanceof Error ? e.message : 'Unable to generate comparison insight.');
     } finally {
-      setLoading(false);
+      if (requestIdRef.current === requestId) {
+        setLoading(false);
+      }
     }
   };
 
@@ -134,9 +172,21 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
           <Sparkles className="w-4 h-4 text-primary-500" aria-hidden="true" />
           AI Comparison Insights
         </h3>
-        {!insight && !loading && (
-          <Button size="sm" onClick={fetchInsights} className="bg-primary-600 hover:bg-primary-700">
-            Generate Insight
+        {!loading && (
+          <Button
+            size="sm"
+            variant={insight ? 'outline' : 'primary'}
+            onClick={fetchInsights}
+            className={insight ? undefined : 'bg-primary-600 hover:bg-primary-700'}
+          >
+            {insight ? (
+              <>
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                Regenerate
+              </>
+            ) : (
+              'Generate Insight'
+            )}
           </Button>
         )}
       </div>

@@ -137,5 +137,101 @@ describe('LiveCompareColumn DMS 2015 permitted uses & municipal rates', () => {
 
     assert.ok(text.includes('No market valuation available from source.'));
     assert.ok(!text.includes('Monthly Municipal Rates'));
+    assert.ok(!text.includes('Retry'), 'must not render Retry button when there is no hydration error');
+  });
+
+  it('renders error message and invokes onRetry when Retry button is clicked after failed hydration', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/compare',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const retriedIds: string[] = [];
+    const failedEntry = {
+      id: 'cct-555',
+      type: 'parcel' as const,
+      title: 'ERF 555',
+      projectId: null,
+      notes: null,
+      hydrationStatus: 'error' as const,
+      hydrationError: 'Municipal service timeout',
+      erfNumber: '555',
+      address: null,
+      suburb: null,
+      allotmentArea: null,
+      municipality: null,
+      center: null,
+      geometry: null,
+      extentM2: null,
+      valuationZar: null,
+      monthlyRatesZar: null,
+      totalMonthlyUtilityEstimateZar: null,
+      valuationBand: null,
+      zoningCode: null,
+      zoningName: null,
+      zoningCategory: null,
+      zoningScheme: null,
+      dmsRules: null,
+      provenance: {
+        sourceId: 'unverified-stub',
+        sourceName: 'Pending live municipal lookup',
+        retrievedAt: '2026-12-26T10:00:00.000Z',
+        verificationStatus: 'unverified',
+      },
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            ConnectionHealthProvider,
+            null,
+            React.createElement(LiveCompareColumn, {
+              item: baseItem,
+              entry: failedEntry,
+              getIcon: mockIcon,
+              getProjectName: mockProjectName,
+              onRemove: noopRemove,
+              onRetry: (id) => {
+                retriedIds.push(id);
+              },
+            })
+          )
+        );
+      });
+
+      const text = container.textContent ?? '';
+      assert.ok(text.includes('Municipal service timeout'), 'must display hydration error message');
+
+      const retryButton = (
+        Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]
+      ).find((btn) => (btn.textContent ?? '').includes('Retry'));
+      assert.ok(retryButton, 'must render a Retry button on failed hydration');
+
+      await act(async () => {
+        retryButton!.click();
+      });
+
+      assert.deepStrictEqual(retriedIds, ['cct-555'], 'clicking Retry must invoke onRetry with item.id');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
   });
 });

@@ -41,6 +41,8 @@
  *   - 2026-12-26: Removed component-local `getLiveErfRecordById` fetches and
  *     hardcoded `null` Permitted Uses; now renders directly from
  *     `ComparisonDossierEntry` including DMS 2015 rules and computed rates.
+ *   - 2026-12-26: Added optional `onRetry` callback and Retry button alongside
+ *     parcel hydration errors.
  *
  * AI AGENT NOTES:
  *   - Do not reintroduce local `getLiveErfRecordById` calls here; hydration
@@ -48,7 +50,7 @@
  * ============================================================
  */
 import React, { useMemo } from 'react';
-import { X } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
 import type { CompareItem, CompareItemType } from '@/contexts/CompareContext';
 import {
   COCT_DMS_2015_STATUTORY_DISCLAIMER,
@@ -56,7 +58,7 @@ import {
   type ComparisonDossierEntry,
   type ScenarioScore,
 } from '@/services/comparisonDossierService';
-import { ProvenanceCard, Skeleton } from '@/components/ui';
+import { Button, ProvenanceCard, Skeleton } from '@/components/ui';
 import type { NormalizedCompareParcelData } from '@/utils/compareParcelData';
 
 export interface LiveCompareColumnProps {
@@ -68,6 +70,7 @@ export interface LiveCompareColumnProps {
   getIcon: (type: CompareItemType) => React.ReactNode;
   getProjectName: (projectId?: string | null) => string;
   onRemove: (id: string) => void;
+  onRetry?: (id: string) => void;
 }
 
 const ComparisonCard = ({ children }: { children: React.ReactNode }) => (
@@ -106,6 +109,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   getIcon,
   getProjectName,
   onRemove,
+  onRetry,
 }) => {
   const entry = useMemo(() => {
     if (suppliedEntry) return suppliedEntry;
@@ -119,6 +123,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   }, [suppliedEntry, liveDataProp, item]);
 
   const isLoading = isLoadingProp ?? entry.hydrationStatus === 'loading';
+  const hasHydrationError = Boolean(entry.hydrationError) || entry.hydrationStatus === 'error';
   const isHydratedLive =
     entry.type === 'parcel' &&
     (entry.hydrationStatus === 'hydrated' || entry.hydrationStatus === 'partial') &&
@@ -260,12 +265,55 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
             {entry.valuationBand && (
               <DataRow label="CoCT Valuation Band" value={entry.valuationBand} />
             )}
+            {hasHydrationError && (
+              <div className="flex flex-col gap-2 pt-2 border-t border-surface-200">
+                <p className="text-xs text-state-error">
+                  {entry.hydrationError || 'Unable to load live municipal record.'}
+                </p>
+                {onRetry && (
+                  <div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onRetry(item.id)}
+                      itemContext={entry.title}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      Retry
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
           </>
         ) : (
-          <DataRow
-            label="Market Status"
-            value={entry.hydrationError ? `Partial data: ${entry.hydrationError}` : 'No market valuation available from source.'}
-          />
+          <div className="flex flex-col gap-2">
+            <DataRow
+              label="Market Status"
+              value={
+                entry.hydrationError
+                  ? `Partial data: ${entry.hydrationError}`
+                  : entry.hydrationStatus === 'error'
+                    ? 'Unable to load live municipal record.'
+                    : 'No market valuation available from source.'
+              }
+            />
+            {hasHydrationError && onRetry && (
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onRetry(item.id)}
+                  itemContext={entry.title}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Retry
+                </Button>
+              </div>
+            )}
+          </div>
         )}
       </ComparisonCard>
 

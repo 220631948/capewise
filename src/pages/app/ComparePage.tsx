@@ -45,6 +45,7 @@
  *     "Insufficient data", never hallucinated scores.
  *   - 2026-12-26: Unified around canonical ComparisonDossier snapshot,
  *     weight-preserving share URLs, and multi-format export dialog (CSV/GeoJSON/PDF).
+ *   - 2026-12-26: Wired per-column retry via `hydrateItem(id, { force: true })`.
  *
  * AI AGENT NOTES:
  *   - CompareItemType union drives both icons and LiveCompareColumn behavior
@@ -213,6 +214,7 @@ export const ComparePage = () => {
     addToCompare,
     removeFromCompare,
     clearCompare,
+    hydrateItem,
   } = useCompareState();
   const { projects } = useProjects();
   const { toast } = useToast();
@@ -587,6 +589,7 @@ export const ComparePage = () => {
                     getIcon={getIcon}
                     getProjectName={getProjectName}
                     onRemove={removeFromCompare}
+                    onRetry={(id) => void hydrateItem(id, { force: true })}
                   />
                 ))}
 
