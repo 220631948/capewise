@@ -56,6 +56,9 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized telemetry trigger button and panel container to neutral-900/95 to prevent dark-mode white inversion.
+ *   - 2026-12-27: Replaced color-only service health dots with compact
+ *     StatusBadge pills pairing distinct icons and visible state labels
+ *     (Healthy, Degraded, Checking, Error) alongside latency.
  *   - 2026-12-11: Subscribed to maps diagnostics via subscribeMapsDiagnostics with unmount-safe guard on exclusive-expand handler.
  *   - 2026-11-07 (Workstream 3): Applied Refined Spatial Studio aesthetic (adaptive glassmorphic shell bg-surface-50/90 dark:bg-surface-900/90, text-[10px] uppercase micro-labels, tabular-nums font-mono text-xs font-semibold spatial metrics, min-44px touch targets with focus-ring, full token safety eliminating raw text-white).
  *
@@ -83,10 +86,27 @@ import { useProfile } from '@/contexts/useProfile';
 import { db } from '../../lib/firebase';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { StatusBadge, type StatusBadgeState } from '@/components/ui/StatusBadge';
 import {
   useOverlayRegistry,
   useHudExclusiveExpandSubscription,
 } from '@/store/overlayRegistryStore';
+
+export function resolveServiceHealthBadge(status: string): {
+  state: StatusBadgeState;
+  label: string;
+} {
+  switch (status) {
+    case 'healthy':
+      return { state: 'success', label: 'Healthy' };
+    case 'degraded':
+      return { state: 'warning', label: 'Degraded' };
+    case 'checking':
+      return { state: 'loading', label: 'Checking' };
+    default:
+      return { state: 'destructive', label: 'Error' };
+  }
+}
 
 interface SpatialDiagnosticsOverlayProps {
   className?: string;
@@ -679,65 +699,86 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
           <div className="space-y-3">
             {/* 1. Firebase Service */}
-            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Database className={`w-4 h-4 shrink-0 ${serviceStatus.firebase.status === 'healthy' ? 'text-state-success' : serviceStatus.firebase.status === 'degraded' ? 'text-state-warning' : 'text-state-error'}`} />
-                  <div className="font-mono">
-                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Firebase Connection</p>
-                    <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.firebase.message}</p>
+            {(() => {
+              const firebaseBadge = resolveServiceHealthBadge(serviceStatus.firebase.status);
+              return (
+                <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Database aria-hidden="true" className={`w-4 h-4 shrink-0 ${serviceStatus.firebase.status === 'healthy' ? 'text-state-success' : serviceStatus.firebase.status === 'degraded' || serviceStatus.firebase.status === 'checking' ? 'text-state-warning' : 'text-state-error'}`} />
+                      <div className="font-mono min-w-0">
+                        <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Firebase Connection</p>
+                        <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.firebase.message}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-mono text-xs font-semibold">
+                      {serviceStatus.firebase.latency > 0 && (
+                        <span className="text-surface-500">{serviceStatus.firebase.latency}ms</span>
+                      )}
+                      <StatusBadge state={firebaseBadge.state} size="sm">
+                        {firebaseBadge.label}
+                      </StatusBadge>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
-                  {serviceStatus.firebase.latency > 0 && (
-                    <span className="text-surface-500">{serviceStatus.firebase.latency}ms</span>
-                  )}
-                  <span className={`w-2 h-2 rounded-full ${serviceStatus.firebase.status === 'healthy' ? 'bg-state-success' : serviceStatus.firebase.status === 'degraded' ? 'bg-state-warning' : 'bg-state-error'}`} />
-                </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* 2. Google Maps Service */}
-            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Activity className={`w-4 h-4 shrink-0 ${serviceStatus.maps.status === 'healthy' ? 'text-state-success' : serviceStatus.maps.status === 'checking' ? 'text-state-warning font-bold' : 'text-state-error'}`} />
-                  <div className="font-mono">
-                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Google Maps JS API</p>
-                    <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.maps.message}</p>
+            {(() => {
+              const mapsBadge = resolveServiceHealthBadge(serviceStatus.maps.status);
+              return (
+                <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Activity aria-hidden="true" className={`w-4 h-4 shrink-0 ${serviceStatus.maps.status === 'healthy' ? 'text-state-success' : serviceStatus.maps.status === 'checking' || serviceStatus.maps.status === 'degraded' ? 'text-state-warning' : 'text-state-error'}`} />
+                      <div className="font-mono min-w-0">
+                        <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Google Maps JS API</p>
+                        <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.maps.message}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-mono text-xs font-semibold">
+                      {serviceStatus.maps.latency > 0 && (
+                        <span className="text-surface-500">{serviceStatus.maps.latency}ms</span>
+                      )}
+                      <StatusBadge state={mapsBadge.state} size="sm">
+                        {mapsBadge.label}
+                      </StatusBadge>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
-                  {serviceStatus.maps.latency > 0 && (
-                    <span className="text-surface-500">{serviceStatus.maps.latency}ms</span>
-                  )}
-                  <span className={`w-2 h-2 rounded-full ${serviceStatus.maps.status === 'healthy' ? 'bg-state-success' : serviceStatus.maps.status === 'checking' ? 'bg-state-warning animate-pulse' : 'bg-state-error'}`} />
-                </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* 3. Algolia Search Service */}
-            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Terminal className={`w-4 h-4 shrink-0 ${serviceStatus.algolia.status === 'healthy' ? 'text-state-success' : serviceStatus.algolia.status === 'degraded' ? 'text-state-warning font-bold' : 'text-state-error'}`} />
-                  <div className="font-mono">
-                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Algolia Property Index</p>
-                    <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.algolia.message}</p>
+            {(() => {
+              const algoliaBadge = resolveServiceHealthBadge(serviceStatus.algolia.status);
+              return (
+                <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Terminal aria-hidden="true" className={`w-4 h-4 shrink-0 ${serviceStatus.algolia.status === 'healthy' ? 'text-state-success' : serviceStatus.algolia.status === 'degraded' || serviceStatus.algolia.status === 'checking' ? 'text-state-warning' : 'text-state-error'}`} />
+                      <div className="font-mono min-w-0">
+                        <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Algolia Property Index</p>
+                        <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.algolia.message}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-mono text-xs font-semibold">
+                      {serviceStatus.algolia.latency > 0 && (
+                        <span className="text-surface-500">{serviceStatus.algolia.latency}ms</span>
+                      )}
+                      <StatusBadge state={algoliaBadge.state} size="sm">
+                        {algoliaBadge.label}
+                      </StatusBadge>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
-                  {serviceStatus.algolia.latency > 0 && (
-                    <span className="text-surface-500">{serviceStatus.algolia.latency}ms</span>
-                  )}
-                  <span className={`w-2 h-2 rounded-full ${serviceStatus.algolia.status === 'healthy' ? 'bg-state-success' : serviceStatus.algolia.status === 'degraded' ? 'bg-state-warning' : 'bg-state-error'}`} />
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </div>
 
           <div className="text-xs font-mono text-surface-500 border-t border-surface-200/70 dark:border-surface-700/60 pt-2 flex items-start gap-1">
-            <Shield className="w-3.5 h-3.5 shrink-0 mt-0.5 text-surface-500" />
+            <Shield aria-hidden="true" className="w-3.5 h-3.5 shrink-0 mt-0.5 text-surface-500" />
             <span>
               Real-time telemetry queries check direct API responsiveness and cache sync status. Use these indicators to verify local tenant credentials.
             </span>

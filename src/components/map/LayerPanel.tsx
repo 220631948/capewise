@@ -66,6 +66,7 @@
  *   - 2026-10-26: Normalized sticky header border and background tokens to surface-200/dark:surface-100 to eliminate dark-mode white inversion.
  *   - 2026-12-05: Cadastral symbology slice — per-layer palette button opens SymbologyPanel in a dialog; configs live in the shared layerSymbologyStore so ActiveVectorLayer receives them; entry gated by layerDataRights (fail closed).
  *   - 2026-12-24: Replaced JSON.parse(JSON.stringify(layerData)) deep clone and linear override scan in handleExportLayer with single-pass Map-indexed shallow cloning via prepareLayerExportGeoJSON.
+ *   - 2026-12-27: Replaced color-only 8px amber data-rights dot on the symbology trigger with a shape-coded warning StatusBadge icon indicator.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -98,6 +99,7 @@ import {
   Palette
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { IconButton } from "@/components/ui/IconButton";
 import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/utils";
@@ -258,11 +260,13 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             : "bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100"
         )}
       >
-        <Palette className="h-4 w-4" />
+        <Palette className="h-4 w-4" aria-hidden="true" />
         {layerRights !== 'approved' && (
-          <span
-            aria-hidden="true"
-            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-state-warning"
+          <StatusBadge
+            state="warning"
+            appearance="icon"
+            size="sm"
+            className="absolute top-1 right-1"
           />
         )}
       </button>

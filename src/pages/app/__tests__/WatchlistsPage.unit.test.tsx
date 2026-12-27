@@ -33,6 +33,9 @@
  *   Output: Verified DOM state, toast queue state, and deleteWatchlist calls
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added unit test verifying unread/read match alert cards render
+ *     visible StatusBadge labels ("Unread" / "Read") with aria-hidden icons and
+ *     no default role="status".
  *   - 2026-12-24: Added unit tests for watchlist editing via updateWatchlist,
  *     structured CoCT DMS zoning selector and suburb suggestions (with fallback
  *     and legacy custom value preservation), and View on Map URL navigation.
@@ -45,7 +48,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import type { Watchlist, useWatchlists } from '@/hooks/useWatchlists';
+import type { Watchlist, MatchLog, useWatchlists } from '@/hooks/useWatchlists';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -272,17 +275,19 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
 function makeWatchlistsHook(options: {
   watchlists?: Watchlist[];
+  matchLogs?: MatchLog[];
   deleteWatchlist?: (id: string) => Promise<void>;
   updateWatchlist?: (id: string, updates: Partial<Watchlist>) => Promise<void>;
   createWatchlist?: (name: string, filters: Watchlist['filters'], alertsEnabled?: boolean) => Promise<string>;
 }): typeof useWatchlists {
   const items = options.watchlists ?? SAMPLE_WATCHLISTS;
+  const logs = options.matchLogs ?? [];
   const deleteFn = options.deleteWatchlist ?? (async () => {});
   const updateFn = options.updateWatchlist ?? (async () => {});
   const createFn = options.createWatchlist ?? (async () => 'new-id');
   return () => ({
     watchlists: items,
-    matchLogs: [],
+    matchLogs: logs,
     isLoading: false,
     error: null,
     retry: () => {},
@@ -664,5 +669,48 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('renders visible Unread and Read StatusBadges with aria-hidden icons on recent match alert cards', async () => {
+    const hook = makeWatchlistsHook({
+      watchlists: SAMPLE_WATCHLISTS,
+      matchLogs: [
+        {
+          id: 'log-unread',
+          ownerUid: 'user-1',
+          watchlistId: 'wl-1',
+          erfNumber: '1234',
+          allotmentArea: 'CAMPS BAY',
+          matchedAt: '2026-12-27T08:00:00.000Z',
+          read: false,
+        },
+        {
+          id: 'log-read',
+          ownerUid: 'user-1',
+          watchlistId: 'wl-2',
+          erfNumber: '5678',
+          allotmentArea: 'CLAREMONT',
+          matchedAt: '2026-12-26T08:00:00.000Z',
+          read: true,
+        },
+      ],
+    });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80);
+
+      const unreadBadge = h.doc.querySelector('[data-status-state="destructive"]');
+      const readBadge = h.doc.querySelector('[data-status-state="neutral"]');
+
+      assert.ok(unreadBadge, 'Unread alert should render a destructive StatusBadge');
+      assert.equal(unreadBadge.textContent?.trim(), 'Unread');
+      assert.equal(unreadBadge.getAttribute('role'), null, 'Static alert badge should not emit role="status"');
+      assert.ok(unreadBadge.querySelector('svg[aria-hidden="true"]'), 'Unread badge icon must be aria-hidden');
+
+      assert.ok(readBadge, 'Read alert should render a neutral StatusBadge');
+      assert.equal(readBadge.textContent?.trim(), 'Read');
+      assert.equal(readBadge.getAttribute('role'), null, 'Static alert badge should not emit role="status"');
+      assert.ok(readBadge.querySelector('svg[aria-hidden="true"]'), 'Read badge icon must be aria-hidden');
+    });
   });
 });

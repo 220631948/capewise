@@ -39,6 +39,8 @@
  *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Replaced color-only unread alert dots with StatusBadge
+ *     ("Unread" / "Read") pills pairing semantic tokens with distinct icons.
  *   - 2026-12-24: Delegated deferred Undo deletes to DestructiveActionContext
  *     (DEFAULT_UNDO_DELAY_MS = Infinity; commits on toast close lifecycle or
  *     unmount flush, WCAG 2.2 SC 2.2.1 G198).
@@ -69,6 +71,7 @@ import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil } from 'l
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
@@ -652,8 +655,13 @@ export const WatchlistsPage = ({
                        !log.read ? "bg-state-error-bg border-state-error-border" : "bg-surface-50 border-surface-200"
                      )}>
                         <div>
-                          <div className="flex items-center gap-2 mb-1">
-                             <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-state-error" : "bg-surface-300")} />
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                             <StatusBadge
+                               state={!log.read ? 'destructive' : 'neutral'}
+                               size="sm"
+                             >
+                               {!log.read ? 'Unread' : 'Read'}
+                             </StatusBadge>
                              <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                           </div>
                           <h3 id={itemIds.headingId} className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
