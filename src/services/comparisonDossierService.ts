@@ -43,6 +43,9 @@
  *     Canonical ComparisonDossier snapshot, slim storage payloads, CSV/GeoJSON files
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Extended hydrateComparisonDossierItem and normalization to
+ *     auto-hydrate `type: 'area'` items via GET /api/suburbs with GV2025 metrics
+ *     and provenance while stripping polygon geometry before localStorage persistence.
  *   - 2026-12-26: Created unified ComparisonDossier domain model, hydration,
  *     DMS 2015 rules resolution, municipal rates calculation, and CSV/GeoJSON exports.
  *
@@ -62,6 +65,7 @@ import { SpatialComputationService } from '@/services/SpatialComputationService'
 import { isValidWgs84Coord } from '@/types/spatial';
 import { NULL_ISLAND_EPSILON_EXACT, isNullIsland } from '@/utils/coordinateGuards';
 import { downloadBlob } from '@/utils/blobDownload';
+import { fetchSuburbForAreaId, type SuburbLookupResult } from '@/utils/suburbLookup';
 
 export const COMPARISON_DOSSIER_SCHEMA_VERSION = '1.0.0' as const;
 
@@ -133,6 +137,10 @@ export interface ComparisonDossierEntry {
   geometry: Geometry | null;
   extentM2: number | null;
   valuationZar: number | null;
+  zarPerSqm?: number | null;
+  propertyCount?: number | null;
+  valueChangePct?: number | null;
+  provenanceBadge?: string | null;
   monthlyRatesZar: number | null;
   totalMonthlyUtilityEstimateZar: number | null;
   valuationBand: string | null;
@@ -167,6 +175,11 @@ export type LiveErfFetcher = (
   objectId: string,
   options?: { allowFallback?: boolean; signal?: AbortSignal }
 ) => Promise<Record<string, unknown> | null>;
+
+export type LiveSuburbFetcher = (
+  areaId: string,
+  options?: { signal?: AbortSignal }
+) => Promise<SuburbLookupResult>;
 
 /**
  * Maximum number of items supported in a comparison dossier.
@@ -205,7 +218,7 @@ export function extractDmsZoningCode(raw: unknown): string | null {
   return upper;
 }
 
-function toPositiveNumber(value: unknown): number | null {
+function toFiniteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const num =
     typeof value === 'string'
@@ -213,7 +226,12 @@ function toPositiveNumber(value: unknown): number | null {
       : typeof value === 'number'
         ? value
         : Number.NaN;
-  return typeof num === 'number' && Number.isFinite(num) && num > 0 ? num : null;
+  return typeof num === 'number' && Number.isFinite(num) ? num : null;
+}
+
+function toPositiveNumber(value: unknown): number | null {
+  const num = toFiniteNumber(value);
+  return num !== null && num > 0 ? num : null;
 }
 
 function toNonEmptyString(value: unknown): string | null {
@@ -341,8 +359,21 @@ export function normalizeParcelToDossierEntry(
     src.extentM2 ?? src.areaSqm ?? src.extent ?? src.AREA ?? props.Shape__Area
   );
   const valuationZar = toPositiveNumber(
-    src.marketValuation ?? src.valuationZar ?? src.officialValue ?? src.lastValuation ?? src.value ?? props.MARKET_VALUATION ?? props.VALUATION
+    src.marketValuation ??
+      src.valuationZar ??
+      src.medianValueZar ??
+      src.officialValue ??
+      src.lastValuation ??
+      src.value ??
+      props.MARKET_VALUATION ??
+      props.VALUATION
   );
+  const zarPerSqm = toPositiveNumber(src.zarPerSqm);
+  const rawPropertyCount = toFiniteNumber(src.propertyCount);
+  const propertyCount =
+    rawPropertyCount !== null && rawPropertyCount >= 0 ? Math.round(rawPropertyCount) : null;
+  const valueChangePct = toFiniteNumber(src.valueChangePct);
+  const provenanceBadge = toNonEmptyString(src.provenanceBadge);
 
   const rawZoning =
     toNonEmptyString(src.zoningCode) ??
@@ -368,7 +399,7 @@ export function normalizeParcelToDossierEntry(
   let totalMonthlyUtilityEstimateZar: number | null = null;
   let valuationBand: string | null = null;
 
-  if (valuationZar !== null) {
+  if (valuationZar !== null && item.type !== 'area') {
     const calc = SpatialComputationService.calculateValuation({
       valuation: valuationZar,
       zoningCode: zoningCode ?? rawZoning ?? 'SR1',
@@ -412,8 +443,15 @@ export function normalizeParcelToDossierEntry(
     ...(typeof rawProv?.confidence === 'number' ? { confidence: rawProv.confidence } : {}),
   };
 
-  const hasCoreData = extentM2 !== null || valuationZar !== null || zoningCode !== null;
-  const hasCompleteParcel = extentM2 !== null && valuationZar !== null && zoningCode !== null && geometry !== null;
+  const hasCoreData =
+    extentM2 !== null ||
+    valuationZar !== null ||
+    zoningCode !== null ||
+    (item.type === 'area' && (propertyCount !== null || zarPerSqm !== null));
+  const hasCompleteParcel =
+    item.type === 'area'
+      ? suburb !== null && (valuationZar !== null || propertyCount !== null)
+      : extentM2 !== null && valuationZar !== null && zoningCode !== null && geometry !== null;
 
   const resolvedStatus: DossierHydrationStatus =
     status ??
@@ -430,11 +468,13 @@ export function normalizeParcelToDossierEntry(
           : 'idle');
 
   const resolvedTitle =
-    item.title && !/^Erf\s+/i.test(item.title) && item.title !== item.id
-      ? item.title
-      : erfNumber
-        ? `Erf ${erfNumber}${suburb ? ` (${suburb})` : ''}`
-        : item.title || item.id;
+    item.type === 'area'
+      ? suburb ?? (item.title || item.id)
+      : item.title && !/^Erf\s+/i.test(item.title) && item.title !== item.id
+        ? item.title
+        : erfNumber
+          ? `Erf ${erfNumber}${suburb ? ` (${suburb})` : ''}`
+          : item.title || item.id;
 
   return {
     id: item.id,
@@ -453,6 +493,10 @@ export function normalizeParcelToDossierEntry(
     geometry,
     extentM2,
     valuationZar,
+    zarPerSqm,
+    propertyCount,
+    valueChangePct,
+    provenanceBadge,
     monthlyRatesZar,
     totalMonthlyUtilityEstimateZar,
     valuationBand,
@@ -482,6 +526,11 @@ export function buildSlimStorageData(entry: ComparisonDossierEntry): Record<stri
       areaSqm: entry.extentM2,
       marketValuation: entry.valuationZar,
       valuationZar: entry.valuationZar,
+      medianValueZar: entry.type === 'area' ? entry.valuationZar : undefined,
+      zarPerSqm: entry.zarPerSqm ?? undefined,
+      propertyCount: entry.propertyCount ?? undefined,
+      valueChangePct: entry.valueChangePct ?? undefined,
+      provenanceBadge: entry.provenanceBadge ?? undefined,
       monthlyRatesZar: entry.monthlyRatesZar,
       totalMonthlyUtilityEstimateZar: entry.totalMonthlyUtilityEstimateZar,
       valuationBand: entry.valuationBand,
@@ -496,17 +545,61 @@ export function buildSlimStorageData(entry: ComparisonDossierEntry): Record<stri
 }
 
 /**
- * Hydrates a single compare item through `getLiveErfRecordById` and returns
- * a normalized `ComparisonDossierEntry`. Partial or failed upstream lookups
- * degrade gracefully without throwing.
+ * Hydrates a single compare item through `getLiveErfRecordById` (for parcels)
+ * or `GET /api/suburbs` (for areas) and returns a normalized
+ * `ComparisonDossierEntry`. Partial or failed upstream lookups degrade
+ * gracefully without throwing.
  */
 export async function hydrateComparisonDossierItem(
   item: DossierSourceItem,
   options: {
     fetcher?: LiveErfFetcher;
+    suburbFetcher?: LiveSuburbFetcher;
     signal?: AbortSignal;
   } = {}
 ): Promise<ComparisonDossierEntry> {
+  if (item.type === 'area') {
+    const suburbFetcher = options.suburbFetcher ?? fetchSuburbForAreaId;
+    try {
+      const result = await suburbFetcher(item.id, { signal: options.signal });
+      if (!result.suburb) {
+        return normalizeParcelToDossierEntry(
+          item,
+          null,
+          'partial',
+          'Live municipal suburb record not found.'
+        );
+      }
+
+      const liveSuburbRecord: Record<string, unknown> = {
+        suburb: result.suburb.suburb,
+        municipality: 'City of Cape Town',
+        medianValueZar: result.suburb.medianValueZar,
+        marketValuation: result.suburb.medianValueZar,
+        valuationZar: result.suburb.medianValueZar,
+        zarPerSqm: result.suburb.zarPerSqm,
+        propertyCount: result.suburb.propertyCount,
+        valueChangePct: result.suburb.valueChangePct,
+        provenanceBadge: result.suburb.provenanceBadge,
+        geometry: result.suburb.geometry ?? null,
+        provenance: {
+          sourceId: 'coct-valuations-suburbs-gv2025',
+          sourceName:
+            result.source ||
+            'City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025 (GV2025)',
+          retrievalTimestamp: new Date().toISOString(),
+          verificationStatus: 'verified-source-record',
+        },
+      };
+
+      return normalizeParcelToDossierEntry(item, liveSuburbRecord, 'hydrated', null);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to fetch live municipal suburb record.';
+      return normalizeParcelToDossierEntry(item, null, 'error', message);
+    }
+  }
+
   if (item.type !== 'parcel') {
     return normalizeParcelToDossierEntry(item, null, 'hydrated', null);
   }

@@ -54,6 +54,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
 export interface OpenMeteoWeatherObservation {
   temperatureC: number;
@@ -144,9 +145,7 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layers = await this.discoverLayers();
-    const match = layers.find(l => l.id === layerId);
-    return match ? match.metadata : null;
+    return findDiscoveredLayerMetadata(this, layerId);
   }
 
   /**
