@@ -34,6 +34,9 @@
  *     projects list; writes to the `saved_projects` collection
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added optional linkedParcel model to SavedProject along with
+ *     linkProjectParcel and unlinkProjectParcel helpers; updated unlinkSavedMap
+ *     to persist directly via updateDoc and propagate write errors.
  *   - 2026-11-12: fetchProjects now adds orderBy('updatedAt','desc') and limit(50) to bound Firestore reads; client-side dedupe + sort retained. Requires firestore.indexes.json composite index on saved_projects(tenantId ASC, updatedAt DESC).
  *   - Projects sort by updatedAt descending
  *   - A project can carry a serialized mapState for restoring viewports
@@ -50,6 +53,15 @@ import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/fire
 import { useAuth } from '@/contexts/AuthContext';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
 import { compareByUpdatedAtDesc } from '@/lib/firestoreUtils';
+import type { StatutoryParcelSource } from '@/types/statutoryDossier';
+
+export interface LinkedProjectParcel {
+  parcelId: string;
+  erfNumber: string;
+  suburb: string;
+  source: StatutoryParcelSource;
+  linkedAt: string;
+}
 
 export interface SavedProject {
   id: string;
@@ -62,6 +74,7 @@ export interface SavedProject {
   tags: string[];
   pinnedMapId?: string;
   linkedSavedMapIds: string[];
+  linkedParcel?: LinkedProjectParcel | null;
   bookmarkIds: string[];
   sourceRefs: string[];
   mapState?: any;
@@ -208,14 +221,83 @@ export function useProjects() {
   }, [user, projects, updateProject]);
 
   const unlinkSavedMap = useCallback(async (projectId: string, mapId: string) => {
-      if (!user) return;
-      const { waitForAuthToBeReady } = await loadSafeFirestore();
-      await waitForAuthToBeReady();
-      const project = projects.find(p => p.id === projectId);
-     if (project && project.linkedSavedMapIds.includes(mapId)) {
-        await updateProject(projectId, { linkedSavedMapIds: project.linkedSavedMapIds.filter(id => id !== mapId)});
-     }
-  }, [user, projects, updateProject]);
+    if (!user) throw new Error('Must be logged in.');
+    if (!projectId || projectId.startsWith('proj-default-') || projectId === 'default-workspace') {
+      throw new Error('Cannot unlink saved maps on the default workspace.');
+    }
+    const [{ db }, { doc, serverTimestamp }, { updateDoc, waitForAuthToBeReady }] = await Promise.all([
+      loadFirebaseModule(),
+      loadFirestore(),
+      loadSafeFirestore(),
+    ]);
+    await waitForAuthToBeReady();
+    const project = projects.find(p => p.id === projectId);
+    if (!project || !project.linkedSavedMapIds.includes(mapId)) return;
+    await updateDoc(doc(db, 'saved_projects', projectId), {
+      linkedSavedMapIds: project.linkedSavedMapIds.filter(id => id !== mapId),
+      updatedAt: serverTimestamp(),
+    });
+    await fetchProjects();
+  }, [user, projects, fetchProjects]);
 
-  return { projects, isLoading, error, fetchProjects, createProject, updateProject, deleteProject, linkSavedMap, unlinkSavedMap };
+  const linkProjectParcel = useCallback(async (
+    projectId: string,
+    parcel: Omit<LinkedProjectParcel, 'linkedAt'> & { linkedAt?: string }
+  ) => {
+    if (!user) throw new Error('Must be logged in.');
+    if (!projectId || projectId.startsWith('proj-default-') || projectId === 'default-workspace') {
+      throw new Error('Cannot link a parcel to the default workspace.');
+    }
+    const [{ db }, { doc, serverTimestamp }, { updateDoc, waitForAuthToBeReady }] = await Promise.all([
+      loadFirebaseModule(),
+      loadFirestore(),
+      loadSafeFirestore(),
+    ]);
+    await waitForAuthToBeReady();
+    const linkedParcel: LinkedProjectParcel = {
+      parcelId: parcel.parcelId,
+      erfNumber: parcel.erfNumber,
+      suburb: parcel.suburb,
+      source: parcel.source,
+      linkedAt: parcel.linkedAt ?? new Date().toISOString(),
+    };
+    await updateDoc(doc(db, 'saved_projects', projectId), {
+      linkedParcel,
+      updatedAt: serverTimestamp(),
+    });
+    await fetchProjects();
+    return linkedParcel;
+  }, [user, fetchProjects]);
+
+  const unlinkProjectParcel = useCallback(async (projectId: string) => {
+    if (!user) throw new Error('Must be logged in.');
+    if (!projectId || projectId.startsWith('proj-default-') || projectId === 'default-workspace') {
+      throw new Error('Cannot unlink a parcel from the default workspace.');
+    }
+    const [{ db }, { doc, serverTimestamp }, { updateDoc, waitForAuthToBeReady }] = await Promise.all([
+      loadFirebaseModule(),
+      loadFirestore(),
+      loadSafeFirestore(),
+    ]);
+    await waitForAuthToBeReady();
+    await updateDoc(doc(db, 'saved_projects', projectId), {
+      linkedParcel: null,
+      updatedAt: serverTimestamp(),
+    });
+    await fetchProjects();
+  }, [user, fetchProjects]);
+
+  return {
+    projects,
+    isLoading,
+    error,
+    fetchProjects,
+    createProject,
+    updateProject,
+    deleteProject,
+    linkSavedMap,
+    unlinkSavedMap,
+    linkProjectParcel,
+    unlinkProjectParcel,
+  };
 }
