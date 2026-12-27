@@ -157,6 +157,10 @@
  *   - 2026-09-21 (Task 2): Relocated similarParcelsState HUD and context toast from
  *     top-center to bottom-center to free map canvas center from occlusion.
  *   - 2026-11-29 (symbology loop + furniture): passes each active layer's symbologyConfig into ActiveVectorLayer, which is what finally lets a configured renderer reach the paint. Added a visible map title badge (the sr-only h1 was the only title), a working locate-me control that populates the previously-dead userLocation source, and a single SpatialDiagnosticsOverlay mount with responsive positioning.
+ *   - 2026-12-26: Wired multi-parcel RightDetailDrawer bulk actions: added
+ *     handleBulkAddDeal (via executeIntersectDeal), handleLaunchMultiParcelAssembly
+ *     (polygon-filtered deduplicated handoff to SiteAssemblyStudio), and
+ *     handleSetRightDrawerOpen (clearing multi-parcel selection and overlay state on close).
  *   - 2026-11-30 (PBI-015 sectional title units): enriches the selected parcel with its tenant-seeded sectional scheme (sectionalSchemeRecord) and passes it as drawerFeature so the RightDetailDrawer 'Scheme Units' tab mounts; mounts SectionalUnitsLayer (clustered unit markers, Pro-gated via sectionalRosterPro) with marker clicks opening the drawer's unit detail; 'scheme-units' added to deep-link validTabs. Scheme discovery stays free — only the roster and markers are gated.
 
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
@@ -225,6 +229,7 @@
  *     linking to MPRA Section 49 Appeal Drawer; implemented zero-occlusion docked auto-collapse layout
  *     during active spatial drawing; aligned search button accessible name with Command K shortcut.
  *   - 2026-09-07: Guarded profile defaultZoom in viewState initialization to minimum 14 for cadastral resolution.
+ *   - 2026-12-26: Removed <13 zoom clamp in map initialization (now honors any valid integer profile.defaultZoom in 1–20) and shared CRITICAL_LAYER_COUNT = 5 via src/utils/mapPreferences.ts.
  *   - 2026-09-07 perf: eliminated 60fps setViewState re-rendering during map pan/drag with initialViewState and debounced onMove/onMoveEnd; memoized interactiveLayerIds; lazy-loaded secondary GIS modules (FeaturePopup, DrawControl, OverviewMiniMap, SuburbScanLayer, ProjectPulseLayer, SelectionToolbar, SelectionHighlightLayers, ParametricBufferPanel, ParametricBufferLayers, IntersectionResultsPanel, TimeSeriesSliderHUD) reducing initial map bundle and main-thread blocking.
  *   - 2026-09-08: Injected maplibregl and workerUrl via @/utils/maplibreConfig into react-map-gl Map to permanently resolve GeoJSON worker 404s.
  *   - 2026-09-08: Updated glyphs endpoint from demotiles to fonts.openmaptiles.org to eliminate 404 font range errors in console.
@@ -327,6 +332,7 @@ import {
    OsintVerificationModal,
    PropertyComparisonModal,
    ExportDataModal,
+   PrintMapSheetModal,
    RatesCalculatorModal,
    CadastreDataTableModal,
    OpenDataPortalExplorerModal,
@@ -372,13 +378,22 @@ import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useAnnotations, type Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps, type SavedMap } from "@/hooks/useSavedMaps";
-import { extractBookmarkTarget, extractGeometryAnchor } from "@/components/map/rail/savedWorkGeometry";
+import {
+  extractBookmarkTarget,
+  extractGeometryAnchor,
+  resolveAnnotationFocusTarget,
+} from "@/components/map/rail/savedWorkGeometry";
 import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
+import {
+  CRITICAL_LAYER_COUNT,
+  resolveDefaultMapZoom,
+  resolvePreferredLayers,
+} from "@/utils/mapPreferences";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 import { useMapHoverStore } from "@/store/mapHoverStore";
 import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlightLayer";
@@ -396,6 +411,7 @@ import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
+import { HeadingSection, SectionHeading } from "@/components/ui/SectionHeading";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityUtils";
 
@@ -494,11 +510,11 @@ import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import {
   buildSaveViewActiveFilters,
   buildSaveViewViewport,
-  extractSaveViewExtras,
-  extractSaveViewFilters,
-  isLegacyCameraOnlySave,
-  legacySaveReason,
 } from "@/components/map/workspace/saveViewPayload";
+import {
+  applySavedMapRestore,
+  resolveSavedMapParcel,
+} from "@/components/map/workspace/savedMapRestore";
 import { useMapFilters } from "@/hooks/useMapFilters";
 import {
   MapFilterEngineBridge,
@@ -810,6 +826,7 @@ export const MapPage = () => {
   // setActiveLayers, declared below) — see there.
 
   const { createDeal } = useDeals();
+  const [showPrintSheetModal, setShowPrintSheetModal] = useState(false);
   const [intersectDealDraft, setIntersectDealDraft] = useState<IntersectDealPayload | null>(null);
   const { execute: executeIntersectDeal } = useAsyncAction(
     async (dealData: IntersectDealPayload) => {
@@ -2694,6 +2711,7 @@ export const MapPage = () => {
   const handledFocusErfIdRef = useRef<string | null>(null);
   const handledSavedMapIdRef = useRef<string | null>(null);
   const handledDrawingIdRef = useRef<string | null>(null);
+  const handledAnnotationIdRef = useRef<string | null>(null);
 
   // Initialize base on profile defaults
   useEffect(() => {
@@ -2702,7 +2720,7 @@ export const MapPage = () => {
       mapInitRef.current = true;
       // Only apply defaults if location.state or shared URL params didn't override bounds
       const state = location.state as any;
-      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam) {
+      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -2713,20 +2731,18 @@ export const MapPage = () => {
             ...prev,
             latitude: profile.defaultMapCenter.lat,
             longitude: profile.defaultMapCenter.lng,
-            zoom: (profile.defaultZoom && profile.defaultZoom >= 13) ? profile.defaultZoom : 14,
+            zoom: resolveDefaultMapZoom(profile.defaultZoom),
           }));
         }
       }
       if (!urlOverrides.hasLayers && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
-        const allDesiredLayers = Array.from(
-          new Set(layerPrefs?.defaultViews?.length
-            ? layerPrefs.defaultViews
-            : (profile?.preferredLayers ?? []))
+        const allDesiredLayers = resolvePreferredLayers(
+          layerPrefs?.defaultViews,
+          profile?.preferredLayers,
         );
         if (allDesiredLayers.length > 0) {
           // Lean Core Default: Keep initial active layers lean on cold start (<= 5).
           // Do not auto-expand to 50+ layers after 3s, which causes network storms and crashes LCP.
-          const CRITICAL_LAYER_COUNT = 5;
           const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
           setActiveLayers(
             mergeImportLayerIntoActiveLayers(criticalLayers, Boolean(importLayerParam)),
@@ -3076,77 +3092,68 @@ export const MapPage = () => {
   compareItemsRef.current = compareItems;
   const zoomToErfPolygonRef = useRef<(erf: ParcelRecord) => void>(() => {});
 
+  const restoreRequestIdRef = useRef(0);
+
   const restoreSavedMap = useCallback(
     (sm: SavedMap, options?: { isCancelled?: () => boolean; announce?: boolean }) => {
-      setViewState({
-        longitude: sm.viewport.longitude,
-        latitude: sm.viewport.latitude,
-        zoom: sm.viewport.zoom,
-        pitch: sm.viewport.pitch || 0,
-        bearing: sm.viewport.bearing || 0,
-      });
-      mapRef.current?.flyTo({
-        center: [sm.viewport.longitude, sm.viewport.latitude],
-        zoom: sm.viewport.zoom,
-        pitch: sm.viewport.pitch || 0,
-        bearing: sm.viewport.bearing || 0,
-        duration: 1200,
-        essential: true,
-      });
-      if (sm.visibleLayers && sm.visibleLayers.length > 0) {
-        setActiveLayers(sm.visibleLayers);
-      } else {
-        console.info(`[SavedView] ${legacySaveReason(sm)}`);
-      }
-      try {
-        const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
-        if (extras.baseMap) setBaseMap(extras.baseMap as any);
-        if (extras.mapTheme) setMapTheme(extras.mapTheme);
-        if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
-        const savedFilters = extractSaveViewFilters(sm as unknown as { activeFilters?: Record<string, unknown> });
-        if (savedFilters) {
-          replaceMapFilters(savedFilters);
-        }
-        if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
-          console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
-        }
-      } catch (err) {
-        void err;
-      }
-      if (sm.selectedParcelId) {
-        (async () => {
-          const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
-          const { db } = await import('@/lib/firebase');
-          try {
-            const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
-            const snap = await getDocs(q);
-            if (options?.isCancelled?.()) return;
-            if (!snap.empty) {
-              setSelectedErf(snap.docs[0].data() as ParcelRecord);
-            } else {
-              const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
-              if (match) setSelectedErf(match as unknown as ParcelRecord);
-            }
-          } catch {
-            // ignore lookup errors
-          }
-        })();
-      }
-      if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-        sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
-          if (!compareItemsRef.current.find(ci => ci.id === cid)) {
-            addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
-          }
-        });
-      }
-      if (options?.announce) {
-        toast({
-          title: 'Saved map restored',
-          description: `Restored "${sm.title}" viewport and layers.`,
-        });
-      }
+      const requestId = ++restoreRequestIdRef.current;
+      const isStale = () =>
+        Boolean(options?.isCancelled?.()) || restoreRequestIdRef.current !== requestId;
+
+      void applySavedMapRestore<ParcelRecord>(
+        sm,
+        {
+          setViewState,
+          flyTo: (flyOptions) => {
+            mapRef.current?.flyTo(flyOptions);
+          },
+          setActiveLayers,
+          setBaseMap: (nextBaseMap) => setBaseMap(nextBaseMap as any),
+          setMapTheme,
+          setLayerOpacities,
+          replaceMapFilters,
+          resolveParcel: async (parcelId) => {
+            const { collection, doc, getDoc, getDocs, limit, query, where } = await import('firebase/firestore');
+            const { db } = await import('@/lib/firebase');
+            return resolveSavedMapParcel<ParcelRecord>(parcelId, {
+              getDocById: async (id) => {
+                const snap = await getDoc(doc(db, 'erfs', id));
+                return snap.exists() ? ({ id: snap.id, ...snap.data() } as ParcelRecord) : null;
+              },
+              queryByErfNumber: async (erfNumber) => {
+                const q = query(collection(db, 'erfs'), where('erfNumber', '==', erfNumber), limit(1));
+                const snap = await getDocs(q);
+                if (snap.empty) return null;
+                const docSnap = snap.docs[0];
+                return { id: docSnap.id, ...docSnap.data() } as ParcelRecord;
+              },
+              findLocalParcel: (id) => {
+                const match = CADASTRE_PARCELS_STORE.find(
+                  (p) => p.id === id || p.erfNumber === id,
+                );
+                return match ? (match as unknown as ParcelRecord) : null;
+              },
+            });
+          },
+          setSelectedErf,
+          setDrawerOpen,
+          hasCompareItem: (cid) => Boolean(compareItemsRef.current.find((ci) => ci.id === cid)),
+          addToCompare,
+          maxCompareItems: MAX_COMPARE_ITEMS,
+          announceRestore: (title) => {
+            toast({
+              title: 'Saved map restored',
+              description: `Restored "${title}" viewport and layers.`,
+            });
+          },
+        },
+        {
+          isCancelled: isStale,
+          announce: options?.announce,
+        },
+      );
     },
-    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, addToCompare, replaceMapFilters, toast],
+    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, setDrawerOpen, addToCompare, replaceMapFilters, toast],
   );
 
   const handleFocusBookmark = useCallback(
@@ -3173,8 +3180,11 @@ export const MapPage = () => {
         duration: 1200,
         essential: true,
       });
+      if (target.activeLayers !== undefined) {
+        setActiveLayers(target.activeLayers);
+      }
     },
-    [setViewState, toast],
+    [setViewState, setActiveLayers, toast],
   );
 
   const handleRenameBookmark = useCallback(
@@ -3287,51 +3297,117 @@ export const MapPage = () => {
 
   const handleFocusAnnotation = useCallback(
     (annotation: Annotation) => {
-      let center = extractGeometryAnchor(annotation.geometry);
-      if (!center && annotation.targetType === 'drawing' && annotation.targetId) {
-        const targetDrawing = drawings.find((d) => d.id === annotation.targetId);
-        if (targetDrawing) {
-          center = extractGeometryAnchor(targetDrawing.geometry);
-        }
-      }
-      if (center) {
+      const target = resolveAnnotationFocusTarget(annotation, {
+        drawings,
+        isLoadingDrawings,
+        parcels: CADASTRE_PARCELS_STORE,
+      });
+
+      if (target.status === 'coordinates') {
         setViewState((prev) => ({
           ...prev,
-          longitude: center[0],
-          latitude: center[1],
-          zoom: Math.max(prev.zoom, 16),
+          longitude: target.center[0],
+          latitude: target.center[1],
+          zoom: Math.max(prev.zoom, target.zoom),
         }));
         mapRef.current?.flyTo({
-          center,
-          zoom: 16,
+          center: target.center,
+          zoom: target.zoom,
           duration: 1200,
           essential: true,
         });
         return;
       }
-      const parcelLookupId = annotation.parcelId || annotation.targetId;
-      if (parcelLookupId) {
-        const matched = CADASTRE_PARCELS_STORE.find(
-          (p) => p.id === parcelLookupId || p.erfNumber === parcelLookupId,
-        );
-        if (matched?.center) {
-          setSelectedErf(matched as unknown as ParcelRecord);
-          setDrawerOpen(true);
-          mapRef.current?.flyTo({
-            center: [matched.center.lng, matched.center.lat],
-            zoom: 17,
+
+      if (target.status === 'parcel') {
+        setSelectedErf(target.parcel as unknown as ParcelRecord);
+        setDrawerOpen(true);
+        if (mapRef.current) {
+          mapRef.current.flyTo({
+            center: target.center,
+            zoom: target.zoom,
             duration: 1200,
             essential: true,
           });
-          return;
+        } else {
+          setViewState((prev) => ({
+            ...prev,
+            longitude: target.center[0],
+            latitude: target.center[1],
+            zoom: Math.max(prev.zoom, target.zoom),
+          }));
         }
+        return;
       }
+
+      if (target.status === 'parcel-lookup') {
+        (async () => {
+          try {
+            const { collection, doc, getDoc, getDocs, limit, query, where } = await import('firebase/firestore');
+            const { db } = await import('@/lib/firebase');
+            const q = query(
+              collection(db, 'erfs'),
+              where('erfNumber', '==', target.parcelId),
+              limit(1),
+            );
+            const snap = await getDocs(q);
+            let data: ParcelRecord | null = null;
+            if (!snap.empty) {
+              const rawData = snap.docs[0].data() as ParcelRecord;
+              data = { ...rawData, id: rawData.id || snap.docs[0].id };
+            } else {
+              const docSnap = await getDoc(doc(db, 'erfs', target.parcelId));
+              if (docSnap.exists()) {
+                const rawData = docSnap.data() as ParcelRecord;
+                data = { ...rawData, id: rawData.id || docSnap.id };
+              }
+            }
+            if (data) {
+              setSelectedErf(data);
+              const parcelCenter = extractValidLngLat(data.center);
+              if (mapRef.current) {
+                if (data.geometry || (data.parcelFeature as { geometry?: unknown } | undefined)?.geometry) {
+                  zoomToErfPolygonRef.current(data);
+                } else if (parcelCenter) {
+                  mapRef.current.flyTo({
+                    center: parcelCenter,
+                    zoom: 17,
+                    duration: 1200,
+                    essential: true,
+                  });
+                }
+              } else if (parcelCenter) {
+                setViewState((prev) => ({
+                  ...prev,
+                  longitude: parcelCenter[0],
+                  latitude: parcelCenter[1],
+                  zoom: Math.max(prev.zoom, 17),
+                }));
+              }
+              setDrawerOpen(true);
+              return;
+            }
+          } catch (e) {
+            console.error('Failed to look up annotation parcel:', e);
+          }
+          toast({
+            title: 'No geometry attached',
+            description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
+          });
+        })();
+        return;
+      }
+
+      if (target.status === 'pending') {
+        return;
+      }
+
       toast({
         title: 'No geometry attached',
         description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
       });
     },
-    [drawings, setViewState, setSelectedErf, setDrawerOpen, toast],
+    [drawings, isLoadingDrawings, setViewState, setSelectedErf, setDrawerOpen, toast],
   );
 
   const handleDeleteAnnotation = useCallback(
@@ -3356,6 +3432,7 @@ export const MapPage = () => {
     const stateA = location.state as {
       focusErf?: ParcelRecord | string;
       focusDrawing?: Drawing;
+      focusAnnotation?: Annotation;
       savedMapId?: string;
       showBuffer?: boolean;
       queryErfNumber?: string;
@@ -3367,12 +3444,29 @@ export const MapPage = () => {
     // Guard: prevent reprocessing the same location.state object
     const stateKey = JSON.stringify(location.state || null);
     if (lastProcessedLocationStateRef.current === stateKey) return;
-    lastProcessedLocationStateRef.current = stateKey;
 
     // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
     let cancelled = false;
     const resolved = stateA;
-    if (!resolved) return;
+    if (!resolved) {
+      lastProcessedLocationStateRef.current = stateKey;
+      return;
+    }
+
+    // If focusing a drawing-linked annotation while drawings are still loading,
+    // wait before marking this location.state as processed so cold mounts resolve once loaded.
+    const annotationFocusTarget = resolved.focusAnnotation
+      ? resolveAnnotationFocusTarget(resolved.focusAnnotation, {
+          drawings,
+          isLoadingDrawings,
+          parcels: CADASTRE_PARCELS_STORE,
+        })
+      : null;
+    if (annotationFocusTarget?.status === 'pending') {
+      return;
+    }
+
+    lastProcessedLocationStateRef.current = stateKey;
 
     if (resolved.showBuffer) {
       setShowBuffer(true);
@@ -3490,56 +3584,7 @@ export const MapPage = () => {
         handledSavedMapIdRef.current = resolved.savedMapId;
         const sm = savedMaps.find((m) => m.id === resolved.savedMapId);
         if (sm) {
-          setViewState({
-            longitude: sm.viewport.longitude,
-            latitude: sm.viewport.latitude,
-            zoom: sm.viewport.zoom,
-            pitch: sm.viewport.pitch || 0,
-            bearing: sm.viewport.bearing || 0,
-          });
-          if (sm.visibleLayers && sm.visibleLayers.length > 0) {
-            setActiveLayers(sm.visibleLayers);
-          } else {
-            console.info(`[SavedView] ${legacySaveReason(sm)}`);
-          }
-          try {
-            const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
-            if (extras.baseMap) setBaseMap(extras.baseMap as any);
-            if (extras.mapTheme) setMapTheme(extras.mapTheme);
-            if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
-            if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
-              console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
-            }
-          } catch (err) {
-            void err;
-          }
-          // Restore workspace context: selected parcel + compare tray
-          if (sm.selectedParcelId) {
-            (async () => {
-              const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
-              const { db } = await import('@/lib/firebase');
-              try {
-                const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
-                const snap = await getDocs(q);
-                if (cancelled) return;
-                if (!snap.empty) {
-                  setSelectedErf(snap.docs[0].data() as ParcelRecord);
-                } else if (sm.selectedParcelId?.startsWith('wcgp-')) {
-                  const match = CADASTRE_PARCELS_STORE.find(p => p.id === sm.selectedParcelId);
-                  if (match) setSelectedErf(match as unknown as ParcelRecord);
-                }
-              } catch {
-                // ignore lookup errors
-              }
-            })();
-          }
-          if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-            sm.compareTrayIds.slice(0, MAX_COMPARE_ITEMS).forEach(cid => {
-              if (!compareItemsRef.current.find(ci => ci.id === cid)) {
-                addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
-              }
-            });
-          }
+          restoreSavedMap(sm, { isCancelled: () => cancelled });
         }
       }
     } else if (focusResolution?.kind === 'focusErf') {
@@ -3570,9 +3615,78 @@ export const MapPage = () => {
         }
         moveCamera(center, 16);
       }
+    } else if (stateA?.focusAnnotation && annotationFocusTarget) {
+      const annotation = stateA.focusAnnotation;
+      const annotationKey = annotation.id || JSON.stringify(annotation.geometry ?? annotation.targetId ?? annotation.parcelId ?? null);
+      if (handledAnnotationIdRef.current !== annotationKey) {
+        handledAnnotationIdRef.current = annotationKey;
+        if (annotationFocusTarget.status === 'coordinates') {
+          moveCamera(annotationFocusTarget.center, annotationFocusTarget.zoom);
+        } else if (annotationFocusTarget.status === 'parcel') {
+          setSelectedErf(annotationFocusTarget.parcel as unknown as ParcelRecord);
+          setDrawerOpen(true);
+          moveCamera(annotationFocusTarget.center, annotationFocusTarget.zoom);
+        } else if (annotationFocusTarget.status === 'parcel-lookup') {
+          const fetchAnnotationParcel = async () => {
+            try {
+              const { collection, doc, getDoc, getDocs, limit, query, where } = await import('firebase/firestore');
+              const { db } = await import('@/lib/firebase');
+              const q = query(
+                collection(db, 'erfs'),
+                where('erfNumber', '==', annotationFocusTarget.parcelId),
+                limit(1),
+              );
+              const snap = await getDocs(q);
+              if (cancelled) return;
+
+              let data: ParcelRecord | null = null;
+              if (!snap.empty) {
+                const rawData = snap.docs[0].data() as ParcelRecord;
+                data = { ...rawData, id: rawData.id || snap.docs[0].id };
+              } else {
+                const docSnap = await getDoc(doc(db, 'erfs', annotationFocusTarget.parcelId));
+                if (cancelled) return;
+                if (docSnap.exists()) {
+                  const rawData = docSnap.data() as ParcelRecord;
+                  data = { ...rawData, id: rawData.id || docSnap.id };
+                }
+              }
+
+              if (data) {
+                setSelectedErf(data);
+                const parcelCenter = extractValidLngLat(data.center);
+                if (mapRef.current) {
+                  if (data.geometry || (data.parcelFeature as { geometry?: unknown } | undefined)?.geometry) {
+                    zoomToErfPolygonRef.current(data);
+                  } else if (parcelCenter) {
+                    moveCamera(parcelCenter, 17);
+                  }
+                } else if (parcelCenter) {
+                  moveCamera(parcelCenter, 17);
+                }
+                setDrawerOpen(true);
+                return;
+              }
+            } catch (e) {
+              console.error('Failed to query ERF for focusAnnotation:', e);
+              if (cancelled) return;
+            }
+            toast({
+              title: 'No geometry attached',
+              description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
+            });
+          };
+          fetchAnnotationParcel();
+        } else if (annotationFocusTarget.status === 'none') {
+          toast({
+            title: 'No geometry attached',
+            description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
+          });
+        }
+      }
     }
     return () => { cancelled = true; };
-  }, [location.state, savedMaps, addToCompare, setActiveLayers, setDrawerOpen, setLayerOpacities, setMapTheme, setSelectedErf, setShowBuffer, setViewState, toast]);
+  }, [location.state, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setSelectedErf, setShowBuffer, setViewState, toast]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
@@ -4851,6 +4965,28 @@ export const MapPage = () => {
     return { map, currentZoom };
   }, []);
 
+  const handleOpenPrintMapSheet = useCallback(() => {
+    setShowPrintSheetModal(true);
+  }, []);
+
+  const handleGetPrintViewportMetrics = useCallback(() => {
+    const map = mapRef.current?.getMap();
+    const currentView = viewStateRef.current;
+    const centerObj = map?.getCenter?.();
+    const lng = Number.isFinite(centerObj?.lng) ? centerObj.lng : currentView.longitude;
+    const lat = Number.isFinite(centerObj?.lat) ? centerObj.lat : currentView.latitude;
+    const zoom = typeof map?.getZoom === 'function' ? map.getZoom() : currentView.zoom;
+    const bearing = typeof map?.getBearing === 'function' ? map.getBearing() : (currentView.bearing ?? 0);
+    const canvas = map?.getCanvas?.();
+    return {
+      center: [lng, lat] as [number, number],
+      zoom,
+      bearing,
+      canvasWidthPx: canvas?.clientWidth || canvas?.width || undefined,
+      canvasHeightPx: canvas?.clientHeight || canvas?.height || undefined,
+    };
+  }, []);
+
   const {
     clear: clearSpatialSelection,
     selectedFeatures: spatialSelectedFeatures,
@@ -4883,6 +5019,154 @@ export const MapPage = () => {
   const handleBulkExport = useCallback(() => {
     setShowExportDialog(true);
   }, [setShowExportDialog]);
+
+  const handleBulkAddDeal = useCallback(() => {
+    if (selectedParcelsList.length === 0) return;
+    const first = selectedParcelsList[0];
+    const primarySuburb = first.suburb || 'Cape Town';
+    const erfList = selectedParcelsList.map((p) => `Erf ${p.erfNumber}`).join(', ');
+    const totalValuation = selectedParcelsList.reduce(
+      (sum, p) => sum + (Number(p.valuationZar) || 0),
+      0,
+    );
+    const totalExtentSqm = selectedParcelsList.reduce(
+      (sum, p) => sum + (Number(p.extentSqm) || 0),
+      0,
+    );
+    const zoningCodes = Array.from(
+      new Set(
+        selectedParcelsList
+          .map((p) => p.zoningCode || p.zoning || 'Unzoned')
+          .filter(Boolean),
+      ),
+    );
+    const dealPayload: IntersectDealPayload = {
+      parcelId: String(first.id || first.erfNumber || ''),
+      projectName:
+        selectedParcelsList.length === 1
+          ? `Erf ${first.erfNumber} Acquisition`
+          : `${primarySuburb} Portfolio Deal (${selectedParcelsList.length} Erven)`,
+      address:
+        selectedParcelsList.length === 1
+          ? `Erf ${first.erfNumber}, ${primarySuburb}`
+          : `${primarySuburb} Portfolio (${erfList})`,
+      value: totalValuation,
+      notes: `Multi-parcel portfolio (${selectedParcelsList.length} erven: ${erfList}) • Zoning: ${zoningCodes.join(', ') || 'Unzoned'} • Total Area: ${Math.round(totalExtentSqm).toLocaleString()} m²`,
+    };
+    void executeIntersectDeal(dealPayload);
+  }, [executeIntersectDeal, selectedParcelsList]);
+
+  const handleLaunchMultiParcelAssembly = useCallback(() => {
+    if (spatialSelectedFeatures.length === 0) return;
+
+    const validPairs: Array<{
+      feature: (typeof spatialSelectedFeatures)[number];
+      parcel: AssembledParcel;
+    }> = [];
+
+    for (const f of spatialSelectedFeatures) {
+      const geom = f.geometry ?? f.feature?.geometry;
+      if (!geom || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) {
+        continue;
+      }
+      const props = (f.properties || {}) as Record<string, unknown>;
+      const parcelId = String(f.id);
+      let computedArea = Number(
+        props.EXTENT ?? props.extentSqm ?? props.areaSqm ?? props['SHAPE.STArea()'] ?? 0,
+      );
+      if (!computedArea) {
+        try {
+          computedArea = Math.round(turf.area(geom as any)) || 0;
+        } catch {
+          computedArea = 0;
+        }
+      }
+      validPairs.push({
+        feature: f,
+        parcel: {
+          id: parcelId,
+          erfNumber: String(props.ERF_NO || props.erfNumber || f.id || 'N/A'),
+          suburb: String(props.SUBURB || props.suburb || props.allotmentArea || 'Cape Town'),
+          municipality: String(props.MUNICIPALITY || props.municipality || 'City of Cape Town'),
+          areaSqm: computedArea,
+          currentZoning: String(props.ZONING_CODE || props.ZONING || props.zoning || 'SR1'),
+          currentValuationZar: Number(
+            props.VALUATION ?? props.valuationZar ?? props.lastValuation ?? props.landValue ?? 0,
+          ),
+          geometry: turf.feature(geom as any) as any,
+        },
+      });
+    }
+
+    if (validPairs.length === 0) {
+      toast({
+        title: 'No Polygon Geometry Available',
+        description: 'Selected parcels do not include polygon boundaries required for Site Assembly.',
+        variant: 'warning',
+      });
+      return;
+    }
+
+    setAssembledParcels((prev) => {
+      const seen = new Set(prev.map((p) => p.id));
+      const additions: AssembledParcel[] = [];
+      for (const { parcel } of validPairs) {
+        if (!seen.has(parcel.id)) {
+          seen.add(parcel.id);
+          additions.push(parcel);
+        }
+      }
+      return additions.length > 0 ? [...prev, ...additions] : prev;
+    });
+
+    const firstValid = validPairs[0];
+    const matchedSummary =
+      selectedParcelsList.find((p) => String(p.id) === firstValid.parcel.id) ||
+      selectedParcelsList[0];
+    const firstParcel: ParcelRecord = {
+      ...(matchedSummary || {}),
+      id: firstValid.parcel.id,
+      erfNumber: firstValid.parcel.erfNumber,
+      suburb: firstValid.parcel.suburb,
+      municipality: firstValid.parcel.municipality,
+      zoning: firstValid.parcel.currentZoning,
+      areaSqm: firstValid.parcel.areaSqm,
+      extentSqm: firstValid.parcel.areaSqm,
+      valuationZar: firstValid.parcel.currentValuationZar,
+      geometry: (firstValid.feature.geometry ?? firstValid.feature.feature?.geometry) as any,
+    } as unknown as ParcelRecord;
+
+    setSelectedErf(firstParcel);
+    clearSpatialSelection();
+    setDrawerOpen(true);
+    setActiveMajorOverlay('right-drawer');
+    setRightDrawerTab('assembly');
+  }, [
+    clearSpatialSelection,
+    selectedParcelsList,
+    setActiveMajorOverlay,
+    setAssembledParcels,
+    setDrawerOpen,
+    setRightDrawerTab,
+    setSelectedErf,
+    spatialSelectedFeatures,
+    toast,
+  ]);
+
+  const handleSetRightDrawerOpen = useCallback((open: boolean) => {
+    if (!open) {
+      setDrawerOpen(false);
+      if (selectedParcelsList.length > 1) {
+        clearSpatialSelection();
+      }
+      if (useOverlayRegistry.getState().activeMajorOverlay === 'right-drawer') {
+        setActiveMajorOverlay('none');
+      }
+    } else {
+      setDrawerOpen(true);
+      setActiveMajorOverlay('right-drawer');
+    }
+  }, [clearSpatialSelection, selectedParcelsList.length, setActiveMajorOverlay, setDrawerOpen]);
 
   if (isSuperAdmin && browseMode === 'admin' && !isImpersonating) {
     return (
@@ -5083,6 +5367,7 @@ export const MapPage = () => {
               <MapWorkbenchActions
                 onOpenExportData={handleToggleExportDialog}
                 onCaptureView={handleCaptureView}
+                onOpenPrintMapSheet={handleOpenPrintMapSheet}
                 onOpenParcelTableExport={handleOpenParcelTableExport}
                 showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
                 onToggleGisAgent={handleToggleGisAgent}
@@ -5139,17 +5424,18 @@ export const MapPage = () => {
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
             <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
               {!webglAvailable ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
-                  <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                    <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
-                      <AlertTriangle className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
+                <HeadingSection>
+                  <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
+                    <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
+                      <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
+                        <AlertTriangle className="h-5 w-5" />
+                      </div>
+                      <SectionHeading className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</SectionHeading>
                     <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
-                    <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-950 overflow-hidden mb-6">
+                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-surface-950 overflow-hidden mb-6">
                       <svg
                         className="w-full h-full"
                         viewBox="0 0 400 240"
@@ -5187,16 +5473,19 @@ export const MapPage = () => {
                       Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable WebGL2
                       hardware acceleration to restore the interactive MapLibre canvas.
                     </p>
-                    <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                      <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
-                      <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
-                        <li>Ensure hardware acceleration is enabled in your browser settings.</li>
-                        <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
-                        <li>Open this application in a new tab outside of an iframe view.</li>
-                      </ul>
+                      <HeadingSection>
+                        <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
+                          <SectionHeading className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</SectionHeading>
+                          <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
+                            <li>Ensure hardware acceleration is enabled in your browser settings.</li>
+                            <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
+                            <li>Open this application in a new tab outside of an iframe view.</li>
+                          </ul>
+                        </div>
+                      </HeadingSection>
                     </div>
                   </div>
-                </div>
+                </HeadingSection>
               ) : (
                 <MapErrorBoundary fallbackTitle="Map canvas unavailable">
                   <UnifiedMapContainer
@@ -5457,7 +5746,7 @@ export const MapPage = () => {
           {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
             <div
               role="status"
-              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-surface-900 dark:text-surface-100 text-xs font-semibold shadow-sm backdrop-blur-sm"
+              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-fg-primary text-xs font-semibold shadow-sm backdrop-blur-sm"
             >
               Simulated Fixture Geometry — Not Official Deeds/CMA Sales
             </div>
@@ -5504,7 +5793,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 dark:text-surface-100 border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              className="bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium min-h-6 px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
               <span>ERF {m.erfNo}</span>
@@ -6715,6 +7004,28 @@ export const MapPage = () => {
               </Suspense>
             )}
 
+            {showPrintSheetModal && (
+              <Suspense fallback={null}>
+                <PrintMapSheetModal
+                  isOpen={showPrintSheetModal}
+                  onClose={() => setShowPrintSheetModal(false)}
+                  captureMapSnapshot={captureMapSnapshotDataUrl}
+                  getViewportMetrics={handleGetPrintViewportMetrics}
+                  activeLayers={activeLayers}
+                  contextLabel={
+                    selectedErf
+                      ? [
+                          selectedErf.erfNumber ? `ERF ${selectedErf.erfNumber}` : undefined,
+                          selectedErf.suburb || undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(' — ') || undefined
+                      : undefined
+                  }
+                />
+              </Suspense>
+            )}
+
             {isSpreadsheetOpen && (
               <Suspense fallback={null}>
                 <CadastreDataTableModal
@@ -6964,34 +7275,38 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <InlineAlert
-                 variant="error"
-                 title={<h4 className="text-xs font-bold text-state-error">Google Maps Authorization Issue</h4>}
-                 className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
-               >
-                 <p className="text-[10px] text-state-error mt-1 leading-relaxed">
-                   The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
-                   Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
-                 </p>
-                 <p className="text-[11px] text-state-error mt-1.5 font-mono">
-                   Sandbox Origin: {window.location.origin}
-                 </p>
-                 <div className="flex gap-2 mt-3">
-                   <button 
-                     onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                     className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                   >
-                     Manage Credentials Referrer
-                   </button>
-                   <button 
-                     onClick={() => setMapsAuthError(false)}
-                     aria-label="Dismiss Google Maps authorization warning"
-                     className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                   >
-                     Dismiss
-                   </button>
-                 </div>
-               </InlineAlert>
+               <HeadingSection>
+                 <InlineAlert
+                   variant="error"
+                   title="Google Maps Authorization Issue"
+                   titleAsHeading
+                   titleClassName="text-xs font-bold text-state-error"
+                   className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
+                 >
+                   <p className="text-[10px] text-state-error mt-1 leading-relaxed">
+                     The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
+                     Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
+                   </p>
+                   <p className="text-[11px] text-state-error mt-1.5 font-mono">
+                     Sandbox Origin: {window.location.origin}
+                   </p>
+                   <div className="flex gap-2 mt-3">
+                     <button 
+                       onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
+                       className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       Manage Credentials Referrer
+                     </button>
+                     <button 
+                       onClick={() => setMapsAuthError(false)}
+                       aria-label="Dismiss Google Maps authorization warning"
+                       className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       Dismiss
+                     </button>
+                   </div>
+                 </InlineAlert>
+               </HeadingSection>
              )}
 
               {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
@@ -7157,13 +7472,14 @@ export const MapPage = () => {
             ) : activeMajorOverlay === 'right-drawer' ? (
               <RightDetailDrawer
                 isOpen={drawerOpen || selectedParcelsList.length > 1}
-                setIsOpen={setDrawerOpen}
+                setIsOpen={handleSetRightDrawerOpen}
                 feature={drawerFeature}
                 selectedParcels={selectedParcelsList}
                 onClearSelection={handleClearSpatialSelection}
                 onSelectSingleParcel={handleSelectSingleParcel}
                 onRemoveParcel={handleRemoveSelectedParcel}
                 onBulkExport={handleBulkExport}
+                onBulkAddDeal={handleBulkAddDeal}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 bufferResults={bufferResults}
@@ -7175,6 +7491,7 @@ export const MapPage = () => {
                 onRemoveAssembledParcel={handleRemoveAssembledParcel}
                 onClearAssembly={handleClearAssembly}
                 onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
+                onLaunchSiteAssembly={handleLaunchMultiParcelAssembly}
                 onToggle3dEnvelope={handleToggle3dEnvelope}
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}
@@ -7226,6 +7543,7 @@ export const MapPage = () => {
               zoom: viewState.zoom,
               lat: viewState.latitude,
               lng: viewState.longitude,
+              activeLayers,
             }}
           />
         </Suspense>
@@ -7310,35 +7628,35 @@ export const MapPage = () => {
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.12 }}
-            className="absolute rounded-xl bg-surface-50 dark:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-surface-900"
+            className="absolute rounded-xl bg-elevated border border-border-default shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-fg-primary"
             style={{ top: contextMenu.y, left: contextMenu.x }}
           >
-            <div className="px-2 py-1.5 border-b border-surface-200 dark:border-surface-300 mb-1 text-[11px] font-mono text-surface-500 uppercase tracking-widest flex items-center justify-between">
+            <div className="px-2 py-1.5 border-b border-border-default mb-1 text-[11px] font-mono text-fg-secondary uppercase tracking-widest flex items-center justify-between">
               <span>Map Coordinates</span>
               <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </div>
             
             <button
               onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
-              <Compass className="h-4 w-4 text-primary-400" />
+              <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Center Here</span>
             </button>
 
             <button
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
-              <Copy className="h-4 w-4 text-surface-400" />
+              <Copy className="h-4 w-4 text-fg-secondary" />
               <span>Copy Coordinates</span>
             </button>
 
             <button
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
-              <FileText className="h-4 w-4 text-primary-400" />
+              <FileText className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Create New Annotation</span>
             </button>
 
@@ -7359,7 +7677,7 @@ export const MapPage = () => {
                 setContextMenu(null);
                 setToastMsg("Center set — adjust distance in Buffer Tools.");
               }}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
               <Disc3 className="h-4 w-4 text-state-error animate-spin" />
               <span>Start Radius Search</span>
@@ -7415,7 +7733,7 @@ export const MapPage = () => {
             <button
               type="button"
               onClick={() => setCctServerOffline(false)}
-              className="p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
+              className="inline-flex min-h-6 min-w-6 items-center justify-center p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
               aria-label="Dismiss offline warning"
             >
               <X className="w-3.5 h-3.5" />

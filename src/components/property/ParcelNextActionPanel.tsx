@@ -23,12 +23,11 @@
  *
  * KEY ELEMENTS:
  *   - ParcelNextActionPanel (exported React.FC)
- *   - nextActionForStage helper (stage → string)
  *
  * DEPENDENCIES:
  *   - react, react-router (Link)
  *   - @/hooks/useDeals
- *   - @/types/domain (DealStage, DEAL_STAGE_LABELS)
+ *   - @/types/domain (DealStage, DEAL_STAGE_LABELS, nextActionForStage)
  *   - @/components/ui/Button
  *   - lucide-react (Calendar, Users, ArrowRight, ExternalLink, Building2)
  *   - @/lib/utils (cn)
@@ -43,7 +42,7 @@
  * CHANGE NOTES:
  *   - Extracted from RightDetailDrawer's inline erf/overlay block
  *     into a dedicated component so MAP→DETAIL→DEAL flow is testable
- *   - Stage → next action map mirrors DealsPage for consistency
+ *   - Consumes canonical nextActionForStage from @/types/domain
  *
  * AI AGENT NOTES:
  *   - Keep stage strings canonical (domain DealStage) — no PascalCase
@@ -58,7 +57,7 @@ import { Calendar, Users, ArrowRight, ExternalLink, Building2 } from 'lucide-rea
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { useDeals } from '@/hooks/useDeals';
-import { DEAL_STAGE_LABELS } from '@/types/domain';
+import { DEAL_STAGE_LABELS, nextActionForStage } from '@/types/domain';
 import type { DealStage } from '@/types/domain';
 
 interface ParcelNextActionPanelProps {
@@ -69,22 +68,6 @@ interface ParcelNextActionPanelProps {
   };
   onCreateDeal?: () => void;
   className?: string;
-}
-
-function nextActionForStage(stage: DealStage): string {
-  const map: Record<DealStage, string> = {
-    lead: 'Qualify & assign — confirm owner & mandate',
-    qualified: 'Run site & zoning feasibility (DMS 2015)',
-    site_analysis: 'Complete due diligence checklist & OSINT',
-    due_diligence: 'Order valuation & GV2025 rates audit',
-    valuation: 'Prepare offer terms & negotiation deck',
-    negotiation: 'Issue LOI / offer and track acceptance',
-    offer: 'Move to conveyancing — conditions precedent',
-    under_contract: 'Lodge transfer & monitor registration',
-    closed: 'Archive & hand over — no action',
-    lost: 'Post-mortem & archive — no action',
-  };
-  return map[stage] ?? 'Update stage';
 }
 
 export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ parcel, onCreateDeal, className }) => {
@@ -110,7 +93,7 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
 
   if (!parcel) {
     return (
-      <div className={cn('rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900', className)}>
+      <div className={cn('rounded-xl border border-border-default bg-elevated p-4', className)}>
         <p className="text-sm text-surface-500">No parcel selected.</p>
       </div>
     );
@@ -118,11 +101,11 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
 
   return (
     <div className={cn('grid grid-cols-1 gap-2 sm:grid-cols-2', className)}>
-      <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40">
+      <div className="rounded-lg border border-border-default bg-elevated/40 p-3">
         <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-surface-500">
           <Users className="h-3 w-3" aria-hidden /> Ownership / Deal metadata
         </p>
-        <p className="mt-1 text-sm font-semibold text-surface-900 dark:text-surface-50">
+        <p className="mt-1 text-sm font-semibold text-fg-primary">
           {(parcel as unknown as { ownerName?: string }).ownerName ?? 'POPIA-restricted or not available'}
         </p>
         <p className="text-[11px] text-surface-500">
@@ -135,10 +118,10 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
               <Link
                 key={d.id}
                 to="/app/deals"
-                className="flex items-center justify-between rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800/60"
+                className="flex items-center justify-between rounded-lg border border-border-default bg-elevated/60 px-2.5 py-2 hover:bg-surface-100"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-xs font-bold text-surface-900 dark:text-surface-100">{d.projectName}</span>
+                  <span className="block truncate text-xs font-bold text-fg-primary">{d.projectName}</span>
                   <span className="text-[11px] font-mono text-surface-500">
                     {DEAL_STAGE_LABELS[d.stage as DealStage] ?? String(d.stage)} · R {(d.value || 0).toLocaleString()}
                   </span>
@@ -158,11 +141,11 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
         )}
       </div>
 
-      <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40 flex flex-col">
+      <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col">
         <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-surface-500">
           <Calendar className="h-3 w-3" aria-hidden /> Next action
         </p>
-        <p className="mt-1 text-xs font-semibold leading-relaxed text-surface-900 dark:text-surface-100">{nextAction}</p>
+        <p className="mt-1 text-xs font-semibold leading-relaxed text-fg-primary">{nextAction}</p>
         {relatedDeals.length > 0 && (
           <p className="mt-1 text-[11px] text-surface-500">
             Next: {nextActionForStage(relatedDeals[0].stage as DealStage)}
@@ -190,7 +173,7 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
         <span className="flex items-center gap-1.5 text-xs font-semibold text-primary-700 dark:text-primary-300">
           <Building2 className="h-3.5 w-3.5" aria-hidden /> CRM handoff
         </span>
-        <span className="text-[11px] font-mono text-surface-600 dark:text-surface-400">
+        <span className="text-[11px] font-mono text-fg-secondary">
           MAP→SELECTION→TABLE→DETAIL→DEAL→EXPORT
         </span>
       </div>

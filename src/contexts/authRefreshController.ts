@@ -160,7 +160,8 @@ export function createVisibilityGatedRefreshController(
       return inFlightRef.current;
     }
 
-    const refreshPromise = (async () => {
+    let refreshPromise: Promise<void> | null = null;
+    refreshPromise = (async () => {
       try {
         await onRefresh();
       } finally {

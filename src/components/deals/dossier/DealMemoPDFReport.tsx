@@ -47,6 +47,9 @@
  *     coctFY2025 single-source rates math and due diligence checklist audit.
  *   - 2026-10-28: Declared `token-exempt-file` — this A4 deliverable prints on
  *     paper, so its ink colours must NOT flip with the app's dark theme.
+ *   - 2026-12-27: Removed hardcoded General Residential 4 fallback when
+ *     evidenceDossier.zoningEnvelope is absent; renders explicit unverified
+ *     zoning notice and Unavailable placeholders via resolveDossierZoningInfo.
  *
  * token-exempt-file: printable A4 dossier — paper is theme-independent, so slate ink is the intended output colour (LPD-005 does not apply)
  *
@@ -63,8 +66,11 @@ import { DEAL_STAGE_LABELS } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { resolveDossierZoningInfo, UNVERIFIED_ZONING_CODE } from '../dealZoningUtils';
 import { formatZar } from '@/utils/formatters';
 import { Building2, ShieldCheck, MapPin, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { useTenantBranding } from '@/services/branding/clientBranding';
+import type { BrandingResolutionInput, ResolvedPdfBranding } from '@/services/branding/types';
 
 interface DealMemoPDFReportProps {
   deal: DealRecord & {
@@ -74,6 +80,7 @@ interface DealMemoPDFReportProps {
     monthlyRatesZar?: number;
     netAnnualYield?: number;
   };
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   ref?: React.Ref<HTMLDivElement>;
 }
 
@@ -88,8 +95,14 @@ function formatDate(isoString: string | undefined | null): string {
   }
 }
 
-export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
+export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProps) => {
   const dossier = deal.evidenceDossier;
+  const resolvedBranding = useTenantBranding(branding);
+  const [logoLoadFailed, setLogoLoadFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    setLogoLoadFailed(false);
+  }, [resolvedBranding.logoUrl]);
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
   const ratesData = React.useMemo(() => {
@@ -109,7 +122,9 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
       };
     }
 
-    const matrix = coctFY2025(deal.value || 0, deal.zoning || 'Single Residential 1');
+    const structuredZoning =
+      dossier?.zoningEnvelope?.zoningCode || deal.zoningCode || deal.zoning || UNVERIFIED_ZONING_CODE;
+    const matrix = coctFY2025(deal.value || 0, structuredZoning);
     const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
 
     return {
@@ -125,24 +140,9 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
       formulaRef: `CoCT MPRA FY2025 (${matrix.band.tier})`,
       fiscalYear: 'FY2025',
     };
-  }, [dossier, deal.value, deal.zoning]);
+  }, [dossier, deal.value, deal.zoningCode, deal.zoning]);
 
-  const zoningInfo = React.useMemo(() => {
-    if (dossier?.zoningEnvelope) {
-      return {
-        ...dossier.zoningEnvelope,
-        primaryPermittedUses: dossier.zoningEnvelope.primaryPermittedUses ?? ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
-      };
-    }
-    return {
-      zoningCode: deal.zoning || 'GR4',
-      category: 'General Residential 4',
-      floorFactor: deal.floorFactor ?? 1.5,
-      maxHeightMeters: 15,
-      maxCoveragePercent: 60,
-      primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
-    };
-  }, [dossier, deal.zoning, deal.floorFactor]);
+  const zoningInfo = React.useMemo(() => resolveDossierZoningInfo(deal), [deal]);
 
   const spatialFindings = dossier?.spatialFindings ?? [];
   const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
@@ -156,16 +156,31 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
       style={{ boxSizing: 'border-box' }}
     >
       {/* Header with Institutional Branding */}
-      <div className="border-b-2 border-slate-900 pb-4 mb-6">
+      <div
+        className="border-b-2 pb-4 mb-6"
+        style={{ borderColor: resolvedBranding.primaryColorHex }}
+      >
         <div className="flex items-start justify-between">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="p-1.5 bg-sky-900 text-white rounded font-bold text-sm tracking-wider uppercase font-mono">
-                CW
-              </span>
+            <div className="flex items-center gap-2.5 mb-1">
+              {resolvedBranding.isWhiteLabeled && resolvedBranding.logoUrl && !logoLoadFailed ? (
+                <img
+                  src={resolvedBranding.logoUrl}
+                  alt={`${resolvedBranding.displayName} logo`}
+                  onError={() => setLogoLoadFailed(true)}
+                  className="w-10 h-10 rounded object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+                />
+              ) : (
+                <span
+                  className="p-1.5 text-white rounded font-bold text-sm tracking-wider uppercase font-mono"
+                  style={{ backgroundColor: resolvedBranding.primaryColorHex }}
+                >
+                  {resolvedBranding.badgeText}
+                </span>
+              )}
               <div>
                 <h1 className="text-xl font-bold font-serif tracking-tight text-slate-950 uppercase">
-                  CapeWise Urban Property Intelligence
+                  {resolvedBranding.displayName}
                 </h1>
                 <p className="text-[10px] text-slate-500 font-mono tracking-widest uppercase">
                   Investment Committee Acquisition Memo · Confidential
@@ -324,6 +339,15 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
           <Building2 className="w-3.5 h-3.5 text-sky-700" />
           3. Cadastral Extent & DMS 2015 Zoning Development Envelope
         </h2>
+        {!zoningInfo.isVerified && (
+          <div className="p-2.5 mb-2.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-[10px] flex items-start gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <span className="font-bold uppercase tracking-wide">Unverified Zoning Envelope:</span>{' '}
+              No frozen DMS 2015 zoning envelope was captured for this deal. Development parameters below are unavailable until verified against City of Cape Town zoning records.
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-4 gap-3 mb-2 font-mono text-[11px]">
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Base Zoning Code</span>
@@ -331,21 +355,27 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
           </div>
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Floor Factor (FAR)</span>
-            <span className="font-bold text-sky-800">{zoningInfo.floorFactor} FAR</span>
+            <span className="font-bold text-sky-800">
+              {zoningInfo.floorFactor != null ? `${zoningInfo.floorFactor} FAR` : 'Unavailable'}
+            </span>
           </div>
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Max Height Limit</span>
-            <span className="font-bold text-slate-900">{zoningInfo.maxHeightMeters}m</span>
+            <span className="font-bold text-slate-900">
+              {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : 'Unavailable'}
+            </span>
           </div>
           <div className="p-2 bg-slate-50 border border-slate-200 rounded">
             <span className="text-[9px] text-slate-500 block uppercase">Max Ground Coverage</span>
-            <span className="font-bold text-slate-900">{zoningInfo.maxCoveragePercent}%</span>
+            <span className="font-bold text-slate-900">
+              {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : 'Unavailable'}
+            </span>
           </div>
         </div>
 
-        {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px]">
-            <span className="font-semibold text-slate-700 block mb-1">Permissible Uses under Scheme Rules:</span>
+        <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px]">
+          <span className="font-semibold text-slate-700 block mb-1">Permissible Uses under Scheme Rules:</span>
+          {zoningInfo.primaryPermittedUses.length > 0 ? (
             <div className="flex flex-wrap gap-1">
               {zoningInfo.primaryPermittedUses.map((use, idx) => (
                 <span key={idx} className="bg-white border border-slate-300 px-2 py-0.5 rounded text-slate-700">
@@ -353,8 +383,12 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
                 </span>
               ))}
             </div>
-          </div>
-        )}
+          ) : (
+            <span className="text-slate-500 font-mono">
+              Unavailable — verify official DMS 2015 zoning certificate prior to Investment Committee commitment.
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Section 4: Spatial Findings & Environmental Constraints */}
@@ -464,9 +498,14 @@ export const DealMemoPDFReport = ({ deal, ref }: DealMemoPDFReportProps) => {
           </div>
         </div>
 
-        <div className="text-[9px] text-slate-400 text-center mt-6 pt-3 border-t border-slate-200">
-          This document is generated by the CapeWise Urban Property Intelligence Platform for confidential underwriting purposes only.
-          Statutory rates formulas adhere to City of Cape Town Municipal Property Rates Act (MPRA) FY2025 schedules.
+        <div className="text-[9px] text-slate-400 text-center mt-6 pt-3 border-t border-slate-200 space-y-1">
+          {resolvedBranding.customDisclaimer && (
+            <p className="text-slate-600 font-medium">{resolvedBranding.customDisclaimer}</p>
+          )}
+          <p>
+            Prepared by {resolvedBranding.displayName} for confidential underwriting purposes only.
+            Statutory rates formulas adhere to City of Cape Town Municipal Property Rates Act (MPRA) FY2025 schedules.
+          </p>
         </div>
       </div>
     </div>

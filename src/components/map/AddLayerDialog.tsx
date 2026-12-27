@@ -47,6 +47,7 @@
  * ============================================================
  */
 import React, { useState, useRef } from 'react';
+import { Link } from 'react-router';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -55,7 +56,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useTenantData, SUPPORTED_GIS_OVERLAY_ACCEPT } from '../../hooks/useTenantData';
 import { useProfile } from '../../contexts/useProfile';
-import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle, Sparkles } from 'lucide-react';
 
 export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any) => void }> = ({ onClose, onAdd }) => {
   const [tab, setTab] = useState<'url' | 'upload'>('url');
@@ -128,8 +129,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
         onClose();
       }, 4000);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Validation or upload failed.';
-      setUploadError(msg);
+      setUploadError(err instanceof Error ? err.message : 'Validation or upload failed.');
     }
   };
 
@@ -215,19 +215,30 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             {!uploadFile ? (
               <button
                 type="button"
-                className="w-full border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full border-2 border-dashed border-border-default rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const dropped = e.dataTransfer.files?.[0];
+                  if (dropped) {
+                    setUploadFile(dropped);
+                    setUploadName(dropped.name.replace(/\.[^/.]+$/, ''));
+                    setUploadError(null);
+                    setShowValidation(false);
+                  }
+                }}
               >
                 <FolderUp className="w-8 h-8 text-surface-400 mb-3" aria-hidden="true" />
-                <p className="text-xs font-medium text-surface-700 dark:text-surface-300">Click to browse or drag file here</p>
+                <p className="text-xs font-medium text-fg-secondary">Click to browse or drag file here</p>
                 <p className="text-[10px] text-surface-400 mt-1">Supports .geojson, .kml, .kmz, or zipped Shapefile (.zip) up to 25MB</p>
               </button>
             ) : (
-              <div className="bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 p-4 rounded-xl relative">
+              <div className="bg-elevated border border-border-default p-4 rounded-xl relative">
                 <button 
                   onClick={() => setUploadFile(null)}
                   aria-label="Remove selected file"
-                  className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-state-error shadow-sm border border-surface-100 dark:border-surface-600"
+                  className="absolute top-2 right-2 inline-flex min-h-6 min-w-6 items-center justify-center p-1 bg-muted rounded-full text-surface-400 hover:text-state-error shadow-sm border border-border-default"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -236,7 +247,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                     <FolderUp className="w-5 h-5" />
                   </div>
                   <div className="min-w-0 pr-6">
-                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate" title={uploadFile.name}>{uploadFile.name}</p>
+                    <p className="text-xs font-bold text-fg-primary truncate" title={uploadFile.name}>{uploadFile.name}</p>
                     <p className="text-[10px] text-surface-500 font-mono mt-0.5">{(uploadFile.size / 1024).toFixed(1)} KB</p>
                   </div>
                 </div>
@@ -246,18 +257,18 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                    <Input 
                      value={uploadName} 
                      onChange={e => setUploadName(e.target.value)}
-                     className="h-10 bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-xs rounded-lg font-medium text-surface-900 dark:text-surface-100"
+                     className="h-10 bg-elevated border-border-default text-xs rounded-lg font-medium text-fg-primary"
                    />
                 </div>
 
-                <label className="mt-3 flex items-start gap-2.5 cursor-pointer select-none">
+                <label className="mt-3 flex min-h-6 min-w-6 items-start gap-2.5 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={enrichWithCoct}
                     onChange={(e) => setEnrichWithCoct(e.target.checked)}
                     className="mt-0.5 rounded border-surface-300 text-primary-500 focus:ring-focus-ring"
                   />
-                  <span className="text-[11px] text-surface-700 dark:text-surface-300 leading-snug">
+                  <span className="text-[11px] text-fg-secondary leading-snug">
                     <strong className="font-semibold">Enrich with CoCT cadastre &amp; zoning</strong>
                     <span className="block text-[10px] text-surface-500">
                       Runs an async spatial lookup in the background to attach erf numbers, zoning, and official addresses.
@@ -320,6 +331,17 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             )}
 
             {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{uploadError}</InlineAlert>}
+
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 bg-surface-100/70 px-3 py-2 text-[11px] text-surface-600">
+              <span>Need live CoCT cadastre &amp; zoning enrichment?</span>
+              <Link
+                to="/app/import"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 font-semibold text-primary-600 hover:text-primary-700 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+              >
+                <Sparkles className="w-3 h-3" aria-hidden="true" /> Enrich Dataset
+              </Link>
+            </div>
             
             {!profile?.tenantId && (
               <div className="text-[10px] text-state-warning bg-state-warning-bg p-3 rounded-lg border border-state-warning-border font-medium">
