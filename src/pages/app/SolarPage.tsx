@@ -22,17 +22,33 @@
  * ============================================================
  */
 
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useState, useCallback } from 'react';
 import { Sun } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui';
 import { ScreenTab } from '@/components/solar/ScreenTab';
 import { SitesTab } from '@/components/solar/SitesTab';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import type { SolarSite } from '@/types/solar';
 
 const InsightsTab = lazy(() => import('@/components/solar/InsightsTab').then((mod) => ({ default: mod.InsightsTab })));
 
 export function SolarPage() {
   useRouteMeta({ title: 'Solar Insights — CapeWise GIS' });
+  const [activeTab, setActiveTab] = useState<'screen' | 'sites' | 'insights'>('screen');
+  const [selectedSite, setSelectedSite] = useState<SolarSite | null>(null);
+  const [selectedRoofId, setSelectedRoofId] = useState<string>('');
+
+  const handleSelectSite = useCallback((site: SolarSite | null) => {
+    setSelectedSite(site);
+    setSelectedRoofId(site?.roofCaptures[0]?.id ?? '');
+  }, []);
+
+  const handleModelInInsights = useCallback((site: SolarSite, roofId?: string) => {
+    setSelectedSite(site);
+    setSelectedRoofId(roofId ?? site.roofCaptures[0]?.id ?? '');
+    setActiveTab('insights');
+  }, []);
+
   return (
     <div
       className="min-h-screen w-full bg-surface-50 text-surface-900 p-4 sm:p-6 lg:p-8 transition-colors"
@@ -69,7 +85,11 @@ export function SolarPage() {
         </header>
 
         {/* Three-Tab Layout */}
-        <Tabs defaultValue="screen" className="w-full">
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as 'screen' | 'sites' | 'insights')}
+          className="w-full"
+        >
           <TabsList className="grid w-full grid-cols-3 bg-surface-50 rounded-xl p-1 border border-surface-200">
             <TabsTrigger value="screen" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
@@ -111,12 +131,18 @@ export function SolarPage() {
               <CardHeader>
                 <CardTitle className="text-sm text-surface-900 font-bold">Solar Sites — Roof Capture</CardTitle>
                 <CardDescription className="text-xs text-surface-500">
-                  Tenant-scoped rooftop site creation, Cape Town bounds validation,
+                  Tenant-scoped rooftop site creation, interactive Cape Town map polygon tracing,
                   and metric roof area calculation in UTM Zone 34S with user-authored provenance.
                 </CardDescription>
               </CardHeader>
               <CardContent className="p-4 pt-0">
-                <SitesTab />
+                <SitesTab
+                  selectedSiteId={selectedSite?.id}
+                  selectedRoofId={selectedRoofId}
+                  onSelectSite={handleSelectSite}
+                  onSelectRoofId={setSelectedRoofId}
+                  onModelInInsights={handleModelInInsights}
+                />
               </CardContent>
             </Card>
           </TabsContent>
@@ -139,7 +165,12 @@ export function SolarPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="p-4 pt-0">
-                  <InsightsTab />
+                  <InsightsTab
+                    selectedSite={selectedSite}
+                    selectedRoofId={selectedRoofId}
+                    onSelectSite={handleSelectSite}
+                    onSelectRoofId={setSelectedRoofId}
+                  />
                 </CardContent>
               </Card>
             </Suspense>

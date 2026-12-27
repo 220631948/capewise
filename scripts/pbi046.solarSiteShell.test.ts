@@ -22,6 +22,11 @@ import {
   handleCreateSolarSiteRequest,
   handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
+  handleUpdateSolarSiteRequest,
+  handleDeleteSolarSiteRequest,
+  handleAddRoofCaptureRequest,
+  handleUpdateRoofCaptureRequest,
+  handleDeleteRoofCaptureRequest,
 } from '../src/services/solar/SolarSiteService.ts';
 import {
   isWithinCapeTownBounds,
@@ -341,5 +346,221 @@ describe('PBI-046: Solar Site Shell, Roof Capture & CRS Architecture', () => {
     );
     assert.equal(missingTenantRes.statusCode, 403);
     assert.equal(missingTenantRes.body.code, 'TENANT_REQUIRED');
+  });
+
+  test('11. Geometry Validation: Rejects Null Island [0, 0] and Self-Intersecting Rings (@turf/kinks)', () => {
+    const nullIslandRing: Position2D[] = [
+      [0, 0],
+      [18.4243, -33.9249],
+      [18.4243, -33.9251],
+      [18.4241, -33.9251],
+      [0, 0],
+    ];
+    assert.throws(
+      () => service.validateRoofCapture({ coordinates: [nullIslandRing] }),
+      (err: any) => {
+        assert.ok(err instanceof SolarValidationError);
+        assert.equal(err.code, 'NULL_ISLAND');
+        return true;
+      },
+    );
+
+    // Self-intersecting bowtie polygon inside Cape Town bounds
+    const bowtieRing: Position2D[] = [
+      [18.4241, -33.9249],
+      [18.4244, -33.9251],
+      [18.4244, -33.9249],
+      [18.4241, -33.9251],
+      [18.4241, -33.9249],
+    ];
+    assert.throws(
+      () => service.validateRoofCapture({ coordinates: [bowtieRing] }),
+      (err: any) => {
+        assert.ok(err instanceof SolarValidationError);
+        assert.equal(err.code, 'SELF_INTERSECTING_POLYGON');
+        return true;
+      },
+    );
+  });
+
+  test('12. Tenant-Scoped Site & Roof Plane CRUD (PATCH/DELETE site, POST/PATCH/DELETE roofs)', async () => {
+    const mockRes = () => {
+      const res: any = {
+        statusCode: 200,
+        body: null,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(payload: any) {
+          this.body = payload;
+          return this;
+        },
+      };
+      return res;
+    };
+
+    const secondPlaneRing: Position2D[] = [
+      [18.4245, -33.9249],
+      [18.4248, -33.9249],
+      [18.4248, -33.9251],
+      [18.4245, -33.9251],
+      [18.4245, -33.9249],
+    ];
+
+    const site = await service.createSite('tenant_studio', {
+      name: 'Bree Street Commercial',
+      address: '142 Bree Street, Cape Town',
+      erfNumber: 'ERF 8921',
+      centerCoordinate: [18.4242, -33.925],
+      roofCaptures: [
+        {
+          name: 'North Wing',
+          coordinates: [validClosedCapeTownRing],
+          pitchDegrees: 18,
+          azimuthDegrees: 0,
+          crs: 'EPSG:32734',
+          provenance: 'USER_AUTHORED',
+        },
+      ],
+    });
+    const initialArea = site.totalRoofAreaM2;
+    const firstRoofId = site.roofCaptures[0].id;
+
+    // Add second roof plane via POST /api/solar/sites/:siteId/roofs
+    const addRoofRes = mockRes();
+    await handleAddRoofCaptureRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_studio' } },
+        params: { siteId: site.id },
+        body: {
+          name: 'West Wing',
+          coordinates: [secondPlaneRing],
+          pitchDegrees: 12,
+          azimuthDegrees: 270,
+          crs: 'EPSG:32734',
+          provenance: 'USER_AUTHORED',
+        },
+      } as unknown as Request,
+      addRoofRes as Response,
+      service,
+    );
+    assert.equal(addRoofRes.statusCode, 201);
+    assert.equal(addRoofRes.body.site.roofCaptures.length, 2);
+    assert.ok(addRoofRes.body.site.totalRoofAreaM2 > initialArea);
+    const secondRoofId = addRoofRes.body.roof.id;
+
+    // Cross-tenant add roof plane must return 404
+    const alienAddRes = mockRes();
+    await handleAddRoofCaptureRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_intruder' } },
+        params: { siteId: site.id },
+        body: { name: 'Alien Roof', coordinates: [secondPlaneRing] },
+      } as unknown as Request,
+      alienAddRes as Response,
+      service,
+    );
+    assert.equal(alienAddRes.statusCode, 404);
+    assert.equal(alienAddRes.body.code, 'NOT_FOUND');
+
+    // Update roof plane vertices and pitch via PATCH /api/solar/sites/:siteId/roofs/:roofId
+    const patchRoofRes = mockRes();
+    await handleUpdateRoofCaptureRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_studio' } },
+        params: { siteId: site.id, roofId: firstRoofId },
+        body: {
+          name: 'North Wing Revised',
+          pitchDegrees: 24,
+          azimuthDegrees: 15,
+          coordinates: [secondPlaneRing],
+        },
+      } as unknown as Request,
+      patchRoofRes as Response,
+      service,
+    );
+    assert.equal(patchRoofRes.statusCode, 200);
+    assert.equal(patchRoofRes.body.roof.name, 'North Wing Revised');
+    assert.equal(patchRoofRes.body.roof.pitchDegrees, 24);
+    assert.equal(patchRoofRes.body.roof.azimuthDegrees, 15);
+
+    // Invalid self-intersecting update returns HTTP 400
+    const badPatchRes = mockRes();
+    await handleUpdateRoofCaptureRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_studio' } },
+        params: { siteId: site.id, roofId: firstRoofId },
+        body: {
+          coordinates: [
+            [
+              [18.4241, -33.9249],
+              [18.4244, -33.9251],
+              [18.4244, -33.9249],
+              [18.4241, -33.9251],
+              [18.4241, -33.9249],
+            ],
+          ],
+        },
+      } as unknown as Request,
+      badPatchRes as Response,
+      service,
+    );
+    assert.equal(badPatchRes.statusCode, 400);
+    assert.equal(badPatchRes.body.code, 'SELF_INTERSECTING_POLYGON');
+
+    // Update site metadata via PATCH /api/solar/sites/:siteId
+    const patchSiteRes = mockRes();
+    await handleUpdateSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_studio' } },
+        params: { siteId: site.id },
+        body: { name: 'Bree Street HQ', erfNumber: 'ERF 9001' },
+      } as unknown as Request,
+      patchSiteRes as Response,
+      service,
+    );
+    assert.equal(patchSiteRes.statusCode, 200);
+    assert.equal(patchSiteRes.body.site.name, 'Bree Street HQ');
+    assert.equal(patchSiteRes.body.site.erfNumber, 'ERF 9001');
+
+    // Delete second roof plane via DELETE /api/solar/sites/:siteId/roofs/:roofId
+    const delRoofRes = mockRes();
+    await handleDeleteRoofCaptureRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_studio' } },
+        params: { siteId: site.id, roofId: secondRoofId },
+      } as unknown as Request,
+      delRoofRes as Response,
+      service,
+    );
+    assert.equal(delRoofRes.statusCode, 200);
+    assert.equal(delRoofRes.body.site.roofCaptures.length, 1);
+
+    // Cross-tenant delete site must return 404
+    const alienDelRes = mockRes();
+    await handleDeleteSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_intruder' } },
+        params: { siteId: site.id },
+      } as unknown as Request,
+      alienDelRes as Response,
+      service,
+    );
+    assert.equal(alienDelRes.statusCode, 404);
+
+    // Owner deletes site via DELETE /api/solar/sites/:siteId
+    const delSiteRes = mockRes();
+    await handleDeleteSolarSiteRequest(
+      {
+        auth: { identity: { tenantId: 'tenant_studio' } },
+        params: { siteId: site.id },
+      } as unknown as Request,
+      delSiteRes as Response,
+      service,
+    );
+    assert.equal(delSiteRes.statusCode, 200);
+    assert.equal(delSiteRes.body.deleted, true);
+    assert.equal(await service.getSite('tenant_studio', site.id), null);
   });
 });

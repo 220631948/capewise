@@ -96,6 +96,25 @@ export interface CreateSolarSiteInput {
   roofCaptures?: CreateRoofCaptureInput[];
 }
 
+export interface UpdateRoofCaptureInput {
+  name?: string;
+  coordinates?: Position2D[][];
+  pitchDegrees?: number;
+  azimuthDegrees?: number;
+  crs?: SolarCrs;
+  provenance?: GeometryProvenance;
+}
+
+export interface UpdateSolarSiteInput {
+  name?: string;
+  description?: string;
+  erfNumber?: string;
+  address?: string;
+  primaryCrs?: SolarCrs;
+  centerCoordinate?: Position2D;
+  roofCaptures?: CreateRoofCaptureInput[];
+}
+
 export const CAPE_TOWN_BOUNDS = {
   minLat: -34.5,
   maxLat: -33.5,

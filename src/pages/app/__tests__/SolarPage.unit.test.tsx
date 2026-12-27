@@ -211,4 +211,87 @@ describe('SolarPage & Live Solar Tabs', () => {
       }
     );
   });
+
+  it('renders + Add Roof Plane, accessible coordinate fallback, and Model in Insights handoff on saved sites', async () => {
+    const savedSite = {
+      id: 'solar_site_bree_01',
+      tenantId: 'tenant_studio',
+      name: 'Bree Street Commercial',
+      address: '142 Bree Street, Cape Town',
+      erfNumber: 'ERF 8921',
+      primaryCrs: 'EPSG:32734',
+      centerCoordinate: [18.4242, -33.925],
+      totalRoofAreaM2: 420,
+      createdAt: '2026-12-26T00:00:00.000Z',
+      updatedAt: '2026-12-26T00:00:00.000Z',
+      roofCaptures: [
+        {
+          id: 'roof_north_01',
+          name: 'Main North Roof',
+          coordinates: [
+            [
+              [18.4241, -33.9249],
+              [18.4243, -33.9249],
+              [18.4243, -33.9251],
+              [18.4241, -33.9251],
+              [18.4241, -33.9249],
+            ],
+          ],
+          estimatedAreaM2: 420,
+          pitchDegrees: 22,
+          azimuthDegrees: 5,
+          crs: 'EPSG:32734',
+          provenance: 'USER_AUTHORED',
+          createdAt: '2026-12-26T00:00:00.000Z',
+        },
+      ],
+    };
+
+    const handedOff: Array<{ siteId: string; roofId?: string }> = [];
+
+    const siteFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/solar/sites')) {
+        return new Response(JSON.stringify({ sites: [savedSite] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    await withSolarDom(
+      siteFetch,
+      async () => {
+        const { SitesTab } = await import('@/components/solar/SitesTab');
+        return React.createElement(SitesTab, {
+          onModelInInsights: (site, roofId) => {
+            handedOff.push({ siteId: site.id, roofId });
+          },
+        });
+      },
+      async ({ dom, container }) => {
+        const text = container.textContent ?? '';
+        assert.ok(text.includes('Add Roof Plane'), 'Sidebar must expose Add Roof Plane button');
+        assert.ok(!text.includes('+ New Site'), 'Sidebar must not render legacy + New Site label');
+        assert.ok(
+          text.includes('Coordinate Inspector & Manual Fallback'),
+          'SitesTab must render collapsible accessible coordinate inspector',
+        );
+
+        const modelBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Model in Insights'),
+        );
+        assert.ok(modelBtn, 'Model in Insights CTA must render for saved site');
+
+        await act(async () => {
+          modelBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+        });
+
+        assert.deepStrictEqual(handedOff, [
+          { siteId: 'solar_site_bree_01', roofId: 'roof_north_01' },
+        ]);
+      },
+    );
+  });
 });

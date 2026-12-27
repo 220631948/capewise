@@ -484,6 +484,11 @@ import {
   handleCreateSolarSiteRequest,
   handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
+  handleUpdateSolarSiteRequest,
+  handleDeleteSolarSiteRequest,
+  handleAddRoofCaptureRequest,
+  handleUpdateRoofCaptureRequest,
+  handleDeleteRoofCaptureRequest,
 } from './src/services/solar/SolarSiteService.ts';
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
@@ -6621,6 +6626,26 @@ async function startServer() {
 
   app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleGetSolarSiteRequest(req, res, solarSiteService);
+  });
+
+  app.patch('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleUpdateSolarSiteRequest(req, res, solarSiteService);
+  });
+
+  app.delete('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleDeleteSolarSiteRequest(req, res, solarSiteService);
+  });
+
+  app.post('/api/solar/sites/:siteId/roofs', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleAddRoofCaptureRequest(req, res, solarSiteService);
+  });
+
+  app.patch('/api/solar/sites/:siteId/roofs/:roofId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleUpdateRoofCaptureRequest(req, res, solarSiteService);
+  });
+
+  app.delete('/api/solar/sites/:siteId/roofs/:roofId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleDeleteRoofCaptureRequest(req, res, solarSiteService);
   });
 
   // ---------------------------------------------------------------------------

@@ -263,4 +263,163 @@ describe('InsightsTab', () => {
       );
     });
   });
+
+  it('loads saved sites, pre-fills kWp/tilt/azimuth from roof geometry, and passes persisted siteId to dispatch and dossier endpoints', async () => {
+    const sampleIntervals = TwoBranchComparisonService.generateSyntheticAnnualSeries().slice(0, 48);
+    const dispatchSiteIds: string[] = [];
+    const dossierSiteIds: string[] = [];
+
+    const savedSite = {
+      id: 'solar_site_persisted_42',
+      tenantId: 'tenant_studio',
+      name: 'Woodstock Foundry Roof',
+      address: '170 Albert Road, Woodstock',
+      erfNumber: 'ERF 12044',
+      primaryCrs: 'EPSG:32734',
+      centerCoordinate: [18.4472, -33.9278],
+      totalRoofAreaM2: 200,
+      createdAt: '2026-12-26T00:00:00.000Z',
+      updatedAt: '2026-12-26T00:00:00.000Z',
+      roofCaptures: [
+        {
+          id: 'roof_plane_north',
+          name: 'North Sawtooth',
+          coordinates: [
+            [
+              [18.4471, -33.9277],
+              [18.4473, -33.9277],
+              [18.4473, -33.9279],
+              [18.4471, -33.9279],
+              [18.4471, -33.9277],
+            ],
+          ],
+          estimatedAreaM2: 200,
+          pitchDegrees: 24,
+          azimuthDegrees: 12,
+          crs: 'EPSG:32734',
+          provenance: 'USER_AUTHORED',
+          createdAt: '2026-12-26T00:00:00.000Z',
+        },
+      ],
+    };
+
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+
+      if (url.includes('/api/solar/sites')) {
+        return new Response(JSON.stringify({ sites: [savedSite] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/dispatch/compare')) {
+        dispatchSiteIds.push(body.siteId);
+        const result = TwoBranchComparisonService.compareBranches({
+          siteId: body.siteId,
+          intervals: sampleIntervals,
+          pv: body.pv,
+          battery: body.battery,
+        });
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/financing/calculate')) {
+        const result = SolarFinancingEngine.runSensitivityAnalysis(body);
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/reports/dossier')) {
+        dossierSiteIds.push(body.siteId);
+        const fakePdfBase64 = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n').toString('base64');
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            tier: 'PLAIN',
+            dossierId: `dossier-${body.siteId}`,
+            pdfBase64: fakePdfBase64,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    await withInsightsDom(mockFetch, async ({ dom, container }) => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      const siteSelect = container.querySelector('#insights-saved-site') as HTMLSelectElement | null;
+      assert.ok(siteSelect, 'Saved Roof Site selector must render');
+      assert.ok(
+        Array.from(siteSelect.options).some((opt) => opt.value === 'solar_site_persisted_42'),
+        'Saved Roof Site selector must list sites loaded from GET /api/solar/sites',
+      );
+
+      // Select the saved site
+      await act(async () => {
+        const nativeSetter = Object.getOwnPropertyDescriptor(
+          dom.window.HTMLSelectElement.prototype,
+          'value',
+        )?.set;
+        nativeSetter?.call(siteSelect, 'solar_site_persisted_42');
+        siteSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      });
+
+      const kwpInput = container.querySelector('#insights-system-kwp') as HTMLInputElement;
+      const tiltInput = container.querySelector('#insights-tilt') as HTMLInputElement;
+      const azimuthInput = container.querySelector('#insights-azimuth') as HTMLInputElement;
+      assert.equal(Number(kwpInput.value), 30, '200 m² roof should suggest 30 kWp (0.15 kWp/m²)');
+      assert.equal(Number(tiltInput.value), 24, 'Tilt should pre-fill from primary roof plane');
+      assert.equal(Number(azimuthInput.value), 12, 'Azimuth should pre-fill from primary roof plane');
+
+      // Run assessment and verify persisted siteId is passed to dispatch
+      const runButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Run Assessment'),
+      );
+      assert.ok(runButton);
+      await act(async () => {
+        runButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      assert.deepStrictEqual(dispatchSiteIds, ['solar_site_persisted_42']);
+
+      // Switch to Reports and download plain PDF -> verify persisted siteId is passed to dossier
+      const reportsTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>
+        b.textContent?.includes('Reports'),
+      ) as HTMLButtonElement | undefined;
+      assert.ok(reportsTab);
+      await act(async () => {
+        reportsTab.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      const plainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Download Plain Report'),
+      );
+      assert.ok(plainBtn);
+      await act(async () => {
+        plainBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      assert.deepStrictEqual(dossierSiteIds, ['solar_site_persisted_42']);
+    });
+  });
 });

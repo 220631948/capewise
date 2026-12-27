@@ -32,7 +32,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Zap,
   FileText,
@@ -43,6 +43,7 @@ import {
   Compass,
   AlertCircle,
   RefreshCw,
+  MapPin,
 } from 'lucide-react';
 import {
   Card,
@@ -63,6 +64,15 @@ import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
 import type { TwoBranchComparisonResult } from '@/types/solarDispatch';
 import type { FinancingSensitivityAnalysis } from '@/types/solarFinancing';
+import type { SolarSite, RoofCapture } from '@/types/solar';
+import { estimateSuggestedKwpFromRoofArea } from '@/utils/solarGeometry';
+
+export interface InsightsTabProps {
+  selectedSite?: SolarSite | null;
+  selectedRoofId?: string;
+  onSelectSite?: (site: SolarSite | null) => void;
+  onSelectRoofId?: (roofId: string) => void;
+}
 
 type Distributor = 'coct' | 'eskom' | 'both';
 
@@ -108,14 +118,39 @@ function formatPayback(years: number | null | undefined): string {
   return `${years.toFixed(1)} yrs`;
 }
 
-export const InsightsTab: React.FC = () => {
+export const InsightsTab: React.FC<InsightsTabProps> = ({
+  selectedSite: controlledSite = null,
+  selectedRoofId: controlledRoofId = '',
+  onSelectSite,
+  onSelectRoofId,
+}) => {
   const [entitled, setEntitled] = useState(false);
-  const [config, setConfig] = useState<AssessmentConfig>({
-    systemKwp: 5,
-    batteryKwh: 10,
-    azimuth: 0,
-    tilt: 15,
-    distributor: 'both',
+  const [savedSites, setSavedSites] = useState<SolarSite[]>([]);
+  const [sitesLoading, setSitesLoading] = useState(false);
+  const [linkedSiteId, setLinkedSiteId] = useState<string>(controlledSite?.id ?? '');
+  const [linkedRoofId, setLinkedRoofId] = useState<string>(
+    controlledRoofId || controlledSite?.roofCaptures[0]?.id || '',
+  );
+  const [config, setConfig] = useState<AssessmentConfig>(() => {
+    if (controlledSite) {
+      const primaryRoof =
+        controlledSite.roofCaptures.find((r) => r.id === controlledRoofId) ??
+        controlledSite.roofCaptures[0];
+      return {
+        systemKwp: estimateSuggestedKwpFromRoofArea(controlledSite.totalRoofAreaM2),
+        batteryKwh: 10,
+        azimuth: primaryRoof?.azimuthDegrees ?? 0,
+        tilt: primaryRoof?.pitchDegrees ?? 15,
+        distributor: 'both',
+      };
+    }
+    return {
+      systemKwp: 5,
+      batteryKwh: 10,
+      azimuth: 0,
+      tilt: 15,
+      distributor: 'both',
+    };
   });
   const [running, setRunning] = useState(false);
   const [assessmentId, setAssessmentId] = useState<string | null>(null);
@@ -137,6 +172,107 @@ export const InsightsTab: React.FC = () => {
     }
     return headers;
   }, []);
+
+  // Load saved tenant solar sites via GET /api/solar/sites (fail-soft so manual modelling stays usable)
+  useEffect(() => {
+    const controller = new AbortController();
+    setSitesLoading(true);
+    void (async () => {
+      try {
+        const headers = await buildAuthHeaders(false);
+        const res = await fetch(resolveApiUrl('/api/solar/sites'), {
+          headers,
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const payload = await res.json().catch(() => ({}));
+        const list = Array.isArray(payload?.sites) ? (payload.sites as SolarSite[]) : [];
+        if (!controller.signal.aborted) {
+          setSavedSites(list);
+        }
+      } catch {
+        // Fail soft if sites endpoint unavailable
+      } finally {
+        if (!controller.signal.aborted) {
+          setSitesLoading(false);
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [buildAuthHeaders]);
+
+  const availableSites = useMemo(() => {
+    if (!controlledSite) return savedSites;
+    if (savedSites.some((s) => s.id === controlledSite.id)) {
+      return savedSites.map((s) => (s.id === controlledSite.id ? controlledSite : s));
+    }
+    return [controlledSite, ...savedSites];
+  }, [savedSites, controlledSite]);
+
+  const activeSite: SolarSite | null = useMemo(
+    () => availableSites.find((s) => s.id === linkedSiteId) ?? null,
+    [availableSites, linkedSiteId],
+  );
+
+  const activeRoof: RoofCapture | null = useMemo(() => {
+    if (!activeSite) return null;
+    return (
+      activeSite.roofCaptures.find((r) => r.id === linkedRoofId) ??
+      activeSite.roofCaptures[0] ??
+      null
+    );
+  }, [activeSite, linkedRoofId]);
+
+  const applySiteGeometryToConfig = useCallback((site: SolarSite, roof?: RoofCapture | null) => {
+    const primary = roof ?? site.roofCaptures[0];
+    setConfig((prev) => ({
+      ...prev,
+      systemKwp: estimateSuggestedKwpFromRoofArea(site.totalRoofAreaM2),
+      tilt: primary ? primary.pitchDegrees : prev.tilt,
+      azimuth: primary ? primary.azimuthDegrees : prev.azimuth,
+    }));
+  }, []);
+
+  // Sync when SolarPage hands off a selected site or roof plane from SitesTab
+  useEffect(() => {
+    if (!controlledSite) return;
+    setLinkedSiteId(controlledSite.id);
+    const targetRoof =
+      controlledSite.roofCaptures.find((r) => r.id === controlledRoofId) ??
+      controlledSite.roofCaptures[0] ??
+      null;
+    setLinkedRoofId(targetRoof?.id ?? '');
+    applySiteGeometryToConfig(controlledSite, targetRoof);
+  }, [controlledSite, controlledRoofId, applySiteGeometryToConfig]);
+
+  const handleSelectSavedSite = (siteId: string) => {
+    setLinkedSiteId(siteId);
+    if (!siteId) {
+      setLinkedRoofId('');
+      onSelectSite?.(null);
+      onSelectRoofId?.('');
+      return;
+    }
+    const found = availableSites.find((s) => s.id === siteId) ?? null;
+    if (found) {
+      const primary = found.roofCaptures[0] ?? null;
+      setLinkedRoofId(primary?.id ?? '');
+      applySiteGeometryToConfig(found, primary);
+      onSelectSite?.(found);
+      onSelectRoofId?.(primary?.id ?? '');
+    }
+  };
+
+  const handleSelectRoofPlane = (roofId: string) => {
+    setLinkedRoofId(roofId);
+    onSelectRoofId?.(roofId);
+    if (activeSite) {
+      const target = activeSite.roofCaptures.find((r) => r.id === roofId) ?? null;
+      if (target) {
+        applySiteGeometryToConfig(activeSite, target);
+      }
+    }
+  };
 
   // Resolve sealed-report entitlement from workspace billing subscription
   useEffect(() => {
@@ -209,7 +345,7 @@ export const InsightsTab: React.FC = () => {
     setRunning(true);
     setAssessmentError(null);
     setDownloadError(null);
-    const runId = `assessment_${crypto.randomUUID().slice(0, 8)}`;
+    const runId = activeSite?.id ?? `assessment_${crypto.randomUUID().slice(0, 8)}`;
     setAssessmentId(runId);
     setStageProgress('Running two-branch CoCT & Eskom dispatch simulation…');
 
@@ -297,7 +433,7 @@ export const InsightsTab: React.FC = () => {
     setDownloadError(null);
     try {
       const headers = await buildAuthHeaders(true);
-      const siteId = assessmentResult?.siteId || assessmentId || `assessment_${crypto.randomUUID().slice(0, 8)}`;
+      const siteId = activeSite?.id || assessmentResult?.siteId || assessmentId || `assessment_${crypto.randomUUID().slice(0, 8)}`;
       const simPayload = buildSimulationPayload(siteId);
 
       const response = await fetch(resolveApiUrl('/api/solar/reports/dossier'), {
@@ -371,6 +507,78 @@ export const InsightsTab: React.FC = () => {
           <CardTitle className="text-lg text-surface-900 font-bold">Assessment Configuration</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          {/* Saved Site Selector & Linked Geometry Summary */}
+          <div className="p-3 rounded-lg bg-surface-50 border border-surface-200 space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="insights-saved-site"
+                  className="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+                >
+                  Saved Roof Site
+                </label>
+                <select
+                  id="insights-saved-site"
+                  value={linkedSiteId}
+                  onChange={(e) => handleSelectSavedSite(e.target.value)}
+                  disabled={sitesLoading && availableSites.length === 0}
+                  className="w-full p-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <option value="">Manual / Custom Configuration</option>
+                  {availableSites.map((site) => (
+                    <option key={site.id} value={site.id}>
+                      {site.name} ({site.totalRoofAreaM2.toLocaleString()} m² · {site.roofCaptures.length} plane{site.roofCaptures.length === 1 ? '' : 's'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {activeSite && activeSite.roofCaptures.length > 0 && (
+                <div className="space-y-1">
+                  <label
+                    htmlFor="insights-roof-plane"
+                    className="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+                  >
+                    Primary Roof Plane Orientation
+                  </label>
+                  <select
+                    id="insights-roof-plane"
+                    value={activeRoof?.id ?? ''}
+                    onChange={(e) => handleSelectRoofPlane(e.target.value)}
+                    className="w-full p-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    {activeSite.roofCaptures.map((roof) => (
+                      <option key={roof.id} value={roof.id}>
+                        {roof.name || 'Rooftop Plane'} ({roof.estimatedAreaM2} m² · Pitch {roof.pitchDegrees}° · Azimuth {roof.azimuthDegrees}°)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {activeSite && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-200 text-xs text-surface-600">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 font-semibold text-surface-900">
+                    <MapPin className="h-3.5 w-3.5 text-primary-600" aria-hidden="true" />
+                    {activeSite.name}
+                  </span>
+                  {activeSite.address && <span>· {activeSite.address}</span>}
+                  {activeSite.erfNumber && <span>· {activeSite.erfNumber}</span>}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline" className="text-[11px] bg-primary-50 text-primary-700 border-primary-200">
+                    {activeSite.totalRoofAreaM2.toLocaleString()} m² total → {estimateSuggestedKwpFromRoofArea(activeSite.totalRoofAreaM2)} kWp suggested
+                  </Badge>
+                  <Badge variant="outline" className="text-[11px] bg-surface-100 text-surface-700 border-surface-200 font-mono">
+                    Site ID: {activeSite.id}
+                  </Badge>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
               <label htmlFor="insights-system-kwp" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">

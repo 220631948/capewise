@@ -26,8 +26,6 @@
  */
 
 import { safeErrorMessage } from '../../server/http/sendSafeError.ts';
-import turfArea from '@turf/area';
-import { polygon as turfHelpersPolygon } from '@turf/helpers';
 import crypto from 'node:crypto';
 import type express from 'express';
 import {
@@ -37,9 +35,20 @@ import {
   SolarSite,
   CreateRoofCaptureInput,
   CreateSolarSiteInput,
+  UpdateRoofCaptureInput,
+  UpdateSolarSiteInput,
   SOLAR_GEOMETRY_CONSTRAINTS,
   isWithinCapeTownBounds,
 } from '../../types/solar.ts';
+import {
+  projectWgs84ToUtm34S,
+  calculateUtm34SPlanarArea,
+  calculateRoofAreaM2,
+  validateRoofPolygonCoordinates,
+} from '../../utils/solarGeometry.ts';
+import { isNullIsland, NULL_ISLAND_EPSILON_1E4 } from '../../utils/coordinateGuards.ts';
+
+export { projectWgs84ToUtm34S, calculateUtm34SPlanarArea, calculateRoofAreaM2 };
 
 export class SolarValidationError extends Error {
   public readonly code: string;
@@ -53,86 +62,26 @@ export class SolarValidationError extends Error {
   }
 }
 
-/**
- * Forward projects WGS84 [lon, lat] (degrees) to UTM Zone 34S (EPSG:32734) [easting, northing] (meters).
- * Central meridian 21°E, scale factor 0.9996, false easting 500,000m, false northing 10,000,000m.
- */
-export function projectWgs84ToUtm34S([lon, lat]: Position2D): [number, number] {
-  const a = 6378137.0;
-  const f = 1 / 298.257223563;
-  const k0 = 0.9996;
-  const lambda0 = 21 * (Math.PI / 180);
-  const falseEasting = 500000.0;
-  const falseNorthing = 10000000.0;
-
-  const phi = lat * (Math.PI / 180);
-  const lambda = lon * (Math.PI / 180);
-  const e2 = 2 * f - f * f;
-  const ePrime2 = e2 / (1 - e2);
-
-  const N = a / Math.sqrt(1 - e2 * Math.sin(phi) * Math.sin(phi));
-  const T = Math.tan(phi) * Math.tan(phi);
-  const C = ePrime2 * Math.cos(phi) * Math.cos(phi);
-  const A = (lambda - lambda0) * Math.cos(phi);
-
-  const M =
-    a *
-    ((1 - e2 / 4 - (3 * e2 * e2) / 64 - (5 * e2 * e2 * e2) / 256) * phi -
-      ((3 * e2) / 8 + (3 * e2 * e2) / 32 + (45 * e2 * e2 * e2) / 1024) * Math.sin(2 * phi) +
-      ((15 * e2 * e2) / 256 + (45 * e2 * e2 * e2) / 1024) * Math.sin(4 * phi) -
-      ((35 * e2 * e2 * e2) / 3072) * Math.sin(6 * phi));
-
-  const x =
-    falseEasting +
-    k0 *
-      N *
-      (A +
-        ((1 - T + C) * Math.pow(A, 3)) / 6 +
-        ((5 - 18 * T + T * T + 72 * C - 58 * ePrime2) * Math.pow(A, 5)) / 120);
-
-  const y =
-    falseNorthing +
-    k0 *
-      (M +
-        N *
-          Math.tan(phi) *
-          ((A * A) / 2 +
-            ((5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4)) / 24 +
-            ((61 - 58 * T + T * T + 600 * C - 330 * ePrime2) * Math.pow(A, 6)) / 720));
-
-  return [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
+function sumRoofAreaM2(captures: RoofCapture[]): number {
+  return Math.round(captures.reduce((sum, r) => sum + r.estimatedAreaM2, 0) * 100) / 100;
 }
 
-/**
- * Calculates planar polygon area in square meters using Shoelace formula on UTM 34S coordinates.
- */
-export function calculateUtm34SPlanarArea(ring: Position2D[]): number {
-  if (ring.length < 4) return 0;
-  const projected = ring.map(projectWgs84ToUtm34S);
-  let area = 0;
-  for (let i = 0; i < projected.length - 1; i++) {
-    const [x1, y1] = projected[i];
-    const [x2, y2] = projected[i + 1];
-    area += x1 * y2 - x2 * y1;
+function assertValidCenterCoordinate(coord: Position2D): void {
+  if (!Array.isArray(coord) || coord.length !== 2 || !Number.isFinite(coord[0]) || !Number.isFinite(coord[1])) {
+    throw new SolarValidationError('Valid centerCoordinate [lng, lat] is required', 'INVALID_COORDINATES');
   }
-  return Math.abs(area) / 2;
-}
-
-/**
- * Calculates metric roof area in square meters using UTM Zone 34S or turfArea.
- */
-export function calculateRoofAreaM2(coordinates: Position2D[][]): number {
-  if (!coordinates || coordinates.length === 0 || !coordinates[0] || coordinates[0].length < 4) {
-    return 0;
+  if (isNullIsland(coord[0], coord[1], NULL_ISLAND_EPSILON_1E4)) {
+    throw new SolarValidationError(
+      'Null Island [0, 0] center coordinate is not allowed',
+      'NULL_ISLAND',
+    );
   }
-  // Exterior ring planar area in UTM 34S
-  const utmArea = calculateUtm34SPlanarArea(coordinates[0]);
-  if (utmArea > 0) {
-    return Math.round(utmArea * 100) / 100;
+  if (!isWithinCapeTownBounds(coord)) {
+    throw new SolarValidationError(
+      'Site center coordinate must fall within Cape Town spatial bounds',
+      'OUT_OF_BOUNDS',
+    );
   }
-  // Ellipsoidal geodesic fallback
-  const poly = turfHelpersPolygon(coordinates);
-  return Math.round(turfArea(poly) * 100) / 100;
 }
 
 export class SolarSiteService {
@@ -142,56 +91,9 @@ export class SolarSiteService {
    * Validates a single roof capture geometry and parameters.
    */
   public validateRoofCapture(input: CreateRoofCaptureInput): RoofCapture {
-    const coords = input.coordinates;
-    if (!Array.isArray(coords) || coords.length === 0) {
-      throw new SolarValidationError('Roof capture must contain at least one linear ring', 'EMPTY_COORDINATES');
-    }
-
-    const exteriorRing = coords[0];
-    if (!Array.isArray(exteriorRing) || exteriorRing.length < SOLAR_GEOMETRY_CONSTRAINTS.minVertices) {
-      throw new SolarValidationError(
-        `Exterior ring must contain at least ${SOLAR_GEOMETRY_CONSTRAINTS.minVertices} coordinates (3 distinct vertices + closure)`,
-        'INSUFFICIENT_VERTICES'
-      );
-    }
-
-    // Check closure
-    const first = exteriorRing[0];
-    const last = exteriorRing[exteriorRing.length - 1];
-    if (!first || !last || Math.abs(first[0] - last[0]) > 1e-7 || Math.abs(first[1] - last[1]) > 1e-7) {
-      throw new SolarValidationError(
-        'Roof polygon exterior ring is not closed (first and last coordinate must be identical)',
-        'UNCLOSED_POLYGON'
-      );
-    }
-
-    // Check Cape Town coordinate bounds for all coordinates
-    for (const ring of coords) {
-      for (const pt of ring) {
-        if (!isWithinCapeTownBounds(pt)) {
-          throw new SolarValidationError(
-            `Coordinate [${pt[0]}, ${pt[1]}] is outside City of Cape Town spatial bounds (-34.5 to -33.5 lat, 18.2 to 19.2 lon)`,
-            'OUT_OF_BOUNDS'
-          );
-        }
-      }
-    }
-
-    // Metric area calculation
-    const areaM2 = calculateRoofAreaM2(coords);
-    if (areaM2 < SOLAR_GEOMETRY_CONSTRAINTS.minAreaM2) {
-      throw new SolarValidationError(
-        `Roof area (${areaM2} m²) is below the required minimum of ${SOLAR_GEOMETRY_CONSTRAINTS.minAreaM2} m²`,
-        'MIN_AREA_VIOLATION',
-        { areaM2, minRequired: SOLAR_GEOMETRY_CONSTRAINTS.minAreaM2 }
-      );
-    }
-    if (areaM2 > SOLAR_GEOMETRY_CONSTRAINTS.maxAreaM2) {
-      throw new SolarValidationError(
-        `Roof area (${areaM2} m²) exceeds the statutory threshold of ${SOLAR_GEOMETRY_CONSTRAINTS.maxAreaM2} m²`,
-        'MAX_AREA_VIOLATION',
-        { areaM2, maxAllowed: SOLAR_GEOMETRY_CONSTRAINTS.maxAreaM2 }
-      );
+    const validation = validateRoofPolygonCoordinates(input.coordinates);
+    if (!validation.valid) {
+      throw new SolarValidationError(validation.error, validation.code, validation.details);
     }
 
     // Pitch validation
@@ -225,9 +127,9 @@ export class SolarSiteService {
 
     return {
       id: input.id || `roof_${crypto.randomUUID()}`,
-      name: input.name || 'Primary Rooftop',
-      coordinates: coords,
-      estimatedAreaM2: areaM2,
+      name: input.name?.trim() || 'Primary Rooftop',
+      coordinates: input.coordinates,
+      estimatedAreaM2: validation.areaM2,
       pitchDegrees: pitch,
       azimuthDegrees: azimuth,
       crs,
@@ -246,12 +148,7 @@ export class SolarSiteService {
     if (!input.name || typeof input.name !== 'string' || input.name.trim() === '') {
       throw new SolarValidationError('Site name is required', 'INVALID_SITE_NAME');
     }
-    if (!input.centerCoordinate || !isWithinCapeTownBounds(input.centerCoordinate)) {
-      throw new SolarValidationError(
-        'Site center coordinate must fall within Cape Town spatial bounds',
-        'OUT_OF_BOUNDS'
-      );
-    }
+    assertValidCenterCoordinate(input.centerCoordinate);
 
     const validatedCaptures: RoofCapture[] = [];
     if (Array.isArray(input.roofCaptures)) {
@@ -260,9 +157,7 @@ export class SolarSiteService {
       }
     }
 
-    const totalRoofAreaM2 = Math.round(
-      validatedCaptures.reduce((sum, r) => sum + r.estimatedAreaM2, 0) * 100
-    ) / 100;
+    const totalRoofAreaM2 = sumRoofAreaM2(validatedCaptures);
 
     const siteId = `solar_site_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
@@ -284,6 +179,156 @@ export class SolarSiteService {
 
     this.sites.set(siteId, site);
     return site;
+  }
+
+  /**
+   * Updates an existing solar site owned by tenantId. Returns null if not found or cross-tenant.
+   */
+  public async updateSite(
+    tenantId: string,
+    siteId: string,
+    input: UpdateSolarSiteInput,
+  ): Promise<SolarSite | null> {
+    const existing = await this.getSite(tenantId, siteId);
+    if (!existing) return null;
+
+    let nextName = existing.name;
+    if (input.name !== undefined) {
+      if (typeof input.name !== 'string' || input.name.trim() === '') {
+        throw new SolarValidationError('Site name cannot be empty', 'INVALID_SITE_NAME');
+      }
+      nextName = input.name.trim();
+    }
+
+    let nextCenter = existing.centerCoordinate;
+    if (input.centerCoordinate !== undefined) {
+      assertValidCenterCoordinate(input.centerCoordinate);
+      nextCenter = input.centerCoordinate;
+    }
+
+    let nextCaptures = existing.roofCaptures;
+    if (input.roofCaptures !== undefined) {
+      if (!Array.isArray(input.roofCaptures)) {
+        throw new SolarValidationError('roofCaptures must be an array', 'INVALID_ROOF_CAPTURES');
+      }
+      nextCaptures = input.roofCaptures.map((cap) => this.validateRoofCapture(cap));
+    }
+
+    const updated: SolarSite = {
+      ...existing,
+      name: nextName,
+      description: input.description !== undefined ? input.description : existing.description,
+      erfNumber: input.erfNumber !== undefined ? input.erfNumber : existing.erfNumber,
+      address: input.address !== undefined ? input.address : existing.address,
+      primaryCrs: input.primaryCrs !== undefined ? input.primaryCrs : existing.primaryCrs,
+      centerCoordinate: nextCenter,
+      roofCaptures: nextCaptures,
+      totalRoofAreaM2: sumRoofAreaM2(nextCaptures),
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.sites.set(siteId, updated);
+    return updated;
+  }
+
+  /**
+   * Deletes an existing solar site owned by tenantId. Returns false if not found or cross-tenant.
+   */
+  public async deleteSite(tenantId: string, siteId: string): Promise<boolean> {
+    const existing = await this.getSite(tenantId, siteId);
+    if (!existing) return false;
+    return this.sites.delete(siteId);
+  }
+
+  /**
+   * Appends a validated roof capture plane to an existing tenant-owned site.
+   */
+  public async addRoofCapture(
+    tenantId: string,
+    siteId: string,
+    input: CreateRoofCaptureInput,
+  ): Promise<{ site: SolarSite; roof: RoofCapture } | null> {
+    const existing = await this.getSite(tenantId, siteId);
+    if (!existing) return null;
+
+    const validated = this.validateRoofCapture(input);
+    const nextCaptures = [...existing.roofCaptures, validated];
+    const updated: SolarSite = {
+      ...existing,
+      roofCaptures: nextCaptures,
+      totalRoofAreaM2: sumRoofAreaM2(nextCaptures),
+      updatedAt: new Date().toISOString(),
+    };
+    this.sites.set(siteId, updated);
+    return { site: updated, roof: validated };
+  }
+
+  /**
+   * Updates an existing roof capture plane on a tenant-owned site.
+   */
+  public async updateRoofCapture(
+    tenantId: string,
+    siteId: string,
+    roofId: string,
+    input: UpdateRoofCaptureInput,
+  ): Promise<{ site: SolarSite; roof: RoofCapture } | null> {
+    const existing = await this.getSite(tenantId, siteId);
+    if (!existing) return null;
+
+    const idx = existing.roofCaptures.findIndex((r) => r.id === roofId);
+    if (idx === -1) return null;
+
+    const current = existing.roofCaptures[idx];
+    const validated = this.validateRoofCapture({
+      id: current.id,
+      name: input.name !== undefined ? input.name : current.name,
+      coordinates: input.coordinates !== undefined ? input.coordinates : current.coordinates,
+      pitchDegrees: input.pitchDegrees !== undefined ? input.pitchDegrees : current.pitchDegrees,
+      azimuthDegrees: input.azimuthDegrees !== undefined ? input.azimuthDegrees : current.azimuthDegrees,
+      crs: input.crs !== undefined ? input.crs : current.crs,
+      provenance: input.provenance !== undefined ? input.provenance : current.provenance,
+    });
+
+    const mergedRoof: RoofCapture = {
+      ...validated,
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextCaptures = existing.roofCaptures.map((r, i) => (i === idx ? mergedRoof : r));
+    const updated: SolarSite = {
+      ...existing,
+      roofCaptures: nextCaptures,
+      totalRoofAreaM2: sumRoofAreaM2(nextCaptures),
+      updatedAt: new Date().toISOString(),
+    };
+    this.sites.set(siteId, updated);
+    return { site: updated, roof: mergedRoof };
+  }
+
+  /**
+   * Deletes a roof capture plane from a tenant-owned site.
+   */
+  public async deleteRoofCapture(
+    tenantId: string,
+    siteId: string,
+    roofId: string,
+  ): Promise<SolarSite | null> {
+    const existing = await this.getSite(tenantId, siteId);
+    if (!existing) return null;
+
+    const exists = existing.roofCaptures.some((r) => r.id === roofId);
+    if (!exists) return null;
+
+    const nextCaptures = existing.roofCaptures.filter((r) => r.id !== roofId);
+    const updated: SolarSite = {
+      ...existing,
+      roofCaptures: nextCaptures,
+      totalRoofAreaM2: sumRoofAreaM2(nextCaptures),
+      updatedAt: new Date().toISOString(),
+    };
+    this.sites.set(siteId, updated);
+    return updated;
   }
 
   /**
@@ -315,6 +360,18 @@ export class SolarSiteService {
   }
 }
 
+interface AuthenticatedSolarRequest extends express.Request {
+  auth?: {
+    identity?: {
+      tenantId?: string;
+    };
+  };
+}
+
+function getTenantIdFromRequest(req: express.Request): string | undefined {
+  return (req as AuthenticatedSolarRequest).auth?.identity?.tenantId;
+}
+
 /**
  * Express handler adapter for POST /api/solar/sites
  */
@@ -323,8 +380,7 @@ export async function handleCreateSolarSiteRequest(
   res: express.Response,
   service: SolarSiteService
 ): Promise<void> {
-  const auth = (req as any).auth;
-  const tenantId = auth?.identity?.tenantId;
+  const tenantId = getTenantIdFromRequest(req);
   if (!tenantId) {
     res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
     return;
@@ -351,7 +407,7 @@ export async function handleCreateSolarSiteRequest(
       roofCaptures,
     });
     res.status(201).json({ site });
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (err instanceof SolarValidationError) {
       res.status(400).json({ error: safeErrorMessage(err, { status: 400 }), code: err.code, details: err.details });
       return;
@@ -368,8 +424,7 @@ export async function handleListSolarSitesRequest(
   res: express.Response,
   service: SolarSiteService
 ): Promise<void> {
-  const auth = (req as any).auth;
-  const tenantId = auth?.identity?.tenantId;
+  const tenantId = getTenantIdFromRequest(req);
   if (!tenantId) {
     res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
     return;
@@ -378,7 +433,7 @@ export async function handleListSolarSitesRequest(
   try {
     const sites = await service.listSites(tenantId);
     res.status(200).json({ sites });
-  } catch (err: any) {
+  } catch (err: unknown) {
     res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_SITE_LIST_ERROR' });
   }
 }
@@ -391,8 +446,7 @@ export async function handleGetSolarSiteRequest(
   res: express.Response,
   service: SolarSiteService
 ): Promise<void> {
-  const auth = (req as any).auth;
-  const tenantId = auth?.identity?.tenantId;
+  const tenantId = getTenantIdFromRequest(req);
   if (!tenantId) {
     res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
     return;
@@ -411,7 +465,215 @@ export async function handleGetSolarSiteRequest(
       return;
     }
     res.status(200).json({ site });
-  } catch (err: any) {
+  } catch (err: unknown) {
     res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_SITE_GET_ERROR' });
+  }
+}
+
+/**
+ * Express handler adapter for PATCH /api/solar/sites/:siteId
+ */
+export async function handleUpdateSolarSiteRequest(
+  req: express.Request,
+  res: express.Response,
+  service: SolarSiteService
+): Promise<void> {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) {
+    res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+    return;
+  }
+
+  const siteId = String(req.params.siteId || '');
+  if (!siteId) {
+    res.status(400).json({ error: 'siteId parameter is required', code: 'MISSING_PARAM' });
+    return;
+  }
+
+  const body = req.body || {};
+  const updateInput: UpdateSolarSiteInput = {};
+  if (body.name !== undefined) updateInput.name = body.name;
+  if (body.description !== undefined) updateInput.description = body.description;
+  if (body.erfNumber !== undefined) updateInput.erfNumber = body.erfNumber;
+  if (body.address !== undefined) updateInput.address = body.address;
+  if (body.primaryCrs !== undefined) updateInput.primaryCrs = body.primaryCrs;
+  if (body.centerCoordinate !== undefined) {
+    if (!Array.isArray(body.centerCoordinate) || body.centerCoordinate.length !== 2) {
+      res.status(400).json({ error: 'Valid centerCoordinate [lng, lat] is required', code: 'INVALID_COORDINATES' });
+      return;
+    }
+    updateInput.centerCoordinate = [Number(body.centerCoordinate[0]), Number(body.centerCoordinate[1])] as Position2D;
+  }
+  if (body.roofCaptures !== undefined) updateInput.roofCaptures = body.roofCaptures;
+
+  try {
+    const site = await service.updateSite(tenantId, siteId, updateInput);
+    if (!site) {
+      res.status(404).json({ error: `Solar site '${siteId}' not found`, code: 'NOT_FOUND' });
+      return;
+    }
+    res.status(200).json({ site });
+  } catch (err: unknown) {
+    if (err instanceof SolarValidationError) {
+      res.status(400).json({ error: safeErrorMessage(err, { status: 400 }), code: err.code, details: err.details });
+      return;
+    }
+    res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_SITE_UPDATE_ERROR' });
+  }
+}
+
+/**
+ * Express handler adapter for DELETE /api/solar/sites/:siteId
+ */
+export async function handleDeleteSolarSiteRequest(
+  req: express.Request,
+  res: express.Response,
+  service: SolarSiteService
+): Promise<void> {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) {
+    res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+    return;
+  }
+
+  const siteId = String(req.params.siteId || '');
+  if (!siteId) {
+    res.status(400).json({ error: 'siteId parameter is required', code: 'MISSING_PARAM' });
+    return;
+  }
+
+  try {
+    const deleted = await service.deleteSite(tenantId, siteId);
+    if (!deleted) {
+      res.status(404).json({ error: `Solar site '${siteId}' not found`, code: 'NOT_FOUND' });
+      return;
+    }
+    res.status(200).json({ deleted: true, siteId });
+  } catch (err: unknown) {
+    res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_SITE_DELETE_ERROR' });
+  }
+}
+
+/**
+ * Express handler adapter for POST /api/solar/sites/:siteId/roofs
+ */
+export async function handleAddRoofCaptureRequest(
+  req: express.Request,
+  res: express.Response,
+  service: SolarSiteService
+): Promise<void> {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) {
+    res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+    return;
+  }
+
+  const siteId = String(req.params.siteId || '');
+  if (!siteId) {
+    res.status(400).json({ error: 'siteId parameter is required', code: 'MISSING_PARAM' });
+    return;
+  }
+
+  const { name, coordinates, pitchDegrees, azimuthDegrees, crs, provenance } = req.body || {};
+
+  try {
+    const result = await service.addRoofCapture(tenantId, siteId, {
+      name,
+      coordinates,
+      pitchDegrees,
+      azimuthDegrees,
+      crs,
+      provenance,
+    });
+    if (!result) {
+      res.status(404).json({ error: `Solar site '${siteId}' not found`, code: 'NOT_FOUND' });
+      return;
+    }
+    res.status(201).json(result);
+  } catch (err: unknown) {
+    if (err instanceof SolarValidationError) {
+      res.status(400).json({ error: safeErrorMessage(err, { status: 400 }), code: err.code, details: err.details });
+      return;
+    }
+    res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_ROOF_ADD_ERROR' });
+  }
+}
+
+/**
+ * Express handler adapter for PATCH /api/solar/sites/:siteId/roofs/:roofId
+ */
+export async function handleUpdateRoofCaptureRequest(
+  req: express.Request,
+  res: express.Response,
+  service: SolarSiteService
+): Promise<void> {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) {
+    res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+    return;
+  }
+
+  const siteId = String(req.params.siteId || '');
+  const roofId = String(req.params.roofId || '');
+  if (!siteId || !roofId) {
+    res.status(400).json({ error: 'siteId and roofId parameters are required', code: 'MISSING_PARAM' });
+    return;
+  }
+
+  const body = req.body || {};
+  const updateInput: UpdateRoofCaptureInput = {};
+  if (body.name !== undefined) updateInput.name = body.name;
+  if (body.coordinates !== undefined) updateInput.coordinates = body.coordinates;
+  if (body.pitchDegrees !== undefined) updateInput.pitchDegrees = body.pitchDegrees;
+  if (body.azimuthDegrees !== undefined) updateInput.azimuthDegrees = body.azimuthDegrees;
+  if (body.crs !== undefined) updateInput.crs = body.crs;
+  if (body.provenance !== undefined) updateInput.provenance = body.provenance;
+
+  try {
+    const result = await service.updateRoofCapture(tenantId, siteId, roofId, updateInput);
+    if (!result) {
+      res.status(404).json({ error: `Roof plane '${roofId}' on site '${siteId}' not found`, code: 'NOT_FOUND' });
+      return;
+    }
+    res.status(200).json(result);
+  } catch (err: unknown) {
+    if (err instanceof SolarValidationError) {
+      res.status(400).json({ error: safeErrorMessage(err, { status: 400 }), code: err.code, details: err.details });
+      return;
+    }
+    res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_ROOF_UPDATE_ERROR' });
+  }
+}
+
+/**
+ * Express handler adapter for DELETE /api/solar/sites/:siteId/roofs/:roofId
+ */
+export async function handleDeleteRoofCaptureRequest(
+  req: express.Request,
+  res: express.Response,
+  service: SolarSiteService
+): Promise<void> {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) {
+    res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+    return;
+  }
+
+  const siteId = String(req.params.siteId || '');
+  const roofId = String(req.params.roofId || '');
+  if (!siteId || !roofId) {
+    res.status(400).json({ error: 'siteId and roofId parameters are required', code: 'MISSING_PARAM' });
+    return;
+  }
+
+  try {
+    const site = await service.deleteRoofCapture(tenantId, siteId, roofId);
+    if (!site) {
+      res.status(404).json({ error: `Roof plane '${roofId}' on site '${siteId}' not found`, code: 'NOT_FOUND' });
+      return;
+    }
+    res.status(200).json({ site, deletedRoofId: roofId });
+  } catch (err: unknown) {
+    res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SOLAR_ROOF_DELETE_ERROR' });
   }
 }
