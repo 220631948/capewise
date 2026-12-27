@@ -42,10 +42,21 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
+import { JSDOM } from 'jsdom';
 import {
   CADASTRE_PARCELS_STORE_PROVENANCE,
   resolveParcelByErf,
+  type ResolvedStatutoryParcel,
 } from '@/source_connectors/cctOpenDataClient';
+import {
+  useResolvedStatutoryParcel,
+  type StatutoryResolutionTrigger,
+  type UseResolvedStatutoryParcelReturn,
+} from '@/hooks/useResolvedStatutoryParcel';
+import { useToast } from '@/components/ui/useToast';
 import {
   compileRezoningSummaryText,
   type WizardState,
@@ -236,5 +247,304 @@ describe('Statutory tool honesty & export contracts', () => {
     assert.ok(appealsSrc.includes('useResolvedStatutoryParcel'));
     assert.equal(appealsSrc.includes('results && results.length > 0'), false);
     assert.ok(appealsSrc.includes('municipalValuationZar'));
+
+    // All three statutory PDF export paths delegate to downloadPdfBytes (backed by downloadBlob)
+    const appealServiceSrc = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/services/valuationAppealService.ts'),
+      'utf8',
+    );
+    assert.ok(heritageSrc.includes('downloadPdfBytes'));
+    assert.ok(wizardSrc.includes('downloadPdfBytes'));
+    assert.ok(appealServiceSrc.includes('downloadPdfBytes'));
+    assert.equal(heritageSrc.includes('triggerPdfDownload'), false);
+    assert.equal(wizardSrc.includes('triggerPdfDownload'), false);
+
+    // HeritagePage must not invoke runHeritageScreening twice across onResolved + handleScreenErf
+    const handleScreenMatch = heritageSrc.match(/const handleScreenErf = [\s\S]*?^\s*};/m);
+    assert.ok(handleScreenMatch, 'Expected handleScreenErf handler in HeritagePage');
+    assert.equal(
+      handleScreenMatch[0].includes('runHeritageScreening'),
+      false,
+      'handleScreenErf must delegate to resolveErf without calling runHeritageScreening a second time',
+    );
+  });
+
+  it('forbids direct URL.revokeObjectURL calls in any page under src/pages/app/ or src/pages/planning/', () => {
+    const collectSourceFiles = (dir: string): string[] => {
+      const files: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === '__tests__') continue;
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...collectSourceFiles(fullPath));
+        } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.(ts|tsx)$/.test(entry.name)) {
+          files.push(fullPath);
+        }
+      }
+      return files;
+    };
+
+    const pageDirs = [
+      path.join(REPO_ROOT, 'src/pages/app'),
+      path.join(REPO_ROOT, 'src/pages/planning'),
+    ];
+    const offenders: string[] = [];
+    for (const dir of pageDirs) {
+      for (const file of collectSourceFiles(dir)) {
+        const src = fs.readFileSync(file, 'utf8');
+        if (src.includes('URL.revokeObjectURL')) {
+          offenders.push(path.relative(REPO_ROOT, file));
+        }
+      }
+    }
+
+    assert.deepEqual(
+      offenders,
+      [],
+      `Statutory and app pages must use downloadBlob/downloadPdfBytes instead of direct URL.revokeObjectURL: ${offenders.join(', ')}`,
+    );
+  });
+});
+
+function setupHookDom() {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost/app/heritage',
+  });
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  (globalThis as unknown as { window: unknown }).window = dom.window;
+  (globalThis as unknown as { document: unknown }).document = dom.window.document;
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+  return {
+    container: dom.window.document.getElementById('root')!,
+    cleanup: () => {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+      (globalThis as unknown as { document: unknown }).document = prevDocument;
+    },
+  };
+}
+
+const SAMPLE_RESOLVED_PARCEL: ResolvedStatutoryParcel = {
+  parcelId: 'cct-987654',
+  erfNumber: '1423',
+  sg26Code: 'C0160007000142300000',
+  suburb: 'BO-KAAP',
+  municipality: 'City of Cape Town',
+  address: '42A WALE STREET, BO-KAAP',
+  zoningCode: 'SR1',
+  zoningDescription: 'Single Residential 1 (SR1)',
+  extentM2: 313,
+  municipalValuationZar: null,
+  coordinates: [18.4125, -33.9215],
+  center: { lng: 18.4125, lat: -33.9215 },
+  provenance: 'live-cadastre',
+  isDemoFixture: false,
+  sourceLabel: 'City of Cape Town ArcGIS Live Cadastre',
+};
+
+describe('useResolvedStatutoryParcel shared controller', () => {
+  it('runs async post-resolution handler once per explicit submit and emits success toast only on completion', async () => {
+    const { container, cleanup } = setupHookDom();
+    const root = createRoot(container);
+
+    const triggers: StatutoryResolutionTrigger[] = [];
+    let screeningCalls = 0;
+    let latestController!: UseResolvedStatutoryParcelReturn;
+    let latestToasts: Array<{ title?: React.ReactNode; variant?: string | null }> = [];
+    let dismissAll!: () => void;
+
+    function Harness() {
+      const { toasts, dismiss } = useToast();
+      latestToasts = toasts;
+      dismissAll = () => dismiss();
+      latestController = useResolvedStatutoryParcel({
+        defaultErf: '1423',
+        autoResolveDefault: false,
+        resolveParcelFn: async () => SAMPLE_RESOLVED_PARCEL,
+        onResolved: async (_resolved, { trigger }) => {
+          screeningCalls += 1;
+          triggers.push(trigger);
+          await Promise.resolve();
+        },
+        toasts: {
+          success: (resolved, { trigger }) =>
+            trigger === 'manual'
+              ? {
+                  title: 'Heritage Screening Complete',
+                  description: `Evaluated Erf ${resolved.erfNumber}.`,
+                }
+              : null,
+          error: (msg) => ({
+            title: 'Heritage Screening Failed',
+            description: msg,
+          }),
+        },
+      });
+      return React.createElement('div', null, latestController.isLoading ? 'loading' : 'idle');
+    }
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(MemoryRouter, { initialEntries: ['/app/heritage'] }, React.createElement(Harness)));
+      });
+      await act(async () => {
+        dismissAll();
+      });
+
+      let result: ResolvedStatutoryParcel | null = null;
+      await act(async () => {
+        result = await latestController.resolveErf('1423');
+      });
+
+      assert.ok(result, 'Expected resolved parcel on successful screening');
+      assert.equal(screeningCalls, 1, 'Async onResolved handler must run exactly once on manual submit');
+      assert.deepEqual(triggers, ['manual']);
+      assert.equal(latestController.isLoading, false);
+      assert.equal(latestController.error, null);
+      assert.equal(latestToasts.length, 1);
+      assert.equal(latestToasts[0].title, 'Heritage Screening Complete');
+      assert.equal(latestToasts[0].variant, 'default');
+    } finally {
+      await act(async () => {
+        dismissAll?.();
+        root.unmount();
+      });
+      cleanup();
+    }
+  });
+
+  it('suppresses success toast and emits only destructive error toast when post-resolution screening fails', async () => {
+    const { container, cleanup } = setupHookDom();
+    const root = createRoot(container);
+
+    let screeningCalls = 0;
+    let latestController!: UseResolvedStatutoryParcelReturn;
+    let latestToasts: Array<{ title?: React.ReactNode; variant?: string | null }> = [];
+    let dismissAll!: () => void;
+
+    function Harness() {
+      const { toasts, dismiss } = useToast();
+      latestToasts = toasts;
+      dismissAll = () => dismiss();
+      latestController = useResolvedStatutoryParcel({
+        defaultErf: '1423',
+        autoResolveDefault: false,
+        resolveParcelFn: async () => SAMPLE_RESOLVED_PARCEL,
+        onResolved: async () => {
+          screeningCalls += 1;
+          throw new Error('HPOZ service unavailable');
+        },
+        toasts: {
+          success: (resolved, { trigger }) =>
+            trigger === 'manual'
+              ? {
+                  title: 'Heritage Screening Complete',
+                  description: `Evaluated Erf ${resolved.erfNumber}.`,
+                }
+              : null,
+          error: (msg) => ({
+            title: 'Heritage Screening Failed',
+            description: msg,
+          }),
+        },
+      });
+      return React.createElement('div', null, latestController.error || 'ok');
+    }
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(MemoryRouter, { initialEntries: ['/app/heritage'] }, React.createElement(Harness)));
+      });
+      await act(async () => {
+        dismissAll();
+      });
+
+      let result: ResolvedStatutoryParcel | null = SAMPLE_RESOLVED_PARCEL;
+      await act(async () => {
+        result = await latestController.resolveErf('1423');
+      });
+
+      assert.equal(result, null, 'Failed post-resolution action must return null');
+      assert.equal(screeningCalls, 1, 'Failed async onResolved handler must still run exactly once');
+      assert.equal(latestController.error, 'HPOZ service unavailable');
+      assert.equal(latestToasts.length, 1, 'Only a single destructive toast must be emitted on failure');
+      assert.equal(latestToasts[0].title, 'Heritage Screening Failed');
+      assert.equal(latestToasts[0].variant, 'destructive');
+      assert.equal(
+        latestToasts.some((t) => t.title === 'Heritage Screening Complete'),
+        false,
+        'Success toast must be suppressed when post-resolution screening fails',
+      );
+    } finally {
+      await act(async () => {
+        dismissAll?.();
+        root.unmount();
+      });
+      cleanup();
+    }
+  });
+
+  it('distinguishes automatic ?erf= load resolution from manual submit triggers', async () => {
+    const { container, cleanup } = setupHookDom();
+    const root = createRoot(container);
+
+    const triggers: StatutoryResolutionTrigger[] = [];
+    let latestController!: UseResolvedStatutoryParcelReturn;
+    let latestToasts: Array<{ title?: React.ReactNode; variant?: string | null }> = [];
+    let dismissAll!: () => void;
+
+    function Harness() {
+      const { toasts, dismiss } = useToast();
+      latestToasts = toasts;
+      dismissAll = () => dismiss();
+      latestController = useResolvedStatutoryParcel({
+        defaultErf: '1423',
+        autoResolveDefault: false,
+        resolveParcelFn: async () => SAMPLE_RESOLVED_PARCEL,
+        onResolved: async (_resolved, { trigger }) => {
+          triggers.push(trigger);
+        },
+        toasts: {
+          success: (resolved, { trigger }) =>
+            trigger === 'manual'
+              ? {
+                  title: 'Heritage Screening Complete',
+                  description: `Evaluated Erf ${resolved.erfNumber}.`,
+                }
+              : null,
+        },
+      });
+      return React.createElement('div', null, latestController.parcel?.erfNumber ?? 'none');
+    }
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/heritage?erf=1423'] },
+            React.createElement(Harness),
+          ),
+        );
+      });
+
+      assert.deepEqual(triggers, ['auto']);
+      assert.equal(latestToasts.length, 0, 'Auto-load must not emit manual-only success toast');
+
+      await act(async () => {
+        await latestController.resolveErf('1423');
+      });
+
+      assert.deepEqual(triggers, ['auto', 'manual']);
+      assert.equal(latestToasts.length, 1);
+      assert.equal(latestToasts[0].title, 'Heritage Screening Complete');
+    } finally {
+      await act(async () => {
+        dismissAll?.();
+        root.unmount();
+      });
+      cleanup();
+    }
   });
 });
