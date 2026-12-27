@@ -30,6 +30,22 @@ describe('Badge primitive', () => {
     }
   });
 
+  test('renders semantic bg-state-*-solid, border-state-*-border, and text-state-*-on-solid pairs when emphasis="solid"', () => {
+    const cases: Array<{ variant: NonNullable<BadgeProps['variant']>; expected: string[] }> = [
+      { variant: 'success', expected: ['bg-state-success-solid', 'border-state-success-border', 'text-state-success-on-solid'] },
+      { variant: 'warning', expected: ['bg-state-warning-solid', 'border-state-warning-border', 'text-state-warning-on-solid'] },
+      { variant: 'destructive', expected: ['bg-state-error-solid', 'border-state-error-border', 'text-state-error-on-solid'] },
+      { variant: 'info', expected: ['bg-state-info-solid', 'border-state-info-border', 'text-state-info-on-solid'] },
+    ];
+
+    for (const { variant, expected } of cases) {
+      const html = renderToStaticMarkup(React.createElement(Badge, { variant, emphasis: 'solid' }, variant));
+      for (const token of expected) {
+        assert.ok(html.includes(token), `Expected solid Badge variant="${variant}" to include "${token}", got: ${html}`);
+      }
+    }
+  });
+
   test('supports default, secondary, and outline variants', () => {
     for (const variant of ['default', 'secondary', 'outline'] as const) {
       const html = renderToStaticMarkup(React.createElement(Badge, { variant }, variant));

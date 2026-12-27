@@ -33,6 +33,8 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Replaced non-underlined Create an account link with shared
+ *     InlineLink primitive (resting underline + focus-visible ring).
  *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
  *   - 2026-11-12: Sign-in copy remediated — H1 "Access Terminal"→"Sign in to CapeWise"; button "Initialize Session"/"Decrypting..."→"Sign in"/"Signing in…"; "Forgot Security Key?"→"Forgot password?"; "Need specialized access?"→"New to CapeWise? Create an account". Form ids (#email, #password, submit) unchanged.
  *   - 2026-10-17: Preserve complete internal return destinations after sign-in;
@@ -56,6 +58,7 @@
 import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { Input } from '@/components/ui/Input';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
@@ -411,7 +414,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                New to CapeWise? <Link to="/sign-up" state={location.state} className="inline-prose-link">Create an account</Link>
+                New to CapeWise? <InlineLink to="/sign-up" state={location.state} tone="editorial">Create an account</InlineLink>
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">

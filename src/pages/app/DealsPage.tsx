@@ -1012,7 +1012,7 @@ export default function DealsPage() {
                     onClick={() => handleBatchAdvance()}
                     disabled={isBatchAdvancing}
                     aria-busy={isBatchAdvancing}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isBatchAdvancing ? 'Advancing…' : `Advance (${selectedDealIds.size}) →`}
                   </button>
