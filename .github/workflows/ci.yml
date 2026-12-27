@@ -71,6 +71,10 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-27: reordered `jobs.security-compliance` so all 14 compliance, doc, reachability,
+#     parity, governance, jargon, and workflow-lint steps run before Gitleaks; added a
+#     `workflow_dispatch`-only ref-pruning step before `Run Gitleaks Secret Scanner` so manual
+#     runs scan only commits reachable from `HEAD` while preserving `push`/`pull_request` behavior.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -185,11 +189,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Run Gitleaks Secret Scanner
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
@@ -254,14 +253,6 @@ jobs:
       - name: Jargon-leak gate
         run: npm run jargon:gate -- --dir .
 
-      # Second, independent secret scan. Deliberate duplication of the gitleaks action above
-      # (decision QDR-007): this step exercises the repository's own .gitleaks.toml and exit
-      # codes, so a misconfigured or silently-skipped action cannot stop secret scanning.
-      # Redaction is on, so findings never print values. Kept in the same job as
-      # gitleaks/gitleaks-action@v2 because security-gate.sh requires gitleaks on PATH.
-      - name: Security gate (working tree)
-        run: bash scripts/quality/security-gate.sh --dir .
-
       # Workflow security & syntax linting (actionlint + zizmor). Fails closed on
       # non-zero exit codes so template injection, static heredocs, syntax errors,
       # and overly broad workflow permissions cannot regress into trunk.
@@ -283,6 +274,34 @@ jobs:
           else
             pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/ .github/actions/
           fi
+
+      # On workflow_dispatch, gitleaks-action omits --log-opts and scans all fetched
+      # refs in .git. Remove local remote-tracking refs and tags not reachable from
+      # HEAD so manual runs only scan commits reachable from the dispatched ref.
+      - name: Scope git refs to HEAD on workflow_dispatch
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git for-each-ref --format='delete %(refname)' refs/remotes/ | git update-ref --stdin --no-deref
+          while IFS= read -r tag; do
+            if [ -n "$tag" ]; then
+              git tag -d "$tag"
+            fi
+          done < <(git tag --no-merged HEAD)
+
+      - name: Run Gitleaks Secret Scanner
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Second, independent secret scan. Deliberate duplication of the gitleaks action above
+      # (decision QDR-007): this step exercises the repository's own .gitleaks.toml and exit
+      # codes, so a misconfigured or silently-skipped action cannot stop secret scanning.
+      # Redaction is on, so findings never print values. Kept in the same job as
+      # gitleaks/gitleaks-action@v2 because security-gate.sh requires gitleaks on PATH.
+      - name: Security gate (working tree)
+        run: bash scripts/quality/security-gate.sh --dir .
 
   a11y-audit:
     name: Accessibility Audit (Playwright + axe)
