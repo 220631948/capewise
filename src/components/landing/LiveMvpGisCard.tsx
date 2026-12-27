@@ -388,14 +388,14 @@ export const LiveMvpGisCard: React.FC = () => {
           <TabsTrigger
             variant="pill"
             value="buffer"
-            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-state-info-bg data-[state=active]:border-state-info-border data-[state=active]:text-state-info data-[state=active]:shadow-state-info/10 data-[state=active]:font-semibold"
+            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-state-info-solid data-[state=active]:text-state-info-on-solid data-[state=active]:border-state-info-border data-[state=active]:shadow-state-info/20 data-[state=active]:font-semibold"
           >
             <Layers className="w-3.5 h-3.5" aria-hidden="true" /> 500m Buffer and Amenities
           </TabsTrigger>
           <TabsTrigger
             variant="pill"
             value="zoning"
-            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-state-warning-bg data-[state=active]:border-state-warning-border data-[state=active]:text-state-warning data-[state=active]:shadow-state-warning/10 data-[state=active]:font-semibold"
+            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-state-warning-solid data-[state=active]:text-state-warning-on-solid data-[state=active]:border-state-warning-border data-[state=active]:shadow-state-warning/20 data-[state=active]:font-semibold"
           >
             <Building2 className="w-3.5 h-3.5" aria-hidden="true" /> Zoning Feasibility ({current.zoningCode})
           </TabsTrigger>
@@ -409,7 +409,7 @@ export const LiveMvpGisCard: React.FC = () => {
           <TabsTrigger
             variant="pill"
             value="seal"
-            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-state-success-bg data-[state=active]:border-state-success-border data-[state=active]:text-state-success data-[state=active]:shadow-state-success/10 data-[state=active]:font-semibold"
+            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-state-success-solid data-[state=active]:text-state-success-on-solid data-[state=active]:border-state-success-border data-[state=active]:shadow-state-success/20 data-[state=active]:font-semibold"
           >
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> SHA-256 Payload Seal
           </TabsTrigger>

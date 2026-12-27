@@ -379,7 +379,7 @@ export const PlanningPage: React.FC = () => {
               id="planning-district-select"
               value={selectedGeography}
               onChange={(e) => setSelectedGeography(e.target.value)}
-              className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-default bg-elevated text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <option value="Retreat / Cafda Village">Retreat / Cafda Village (Southern)</option>
               <option value="Mitchells Plain Urban Centre">Mitchells Plain Urban Centre</option>
@@ -692,7 +692,7 @@ export const PlanningPage: React.FC = () => {
                   type="number"
                   value={infraUnitsInput}
                   onChange={(e) => setInfraUnitsInput(Number(e.target.value))}
-                  className="px-3 py-1.5 rounded-lg border border-border-default bg-elevated font-mono text-xs w-32 focus:ring-2 focus:ring-primary-500"
+                  className="px-3 py-1.5 rounded-lg border border-border-control bg-elevated font-mono text-xs w-32 focus:ring-2 focus:ring-primary-500"
                 />
               </div>
 
