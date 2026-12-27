@@ -9,6 +9,8 @@
  */
 import * as Sentry from '@sentry/node';
 import {
+  resolveServerSentryEnvironment,
+  resolveServerSentryRelease,
   scrubServerText,
   serverBeforeSendScrubber,
 } from '../src/server/sentry';
@@ -44,13 +46,19 @@ async function runVerification() {
 
   console.log('\n--- 2. Initializing Sentry Node SDK ---');
   const dsn = process.env.SENTRY_DSN;
+  const environment = resolveServerSentryEnvironment();
+  const release = resolveServerSentryRelease();
   Sentry.init({
     dsn,
-    environment: 'production',
-    release: 'capewise@1.0.0',
+    environment,
+    release,
     beforeSend: serverBeforeSendScrubber,
   });
-  console.log('  ✓ Sentry initialized with DSN:', dsn ? '[SET]' : '[NONE - telemetry disabled]');
+  console.log(
+    '  ✓ Sentry initialized with DSN:',
+    dsn ? '[SET]' : '[NONE - telemetry disabled]',
+    `env=${environment} release=${release}`
+  );
 
   console.log('\n--- 3. Dispatching Diagnostic Events for Production Error Vectors ---');
 
