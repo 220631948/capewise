@@ -276,7 +276,8 @@
 
   /* Semantic role tokens (preferred standard — defined in :root, .dark, and .public-editorial).
      Generates bg-canvas, bg-elevated, bg-muted, bg-inverse, bg-primary-fill, bg-primary-fill-hover,
-     text-fg-primary, text-fg-secondary, text-fg-inverse, text-fg-on-primary, border-border-default. */
+     text-fg-primary, text-fg-secondary, text-fg-placeholder, text-fg-inverse, text-fg-on-primary,
+     border-border-default, border-border-control. */
   --color-canvas: var(--bg-canvas);
   --color-elevated: var(--bg-elevated);
   --color-muted: var(--bg-muted);
@@ -285,9 +286,11 @@
   --color-primary-fill-hover: var(--bg-primary-hover);
   --color-fg-primary: var(--fg-primary);
   --color-fg-secondary: var(--fg-secondary);
+  --color-fg-placeholder: var(--fg-placeholder);
   --color-fg-inverse: var(--fg-inverse);
   --color-fg-on-primary: var(--fg-on-primary);
   --color-border-default: var(--border-default);
+  --color-border-control: var(--border-control);
 
   /* Semantic status tokens (define --state-* in :root / .dark) */
   --color-state-success: var(--state-success);
@@ -444,9 +447,11 @@
   --bg-primary-hover: #0369A1;
   --fg-primary: #0F172A;
   --fg-secondary: #475569;
+  --fg-placeholder: #5A677A;
   --fg-inverse: #F8FAFC;
   --fg-on-primary: #FFFFFF;
   --border-default: #CBD5E1;
+  --border-control: #64748B;
 
   /*
    * WCAG AA text contrast (Wave 3, 2026-11-29). The @theme primary-500 (#0e98d9)
@@ -631,9 +636,11 @@
   --bg-primary-hover: #38BDF8;
   --fg-primary: #F8FAFC;
   --fg-secondary: #CBD5E1;
+  --fg-placeholder: #A3B2C6;
   --fg-inverse: #F8FAFC;
   --fg-on-primary: #0F172A;
   --border-default: #334155;
+  --border-control: #94A3B8;
 
   /*
    * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
@@ -952,9 +959,11 @@ body {
   --bg-primary-hover: #38BDF8;
   --fg-primary: #F8FAFC;
   --fg-secondary: #CBD5E1;
+  --fg-placeholder: #A3B2C6;
   --fg-inverse: #F8FAFC;
   --fg-on-primary: #0F172A;
   --border-default: #1E293B;
+  --border-control: #94A3B8;
   --color-canvas: #020617;
   --color-elevated: #0F172A;
   --color-muted: #1E293B;
@@ -963,9 +972,11 @@ body {
   --color-primary-fill-hover: #38BDF8;
   --color-fg-primary: #F8FAFC;
   --color-fg-secondary: #CBD5E1;
+  --color-fg-placeholder: #A3B2C6;
   --color-fg-inverse: #F8FAFC;
   --color-fg-on-primary: #0F172A;
   --color-border-default: #1E293B;
+  --color-border-control: #94A3B8;
   /* Default top HUD inset for public routes (header + mobile nav fallback before ResizeObserver) */
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 12.25rem);
 }
@@ -1226,4 +1237,32 @@ body {
 
 #seo-identity[hidden] {
   display: none !important;
+}
+
+/* ============================================================
+   WCAG 2.2 SC 1.4.11 & SC 1.4.3 Native Form Control Contrast (2026-12-27)
+   Upgrades raw <input>, <select>, and <textarea> elements carrying
+   low-contrast decorative border classes (border-surface-200,
+   border-surface-300, border-border-default) to --border-control
+   (>= 4.04:1) and --fg-placeholder (>= 4.80:1, opacity: 1 for Firefox).
+   Scoped to preserve :focus/:focus-visible rings/borders, semantic
+   validation borders (aria-invalid="true", border-state-*), borderless
+   inputs (data-borderless, border-0/none/transparent), and Windows
+   High Contrast Mode (forced-colors defaults remain intact).
+   ============================================================ */
+:is(
+  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-borderless]),
+  select:not([data-borderless]),
+  textarea:not([data-borderless])
+):is(.border-surface-200, .border-surface-300, .border-border-default):not(:focus):not(:focus-visible):not([aria-invalid="true"]):not(.border-state-error):not(.border-state-error-border):not(.border-state-success):not(.border-state-success-border):not(.border-state-warning):not(.border-state-warning-border):not(.border-transparent):not(.border-none):not(.border-0) {
+  border-color: var(--border-control);
+}
+
+:is(
+  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-borderless]),
+  select:not([data-borderless]),
+  textarea:not([data-borderless])
+):is(.border-surface-200, .border-surface-300, .border-border-default)::placeholder {
+  color: var(--fg-placeholder);
+  opacity: 1;
 }

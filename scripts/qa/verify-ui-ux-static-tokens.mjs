@@ -29,6 +29,8 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added --border-control (min 3.0:1) and --fg-placeholder (min 4.5:1)
+ *     contrast checks across :root, .dark, and .public-editorial.
  *   - 2026-12-25: Added fail-closed check for deprecated Tailwind CSS v3
  *     utility aliases (bg-gradient-to-*, flex-shrink-*, flex-grow*).
  *   - 2026-12-24: Added .dark and .public-editorial status token contrast checks
@@ -156,6 +158,8 @@ const primaryDark = themeTokens['color-primary-400'];
 
 const pairs = [
   ['Light Mode: Body text (surface-900 on surface-50)', light['900'], light['50'], 4.5],
+  ['Light Mode: Control border (border-control on bg-muted)', rootTokens['border-control'], rootTokens['bg-muted'], 3.0],
+  ['Light Mode: Placeholder text (fg-placeholder on surface-50)', rootTokens['fg-placeholder'], light['50'], 4.5],
   ['Light Mode: Secondary text (surface-700 on surface-50)', light['700'], light['50'], 4.5],
   ['Light Mode: Muted text (surface-600 on surface-50)', light['600'], light['50'], 4.5],
   ['Light Mode: Tertiary meta (surface-500 on surface-50)', light['500'], light['50'], 4.5],
@@ -173,6 +177,8 @@ const pairs = [
   ['Light Mode: Chart series 5 (chart-series-5 on surface-100)', rootTokens['chart-series-5'], light['100'], 3.0],
   ['Light Mode: Chart series 6 (chart-series-6 on surface-100)', rootTokens['chart-series-6'], light['100'], 3.0],
   ['Dark Mode: Body text (surface-900 on surface-50)', dark['900'], dark['50'], 4.5],
+  ['Dark Mode: Control border (border-control on bg-muted)', darkTokens['border-control'], darkTokens['bg-muted'], 3.0],
+  ['Dark Mode: Placeholder text (fg-placeholder on bg-muted)', darkTokens['fg-placeholder'], darkTokens['bg-muted'], 4.5],
   ['Dark Mode: Secondary text (surface-800 on surface-50)', dark['800'], dark['50'], 4.5],
   ['Dark Mode: Muted text (surface-700 on surface-50)', dark['700'], dark['50'], 4.5],
   ['Dark Mode: Tertiary meta (surface-600 on surface-50)', dark['600'], dark['50'], 4.5],
@@ -191,6 +197,8 @@ const pairs = [
   ['Dark Mode: Chart series 5 (chart-series-5 on surface-100)', darkTokens['chart-series-5'], dark['100'], 3.0],
   ['Dark Mode: Chart series 6 (chart-series-6 on surface-100)', darkTokens['chart-series-6'], dark['100'], 3.0],
   ['Public Editorial: Primary text (fg-primary on bg-elevated)', editorialTokens['fg-primary'], editorialTokens['bg-elevated'], 4.5],
+  ['Public Editorial: Control border (border-control on bg-muted)', editorialTokens['border-control'], editorialTokens['bg-muted'], 3.0],
+  ['Public Editorial: Placeholder text (fg-placeholder on bg-muted)', editorialTokens['fg-placeholder'], editorialTokens['bg-muted'], 4.5],
   ['Public Editorial: Secondary text (fg-secondary on bg-elevated)', editorialTokens['fg-secondary'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Success text on subtle bg (color-state-success on color-state-success-bg over bg-elevated)', editorialTokens['color-state-success'], editorialTokens['color-state-success-bg'], 4.5, editorialTokens['bg-elevated']],
   ['Public Editorial: Warning text on subtle bg (color-state-warning on color-state-warning-bg over bg-elevated)', editorialTokens['color-state-warning'], editorialTokens['color-state-warning-bg'], 4.5, editorialTokens['bg-elevated']],
