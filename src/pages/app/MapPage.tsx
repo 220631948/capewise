@@ -225,6 +225,7 @@
  *     linking to MPRA Section 49 Appeal Drawer; implemented zero-occlusion docked auto-collapse layout
  *     during active spatial drawing; aligned search button accessible name with Command K shortcut.
  *   - 2026-09-07: Guarded profile defaultZoom in viewState initialization to minimum 14 for cadastral resolution.
+ *   - 2026-12-26: Removed <13 zoom clamp in map initialization (now honors any valid integer profile.defaultZoom in 1–20) and shared CRITICAL_LAYER_COUNT = 5 via src/utils/mapPreferences.ts.
  *   - 2026-09-07 perf: eliminated 60fps setViewState re-rendering during map pan/drag with initialViewState and debounced onMove/onMoveEnd; memoized interactiveLayerIds; lazy-loaded secondary GIS modules (FeaturePopup, DrawControl, OverviewMiniMap, SuburbScanLayer, ProjectPulseLayer, SelectionToolbar, SelectionHighlightLayers, ParametricBufferPanel, ParametricBufferLayers, IntersectionResultsPanel, TimeSeriesSliderHUD) reducing initial map bundle and main-thread blocking.
  *   - 2026-09-08: Injected maplibregl and workerUrl via @/utils/maplibreConfig into react-map-gl Map to permanently resolve GeoJSON worker 404s.
  *   - 2026-09-08: Updated glyphs endpoint from demotiles to fonts.openmaptiles.org to eliminate 404 font range errors in console.
@@ -379,6 +380,11 @@ import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
+import {
+  CRITICAL_LAYER_COUNT,
+  resolveDefaultMapZoom,
+  resolvePreferredLayers,
+} from "@/utils/mapPreferences";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 import { useMapHoverStore } from "@/store/mapHoverStore";
 import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlightLayer";
@@ -2713,20 +2719,18 @@ export const MapPage = () => {
             ...prev,
             latitude: profile.defaultMapCenter.lat,
             longitude: profile.defaultMapCenter.lng,
-            zoom: (profile.defaultZoom && profile.defaultZoom >= 13) ? profile.defaultZoom : 14,
+            zoom: resolveDefaultMapZoom(profile.defaultZoom),
           }));
         }
       }
       if (!urlOverrides.hasLayers && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
-        const allDesiredLayers = Array.from(
-          new Set(layerPrefs?.defaultViews?.length
-            ? layerPrefs.defaultViews
-            : (profile?.preferredLayers ?? []))
+        const allDesiredLayers = resolvePreferredLayers(
+          layerPrefs?.defaultViews,
+          profile?.preferredLayers,
         );
         if (allDesiredLayers.length > 0) {
           // Lean Core Default: Keep initial active layers lean on cold start (<= 5).
           // Do not auto-expand to 50+ layers after 3s, which causes network storms and crashes LCP.
-          const CRITICAL_LAYER_COUNT = 5;
           const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
           setActiveLayers(
             mergeImportLayerIntoActiveLayers(criticalLayers, Boolean(importLayerParam)),
