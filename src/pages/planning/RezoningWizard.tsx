@@ -516,15 +516,15 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       {/* Title & Project Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-800 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border-default pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Compass className="w-6 h-6 text-primary-600" aria-hidden="true" />
-            <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-100 font-display">
+            <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
               Rezoning &amp; Statutory Departure Wizard
             </h1>
           </div>
-          <p className="text-sm text-surface-600 dark:text-surface-400">
+          <p className="text-sm text-fg-secondary">
             Guided 5-step departure evaluation under the City of Cape Town MPBL 2015 and SPLUMA Act 16 of 2013.
           </p>
         </div>
@@ -542,7 +542,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 setSelectedProjectId(e.target.value);
                 setSavedDossierId(null);
               }}
-              className="rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2.5 py-2 text-xs text-surface-800 dark:text-surface-200 min-h-[44px]"
+              className="rounded-lg border border-border-default bg-elevated px-2.5 py-2 text-xs text-fg-primary min-h-[44px]"
             >
               {projects.length === 0 && (
                 <option value={selectedProjectId}>Default Workspace</option>
@@ -564,7 +564,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 id={savedDraftSelectId}
                 value={savedDossierId || ''}
                 onChange={(e) => handleResumeDraft(e.target.value)}
-                className="rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2.5 py-2 text-xs text-surface-800 dark:text-surface-200 min-h-[44px]"
+                className="rounded-lg border border-border-default bg-elevated px-2.5 py-2 text-xs text-fg-primary min-h-[44px]"
               >
                 <option value="">Resume Saved Draft ({savedDrafts.length})</option>
                 {savedDrafts.map((d) => (
@@ -636,7 +636,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 ? 'bg-primary-600 text-surface-50 shadow-xs'
                 : currentStep > s.num
                 ? 'bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300'
-                : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400'
+                : 'bg-muted text-fg-secondary'
             }`}
           >
             <span className="w-5 h-5 rounded-full bg-surface-900/15 flex items-center justify-center text-[10px]">
@@ -649,15 +649,15 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
       {/* Step 1: Cadastre & Baseline */}
       {currentStep === 1 && (
-        <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
-          <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+        <div className="p-6 rounded-2xl border border-border-default bg-elevated space-y-5">
+          <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
             <Building className="w-5 h-5 text-primary-600" aria-hidden="true" />
             Step 1: Baseline Cadastre &amp; Current Zoning
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label htmlFor="erf-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <label htmlFor="erf-input" className="text-xs font-semibold text-fg-secondary">
                 Erf Number
               </label>
               <div className="flex gap-2">
@@ -666,7 +666,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                   type="text"
                   value={state.erfNumber}
                   onChange={(e) => setState({ ...state, erfNumber: e.target.value })}
-                  className="flex-1 px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                  className="flex-1 px-3 py-2 text-sm rounded-lg border border-border-default bg-muted text-fg-primary"
                 />
                 <Button
                   type="button"
@@ -682,7 +682,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="suburb-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <label htmlFor="suburb-input" className="text-xs font-semibold text-fg-secondary">
                 Suburb / Planning District
               </label>
               <input
@@ -690,12 +690,12 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 type="text"
                 value={state.suburb}
                 onChange={(e) => setState({ ...state, suburb: e.target.value })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-default bg-muted text-fg-primary"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="extent-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <label htmlFor="extent-input" className="text-xs font-semibold text-fg-secondary">
                 Site Area (Extent m²)
               </label>
               <input
@@ -703,19 +703,19 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 type="number"
                 value={state.extentM2}
                 onChange={(e) => setState({ ...state, extentM2: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-default bg-muted text-fg-primary"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="zoning-select" className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <label htmlFor="zoning-select" className="text-xs font-semibold text-fg-secondary">
                 Current Zoning (DMS 2015)
               </label>
               <select
                 id="zoning-select"
                 value={state.currentZoning}
                 onChange={(e) => setState({ ...state, currentZoning: e.target.value })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-default bg-muted text-fg-primary"
               >
                 <option value="SR1">Single Residential 1 (SR1)</option>
                 <option value="SR2">Single Residential 2 (SR2)</option>
@@ -727,8 +727,8 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-800 text-xs space-y-1">
-            <span className="font-bold text-surface-800 dark:text-surface-200">Current Statutory Rights:</span>
+          <div className="p-4 rounded-xl bg-muted/60 border border-border-default text-xs space-y-1">
+            <span className="font-bold text-fg-primary">Current Statutory Rights:</span>
             <p>
               Max Height: {currentBulk.maxPermissibleHeightMeters}m | Max Coverage: {currentBulk.maxCoveragePercent}% | Floor Factor: {currentBulk.floorFactor}
             </p>
@@ -738,22 +738,22 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
       {/* Step 2: Proposed Rights */}
       {currentStep === 2 && (
-        <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
-          <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+        <div className="p-6 rounded-2xl border border-border-default bg-elevated space-y-5">
+          <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
             <Building className="w-5 h-5 text-primary-600" aria-hidden="true" />
             Step 2: Proposed Rights &amp; Development Scope
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label htmlFor="proposed-zoning-select" className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <label htmlFor="proposed-zoning-select" className="text-xs font-semibold text-fg-secondary">
                 Target / Proposed Zoning
               </label>
               <select
                 id="proposed-zoning-select"
                 value={state.proposedZoning}
                 onChange={(e) => setState({ ...state, proposedZoning: e.target.value })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-default bg-muted text-fg-primary"
               >
                 <option value="GR2">General Residential 2 (GR2)</option>
                 <option value="GR4">General Residential 4 (GR4)</option>
@@ -764,7 +764,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="proposed-height-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <label htmlFor="proposed-height-input" className="text-xs font-semibold text-fg-secondary">
                 Proposed Building Height (Meters)
               </label>
               <input
@@ -773,12 +773,12 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 step="0.5"
                 value={state.proposedHeightMeters}
                 onChange={(e) => setState({ ...state, proposedHeightMeters: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-default bg-muted text-fg-primary"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="proposed-coverage-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <label htmlFor="proposed-coverage-input" className="text-xs font-semibold text-fg-secondary">
                 Proposed Ground Coverage (%)
               </label>
               <input
@@ -786,12 +786,12 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 type="number"
                 value={state.proposedCoveragePercent}
                 onChange={(e) => setState({ ...state, proposedCoveragePercent: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-default bg-muted text-fg-primary"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="proposed-setback-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <label htmlFor="proposed-setback-input" className="text-xs font-semibold text-fg-secondary">
                 Proposed Common Boundary Setback (m)
               </label>
               <input
@@ -800,7 +800,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 step="0.1"
                 value={state.commonBoundarySetbackMeters}
                 onChange={(e) => setState({ ...state, commonBoundarySetbackMeters: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border-default bg-muted text-fg-primary"
               />
             </div>
           </div>
@@ -809,16 +809,16 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
       {/* Step 3: Departure Analysis */}
       {currentStep === 3 && (
-        <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
-          <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+        <div className="p-6 rounded-2xl border border-border-default bg-elevated space-y-5">
+          <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
             <Scale className="w-5 h-5 text-primary-600" aria-hidden="true" />
             Step 3: Statutory Departure Gap Analysis
           </h2>
 
           <div className="space-y-3">
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between">
+            <div className="p-4 rounded-xl border border-border-default bg-muted/50 flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block">Height Departure</span>
+                <span className="text-xs font-bold text-fg-primary block">Height Departure</span>
                 <span className="text-xs text-surface-500">
                   Current allowable: {currentBulk.maxPermissibleHeightMeters}m | Proposed: {state.proposedHeightMeters}m
                 </span>
@@ -834,9 +834,9 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               )}
             </div>
 
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between">
+            <div className="p-4 rounded-xl border border-border-default bg-muted/50 flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block">Coverage Departure</span>
+                <span className="text-xs font-bold text-fg-primary block">Coverage Departure</span>
                 <span className="text-xs text-surface-500">
                   Current allowable: {currentBulk.maxCoveragePercent}% | Proposed: {state.proposedCoveragePercent}%
                 </span>
@@ -852,9 +852,9 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               )}
             </div>
 
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between">
+            <div className="p-4 rounded-xl border border-border-default bg-muted/50 flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block">Common Boundary Setback</span>
+                <span className="text-xs font-bold text-fg-primary block">Common Boundary Setback</span>
                 <span className="text-xs text-surface-500">
                   Current statutory requirement: {currentBulk.setbacks?.commonBoundaryMeters ?? 3.0}m | Proposed: {state.commonBoundarySetbackMeters}m
                 </span>
@@ -875,8 +875,8 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
       {/* Step 4: SPLUMA Principles */}
       {currentStep === 4 && (
-        <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
-          <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+        <div className="p-6 rounded-2xl border border-border-default bg-elevated space-y-5">
+          <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
             <Scale className="w-5 h-5 text-primary-600" aria-hidden="true" />
             Step 4: SPLUMA Act 16 of 2013 Alignment Principles
           </h2>
@@ -884,7 +884,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           <div className="space-y-4">
             {Object.entries(state.splumaAlignment).map(([key, text]) => (
               <div key={key} className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+                <label className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
                   {key.replace(/([A-Z])/g, ' $1')}
                 </label>
                 <textarea
@@ -896,7 +896,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                       splumaAlignment: { ...state.splumaAlignment, [key]: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-border-default bg-muted text-fg-primary"
                 />
               </div>
             ))}
@@ -906,9 +906,9 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
       {/* Step 5: AI Motivation Draft */}
       {currentStep === 5 && (
-        <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-5">
+        <div className="p-6 rounded-2xl border border-border-default bg-elevated space-y-5">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+            <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-primary-600" aria-hidden="true" />
               Step 5: Non-Authoritative Planning Motivation Draft
             </h2>
@@ -924,7 +924,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
           {state.aiDraftedMotivation ? (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-900 font-mono text-xs whitespace-pre-wrap max-h-96 overflow-y-auto text-surface-800 dark:text-surface-200">
+              <div className="p-4 rounded-xl border border-border-default bg-muted font-mono text-xs whitespace-pre-wrap max-h-96 overflow-y-auto text-fg-primary">
                 {state.aiDraftedMotivation}
               </div>
               <div className="flex justify-end gap-2">
@@ -943,7 +943,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               </div>
             </div>
           ) : (
-            <div className="p-8 text-center text-xs text-surface-500 border border-dashed border-surface-300 dark:border-surface-700 rounded-xl">
+            <div className="p-8 text-center text-xs text-surface-500 border border-dashed border-border-default rounded-xl">
               Click &quot;Draft Motivation with AI&quot; to compile your statutory proposal into a structured SPLUMA &amp; MPBL motivation brief.
             </div>
           )}
@@ -951,7 +951,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       )}
 
       {/* Navigation Buttons */}
-      <div className="flex items-center justify-between pt-4 border-t border-surface-200 dark:border-surface-800">
+      <div className="flex items-center justify-between pt-4 border-t border-border-default">
         <Button
           type="button"
           variant="outline"
@@ -986,8 +986,8 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       </div>
 
       {/* Statutory Disclaimer */}
-      <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/60 dark:bg-surface-800/40 text-xs text-surface-600 dark:text-surface-400 space-y-1">
-        <span className="font-bold text-surface-800 dark:text-surface-200 block">
+      <div className="p-4 rounded-xl border border-border-default bg-muted/60 text-xs text-fg-secondary space-y-1">
+        <span className="font-bold text-fg-primary block">
           Statutory Planning Disclaimer
         </span>
         <p>{REZONING_STATUTORY_DISCLAIMER}</p>

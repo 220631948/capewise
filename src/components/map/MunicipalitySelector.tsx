@@ -82,7 +82,7 @@ export const MunicipalitySelector: React.FC = () => {
     <div className="relative w-full text-sm" ref={containerRef}>
       <div
         className={cn(
-          "flex items-center justify-between w-full bg-surface-50 border rounded-md hover:bg-surface-50 transition-colors shadow-sm",
+          "flex items-center justify-between gap-1 w-full bg-surface-50 border rounded-md hover:bg-surface-50 transition-colors shadow-sm",
           isOpen ? "border-state-error ring-2 ring-state-error" : "border-surface-200"
         )}
       >
@@ -113,7 +113,7 @@ export const MunicipalitySelector: React.FC = () => {
             onClick={() => {
               clearMunicipality();
             }}
-            className="mr-2 p-1 hover:bg-surface-200 rounded-full transition-colors text-surface-400 hover:text-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="mr-2 inline-flex min-h-6 min-w-6 items-center justify-center p-1 hover:bg-surface-200 rounded-full transition-colors text-surface-400 hover:text-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             title="Clear Filter"
             aria-label="Clear municipality filter"
           >

@@ -331,7 +331,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         );
       case 'INSUFFICIENT_EVIDENCE':
         return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-surface-500/10 text-surface-600 dark:text-surface-400 border border-surface-500/20">
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-surface-500/10 text-fg-secondary border border-surface-500/20">
             <AlertTriangle className="w-3 h-3" /> INSUFFICIENT EVIDENCE
           </span>
         );
@@ -347,9 +347,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
   };
 
   return (
-    <div className="space-y-4 text-surface-900 dark:text-surface-100">
+    <div className="space-y-4 text-fg-primary">
       {/* 1. Base Zoning Scheme Header Banner */}
-      <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4">
+      <div className="bg-elevated rounded-xl border border-border-default p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -360,7 +360,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 {zoneRules.category}
               </span>
             </div>
-            <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 mt-1">
+            <h3 className="text-sm font-bold text-fg-primary mt-1">
               {zoneRules.name}
             </h3>
           </div>
@@ -368,22 +368,22 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         </div>
 
         {/* Zoning Statutory Envelope Chips */}
-        <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-surface-200 dark:border-surface-800 text-[11px]">
+        <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-border-default text-[11px]">
           <div>
             <span className="block text-surface-500 text-[10px]">Max Floor Factor</span>
-            <span className="font-semibold font-mono text-surface-800 dark:text-surface-200">
+            <span className="font-semibold font-mono text-fg-primary">
               {zoneRules.maxFloorFactor ?? 1.0}
             </span>
           </div>
           <div>
             <span className="block text-surface-500 text-[10px]">Max Coverage</span>
-            <span className="font-semibold font-mono text-surface-800 dark:text-surface-200">
+            <span className="font-semibold font-mono text-fg-primary">
               {zoneRules.maxCoveragePct ? `${zoneRules.maxCoveragePct}%` : '50%'}
             </span>
           </div>
           <div>
             <span className="block text-surface-500 text-[10px]">Max Height</span>
-            <span className="font-semibold font-mono text-surface-800 dark:text-surface-200">
+            <span className="font-semibold font-mono text-fg-primary">
               {zoneRules.maxHeightM ? `${zoneRules.maxHeightM}m` : '10.0m'}
             </span>
           </div>
@@ -399,7 +399,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder='Search proposed use (e.g. "daycare", "guest house 6 rooms", "restaurant")...'
-            className="w-full pl-9 pr-9 py-2 min-h-[44px] text-xs rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full pl-9 pr-9 py-2 min-h-[44px] text-xs rounded-lg border border-border-default bg-elevated text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
           {isEvaluating && (
             <Loader2 className="w-4 h-4 text-primary-500 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
@@ -416,7 +416,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               className={`px-2.5 py-1 min-h-[32px] text-[11px] font-semibold rounded-full transition-colors cursor-pointer border ${
                 selectedFilter === cat
                   ? 'bg-primary-500 text-white border-primary-500'
-                  : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600'
+                  : 'bg-muted text-fg-secondary border-border-default hover:border-border-default'
               }`}
             >
               {cat === 'ALL'
@@ -474,7 +474,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <button
                 type="button"
                 onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
+                className="flex min-h-6 items-center gap-1 target-min-24 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>
@@ -489,9 +489,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       {evalResult ? (
         evalResult.status === 'INSUFFICIENT_EVIDENCE' || (!evalResult.pathways || evalResult.pathways.length === 0) ? (
           /* Empty / Unassessed State */
-          <div className="p-3.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs space-y-1.5">
+          <div className="p-3.5 rounded-xl border border-border-default bg-elevated text-xs space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-bold text-surface-800 dark:text-surface-200">
+              <div className="flex items-center gap-1.5 font-bold text-fg-primary">
                 <Info className="w-4 h-4 text-surface-400" />
                 <span>Statutory Pre-Screen: &quot;{evalResult.concept.inputQuery || searchQuery}&quot;</span>
               </div>
@@ -508,7 +508,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                <span className="text-xs font-bold text-fg-primary">
                   Statutory Match: &quot;{evalResult.concept.resolvedStatutoryUse || evalResult.concept.inputQuery}&quot;
                 </span>
               </div>
@@ -528,9 +528,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                       {evalResult.ambiguity.conditionalBreakdown.map((item, idx) => (
                         <div
                           key={idx}
-                          className="p-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px]"
+                          className="p-1.5 rounded bg-elevated border border-border-default text-[10px]"
                         >
-                          <span className="font-bold text-surface-900 dark:text-surface-100 block">{item.condition}</span>
+                          <span className="font-bold text-fg-primary block">{item.condition}</span>
                           <span className="text-state-warning font-semibold">{item.verdict.replace(/_/g, ' ')}</span>
                         </div>
                       ))}
@@ -546,26 +546,26 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 {evalResult.pathways.map((pathway, pIdx) => (
                   <div
                     key={pIdx}
-                    className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs space-y-1.5"
+                    className="p-2.5 rounded-lg border border-border-default bg-elevated text-xs space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-surface-800 dark:text-surface-200">
+                      <span className="text-[11px] font-bold text-fg-primary">
                         {pathway.basis === 'USE_SCALE_CEILING' ? 'Scale Ceiling Departure' : 'Statutory Entitlement Pathway'}
                       </span>
                       {getStatusBadge(pathway.verdict)}
                     </div>
                     {pathway.notes && (
-                      <p className="text-[11px] text-surface-600 dark:text-surface-300">{pathway.notes}</p>
+                      <p className="text-[11px] text-fg-secondary">{pathway.notes}</p>
                     )}
 
                     {/* Dual Citations Display */}
-                    <div className="pt-1.5 border-t border-surface-200 dark:border-surface-800 space-y-1 text-[11px]">
+                    <div className="pt-1.5 border-t border-border-default space-y-1 text-[11px]">
                       {pathway.applicationType && (
                         <div className="flex items-start gap-1.5">
                           <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
                             MPBL Application
                           </span>
-                          <span className="text-surface-700 dark:text-surface-300 font-medium">
+                          <span className="text-fg-secondary font-medium">
                             {pathway.applicationType.citation}
                           </span>
                         </div>
@@ -574,7 +574,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <span className="text-[10px] font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
                           Scheme Right
                         </span>
-                        <span className="text-surface-700 dark:text-surface-300 font-medium">
+                        <span className="text-fg-secondary font-medium">
                           {pathway.schemeReference.citation}
                         </span>
                       </div>
@@ -594,7 +594,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
             {/* Curated Submission Checklist Accordion */}
             {evalResult.checklist && evalResult.checklist.length > 0 && (
-              <div className="pt-2 border-t border-surface-200 dark:border-surface-800">
+              <div className="pt-2 border-t border-border-default">
                 <button
                   type="button"
                   onClick={() => setShowChecklist(!showChecklist)}
@@ -611,9 +611,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
-                        className="text-[11px] py-1 border-b border-surface-100 dark:border-surface-800 last:border-b-0 space-y-0.5"
+                        className="text-[11px] py-1 border-b border-border-default last:border-b-0 space-y-0.5"
                       >
-                        <div className="font-semibold text-surface-800 dark:text-surface-200 flex items-center justify-between gap-2">
+                        <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
                           <span>{item.label}</span>
                           {item.required && (
                             <span className="text-[9px] font-mono text-state-error uppercase font-bold">Required</span>
@@ -639,13 +639,13 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-primary-500" />
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                <span className="text-xs font-bold text-fg-primary">
                   Statutory Match: &quot;{intentMatch.statutoryUseName}&quot;
                 </span>
               </div>
               {getStatusBadge(intentMatch.regulatoryStatus)}
             </div>
-            <p className="text-[11px] text-surface-600 dark:text-surface-300">
+            <p className="text-[11px] text-fg-secondary">
               {intentMatch.explanation}
             </p>
             <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
@@ -661,9 +661,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       {evalResult ? (
         evalResult.status === 'INSUFFICIENT_EVIDENCE' || (!evalResult.pathways || evalResult.pathways.length === 0) ? (
           /* Empty / Unassessed State */
-          <div className="p-3.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs space-y-1.5">
+          <div className="p-3.5 rounded-xl border border-border-default bg-elevated text-xs space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-bold text-surface-800 dark:text-surface-200">
+              <div className="flex items-center gap-1.5 font-bold text-fg-primary">
                 <Info className="w-4 h-4 text-surface-400" />
                 <span>Statutory Pre-Screen: &quot;{evalResult.concept.inputQuery || searchQuery}&quot;</span>
               </div>
@@ -680,7 +680,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                <span className="text-xs font-bold text-fg-primary">
                   Statutory Match: &quot;{evalResult.concept.resolvedStatutoryUse || evalResult.concept.inputQuery}&quot;
                 </span>
               </div>
@@ -700,9 +700,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                       {evalResult.ambiguity.conditionalBreakdown.map((item, idx) => (
                         <div
                           key={idx}
-                          className="p-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px]"
+                          className="p-1.5 rounded bg-elevated border border-border-default text-[10px]"
                         >
-                          <span className="font-bold text-surface-900 dark:text-surface-100 block">{item.condition}</span>
+                          <span className="font-bold text-fg-primary block">{item.condition}</span>
                           <span className="text-state-warning font-semibold">{item.verdict.replace(/_/g, ' ')}</span>
                         </div>
                       ))}
@@ -718,26 +718,26 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 {evalResult.pathways.map((pathway, pIdx) => (
                   <div
                     key={pIdx}
-                    className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs space-y-1.5"
+                    className="p-2.5 rounded-lg border border-border-default bg-elevated text-xs space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-surface-800 dark:text-surface-200">
+                      <span className="text-[11px] font-bold text-fg-primary">
                         {pathway.basis === 'USE_SCALE_CEILING' ? 'Scale Ceiling Departure' : 'Statutory Entitlement Pathway'}
                       </span>
                       {getStatusBadge(pathway.verdict)}
                     </div>
                     {pathway.notes && (
-                      <p className="text-[11px] text-surface-600 dark:text-surface-300">{pathway.notes}</p>
+                      <p className="text-[11px] text-fg-secondary">{pathway.notes}</p>
                     )}
 
                     {/* Dual Citations Display */}
-                    <div className="pt-1.5 border-t border-surface-200 dark:border-surface-800 space-y-1 text-[11px]">
+                    <div className="pt-1.5 border-t border-border-default space-y-1 text-[11px]">
                       {pathway.applicationType && (
                         <div className="flex items-start gap-1.5">
                           <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
                             MPBL Application
                           </span>
-                          <span className="text-surface-700 dark:text-surface-300 font-medium">
+                          <span className="text-fg-secondary font-medium">
                             {pathway.applicationType.citation}
                           </span>
                         </div>
@@ -746,7 +746,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <span className="text-[10px] font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
                           Scheme Right
                         </span>
-                        <span className="text-surface-700 dark:text-surface-300 font-medium">
+                        <span className="text-fg-secondary font-medium">
                           {pathway.schemeReference.citation}
                         </span>
                       </div>
@@ -766,7 +766,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
             {/* Curated Submission Checklist Accordion */}
             {evalResult.checklist && evalResult.checklist.length > 0 && (
-              <div className="pt-2 border-t border-surface-200 dark:border-surface-800">
+              <div className="pt-2 border-t border-border-default">
                 <button
                   type="button"
                   onClick={() => setShowChecklist(!showChecklist)}
@@ -783,9 +783,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
-                        className="text-[11px] py-1 border-b border-surface-100 dark:border-surface-800 last:border-b-0 space-y-0.5"
+                        className="text-[11px] py-1 border-b border-border-default last:border-b-0 space-y-0.5"
                       >
-                        <div className="font-semibold text-surface-800 dark:text-surface-200 flex items-center justify-between gap-2">
+                        <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
                           <span>{item.label}</span>
                           {item.required && (
                             <span className="text-[9px] font-mono text-state-error uppercase font-bold">Required</span>
@@ -811,13 +811,13 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-primary-500" />
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                <span className="text-xs font-bold text-fg-primary">
                   Statutory Match: &quot;{intentMatch.statutoryUseName}&quot;
                 </span>
               </div>
               {getStatusBadge(intentMatch.regulatoryStatus)}
             </div>
-            <p className="text-[11px] text-surface-600 dark:text-surface-300">
+            <p className="text-[11px] text-fg-secondary">
               {intentMatch.explanation}
             </p>
             <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
@@ -833,9 +833,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       {evalResult ? (
         evalResult.status === 'INSUFFICIENT_EVIDENCE' || (!evalResult.pathways || evalResult.pathways.length === 0) ? (
           /* Empty / Unassessed State */
-          <div className="p-3.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs space-y-1.5">
+          <div className="p-3.5 rounded-xl border border-border-default bg-elevated text-xs space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-bold text-surface-800 dark:text-surface-200">
+              <div className="flex items-center gap-1.5 font-bold text-fg-primary">
                 <Info className="w-4 h-4 text-surface-400" />
                 <span>Statutory Pre-Screen: &quot;{evalResult.concept.inputQuery || searchQuery}&quot;</span>
               </div>
@@ -852,7 +852,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                <span className="text-xs font-bold text-fg-primary">
                   Statutory Match: &quot;{evalResult.concept.resolvedStatutoryUse || evalResult.concept.inputQuery}&quot;
                 </span>
               </div>
@@ -872,9 +872,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                       {evalResult.ambiguity.conditionalBreakdown.map((item, idx) => (
                         <div
                           key={idx}
-                          className="p-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px]"
+                          className="p-1.5 rounded bg-elevated border border-border-default text-[10px]"
                         >
-                          <span className="font-bold text-surface-900 dark:text-surface-100 block">{item.condition}</span>
+                          <span className="font-bold text-fg-primary block">{item.condition}</span>
                           <span className="text-state-warning font-semibold">{item.verdict.replace(/_/g, ' ')}</span>
                         </div>
                       ))}
@@ -890,26 +890,26 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 {evalResult.pathways.map((pathway, pIdx) => (
                   <div
                     key={pIdx}
-                    className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs space-y-1.5"
+                    className="p-2.5 rounded-lg border border-border-default bg-elevated text-xs space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-surface-800 dark:text-surface-200">
+                      <span className="text-[11px] font-bold text-fg-primary">
                         {pathway.basis === 'USE_SCALE_CEILING' ? 'Scale Ceiling Departure' : 'Statutory Entitlement Pathway'}
                       </span>
                       {getStatusBadge(pathway.verdict)}
                     </div>
                     {pathway.notes && (
-                      <p className="text-[11px] text-surface-600 dark:text-surface-300">{pathway.notes}</p>
+                      <p className="text-[11px] text-fg-secondary">{pathway.notes}</p>
                     )}
 
                     {/* Dual Citations Display */}
-                    <div className="pt-1.5 border-t border-surface-200 dark:border-surface-800 space-y-1 text-[11px]">
+                    <div className="pt-1.5 border-t border-border-default space-y-1 text-[11px]">
                       {pathway.applicationType && (
                         <div className="flex items-start gap-1.5">
                           <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
                             MPBL Application
                           </span>
-                          <span className="text-surface-700 dark:text-surface-300 font-medium">
+                          <span className="text-fg-secondary font-medium">
                             {pathway.applicationType.citation}
                           </span>
                         </div>
@@ -918,7 +918,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <span className="text-[10px] font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
                           Scheme Right
                         </span>
-                        <span className="text-surface-700 dark:text-surface-300 font-medium">
+                        <span className="text-fg-secondary font-medium">
                           {pathway.schemeReference.citation}
                         </span>
                       </div>
@@ -938,7 +938,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
             {/* Curated Submission Checklist Accordion */}
             {evalResult.checklist && evalResult.checklist.length > 0 && (
-              <div className="pt-2 border-t border-surface-200 dark:border-surface-800">
+              <div className="pt-2 border-t border-border-default">
                 <button
                   type="button"
                   onClick={() => setShowChecklist(!showChecklist)}
@@ -955,9 +955,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
-                        className="text-[11px] py-1 border-b border-surface-100 dark:border-surface-800 last:border-b-0 space-y-0.5"
+                        className="text-[11px] py-1 border-b border-border-default last:border-b-0 space-y-0.5"
                       >
-                        <div className="font-semibold text-surface-800 dark:text-surface-200 flex items-center justify-between gap-2">
+                        <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
                           <span>{item.label}</span>
                           {item.required && (
                             <span className="text-[9px] font-mono text-state-error uppercase font-bold">Required</span>
@@ -983,13 +983,13 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-primary-500" />
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                <span className="text-xs font-bold text-fg-primary">
                   Statutory Match: &quot;{intentMatch.statutoryUseName}&quot;
                 </span>
               </div>
               {getStatusBadge(intentMatch.regulatoryStatus)}
             </div>
-            <p className="text-[11px] text-surface-600 dark:text-surface-300">
+            <p className="text-[11px] text-fg-secondary">
               {intentMatch.explanation}
             </p>
             <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
@@ -1017,10 +1017,10 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             {visiblePrimary.map((use: DmsUseEntry, i: number) => (
               <div
                 key={i}
-                className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 hover:border-surface-300 dark:hover:border-surface-700 transition-colors"
+                className="p-2.5 rounded-lg border border-border-default bg-elevated hover:border-border-default transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                  <span className="text-xs font-bold text-fg-primary">
                     {use.useName}
                   </span>
                   {use.sectionReference && (
@@ -1057,10 +1057,10 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                   {filteredAdditional.map((use: DmsUseEntry, i: number) => (
                     <div
                       key={i}
-                      className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900"
+                      className="p-2.5 rounded-lg border border-border-default bg-elevated"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                        <span className="text-xs font-bold text-fg-primary">
                           {use.useName}
                         </span>
                         {use.sectionReference && (
@@ -1074,7 +1074,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                           {use.conditions.map((cond: string, ci: number) => (
                             <span
                               key={ci}
-                              className="text-[10px] px-1.5 py-0.5 rounded bg-surface-200 dark:bg-surface-800 text-surface-600 dark:text-surface-300 font-mono"
+                              className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-fg-secondary font-mono"
                             >
                               {cond}
                             </span>
@@ -1103,10 +1103,10 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                   {filteredConsent.map((use: DmsUseEntry, i: number) => (
                     <div
                       key={i}
-                      className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900"
+                      className="p-2.5 rounded-lg border border-border-default bg-elevated"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                        <span className="text-xs font-bold text-fg-primary">
                           {use.useName}
                         </span>
                         <span className="text-[10px] font-mono text-surface-400">
@@ -1126,12 +1126,12 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         /* Guest Frosted Glass Paywall Overlay (DEC-PERM026-05) */
         <div className="relative mt-4 rounded-xl overflow-hidden border border-primary-500/30">
           {/* Blurred Background Mock Schedule */}
-          <div className="filter blur-sm select-none opacity-40 p-4 space-y-3 pointer-events-none bg-surface-100 dark:bg-surface-900">
-            <div className="h-4 bg-surface-300 dark:bg-surface-700 rounded w-1/3" />
-            <div className="h-10 bg-surface-200 dark:bg-surface-800 rounded" />
-            <div className="h-10 bg-surface-200 dark:bg-surface-800 rounded" />
-            <div className="h-4 bg-surface-300 dark:bg-surface-700 rounded w-1/4 mt-3" />
-            <div className="h-10 bg-surface-200 dark:bg-surface-800 rounded" />
+          <div className="filter blur-sm select-none opacity-40 p-4 space-y-3 pointer-events-none bg-muted">
+            <div className="h-4 bg-muted rounded w-1/3" />
+            <div className="h-10 bg-muted rounded" />
+            <div className="h-10 bg-muted rounded" />
+            <div className="h-4 bg-muted rounded w-1/4 mt-3" />
+            <div className="h-10 bg-muted rounded" />
           </div>
 
           {/* Frosted Glass Foreground CTA Card */}
@@ -1158,8 +1158,8 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       )}
 
       {/* 6. Statutory Disclaimer Box (RES-022 / DEC-PERM026-06) */}
-      <div className="p-3 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-900/50 text-[10px] text-surface-500 space-y-1">
-        <div className="flex items-center gap-1.5 font-semibold text-surface-700 dark:text-surface-300">
+      <div className="p-3 rounded-xl border border-border-default bg-muted/50 text-[10px] text-surface-500 space-y-1">
+        <div className="flex items-center gap-1.5 font-semibold text-fg-secondary">
           <Info className="w-3.5 h-3.5 text-primary-500 shrink-0" />
           <span>Statutory Intelligence Disclaimer</span>
         </div>
