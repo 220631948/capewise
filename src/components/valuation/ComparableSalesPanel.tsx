@@ -15,7 +15,7 @@
  *   - Display explicit ConfidenceBadge provenance on every comparable row
  *     (COMPUTED for CoCT FY2025 roll values, UNAVAILABLE for Deeds Office prices).
  *   - Coordinate map navigation via 'map:center-on-feature' on comparable click.
- *   - Gracefully support direct prop injection or active parcel via useSiteReport,
+ *   - Gracefully support direct prop injection or active parcel via ParcelDetailContext,
  *     strictly rejecting Null Island coordinates without Retreat demo fallbacks.
  *
  * ARCHITECTURE ROLE:
@@ -34,18 +34,21 @@
  *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/types/valuation (ComparableSale)
- *   - @/hooks/useSiteReport (useSiteReport)
+ *   - @/contexts/ParcelDetailContext (useOptionalParcelDetail)
  *   - @/lib/utils (cn)
  *
  * DATA FLOW:
  *   Input:
  *     parcelId, erfNumber, parcelCoordinates, parcelAreaSqm, zoning, suburb,
- *     municipalValuationZar, optional sampleSales (or active parcel from useSiteReport).
+ *     municipalValuationZar, optional sampleSales (or active parcel from ParcelDetailContext).
  *   Output:
  *     Interactive CMA card with summary metrics, filters, provenance-badged
  *     comparable parcel rows, empty states, and map:center-on-feature dispatch.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Migrated from useSiteReport() to useOptionalParcelDetail() so
+ *     ParcelDetailPage child mounts share one strict parcel lookup while preserving
+ *     optional prop overrides for standalone callers.
  *   - 2026-12-24: Removed MOCK_CBD_SOUTHERN_SUBURBS_SALES, hardcoded Retreat
  *     coordinates [18.4735, -34.0510], R 3,100,000 default valuation, and static
  *     Demo badge. Wired shared useCadastreComparables engine and added explicit
@@ -70,7 +73,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ComparableSale } from '@/types/valuation';
-import { useSiteReport } from '@/hooks/useSiteReport';
+import { useOptionalParcelDetail } from '@/contexts/ParcelDetailContext';
 import {
   useCadastreComparables,
   extractParcelLngLat,
@@ -133,7 +136,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   onSelectCandidate,
   onClose,
 }) => {
-  const { parcel } = useSiteReport();
+  const detailContext = useOptionalParcelDetail();
+  const parcel = detailContext?.parcel ?? null;
+  const contextError = detailContext?.error ?? null;
 
   const resolvedCoords = useMemo<[number, number] | null>(() => {
     if (propCoords !== undefined) {
@@ -146,6 +151,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     const raw =
       propArea ??
       parcel?.areaSqm ??
+      parcel?.extentM2 ??
       parcel?.properties?.['SHAPE.STArea()'] ??
       parcel?.properties?.SHAPE_Area;
     const num = Number(raw);
@@ -166,13 +172,15 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     const raw =
       propValuation !== undefined
         ? propValuation
-        : typeof parcel?.lastValuation === 'number'
-          ? parcel.lastValuation
-          : typeof parcel?.properties?.OFFICIAL_VALUE === 'number'
-            ? parcel.properties.OFFICIAL_VALUE
-            : null;
+        : detailContext?.officialRollValue !== undefined
+          ? detailContext.officialRollValue
+          : typeof parcel?.lastValuation === 'number'
+            ? parcel.lastValuation
+            : typeof parcel?.properties?.OFFICIAL_VALUE === 'number'
+              ? parcel.properties.OFFICIAL_VALUE
+              : null;
     return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
-  }, [propValuation, parcel]);
+  }, [propValuation, detailContext?.officialRollValue, parcel]);
 
   const [radiusMeters, setRadiusMeters] = useState<number>(1000);
   const [maxRecencyMonths, setMaxRecencyMonths] = useState<number | null>(24);
@@ -185,7 +193,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
   const subjectInput = useMemo(
     () => ({
-      id: propParcelId ?? parcel?.id ?? null,
+      id: propParcelId ?? detailContext?.parcelId ?? parcel?.id ?? null,
       erfNumber: propErfNumber ?? parcel?.erfNumber ?? null,
       coordinates: resolvedCoords,
       areaSqm: resolvedAreaSqm,
@@ -196,6 +204,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     [
       propParcelId,
       propErfNumber,
+      detailContext?.parcelId,
       parcel?.id,
       parcel?.erfNumber,
       resolvedCoords,
@@ -247,6 +256,25 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     setRadiusMeters((prev) => (prev < 2000 ? 2000 : 5000));
     setSameZoningOnly(false);
   }, []);
+
+  if (contextError && propCoords === undefined && !Array.isArray(sampleSales)) {
+    return (
+      <div
+        className={cn(
+          'p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-state-error-border space-y-2 text-center',
+          className
+        )}
+        role="alert"
+        aria-label="Comparable Market Analysis unavailable"
+      >
+        <AlertCircle className="w-5 h-5 text-state-error mx-auto" aria-hidden="true" />
+        <p className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+          Comparable Market Analysis Unavailable
+        </p>
+        <p className="text-xs text-surface-500 dark:text-surface-400">{contextError}</p>
+      </div>
+    );
+  }
 
   return (
     <div
