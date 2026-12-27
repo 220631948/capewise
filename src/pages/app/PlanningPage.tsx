@@ -1356,7 +1356,6 @@ export const PlanningPage: React.FC = () => {
                     Exported multi-page PDF with verification code: {lastPdfSealCode}
                   </p>
                 )}
-
                 <div className="space-y-3 text-xs leading-relaxed">
                   <h4 className="font-bold text-surface-800 dark:text-surface-200 uppercase tracking-wider text-[11px]">
                     Executive Planning Summary (estimate, verify before use)

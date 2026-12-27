@@ -65,6 +65,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 import { getLayer } from '@/registry/mapLayerRegistry';
+import { downloadBlob } from '@/utils/blobDownload';
 import {
   MapPrintSheetError,
   requestCartographicPrintSheet,
@@ -89,6 +90,7 @@ export interface PrintMapSheetModalProps {
   defaultTitle?: string;
   erfNumber?: string;
   suburb?: string;
+  captureMapSnapshot?: () => string | null;
   clientOptions?: Pick<
     MapPrintClientOptions,
     'fetchImpl' | 'getToken' | 'downloadImpl' | 'isOnline' | 'slowThresholdMs'
@@ -103,6 +105,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
   defaultTitle = 'Cape Town Spatial Map Sheet',
   erfNumber,
   suburb,
+  captureMapSnapshot,
   clientOptions,
 }) => {
   const { toast } = useToast();
@@ -216,6 +219,55 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null;
       }
+    }
+  };
+
+  const handleOfflineDraftExport = async () => {
+    setIsSubmitting(true);
+    setErrorState(null);
+    setLastResult(null);
+    try {
+      const { composeCartographicMapPdf } = await import('@/services/cartographicPrintService');
+      const [minLng, minLat, maxLng, maxLat] = viewport.bounds;
+      const center: [number, number] = [(minLng + maxLng) / 2, (minLat + maxLat) / 2];
+      const mapSnapshotDataUrl = captureMapSnapshot?.() ?? null;
+      const composed = await composeCartographicMapPdf({
+        paperSize,
+        orientation,
+        title: title.trim() || defaultTitle,
+        contextLabel: [erfNumber ? `Erf ${erfNumber}` : null, suburb || null].filter(Boolean).join(' — ') || undefined,
+        mapSnapshotDataUrl,
+        center,
+        zoom: viewport.zoom,
+        bearing: viewport.bearing,
+        activeLayers,
+      });
+      const blob = new Blob([composed.bytes.slice().buffer], { type: 'application/pdf' });
+      const downloadImpl = clientOptions?.downloadImpl ?? downloadBlob;
+      downloadImpl(blob, composed.filename);
+      setLastResult({
+        filename: composed.filename,
+        blob,
+        sealShortCode: null,
+        sha256Digest: null,
+        unavailableLayers: [],
+      });
+      toast({
+        title: 'Offline draft ready',
+        description: `Downloaded ${composed.filename} (local draft without statutory seal).`,
+        variant: 'success',
+      });
+    } catch (err) {
+      setErrorState(
+        new MapPrintSheetError({
+          message: err instanceof Error ? err.message : 'Unable to generate offline map draft.',
+          kind: 'error',
+          code: 'OFFLINE_DRAFT_FAILED',
+          retryable: true,
+        }),
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -445,6 +497,18 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                   >
                     <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                     Retry
+                  </Button>
+                )}
+                {errorState.kind === 'offline' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleOfflineDraftExport}
+                    className="min-h-[44px] text-xs font-semibold cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                    Export Offline Draft (No Seal)
                   </Button>
                 )}
                 {errorState.kind === 'partial_failure' && (
