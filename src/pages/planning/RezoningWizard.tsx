@@ -55,6 +55,7 @@ import {
   saveStatutoryDossier,
 } from '@/services/statutoryDossierClient';
 import type { StatutoryDossierRecord, StatutoryParcelSource } from '@/types/statutoryDossier';
+import { downloadPdfBytes } from '@/utils/blobDownload';
 
 export interface WizardState {
   erfNumber: string;
@@ -141,20 +142,6 @@ export function compileRezoningSummaryText(
   return lines.join('\n');
 }
 
-function triggerPdfDownload(bytes: Uint8Array, filename: string): void {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const blob = new Blob([copy.buffer], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
 export const RezoningWizard: React.FC = () => {
   useRouteMeta({ title: 'Rezoning Wizard — CapeWise GIS' });
   const { toast } = useToast();
@@ -227,17 +214,20 @@ export const RezoningWizard: React.FC = () => {
         coordinates: resolved.coordinates,
         parcelProvenance: resolved.provenance,
       }));
-      toast({
+    },
+    toasts: {
+      success: (resolved) => ({
         title: 'Cadastral Erf Resolved',
         description: `Resolved Erf ${resolved.erfNumber} in ${resolved.suburb} (${resolved.provenance}).`,
-      });
-    },
-    onNotFound: (query) => {
-      toast({
+      }),
+      notFound: (query) => ({
         title: 'Erf Not Found',
         description: `No parcel matching Erf '${query}' with valid EPSG:4326 geometry was found.`,
-        variant: 'destructive',
-      });
+      }),
+      error: (msg) => ({
+        title: 'Erf Lookup Failed',
+        description: msg,
+      }),
     },
   });
 
@@ -428,7 +418,7 @@ export const RezoningWizard: React.FC = () => {
         disclaimer: REZONING_STATUTORY_DISCLAIMER,
       });
 
-      triggerPdfDownload(
+      downloadPdfBytes(
         pdfBytes,
         `capewise-rezoning-dossier-erf-${saved.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}-v${saved.version}.pdf`
       );

@@ -1,8 +1,8 @@
 <!--
 FILE: docs/operations/error-tracking.md
 PURPOSE: Operations or runbook document.
-LAST-VERIFIED: 2026-11-06
-CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+LAST-VERIFIED: 2026-12-26
+CHANGE NOTES: Updated Section 7 with end-to-end React 19 / Express 5 Sentry configuration, release/environment env vars, localhost opt-in, CI/CD wiring, and verification steps.
 -->
 
 # Front-End Error Interception & Centralized Logging Specification
@@ -164,8 +164,19 @@ axios.interceptors.response.use(
 CapeWise uses a centralized full-stack Sentry deployment under organization `ferdi-fd`:
 
 - **Project:** `capewise` (Platform: `javascript` / React 19 & Node.js)
-- **Client Implementation:** `src/lib/sentry.ts` initialized in `src/main.tsx`
-- **Server Implementation:** `src/server/sentry.ts` mounted in `server.ts`
+- **Client Implementation:** `src/lib/sentry.ts` initialized in `src/main.tsx` alongside `RootErrorBoundary` (`src/components/layout/RootErrorBoundary.tsx`), `RouteErrorBoundary`, and React 19 `createRoot` (`onUncaughtError` / `onRecoverableError`) hooks.
+- **Server Implementation:** `src/server/sentry.ts` initialized at startup in `server.ts`, with Express 5-compatible error middleware (`createServerErrorHandler` / `setupServerErrorHandler`, avoiding deprecated `@sentry/node` `setupExpressErrorHandler`) and `registerServerProcessErrorHandlers` for `unhandledRejection`, `uncaughtException`, and graceful `SIGTERM`/`SIGINT` flush.
+- **Environment Variables (all strictly optional when unset):**
+  - Server (Azure App Service Application Settings / runtime env):
+    - `SENTRY_DSN` — Server ingest DSN (falls back to `VITE_SENTRY_DSN` if set in shared dev env)
+    - `SENTRY_ENVIRONMENT` — Explicit environment override (defaults to `NODE_ENV` or `development`)
+    - `SENTRY_RELEASE` — Explicit release override (defaults to `capewise@<short-sha>` from `GITHUB_SHA` / `WEBSITE_COMMIT_ID` / `SCM_COMMIT_ID`, or `capewise@dev`)
+  - Client (Vite build-time env via `.github/workflows/deploy-production.yml` and `.github/workflows/release.yml`):
+    - `VITE_SENTRY_DSN` — Public client ingest DSN (GitHub Secret `VITE_SENTRY_DSN`)
+    - `VITE_SENTRY_ENVIRONMENT` — Explicit environment override (GitHub Variable `VITE_SENTRY_ENVIRONMENT`, defaults to Vite `MODE`)
+    - `VITE_SENTRY_RELEASE` — Explicit release override (CI injects `capewise@<github.sha>` or `capewise@<tag>`, defaults to `capewise@dev`)
+    - `VITE_SENTRY_ENABLE_DEV` — Set to `true` to opt into sending client events from `localhost` / `127.0.0.1` (disabled by default on local hosts)
+    - `VITE_DISABLE_SENTRY` — Set to `true` to force-disable client Sentry on any host
 - **Data Scrubbing:** Strict POPIA scrubbing via `beforeSend` hooks:
   - Strips API keys (`AIzaSy...`, `sk-...`, Bearer tokens)
   - Redacts SA 13-digit IDs, emails, phone numbers
@@ -174,4 +185,6 @@ CapeWise uses a centralized full-stack Sentry deployment under organization `fer
 - **Alert Rules Configured:**
   - `CapeWise Critical & High Priority Issues` (Rule ID `6273264`): Triggers immediately on unhandled exceptions and existing high-priority regressions.
   - `CapeWise New Issue & Regression Alert` (Rule ID `6273268`): Notifies on first-seen issues and regressions.
-- **Verification Pipeline:** Executed and validated via `scripts/verify-sentry-pipeline.ts`.
+- **Verification Steps:**
+  1. Unit tests (no secrets required): `npx tsx --test src/lib/__tests__/sentry.unit.test.ts src/server/__tests__/sentry.unit.test.ts src/components/layout/__tests__/ErrorBoundaries.unit.test.tsx`
+  2. Live pipeline check (with `SENTRY_DSN` exported in shell): `SENTRY_ENVIRONMENT=staging SENTRY_RELEASE=capewise@manual-verify npx tsx scripts/verify-sentry-pipeline.ts`
