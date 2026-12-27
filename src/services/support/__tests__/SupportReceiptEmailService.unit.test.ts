@@ -121,8 +121,9 @@ describe('SupportReceiptEmailService', () => {
     assert.strictEqual(writes.length, 1);
     assert.strictEqual(writes[0].collection, 'mail');
     assert.strictEqual(writes[0].id, 'support_receipt_TKT-2026-XYZ99');
-    assert.strictEqual((writes[0].data.metadata as any).channel, 'resend');
-    assert.strictEqual((writes[0].data.metadata as any).dispatched, true);
+    const meta = writes[0].data.metadata as Record<string, unknown>;
+    assert.strictEqual(meta.channel, 'resend');
+    assert.strictEqual(meta.dispatched, true);
   });
 
   it('dispatches via webhook fallback when RESEND_API_KEY is absent', async () => {
@@ -154,7 +155,7 @@ describe('SupportReceiptEmailService', () => {
     assert.strictEqual(body.category, 'parcel_data_issue');
 
     assert.strictEqual(writes.length, 1);
-    assert.strictEqual((writes[0].data.metadata as any).channel, 'webhook');
+    assert.strictEqual((writes[0].data.metadata as Record<string, unknown>).channel, 'webhook');
   });
 
   it('queues Firestore mail outbox and returns dispatched=false when outbound mail is unconfigured', async () => {
@@ -174,7 +175,7 @@ describe('SupportReceiptEmailService', () => {
     assert.strictEqual(result.fallbackQueued, true);
     assert.strictEqual(writes.length, 1);
     assert.strictEqual(writes[0].collection, 'mail');
-    assert.strictEqual((writes[0].data.metadata as any).fallbackReason, 'outbound_mail_unconfigured');
+    assert.strictEqual((writes[0].data.metadata as Record<string, unknown>).fallbackReason, 'outbound_mail_unconfigured');
 
     assert.strictEqual(warnings.length, 1);
     assert.ok(warnings[0].includes('TKT-2026-XYZ99'));
@@ -202,7 +203,7 @@ describe('SupportReceiptEmailService', () => {
     assert.strictEqual(result.channel, 'firestore_mail_queue');
     assert.strictEqual(result.fallbackQueued, true);
     assert.strictEqual(writes.length, 1);
-    assert.strictEqual((writes[0].data.metadata as any).fallbackReason, 'email_delivery_failed');
+    assert.strictEqual((writes[0].data.metadata as Record<string, unknown>).fallbackReason, 'email_delivery_failed');
 
     assert.strictEqual(errors.length, 1);
     assert.ok(errors[0].includes('TKT-2026-XYZ99'));

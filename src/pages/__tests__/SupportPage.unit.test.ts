@@ -34,11 +34,12 @@ async function setupDom(url = 'http://localhost:5173/support') {
   const prevNode = globalThis.Node;
   const prevFetch = globalThis.fetch;
 
-  (globalThis as any).window = dom.window;
-  (globalThis as any).document = dom.window.document;
-  (globalThis as any).HTMLElement = dom.window.HTMLElement;
-  (globalThis as any).Node = dom.window.Node;
-  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  const g = globalThis as Record<string, unknown>;
+  g.window = dom.window;
+  g.document = dom.window.document;
+  g.HTMLElement = dom.window.HTMLElement;
+  g.Node = dom.window.Node;
+  g.IS_REACT_ACT_ENVIRONMENT = true;
 
   const { createRoot } = await import('react-dom/client');
   const container = dom.window.document.getElementById('root')!;
@@ -49,10 +50,10 @@ async function setupDom(url = 'http://localhost:5173/support') {
     container,
     root,
     cleanup: () => {
-      (globalThis as any).window = prevWindow;
-      (globalThis as any).document = prevDocument;
-      (globalThis as any).HTMLElement = prevHTMLElement;
-      (globalThis as any).Node = prevNode;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.HTMLElement = prevHTMLElement;
+      g.Node = prevNode;
       globalThis.fetch = prevFetch;
       dom.window.close();
     },
@@ -190,10 +191,10 @@ describe('SupportPage interactive & accessibility suite', () => {
 
   it('submits valid support form to POST /api/support/tickets and displays ticket reference ID', async () => {
     const { container, root, cleanup } = await setupDom();
-    let capturedBody: any = null;
+    let capturedBody: { email?: string; category?: string; message?: string } | null = null;
 
-    globalThis.fetch = (async (_input: any, init?: any) => {
-      capturedBody = JSON.parse(String(init?.body || '{}'));
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      capturedBody = JSON.parse(String(init?.body || '{}')) as { email?: string; category?: string; message?: string };
       return new Response(
         JSON.stringify({
           success: true,
@@ -254,8 +255,8 @@ describe('SupportPage interactive & accessibility suite', () => {
   it('displays email receipt confirmation when POST /api/support/tickets returns receiptSent=true', async () => {
     const { container, root, cleanup } = await setupDom();
 
-    globalThis.fetch = (async (_input: any, init?: any) => {
-      const parsed = JSON.parse(String(init?.body || '{}'));
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body || '{}')) as { category?: string };
       return new Response(
         JSON.stringify({
           success: true,

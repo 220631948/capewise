@@ -189,7 +189,7 @@ describe('supportTickets shared validation and URL helpers', () => {
       fs.readFileSync(path.resolve(process.cwd(), 'firestore.indexes.json'), 'utf8'),
     );
     const supportIndex = (indexesJson.indexes || []).find(
-      (idx: any) => idx.collectionGroup === 'support_tickets',
+      (idx: { collectionGroup?: string }) => idx.collectionGroup === 'support_tickets',
     );
     assert.ok(supportIndex, 'firestore.indexes.json must define a composite index for support_tickets');
     assert.deepStrictEqual(supportIndex.fields, [
