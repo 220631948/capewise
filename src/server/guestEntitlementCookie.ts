@@ -44,6 +44,8 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Created to unify guest and signed-in dossier entitlements
  *     via a signed HttpOnly cookie session.
+ *   - 2026-12-27: Switched parseCookieHeader to Map<string, string> to prevent
+ *     dynamic property writes / remote property injection on user cookie names.
  *
  * AI AGENT NOTES:
  *   - Never store buyerEmail or raw entitlement tokens inside the cookie.
@@ -110,9 +112,10 @@ function computeCookieSignature(encodedPayload: string, secretKey: string): stri
 
 /**
  * Parse a raw HTTP Cookie header into key/value pairs without throwing.
+ * Uses a Map to avoid dynamic property writes and prototype pollution.
  */
-export function parseCookieHeader(cookieHeader?: string | string[]): Record<string, string> {
-  const result: Record<string, string> = {};
+export function parseCookieHeader(cookieHeader?: string | string[]): Map<string, string> {
+  const result = new Map<string, string>();
   const raw = Array.isArray(cookieHeader) ? cookieHeader.join('; ') : cookieHeader;
   if (!raw || typeof raw !== 'string') return result;
 
@@ -123,9 +126,9 @@ export function parseCookieHeader(cookieHeader?: string | string[]): Record<stri
     if (!key) continue;
     const val = part.slice(eqIndex + 1).trim();
     if (val.length >= 2 && val.startsWith('"') && val.endsWith('"')) {
-      result[key] = val.slice(1, -1);
+      result.set(key, val.slice(1, -1));
     } else {
-      result[key] = val;
+      result.set(key, val);
     }
   }
   return result;
@@ -168,7 +171,7 @@ export function verifyGuestEntitlementCookie(
 ): GuestEntitlementCookieEntry[] {
   if (!secretKey || !cookieHeader) return [];
   const cookies = parseCookieHeader(cookieHeader);
-  const rawValue = cookies[GUEST_ENTITLEMENT_COOKIE_NAME];
+  const rawValue = cookies.get(GUEST_ENTITLEMENT_COOKIE_NAME);
   if (!rawValue || typeof rawValue !== 'string') return [];
 
   const parts = rawValue.split('.');

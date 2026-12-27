@@ -32,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Initial test suite for signed guest entitlement cookie session.
+ *   - 2026-12-27: Added parseCookieHeader prototype-pollution resistance regression test.
  * ============================================================
  */
 
@@ -40,6 +41,7 @@ import assert from 'node:assert/strict';
 import {
   GUEST_ENTITLEMENT_COOKIE_NAME,
   MAX_GUEST_COOKIE_ENTRIES,
+  parseCookieHeader,
   signGuestEntitlementCookie,
   verifyGuestEntitlementCookie,
   upsertGuestEntitlementEntry,
@@ -216,4 +218,12 @@ test('formatGuestEntitlementSetCookie emits HttpOnly, SameSite=Lax, Path=/api, M
   assert.equal(isSecureCookieRequest({ secure: false, headers: {} }, 'production'), true);
   assert.equal(isSecureCookieRequest({ secure: false, headers: { 'x-forwarded-proto': 'https' } }, 'development'), true);
   assert.equal(isSecureCookieRequest({ secure: false, headers: {} }, 'development'), false);
+});
+
+test('parseCookieHeader returns a Map and handles prototype-related cookie names safely', () => {
+  const parsed = parseCookieHeader('__proto__=polluted; constructor="bad"; prototype=x; cw_guest_entitlements="abc.def"');
+  assert.ok(parsed instanceof Map);
+  assert.equal(parsed.get('cw_guest_entitlements'), 'abc.def');
+  assert.equal(parsed.get('__proto__'), 'polluted');
+  assert.equal(({} as Record<string, unknown>).polluted, undefined);
 });

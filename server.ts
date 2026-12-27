@@ -3175,7 +3175,7 @@ async function startServer() {
   });
 
   // 3. Query parcel entitlement status (Firebase Bearer token or signed HttpOnly guest cookie)
-  app.get("/api/billing/entitlements/status", async (req: express.Request, res: express.Response) => {
+  app.get("/api/billing/entitlements/status", billingLimiter, async (req: express.Request, res: express.Response) => {
     res.setHeader('Cache-Control', 'no-store');
 
     const sg26 = String(req.query.sg26 || '').trim();
@@ -3201,12 +3201,9 @@ async function startServer() {
       };
     };
 
-    const bearerToken = extractBearerToken(req);
-
-    // Guest path: no Firebase Bearer token — require a signed HttpOnly guest cookie
-    if (!bearerToken) {
+    const respondWithGuestCookieStatus = () => {
       const cookies = parseCookieHeader(req.headers.cookie);
-      if (!cookies[GUEST_ENTITLEMENT_COOKIE_NAME]) {
+      if (!cookies.get(GUEST_ENTITLEMENT_COOKIE_NAME)) {
         return res.status(401).json({
           error: 'Authentication or guest entitlement session required',
           code: 'UNAUTHENTICATED',
@@ -3232,6 +3229,13 @@ async function startServer() {
         downloadUrl: null,
         expiresAt: null,
       });
+    };
+
+    const bearerToken = extractBearerToken(req);
+
+    // Guest path: no Firebase Bearer token — require a signed HttpOnly guest cookie
+    if (!bearerToken) {
+      return respondWithGuestCookieStatus();
     }
 
     // Authenticated path: verify Firebase Bearer token and resolve identity
@@ -7384,15 +7388,15 @@ async function startServer() {
 
   // 4b-ii. Order fulfillment status polling for /commercial/success return page.
   app.get('/api/commercial/orders/:reference/status', planningLimiter, async (req, res) => {
-    try {
-      const reference = String(req.params.reference || '').trim();
-      if (!reference) {
-        return res.status(400).json({ error: 'Valid order reference is required', code: 'INVALID_REFERENCE' });
-      }
-      if (!isValidOrderLookupToken(reference)) {
-        return res.status(404).json({ error: 'Order not found', code: 'ORDER_NOT_FOUND' });
-      }
+    const reference = String(req.params.reference || '').trim();
+    if (!reference) {
+      return res.status(400).json({ error: 'Valid order reference is required', code: 'INVALID_REFERENCE' });
+    }
+    if (!isValidOrderLookupToken(reference)) {
+      return res.status(404).json({ error: 'Order not found', code: 'ORDER_NOT_FOUND' });
+    }
 
+    try {
       const db = getDb();
       if (!db) {
         return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
@@ -7476,17 +7480,17 @@ async function startServer() {
   // 4b-iii. Guest entitlement cookie handoff — verifies an HMAC-signed entitlement token
   // and stores a compact, bounded (sg26, profile, sealId, expiresAt) entry in an HttpOnly cookie.
   app.post('/api/commercial/guest-session', planningLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawToken = typeof req.body?.entitlementToken === 'string' ? req.body.entitlementToken.trim() : '';
+    if (!rawToken) {
+      return res.status(400).json({ error: 'entitlementToken is required', code: 'MISSING_ENTITLEMENT_TOKEN' });
+    }
+
     try {
-      res.setHeader('Cache-Control', 'no-store');
       const secretKey = resolvePaymentSecretKey();
       const gateway = getPaymentGateway();
       if (!secretKey || !gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
-      }
-
-      const rawToken = typeof req.body?.entitlementToken === 'string' ? req.body.entitlementToken.trim() : '';
-      if (!rawToken) {
-        return res.status(400).json({ error: 'entitlementToken is required', code: 'MISSING_ENTITLEMENT_TOKEN' });
       }
 
       const verification = gateway.verifyEntitlementToken(rawToken);
@@ -7806,19 +7810,26 @@ async function startServer() {
 
   // 4e. Artifact download — validates 24hr entitlement token or signed guest cookie, streams sealed PDF from Azure Blob Storage.
   app.get('/api/commercial/artifacts/:sealId/download', planningLimiter, async (req, res) => {
+    const sealId = String(req.params.sealId || '').trim();
+    const token = String(req.query.token || '').trim();
+    if (!sealId) {
+      return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
+    }
+
     try {
-      const sealId = String(req.params.sealId || '').trim();
-      const token = String(req.query.token || '').trim();
-      if (!sealId) {
-        return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
+      const gateway = getPaymentGateway();
+      const secretKey = resolvePaymentSecretKey();
+      if (!gateway || !secretKey) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
+      // Evaluate both token and signed guest cookie verification unconditionally so neither
+      // cryptographic check is guarded by a user-controlled branch.
+      const verification = gateway.verifyEntitlementToken(token);
+      const guestEntries = verifyGuestEntitlementCookie(req.headers.cookie, secretKey);
+      const guestMatch = findGuestEntitlementBySealId(guestEntries, sealId);
+
       if (token) {
-        const gateway = getPaymentGateway();
-        if (!gateway) {
-          return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
-        }
-        const verification = gateway.verifyEntitlementToken(token);
         if (!verification.valid) {
           if (verification.reason === 'TOKEN_EXPIRED') {
             const recoveryPath = `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(sealId)}`;
@@ -7847,16 +7858,8 @@ async function startServer() {
             code: 'TOKEN_SEAL_MISMATCH',
           });
         }
-      } else {
-        const secretKey = resolvePaymentSecretKey();
-        if (!secretKey) {
-          return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
-        }
-        const guestEntries = verifyGuestEntitlementCookie(req.headers.cookie, secretKey);
-        const guestMatch = findGuestEntitlementBySealId(guestEntries, sealId);
-        if (!guestMatch) {
-          return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
-        }
+      } else if (!guestMatch) {
+        return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
       }
 
       const db = getDb();
