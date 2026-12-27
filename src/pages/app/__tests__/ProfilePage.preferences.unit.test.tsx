@@ -176,7 +176,7 @@ async function withProfilePageDom(
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           {
             value: {
               user: {
@@ -190,7 +190,7 @@ async function withProfilePageDom(
             } as any,
           },
           React.createElement(
-            ProfileContext.Provider,
+            ProfileContext,
             { value: profileValue },
             React.createElement(
               MemoryRouter,

@@ -16,7 +16,7 @@
  *   Regression suite for src/hooks/useErfSearch.ts.
  *
  * KEY ELEMENTS:
- *   - JSDOM + React 19 hook harness mounted inside AuthContext.Provider
+ *   - JSDOM + React 19 hook harness mounted inside AuthContext
  *   - Deferred fetch mocks for CCT parcel and geocoding requests
  *
  * DEPENDENCIES:
@@ -131,7 +131,7 @@ async function mountErfHook(container: HTMLElement, user: unknown = null) {
   await act(async () => {
     root.render(
       React.createElement(
-        AuthContext.Provider,
+        AuthContext,
         { value: { user, claims: null, loading: false } as never },
         React.createElement(Harness),
       ),

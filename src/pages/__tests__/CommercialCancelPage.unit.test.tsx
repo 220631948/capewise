@@ -98,7 +98,7 @@ async function withCancelPageDom(
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: { user: null } as never },
           React.createElement(
             MemoryRouter,
