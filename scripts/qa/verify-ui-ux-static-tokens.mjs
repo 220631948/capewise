@@ -343,7 +343,8 @@ const DARK_TEXT_OVERRIDE_RE = /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-/;
 
 function isTestOrEditorialOnlyFile(rel) {
   const normalized = rel.replace(/\\/g, '/');
-  if (/(?:^|\/)__tests__\/|\.(?:test|spec)\.(?:tsx?|jsx)$/.test(normalized)) return true;
+  if (/(?:^|\/)__tests__\//.test(normalized)) return true;
+  if (/\.(?:test|spec)\.(?:tsx?|jsx)$/.test(normalized)) return true;
   if (normalized.startsWith('src/components/landing/')) return true;
   if (normalized === 'src/layouts/PublicLayout.tsx') return true;
   if (/^src\/pages\/[^/]+\.(?:tsx|jsx)$/.test(normalized)) return true;

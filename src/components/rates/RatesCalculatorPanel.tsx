@@ -477,7 +477,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   };
 
   const cardShellClass = isEditorial
-    ? 'rounded-xl border border-surface-800 bg-inverse text-fg-inverse p-5 sm:p-6'
+    ? 'rounded-xl border border-surface-800 bg-elevated text-fg-primary p-5 sm:p-6'
     : 'rounded-xl border border-border-default bg-muted/70 text-fg-primary p-4 sm:p-5';
 
   const subtleTextClass = isEditorial ? 'text-fg-inverse' : 'text-fg-secondary';
@@ -682,7 +682,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   onClick={() => setCategory(opt.id)}
                   className={`flex min-h-[44px] flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     selected
-                      ? 'border-primary-500 bg-primary-500/15 text-primary-500'
+                      ? isEditorial
+                        ? 'border-primary-500 bg-primary-500/15 text-primary-300'
+                        : 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
                       : isEditorial
                       ? 'border-surface-700 bg-inverse/70 text-fg-inverse hover:border-surface-600'
                       : 'border-border-default bg-elevated text-fg-primary hover:border-surface-400'

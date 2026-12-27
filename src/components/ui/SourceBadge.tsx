@@ -70,7 +70,7 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
   }
 
   return (
-    <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-primary-500/15 text-primary-400 border-primary-500/30", className)} title="Contextual Source">
+    <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-primary-500/15 text-primary-300 border-primary-500/30", className)} title="Contextual Source">
       {showIcon && <Server className="h-3 w-3" />}
       Contextual
     </span>
