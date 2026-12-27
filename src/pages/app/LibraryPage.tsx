@@ -34,6 +34,8 @@
  *     Tabbed preview UI; navigation to deep routes and map workspace
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Replaced five non-underlined empty-state Manage links with
+ *     shared InlineLink primitive (resting underline + focus-visible ring).
  *   - New file for TRACK R4; five thin routes untouched and kept as deep-links
  *   - Preview lists capped at six items per tab; full lists live on deep routes
  *   - All interactive controls meet 44px touch target + focus-visible ring
@@ -58,6 +60,7 @@ import {
   Map as MapIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -268,7 +271,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
-                  No drawings match. <Link to="/app/drawings" className="inline-prose-link">Manage drawings</Link>
+                  No drawings match. <InlineLink to="/app/drawings" className="font-semibold">Manage drawings</InlineLink>
                 </p>
               }
             >
@@ -297,7 +300,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
-                  No notes match. <Link to="/app/annotations" className="inline-prose-link">Manage notes</Link>
+                  No notes match. <InlineLink to="/app/annotations" className="font-semibold">Manage notes</InlineLink>
                 </p>
               }
             >
@@ -326,7 +329,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
-                  No bookmarks match. <Link to="/app/bookmarks" className="inline-prose-link">Manage bookmarks</Link>
+                  No bookmarks match. <InlineLink to="/app/bookmarks" className="font-semibold">Manage bookmarks</InlineLink>
                 </p>
               }
             >
@@ -355,7 +358,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
-                  No saved maps match. <Link to="/app/saved-maps" className="inline-prose-link">Manage saved maps</Link>
+                  No saved maps match. <InlineLink to="/app/saved-maps" className="font-semibold">Manage saved maps</InlineLink>
                 </p>
               }
             >
@@ -384,7 +387,7 @@ export const LibraryPage: React.FC = () => {
               }
               emptyFallback={
                 <p className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-8 text-center text-sm text-surface-500 dark:text-surface-700">
-                  No watchlists match. <Link to="/app/watchlists" className="inline-prose-link">Manage watchlists</Link>
+                  No watchlists match. <InlineLink to="/app/watchlists" className="font-semibold">Manage watchlists</InlineLink>
                 </p>
               }
             >
