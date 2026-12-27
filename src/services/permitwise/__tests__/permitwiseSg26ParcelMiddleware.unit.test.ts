@@ -44,7 +44,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import express from 'express';
+import express, { type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { createRequireAuth } from '../../../server/authGuard';
 import {
@@ -59,6 +59,21 @@ import {
 } from '../permitwiseSg26ParcelMiddleware';
 
 const VALID_SG26 = 'C01600070000102900000';
+
+type MockVerifyTokenReturn = Awaited<
+  ReturnType<NonNullable<Parameters<typeof createRequireAuth>[0]['verifyToken']>>
+>;
+
+function asReq(req: {
+  params?: Record<string, string>;
+  body?: Record<string, unknown>;
+}): Request {
+  return req as unknown as Request;
+}
+
+function asRes(res: PermitwiseSg26ParcelResponse): Response {
+  return res as unknown as Response;
+}
 
 function createMockRes() {
   let statusCode = 0;
@@ -93,8 +108,8 @@ describe('createPermitwiseSg26ParcelMiddleware', () => {
     let nextCalled = false;
 
     mw(
-      { params: { sg26: '  c01600070000102900000  ' } } as any,
-      mock.res as any,
+      asReq({ params: { sg26: '  c01600070000102900000  ' } }),
+      asRes(mock.res),
       () => {
         nextCalled = true;
       }
@@ -112,8 +127,8 @@ describe('createPermitwiseSg26ParcelMiddleware', () => {
     let nextCalled = false;
 
     mw(
-      { params: { sg26: 'TOO_SHORT' } } as any,
-      mock.res as any,
+      asReq({ params: { sg26: 'TOO_SHORT' } }),
+      asRes(mock.res),
       () => {
         nextCalled = true;
       }
@@ -139,8 +154,8 @@ describe('createPermitwiseSg26ParcelMiddleware', () => {
     let nextCalled = false;
 
     mw(
-      { params: { sg26: 'BAD' } } as any,
-      mock.res as any,
+      asReq({ params: { sg26: 'BAD' } }),
+      asRes(mock.res),
       () => {
         nextCalled = true;
       }
@@ -165,7 +180,7 @@ describe('createPermitwiseSg26ParcelMiddleware', () => {
 
     const demoMock = createMockRes();
     let demoNext = false;
-    mw({ params: { sg26: '  wcgp-1029  ' } } as any, demoMock.res as any, () => {
+    mw(asReq({ params: { sg26: '  wcgp-1029  ' } }), asRes(demoMock.res), () => {
       demoNext = true;
     });
     assert.strictEqual(demoNext, true);
@@ -173,7 +188,7 @@ describe('createPermitwiseSg26ParcelMiddleware', () => {
 
     const invalidMock = createMockRes();
     let invalidNext = false;
-    mw({ params: { sg26: 'BAD_SG26' } } as any, invalidMock.res as any, () => {
+    mw(asReq({ params: { sg26: 'BAD_SG26' } }), asRes(invalidMock.res), () => {
       invalidNext = true;
     });
     assert.strictEqual(invalidNext, false);
@@ -191,7 +206,7 @@ describe('createPermitwiseSg26ParcelMiddleware', () => {
     const mock = createMockRes();
     let nextCalled = false;
 
-    mw({ params: { sg26: 'WCGP-1029' } } as any, mock.res as any, () => {
+    mw(asReq({ params: { sg26: 'WCGP-1029' } }), asRes(mock.res), () => {
       nextCalled = true;
     });
 
@@ -218,11 +233,11 @@ describe('createPermitwiseSg26ParcelMiddleware', () => {
     const skippedMock = createMockRes();
     let skippedNext = false;
     mw(
-      {
+      asReq({
         params: { sg26: 'wcgp-1029' },
         body: { siteAreaSqm: 1200, baseZoningCode: 'GB1' },
-      } as any,
-      skippedMock.res as any,
+      }),
+      asRes(skippedMock.res),
       () => {
         skippedNext = true;
       }
@@ -235,11 +250,11 @@ describe('createPermitwiseSg26ParcelMiddleware', () => {
     const loadedMock = createMockRes();
     let loadedNext = false;
     mw(
-      {
+      asReq({
         params: { sg26: 'wcgp-1029' },
         body: { siteAreaSqm: 1200 },
-      } as any,
-      loadedMock.res as any,
+      }),
+      asRes(loadedMock.res),
       () => {
         loadedNext = true;
       }
@@ -254,17 +269,21 @@ describe('createPermitwiseSg26ParcelMiddleware', () => {
 
   it('initializes res.locals when absent on lightweight mock response objects', () => {
     const mw = createPermitwiseSg26ParcelMiddleware();
-    const bareRes: any = {
+    const bareRes: PermitwiseSg26ParcelResponse = {
       status() {
-        return this;
+        return {
+          json(payload: Record<string, unknown>) {
+            return payload;
+          },
+        };
       },
-      json() {
-        return this;
+      json(payload: Record<string, unknown>) {
+        return payload;
       },
     };
     let nextCalled = false;
 
-    mw({ params: { sg26: VALID_SG26 } } as any, bareRes, () => {
+    mw(asReq({ params: { sg26: VALID_SG26 } }), asRes(bareRes), () => {
       nextCalled = true;
     });
 
@@ -410,7 +429,7 @@ describe('Express route middleware ordering parity', () => {
       {
         verifyToken: async (token) => {
           if (token !== 'valid-route-credential') throw new Error('invalid');
-          return { uid: 'test-uid' } as any;
+          return { uid: 'test-uid' } as unknown as MockVerifyTokenReturn;
         },
         resolveIdentity: async () => ({
           uid: 'test-uid',
