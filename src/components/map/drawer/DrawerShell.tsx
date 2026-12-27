@@ -122,7 +122,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
   return (
     <div
       className={cn(
-        'relative w-full min-w-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200/80 dark:border-surface-800 shadow-2xl flex flex-col h-full outline-none overflow-hidden',
+        'relative w-full min-w-0 bg-elevated/95 backdrop-blur-md border-l border-border-default/80 shadow-2xl flex flex-col h-full outline-none overflow-hidden',
         className,
       )}
     >
@@ -131,17 +131,17 @@ export const DrawerShell: FC<DrawerShellProps> = ({
         type="button"
         aria-label="Close feature details"
         onClick={handleClose}
-        className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-surface-200/80 dark:border-surface-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+        className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-border-default/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
       >
         <span className="block w-12 h-1.5 bg-surface-300 dark:bg-surface-600 rounded-full" />
       </button>
 
       {/* Header Action Bar */}
-      <div className="min-h-14 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 border-b border-surface-200/80 dark:border-surface-800 shrink-0 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md min-w-0">
+      <div className="min-h-14 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 border-b border-border-default/80 shrink-0 bg-elevated/90 backdrop-blur-md min-w-0">
         <h2
           ref={headingRef}
           tabIndex={-1}
-          className="font-semibold text-surface-900 dark:text-surface-100 text-sm flex items-center gap-2 min-w-0 pr-2 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+          className="font-semibold text-fg-primary text-sm flex items-center gap-2 min-w-0 pr-2 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
         >
           <span className="tabular-nums font-mono font-bold break-words">{title}</span>
         </h2>
@@ -152,7 +152,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
             variant="ghost"
             size="icon"
             onClick={handleClose}
-            className="min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="min-h-[44px] min-w-[44px] text-surface-400 hover:text-fg-primary shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Close parcel details drawer"
           >
             <X className="h-4 w-4" />
@@ -167,7 +167,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
         className="flex flex-col flex-1 min-h-0"
       >
         {/* Sticky Nav Strip: Statutory Badge Bar + Tab Bar */}
-        <div className="shrink-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-b border-surface-200/80 dark:border-surface-800 min-w-0">
+        <div className="shrink-0 bg-elevated/95 backdrop-blur-md border-b border-border-default/80 min-w-0">
           <DrawerTabBar
             tabs={tabs}
             activeTab={resolvedValue}
