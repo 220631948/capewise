@@ -33,6 +33,7 @@
  *     WCAG 2.5.8 Target Size (Minimum) at every call site; indicator scaled to h-4 w-4.
  *   - 2026-12-26: Added indeterminate state styling and Minus icon indicator for
  *     tri-state table header checkboxes (e.g. DealsPage select-all).
+ *   - 2026-12-27: Migrated unchecked border to border-border-control for WCAG 2.2 SC 1.4.11 AA.
  *
  * AI AGENT NOTES:
  *   - Do not add label logic here; pair with Label component at call sites
@@ -52,7 +53,7 @@ const Checkbox = ({
   <CheckboxPrimitive.Root
     ref={ref}
     className={cn(
-      "peer size-6 shrink-0 rounded border border-surface-300 dark:border-surface-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=checked]:border-primary-600 data-[state=checked]:text-white data-[state=indeterminate]:bg-primary-600 data-[state=indeterminate]:border-primary-600 data-[state=indeterminate]:text-white",
+      "peer size-6 shrink-0 rounded border border-border-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=checked]:border-primary-600 data-[state=checked]:text-white data-[state=indeterminate]:bg-primary-600 data-[state=indeterminate]:border-primary-600 data-[state=indeterminate]:text-white",
       className
     )}
     {...props}
