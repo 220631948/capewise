@@ -66,6 +66,7 @@ import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
 import { ErfRecord } from '@/types/spatial';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
@@ -408,72 +409,63 @@ export const PlanningPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Navigation Sub-Tabs Bar (11 Studios) */}
-      <div role="tablist" aria-label="Planning studios" className="px-6 bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex items-center gap-1 overflow-x-auto scrollbar-hide shrink-0">
-        {[
-          { id: 'observatory', label: '1. Observatory', icon: LayoutDashboard },
-          { id: 'housing', label: '2. Housing MCDA', icon: Home },
-          { id: 'infrastructure', label: '3. Infra Digital Twin', icon: Cpu },
-          { id: 'accessibility', label: '4. 15-Min City', icon: Clock },
-          { id: 'change', label: '5. Urban Change', icon: Layers },
-          { id: 'hotspots', label: '6. Service Hotspots', icon: AlertOctagon },
-          { id: 'climate', label: '7. Climate Resilience', icon: Waves },
-          { id: 'community', label: '8. Civic Voice', icon: Users },
-          { id: 'screening', label: '9. Pre-Screening', icon: Building2 },
-          { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
-          { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              id={`studio-tab-${tab.id}`}
-              role="tab"
-              aria-selected={isActive}
-              aria-controls={`studio-panel-${tab.id}`}
-              onClick={() => setActiveTab(tab.id as StudioTab)}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-                e.preventDefault();
-                const order: StudioTab[] = ['observatory','housing','infrastructure','accessibility','change','hotspots','climate','community','screening','reports','tax_udz'];
-                const idx = order.indexOf(activeTab);
-                const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
-                setActiveTab(next);
-              }}
-              className={cn(
-                "px-3 py-2.5 min-h-[44px] text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                isActive
-                  ? "border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-500/5 font-bold"
-                  : "border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-50 dark:hover:bg-surface-800/50"
-              )}
-            >
-              <Icon className="w-3.5 h-3.5" aria-hidden />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Navigation Sub-Tabs Bar (11 Studios) & Workspace Body */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as StudioTab)}
+        className="flex-1 flex flex-col min-h-0"
+      >
+        <TabsList
+          variant="underline"
+          aria-label="Planning studios"
+          className="px-6 bg-surface-50 dark:bg-surface-900 scrollbar-hide shrink-0"
+        >
+          {[
+            { id: 'observatory', label: '1. Observatory', icon: LayoutDashboard },
+            { id: 'housing', label: '2. Housing MCDA', icon: Home },
+            { id: 'infrastructure', label: '3. Infra Digital Twin', icon: Cpu },
+            { id: 'accessibility', label: '4. 15-Min City', icon: Clock },
+            { id: 'change', label: '5. Urban Change', icon: Layers },
+            { id: 'hotspots', label: '6. Service Hotspots', icon: AlertOctagon },
+            { id: 'climate', label: '7. Climate Resilience', icon: Waves },
+            { id: 'community', label: '8. Civic Voice', icon: Users },
+            { id: 'screening', label: '9. Pre-Screening', icon: Building2 },
+            { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
+            { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <TabsTrigger
+                key={tab.id}
+                variant="underline"
+                value={tab.id}
+                className="py-2.5 text-xs font-semibold data-[state=active]:bg-primary-500/5 data-[state=active]:font-bold"
+              >
+                <Icon className="w-3.5 h-3.5" aria-hidden />
+                <span>{tab.label}</span>
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
 
-      {/* Workspace Body */}
-      <div className="flex-1 p-6 overflow-y-auto space-y-6">
-        {isLoadingStudios && (
-          <div role="status" aria-live="polite" className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs text-surface-600 dark:text-surface-300">
-            Loading planning studios for {selectedGeography}… bounded suburb-scoped queries only.
-          </div>
-        )}
-        {studiosError && !isLoadingStudios && (
-          <div role="alert" className="p-4 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 text-xs space-y-2">
-            <p className="font-bold text-surface-900 dark:text-surface-100">Planning studios failed to load: {studiosError}</p>
-            <Button size="sm" variant="secondary" onClick={() => setSelectedGeography((g) => g)} className="min-h-[44px] text-xs font-semibold cursor-pointer">
-              <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden /> Retry loading studios
-            </Button>
-          </div>
-        )}
+        {/* Workspace Body */}
+        <div className="flex-1 p-6 overflow-y-auto space-y-6">
+          {isLoadingStudios && (
+            <div role="status" aria-live="polite" className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs text-surface-600 dark:text-surface-300">
+              Loading planning studios for {selectedGeography}… bounded suburb-scoped queries only.
+            </div>
+          )}
+          {studiosError && !isLoadingStudios && (
+            <div role="alert" className="p-4 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 text-xs space-y-2">
+              <p className="font-bold text-surface-900 dark:text-surface-100">Planning studios failed to load: {studiosError}</p>
+              <Button size="sm" variant="secondary" onClick={() => setSelectedGeography((g) => g)} className="min-h-[44px] text-xs font-semibold cursor-pointer">
+                <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden /> Retry loading studios
+              </Button>
+            </div>
+          )}
 
-        {/* STUDIO 1: URBAN DATA OBSERVATORY (Feature 10) */}
-        {activeTab === 'observatory' && (
-          <div id="studio-panel-observatory" role="tabpanel" aria-labelledby="studio-tab-observatory" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 1: URBAN DATA OBSERVATORY (Feature 10) */}
+          <TabsContent value="observatory" className="mt-0 space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -557,12 +549,10 @@ export const PlanningPage: React.FC = () => {
                 </ul>
               )}
             </section>
-          </div>
-        )}
+          </TabsContent>
 
-        {/* STUDIO 2: HOUSING SUITABILITY MCDA (Feature 4) */}
-        {activeTab === 'housing' && (
-          <div id="studio-panel-housing" role="tabpanel" aria-labelledby="studio-tab-housing" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 2: HOUSING SUITABILITY MCDA (Feature 4) */}
+          <TabsContent value="housing" className="mt-0 space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -677,12 +667,11 @@ export const PlanningPage: React.FC = () => {
               </div>
               )}
             </div>
-          </div>
-        )}
+          </TabsContent>
 
-        {/* STUDIO 3: PREDICTIVE INFRASTRUCTURE-DEMAND DIGITAL TWIN (Feature 5) */}
-        {activeTab === 'infrastructure' && infraResult && (
-          <div id="studio-panel-infrastructure" role="tabpanel" aria-labelledby="studio-tab-infrastructure" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 3: PREDICTIVE INFRASTRUCTURE-DEMAND DIGITAL TWIN (Feature 5) */}
+          <TabsContent value="infrastructure" className="mt-0 space-y-6 animate-in fade-in">
+            {infraResult && (<>
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -784,12 +773,12 @@ export const PlanningPage: React.FC = () => {
                 ))}
               </div>
             </div>
-          </div>
-        )}
+            </>)}
+          </TabsContent>
 
-        {/* STUDIO 4: 15-MINUTE-CITY ACCESSIBILITY (Feature 3) */}
-        {activeTab === 'accessibility' && accessProfile && (
-          <div id="studio-panel-accessibility" role="tabpanel" aria-labelledby="studio-tab-accessibility" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 4: 15-MINUTE-CITY ACCESSIBILITY (Feature 3) */}
+          <TabsContent value="accessibility" className="mt-0 space-y-6 animate-in fade-in">
+            {accessProfile && (<>
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -858,12 +847,11 @@ export const PlanningPage: React.FC = () => {
                 ))}
               </div>
             </div>
-          </div>
-        )}
+            </>)}
+          </TabsContent>
 
-        {/* STUDIO 5: URBAN CHANGE DETECTION (Feature 2) */}
-        {activeTab === 'change' && (
-          <div id="studio-panel-change" role="tabpanel" aria-labelledby="studio-tab-change" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 5: URBAN CHANGE DETECTION (Feature 2) */}
+          <TabsContent value="change" className="mt-0 space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -915,12 +903,10 @@ export const PlanningPage: React.FC = () => {
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          </TabsContent>
 
-        {/* STUDIO 6: SERVICE REQUEST HOTSPOTS (Feature 7) */}
-        {activeTab === 'hotspots' && (
-          <div id="studio-panel-hotspots" role="tabpanel" aria-labelledby="studio-tab-hotspots" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 6: SERVICE REQUEST HOTSPOTS (Feature 7) */}
+          <TabsContent value="hotspots" className="mt-0 space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -973,12 +959,11 @@ export const PlanningPage: React.FC = () => {
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          </TabsContent>
 
-        {/* STUDIO 7: CLIMATE RESILIENCE (Feature 6) */}
-        {activeTab === 'climate' && climateProfile && (
-          <div id="studio-panel-climate" role="tabpanel" aria-labelledby="studio-tab-climate" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 7: CLIMATE RESILIENCE (Feature 6) */}
+          <TabsContent value="climate" className="mt-0 space-y-6 animate-in fade-in">
+            {climateProfile && (<>
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -1031,12 +1016,11 @@ export const PlanningPage: React.FC = () => {
                 </div>
               ))}
             </div>
-          </div>
-        )}
+            </>)}
+          </TabsContent>
 
-        {/* STUDIO 8: CIVIC VOICE & PARTICIPATORY MAPPING (Feature 9) */}
-        {activeTab === 'community' && (
-          <div id="studio-panel-community" role="tabpanel" aria-labelledby="studio-tab-community" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 8: CIVIC VOICE & PARTICIPATORY MAPPING (Feature 9) */}
+          <TabsContent value="community" className="mt-0 space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -1080,12 +1064,10 @@ export const PlanningPage: React.FC = () => {
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          </TabsContent>
 
-        {/* STUDIO 9: PRE-SCREENING (Feature 1) */}
-        {activeTab === 'screening' && (
-          <div id="studio-panel-screening" role="tabpanel" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 9: PRE-SCREENING (Feature 1) */}
+          <TabsContent value="screening" className="mt-0 space-y-6 animate-in fade-in">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -1140,12 +1122,10 @@ export const PlanningPage: React.FC = () => {
               <p className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900/60 border border-surface-200 dark:border-surface-800 text-[10px] text-surface-400 italic">{screeningResult.advisoryDisclaimer}</p>
             </div>
             )}
-          </div>
-        )}
+          </TabsContent>
 
-        {/* STUDIO 10: AUTOMATED REPORTS (Feature 10) */}
-        {activeTab === 'reports' && (
-          <div id="studio-panel-reports" role="tabpanel" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 10: AUTOMATED REPORTS (Feature 10) */}
+          <TabsContent value="reports" className="mt-0 space-y-6 animate-in fade-in">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -1293,12 +1273,10 @@ export const PlanningPage: React.FC = () => {
                 </details>
               </div>
             )}
-          </div>
-        )}
+          </TabsContent>
 
-        {/* STUDIO 11: SARS SECTION 13QUAT UDZ TAX STUDIO */}
-        {activeTab === 'tax_udz' && (
-          <div id="studio-panel-tax_udz" role="tabpanel" aria-labelledby="studio-tab-tax_udz" className="space-y-6 animate-in fade-in">
+          {/* STUDIO 11: SARS SECTION 13QUAT UDZ TAX STUDIO */}
+          <TabsContent value="tax_udz" className="mt-0 space-y-6 animate-in fade-in">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
@@ -1333,10 +1311,10 @@ export const PlanningPage: React.FC = () => {
                 onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
               />
             </div>
-          </div>
-        )}
+          </TabsContent>
 
-      </div>
+        </div>
+      </Tabs>
     </div>
   );
 };

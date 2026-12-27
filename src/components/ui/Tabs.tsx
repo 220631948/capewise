@@ -61,6 +61,8 @@ const tabsListVariants = cva(
           "flex items-center gap-1 border-b border-surface-200 dark:border-surface-800 bg-transparent p-0 rounded-none overflow-x-auto",
         segmented:
           "flex items-center gap-1 p-1 bg-surface-100/80 dark:bg-surface-800/80 rounded-xl border border-surface-200/60 dark:border-surface-700/60 overflow-x-auto",
+        pill:
+          "flex flex-wrap items-center gap-2 bg-transparent p-0 rounded-none",
       },
     },
     defaultVariants: {
@@ -82,6 +84,8 @@ const tabsTriggerVariants = cva(
           "shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-3 py-2 text-sm font-medium text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 hover:border-surface-300 dark:hover:border-surface-600 data-[state=active]:border-primary-600 data-[state=active]:text-primary-600 dark:data-[state=active]:border-primary-400 dark:data-[state=active]:text-primary-400",
         segmented:
           "flex-1 shrink-0 gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-transparent text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/50 dark:hover:bg-surface-700/50 data-[state=active]:bg-surface-50 dark:data-[state=active]:bg-surface-900 data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400 data-[state=active]:shadow-sm data-[state=active]:border-surface-200/80 dark:data-[state=active]:border-surface-700",
+        pill:
+          "shrink-0 gap-2 rounded-xl border border-surface-50/10 bg-surface-900/60 px-4 py-2 text-xs font-semibold tracking-wide text-surface-300 hover:bg-surface-800 hover:text-surface-50 data-[state=active]:border-primary-500/60 data-[state=active]:bg-primary-600 data-[state=active]:text-surface-50 data-[state=active]:shadow-md data-[state=active]:shadow-primary-600/30 data-[state=active]:font-bold",
       },
     },
     defaultVariants: {

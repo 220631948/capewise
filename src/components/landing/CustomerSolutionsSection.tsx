@@ -111,8 +111,9 @@
  */
 
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import { Link } from "react-router";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/Tabs";
 import {
   Building2,
   Calculator,
@@ -281,8 +282,6 @@ const PERSONAS: PersonaSolution[] = [
 
 export const CustomerSolutionsSection: React.FC = () => {
   const [activePersona, setActivePersona] = useState(PERSONAS[0].id);
-  const current = PERSONAS.find((p) => p.id === activePersona) ?? PERSONAS[0];
-  const Icon = current.icon;
 
   return (
     <section
@@ -306,49 +305,40 @@ export const CustomerSolutionsSection: React.FC = () => {
           </div>
         </SpatialSectionHeader>
 
-        {/* Persona selector tabs */}
-        <div
-          className="mb-10 flex flex-wrap items-center justify-center gap-2 sm:gap-3"
-          role="tablist"
-          aria-label="Industry personas"
-        >
-          {PERSONAS.map((p) => {
-            const PIcon = p.icon;
-            const isSelected = p.id === activePersona;
-            return (
-              <button
-                key={p.id}
-                id={`persona-tab-${p.id}`}
-                role="tab"
-                aria-selected={isSelected}
-                aria-controls="persona-showcase"
-                onClick={() => setActivePersona(p.id)}
-                className={`flex min-h-[44px] items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:px-5 sm:text-sm ${
-                  isSelected
-                    ? "scale-105 border-primary-500/60 bg-primary-600 text-white shadow-xl shadow-primary-600/25"
-                    : "border-surface-800 bg-surface-900 text-surface-200 hover:bg-surface-800 hover:text-white"
-                }`}
-              >
-                <PIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {p.role}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Active persona showcase */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={current.id}
-            id="persona-showcase"
-            role="tabpanel"
-            aria-labelledby={`persona-tab-${activePersona}`}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.28 }}
-            className={`rounded-3xl border p-8 shadow-2xl backdrop-blur-xl sm:p-10 grid grid-cols-1 gap-8 lg:grid-cols-12 items-center ${current.accentClass}`}
+        <Tabs value={activePersona} onValueChange={setActivePersona}>
+          {/* Persona selector tabs */}
+          <TabsList
+            variant="pill"
+            className="mb-10 justify-center gap-2 sm:gap-3"
+            aria-label="Industry personas"
           >
+            {PERSONAS.map((p) => {
+              const PIcon = p.icon;
+              return (
+                <TabsTrigger
+                  key={p.id}
+                  variant="pill"
+                  value={p.id}
+                  className="rounded-2xl border-surface-800 bg-surface-900 px-4 py-2.5 font-bold text-surface-200 sm:px-5 sm:text-sm data-[state=active]:scale-105 data-[state=active]:shadow-xl data-[state=active]:shadow-primary-600/25"
+                >
+                  <PIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {p.role}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+
+          {/* Active persona showcase */}
+          {PERSONAS.map((current) => {
+            const Icon = current.icon;
+            return (
+              <TabsContent key={current.id} value={current.id} className="mt-0">
+                <motion.div
+                  initial={{ opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.28 }}
+                  className={`rounded-3xl border p-8 shadow-2xl backdrop-blur-xl sm:p-10 grid grid-cols-1 gap-8 lg:grid-cols-12 items-center ${current.accentClass}`}
+                >
             {/* Left: content */}
             <div className="lg:col-span-7 flex flex-col">
               {/* Badges */}
@@ -475,8 +465,11 @@ export const CustomerSolutionsSection: React.FC = () => {
                 </div>
               </div>
             </div>
-          </motion.div>
-        </AnimatePresence>
+                </motion.div>
+              </TabsContent>
+            );
+          })}
+        </Tabs>
       </div>
     </section>
   );

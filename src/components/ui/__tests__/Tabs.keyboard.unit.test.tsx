@@ -362,4 +362,137 @@ describe('DrawerShell + DrawerTabBar Radix Tabs integration', () => {
       assert.deepEqual(visited, ['planning', 'deals', 'zoning', 'overview']);
     });
   });
+
+  it('supports the dark-surface pill variant with 44px touch targets, focus ring, and keyboard navigation', async () => {
+    await withTabsDom(async ({ dom, container, mount, pressKey, TabsMod }) => {
+      const { Tabs, TabsList, TabsTrigger, TabsContent } = TabsMod;
+
+      function PillHarness() {
+        const [value, setValue] = useState('all');
+        return (
+          <Tabs value={value} onValueChange={setValue}>
+            <TabsList variant="pill" aria-label="Filter features by domain">
+              <TabsTrigger variant="pill" value="all">All Capabilities</TabsTrigger>
+              <TabsTrigger variant="pill" value="cadastre">Cadastre</TabsTrigger>
+              <TabsTrigger variant="pill" value="zoning">Zoning</TabsTrigger>
+            </TabsList>
+            <TabsContent value="all">All Panel</TabsContent>
+            <TabsContent value="cadastre">Cadastre Panel</TabsContent>
+            <TabsContent value="zoning">Zoning Panel</TabsContent>
+          </Tabs>
+        );
+      }
+
+      await mount(<PillHarness />);
+
+      const tablist = container.querySelector('[role="tablist"]') as HTMLElement;
+      assert.ok(tablist, 'pill TabsList must render role="tablist"');
+      const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      assert.equal(tabs.length, 3);
+      assert.ok(tabs[0].className.includes('min-h-[44px]'), 'pill trigger must enforce 44px touch target');
+      assert.ok(tabs[0].className.includes('focus-visible:ring-2'), 'pill trigger must include focus ring');
+
+      await act(async () => {
+        tabs[0].focus();
+      });
+      assert.equal(tabs[0].getAttribute('tabindex'), '0');
+      assert.equal(tabs[1].getAttribute('tabindex'), '-1');
+
+      await pressKey(tabs[0], 'ArrowRight');
+      assert.equal(dom.window.document.activeElement, tabs[1]);
+      assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
+      const controlsId = tabs[1].getAttribute('aria-controls');
+      assert.ok(controlsId);
+      const panel = dom.window.document.getElementById(controlsId!);
+      assert.ok(panel);
+      assert.equal(panel!.getAttribute('role'), 'tabpanel');
+      assert.equal(panel!.getAttribute('aria-labelledby'), tabs[1].id);
+      assert.match(panel!.textContent ?? '', /Cadastre Panel/);
+
+      await pressKey(tabs[1], 'End');
+      assert.equal(dom.window.document.activeElement, tabs[2]);
+      assert.equal(tabs[2].getAttribute('aria-selected'), 'true');
+
+      await pressKey(tabs[2], 'Home');
+      assert.equal(dom.window.document.activeElement, tabs[0]);
+      assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
+    });
+  });
+
+  it('MapRightRail keeps close button outside role="tablist" and supports roving tabindex + Home/End', async () => {
+    await withTabsDom(async ({ dom, container, mount, pressKey }) => {
+      dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+      const { MapRightRail } = await import('@/components/map/rail/MapRightRail');
+      const changes: string[] = [];
+
+      function RailHarness() {
+        const [activeTab, setActiveTab] = useState<'agent' | 'chat'>('agent');
+        return (
+          <MapRightRail
+            activeTab={activeTab}
+            onTabChange={(next) => {
+              changes.push(next);
+              setActiveTab(next);
+            }}
+            showGisAgent={true}
+            showMarketChat={true}
+            onClose={() => {}}
+            activeLayers={[]}
+            getVisibleFeatures={() => []}
+            viewportStats={{
+              center: [18.4241, -33.9249],
+              zoom: 12,
+              visibleBounds: [],
+              activeLayers: [],
+              message: '',
+            }}
+          />
+        );
+      }
+
+      await mount(<RailHarness />);
+
+      const tablist = container.querySelector('[role="tablist"]') as HTMLElement;
+      assert.ok(tablist, 'MapRightRail must render role="tablist"');
+
+      // Every button inside role="tablist" must be role="tab" (close button must be outside)
+      const buttonsInTablist = Array.from(tablist.querySelectorAll('button'));
+      assert.equal(buttonsInTablist.length, 2, 'tablist must contain only the 2 tab buttons');
+      for (const btn of buttonsInTablist) {
+        assert.equal(btn.getAttribute('role'), 'tab');
+      }
+
+      const closeButtons = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button[aria-label="Close panel"]')
+      );
+      assert.ok(closeButtons.length >= 1, 'Close panel button must exist outside tablist');
+      for (const closeBtn of closeButtons) {
+        assert.equal(tablist.contains(closeBtn), false, 'Close button must not be inside role="tablist"');
+        assert.ok(closeBtn.className.includes('min-h-[44px]'), 'Close button must preserve 44px touch target');
+      }
+
+      const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      await act(async () => {
+        tabs[0].focus();
+      });
+      assert.equal(tabs[0].getAttribute('tabindex'), '0');
+      assert.equal(tabs[1].getAttribute('tabindex'), '-1');
+
+      await pressKey(tabs[0], 'End');
+      assert.equal(dom.window.document.activeElement, tabs[1]);
+      assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
+
+      const controlsId = tabs[1].getAttribute('aria-controls');
+      assert.ok(controlsId);
+      const panel = dom.window.document.getElementById(controlsId!);
+      assert.ok(panel);
+      assert.equal(panel!.getAttribute('role'), 'tabpanel');
+      assert.equal(panel!.getAttribute('aria-labelledby'), tabs[1].id);
+
+      await pressKey(tabs[1], 'Home');
+      assert.equal(dom.window.document.activeElement, tabs[0]);
+      assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
+      assert.deepEqual(changes, ['chat', 'agent']);
+    });
+  });
 });

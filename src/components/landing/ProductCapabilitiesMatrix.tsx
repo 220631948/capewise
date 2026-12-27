@@ -44,6 +44,7 @@
 
 import React, { useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/Tabs";
 import {
   Layers,
   Building,
@@ -412,111 +413,110 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
         />
 
         {/* Domain Filter Pills */}
-        <div
-          role="tablist"
-          aria-label="Filter features by domain"
-          className="mb-10 flex flex-wrap items-center justify-start gap-2 overflow-x-auto pb-2"
-        >
-          {CAPABILITY_DOMAINS.map((domain) => {
-            const Icon = domain.icon;
-            const isSelected = selectedDomain === domain.id;
-            return (
-              <button
-                key={domain.id}
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => setSelectedDomain(domain.id)}
-                className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold tracking-wide transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                  isSelected
-                    ? "bg-primary-600 text-white shadow-md shadow-primary-600/30 font-bold"
-                    : "border border-surface-50/10 bg-surface-900/60 text-surface-300 hover:bg-surface-800 hover:text-white"
-                }`}
-              >
-                <Icon className={`h-3.5 w-3.5 ${isSelected ? "text-white" : "text-surface-400"}`} aria-hidden="true" />
-                <span>{domain.name}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Feature Grid */}
-        <motion.div
-          layout
-          className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
-        >
-          <AnimatePresence>
-            {filteredFeatures.map((spec) => {
-              const isProduction = spec.status === "PRODUCTION";
-              const isBeta = spec.status === "BETA";
-
+        <Tabs value={selectedDomain} onValueChange={setSelectedDomain}>
+          <TabsList
+            variant="pill"
+            aria-label="Filter features by domain"
+            className="mb-10 justify-start overflow-x-auto pb-2"
+          >
+            {CAPABILITY_DOMAINS.map((domain) => {
+              const Icon = domain.icon;
               return (
-                <motion.div
-                  key={spec.code}
-                  layout
-                  initial={reduceMotion ? false : { opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={reduceMotion ? undefined : { opacity: 0, scale: 0.95 }}
-                  transition={{ duration: 0.25 }}
-                  className="flex flex-col"
+                <TabsTrigger
+                  key={domain.id}
+                  variant="pill"
+                  value={domain.id}
                 >
-                  <SpatialCard
-                    accent={isProduction ? "primary" : isBeta ? "cyan" : "amber"}
-                    className="p-6 flex-1 flex flex-col justify-between"
-                  >
-                    <div>
-                      {/* Top Badges */}
-                      <div className="mb-3 flex items-center justify-between">
-                        <span className="font-mono text-[11px] font-bold tracking-wider text-primary-300">
-                          {spec.code}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
-                            isProduction
-                              ? "border-accent-emerald-500/40 bg-accent-emerald-500/10 text-accent-emerald-300"
-                              : isBeta
-                              ? "border-accent-cyan-500/40 bg-accent-cyan-500/10 text-accent-cyan-300"
-                              : "border-accent-amber-500/40 bg-accent-amber-500/10 text-accent-amber-300"
-                          }`}
-                        >
-                          {isProduction && <CheckCircle className="h-3 w-3" aria-hidden="true" />}
-                          {isBeta && <Sparkles className="h-3 w-3" aria-hidden="true" />}
-                          {!isProduction && !isBeta && <Clock className="h-3 w-3" aria-hidden="true" />}
-                          <span>{spec.status}</span>
-                        </span>
-                      </div>
-
-                      {/* Title */}
-                      <h3 className="mb-2 font-display text-lg font-bold text-white tracking-tight">
-                        {spec.title}
-                      </h3>
-
-                      {/* Technical Basis Pill */}
-                      <div className="mb-3 text-[11px] font-mono text-surface-200 bg-surface-950/80 rounded-lg px-2.5 py-1.5 border border-surface-50/10 truncate">
-                        <span className="text-surface-400 font-sans mr-1">Basis:</span>
-                        {spec.technicalBasis}
-                      </div>
-
-                      {/* Description */}
-                      <p className="mb-4 text-xs leading-relaxed text-surface-200 font-light">
-                        {spec.description}
-                      </p>
-                    </div>
-
-                    {/* Highlights List */}
-                    <div className="border-t border-surface-50/10 pt-3 space-y-1.5">
-                      {spec.highlights.map((h, i) => (
-                        <div key={i} className="flex items-center gap-2 text-[11px] text-surface-300">
-                          <span className="h-1 w-1 rounded-full bg-primary-400 shrink-0" />
-                          <span>{h}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </SpatialCard>
-                </motion.div>
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{domain.name}</span>
+                </TabsTrigger>
               );
             })}
-          </AnimatePresence>
-        </motion.div>
+          </TabsList>
+
+          {/* Feature Grid */}
+          {CAPABILITY_DOMAINS.map((domain) => (
+            <TabsContent key={domain.id} value={domain.id} className="mt-0">
+              <motion.div
+                layout
+                className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+              >
+                <AnimatePresence>
+                  {filteredFeatures.map((spec) => {
+                    const isProduction = spec.status === "PRODUCTION";
+                    const isBeta = spec.status === "BETA";
+
+                    return (
+                      <motion.div
+                        key={spec.code}
+                        layout
+                        initial={reduceMotion ? false : { opacity: 0, scale: 0.95 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={reduceMotion ? undefined : { opacity: 0, scale: 0.95 }}
+                        transition={{ duration: 0.25 }}
+                        className="flex flex-col"
+                      >
+                        <SpatialCard
+                          accent={isProduction ? "primary" : isBeta ? "cyan" : "amber"}
+                          className="p-6 flex-1 flex flex-col justify-between"
+                        >
+                          <div>
+                            {/* Top Badges */}
+                            <div className="mb-3 flex items-center justify-between">
+                              <span className="font-mono text-[11px] font-bold tracking-wider text-primary-300">
+                                {spec.code}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
+                                  isProduction
+                                    ? "border-accent-emerald-500/40 bg-accent-emerald-500/10 text-accent-emerald-300"
+                                    : isBeta
+                                    ? "border-accent-cyan-500/40 bg-accent-cyan-500/10 text-accent-cyan-300"
+                                    : "border-accent-amber-500/40 bg-accent-amber-500/10 text-accent-amber-300"
+                                }`}
+                              >
+                                {isProduction && <CheckCircle className="h-3 w-3" aria-hidden="true" />}
+                                {isBeta && <Sparkles className="h-3 w-3" aria-hidden="true" />}
+                                {!isProduction && !isBeta && <Clock className="h-3 w-3" aria-hidden="true" />}
+                                <span>{spec.status}</span>
+                              </span>
+                            </div>
+
+                            {/* Title */}
+                            <h3 className="mb-2 font-display text-lg font-bold text-white tracking-tight">
+                              {spec.title}
+                            </h3>
+
+                            {/* Technical Basis Pill */}
+                            <div className="mb-3 text-[11px] font-mono text-surface-200 bg-surface-950/80 rounded-lg px-2.5 py-1.5 border border-surface-50/10 truncate">
+                              <span className="text-surface-400 font-sans mr-1">Basis:</span>
+                              {spec.technicalBasis}
+                            </div>
+
+                            {/* Description */}
+                            <p className="mb-4 text-xs leading-relaxed text-surface-200 font-light">
+                              {spec.description}
+                            </p>
+                          </div>
+
+                          {/* Highlights List */}
+                          <div className="border-t border-surface-50/10 pt-3 space-y-1.5">
+                            {spec.highlights.map((h, i) => (
+                              <div key={i} className="flex items-center gap-2 text-[11px] text-surface-300">
+                                <span className="h-1 w-1 rounded-full bg-primary-400 shrink-0" />
+                                <span>{h}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </SpatialCard>
+                      </motion.div>
+                    );
+                  })}
+                </AnimatePresence>
+              </motion.div>
+            </TabsContent>
+          ))}
+        </Tabs>
       </div>
     </section>
   );

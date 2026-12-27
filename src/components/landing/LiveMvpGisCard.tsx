@@ -89,8 +89,9 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import { Link } from "react-router";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/Tabs";
 import area from "@turf/area";
 import {
   Building2,
@@ -238,43 +239,51 @@ export const LiveMvpGisCard: React.FC = () => {
       <div className="absolute top-0 right-0 w-96 h-96 bg-primary-500/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-96 h-96 bg-primary-500/5 rounded-full blur-3xl pointer-events-none" />
 
-      {/* Header & Sample Fixture Selector */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-surface-800 pb-6 relative z-10">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            {/* P0 contrast: label uses surface-50 (14:1 on dark) — state-success #16a34a alone is 3.67:1 at 10px. Green cue kept via dot + tint. */}
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-state-success/20 text-surface-50 border border-state-success/30">
-              <span className="w-1.5 h-1.5 rounded-full bg-state-success" aria-hidden="true" /> Interactive demonstration · sample data
-            </span>
-            <span className="text-surface-400 text-xs font-mono">Cape Town fixtures · no live cadastre feed</span>
+      <Tabs
+        value={current.id}
+        onValueChange={(fixtureId) => {
+          const idx = FIXTURES.findIndex((f) => f.id === fixtureId);
+          if (idx !== -1) setActiveFixtureIndex(idx);
+        }}
+      >
+        {/* Header & Sample Fixture Selector */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-surface-800 pb-6 relative z-10">
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              {/* P0 contrast: label uses surface-50 (14:1 on dark) — state-success #16a34a alone is 3.67:1 at 10px. Green cue kept via dot + tint. */}
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-state-success/20 text-surface-50 border border-state-success/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-state-success" aria-hidden="true" /> Interactive demonstration · sample data
+              </span>
+              <span className="text-surface-400 text-xs font-mono">Cape Town fixtures · no live cadastre feed</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-white font-display">Interactive Property Intelligence Sandbox</h2>
+            <p className="text-surface-300 text-xs sm:text-sm mt-0.5">
+              Municipal rate factors come from the FY2025 band table in this product — advisory. Buffer and zoning math runs live in your browser on the sample parcels.
+            </p>
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-white font-display">Interactive Property Intelligence Sandbox</h2>
-          <p className="text-surface-300 text-xs sm:text-sm mt-0.5">
-            Municipal rate factors come from the FY2025 band table in this product — advisory. Buffer and zoning math runs live in your browser on the sample parcels.
-          </p>
+
+          <TabsList
+            variant="pill"
+            aria-label="Property fixtures"
+            className="flex-nowrap items-center gap-1.5 bg-surface-950 p-1.5 rounded-xl border border-surface-800 shrink-0"
+          >
+            {FIXTURES.map((f) => (
+              <TabsTrigger
+                key={f.id}
+                variant="pill"
+                value={f.id}
+                aria-label={`Select ${f.address}, ${f.suburb}`}
+                className="rounded-lg border-transparent bg-transparent px-3 py-1.5 data-[state=active]:border-transparent data-[state=active]:shadow-primary-600/20 data-[state=active]:font-semibold"
+              >
+                {f.address.split(" ")[0]} {f.address.split(" ")[1]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-surface-950 p-1.5 rounded-xl border border-surface-800 shrink-0" role="tablist" aria-label="Property fixtures">
-          {FIXTURES.map((f, idx) => (
-            <button
-              key={f.id}
-              role="tab"
-              aria-selected={activeFixtureIndex === idx}
-              onClick={() => setActiveFixtureIndex(idx)}
-              aria-label={`Select ${f.address}, ${f.suburb}`}
-              className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                activeFixtureIndex === idx
-                  ? "bg-primary-600 text-white shadow-md shadow-primary-600/20"
-                  : "text-surface-300 hover:text-white hover:bg-surface-800"
-              }`}
-            >
-              {f.address.split(" ")[0]} {f.address.split(" ")[1]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Active Parcel Headline Banner */}
+        {FIXTURES.map((fixture) => (
+          <TabsContent key={fixture.id} value={fixture.id} className="mt-0">
+            {/* Active Parcel Headline Banner */}
       <div className="py-4 flex flex-wrap items-center justify-between gap-3 text-xs border-b border-surface-800/60 relative z-10">
         <div className="flex items-center gap-2 text-white">
           <MapPin className="w-4 h-4 text-primary-400 shrink-0" />
@@ -358,83 +367,60 @@ export const LiveMvpGisCard: React.FC = () => {
       </div>
 
       {/* Interactive Feature Tabs */}
-      <div className="flex items-center gap-2 pt-4 pb-6 overflow-x-auto relative z-10" role="tablist" aria-label="Property intelligence views">
-        <button
-          role="tab"
-          aria-selected={activeTab === "rates"}
-          id="live-mvp-tab-rates"
-          onClick={() => setActiveTab("rates")}
-          className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-            activeTab === "rates"
-              ? "bg-primary-600 text-white shadow-md shadow-primary-600/20"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
-          }`}
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) =>
+          setActiveTab(value as "rates" | "buffer" | "zoning" | "hotspots" | "seal")
+        }
+      >
+        <TabsList
+          variant="pill"
+          aria-label="Property intelligence views"
+          className="flex-nowrap items-center gap-2 pt-4 pb-6 overflow-x-auto relative z-10"
         >
-          <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Rates (FY2025 model)
-        </button>
-        <button
-          role="tab"
-          aria-selected={activeTab === "buffer"}
-          id="live-mvp-tab-buffer"
-          onClick={() => setActiveTab("buffer")}
-          className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-            activeTab === "buffer"
-              ? "bg-state-info-bg border border-state-info-border text-state-info shadow-md shadow-state-info/10"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" aria-hidden="true" /> 500m Buffer and Amenities
-        </button>
-        <button
-          role="tab"
-          aria-selected={activeTab === "zoning"}
-          id="live-mvp-tab-zoning"
-          onClick={() => setActiveTab("zoning")}
-          className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-            activeTab === "zoning"
-              ? "bg-state-warning-bg border border-state-warning-border text-state-warning shadow-md shadow-state-warning/10"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
-          }`}
-        >
-          <Building2 className="w-3.5 h-3.5" aria-hidden="true" /> Zoning Feasibility ({current.zoningCode})
-        </button>
-        <button
-          role="tab"
-          aria-selected={activeTab === "hotspots"}
-          id="live-mvp-tab-hotspots"
-          onClick={() => setActiveTab("hotspots")}
-          className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-            activeTab === "hotspots"
-              ? "bg-accent-rose-600 text-white shadow-md shadow-accent-rose-600/20"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
-          }`}
-        >
-          <AlertOctagon className="w-3.5 h-3.5" aria-hidden="true" /> Service Hotspots (sample)
-        </button>
-        <button
-          role="tab"
-          aria-selected={activeTab === "seal"}
-          id="live-mvp-tab-seal"
-          onClick={() => setActiveTab("seal")}
-          className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-            activeTab === "seal"
-              ? "bg-state-success-bg border border-state-success-border text-state-success shadow-md shadow-state-success/10"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
-          }`}
-        >
-          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> SHA-256 Payload Seal
-        </button>
-      </div>
+          <TabsTrigger
+            variant="pill"
+            value="rates"
+            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:border-transparent data-[state=active]:shadow-primary-600/20 data-[state=active]:font-semibold"
+          >
+            <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Rates (FY2025 model)
+          </TabsTrigger>
+          <TabsTrigger
+            variant="pill"
+            value="buffer"
+            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-state-info-bg data-[state=active]:border-state-info-border data-[state=active]:text-state-info data-[state=active]:shadow-state-info/10 data-[state=active]:font-semibold"
+          >
+            <Layers className="w-3.5 h-3.5" aria-hidden="true" /> 500m Buffer and Amenities
+          </TabsTrigger>
+          <TabsTrigger
+            variant="pill"
+            value="zoning"
+            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-state-warning-bg data-[state=active]:border-state-warning-border data-[state=active]:text-state-warning data-[state=active]:shadow-state-warning/10 data-[state=active]:font-semibold"
+          >
+            <Building2 className="w-3.5 h-3.5" aria-hidden="true" /> Zoning Feasibility ({current.zoningCode})
+          </TabsTrigger>
+          <TabsTrigger
+            variant="pill"
+            value="hotspots"
+            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-accent-rose-600 data-[state=active]:border-transparent data-[state=active]:text-surface-50 data-[state=active]:shadow-accent-rose-600/20 data-[state=active]:font-semibold"
+          >
+            <AlertOctagon className="w-3.5 h-3.5" aria-hidden="true" /> Service Hotspots (sample)
+          </TabsTrigger>
+          <TabsTrigger
+            variant="pill"
+            value="seal"
+            className="bg-surface-800/80 border-surface-700/60 px-3.5 text-surface-200 data-[state=active]:bg-state-success-bg data-[state=active]:border-state-success-border data-[state=active]:text-state-success data-[state=active]:shadow-state-success/10 data-[state=active]:font-semibold"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> SHA-256 Payload Seal
+          </TabsTrigger>
+        </TabsList>
 
-      {/* Tab Contents */}
-      <div className="relative z-10 min-h-[220px]" role="tabpanel" aria-labelledby={activeTab === "rates" ? "live-mvp-tab-rates" : activeTab === "buffer" ? "live-mvp-tab-buffer" : activeTab === "zoning" ? "live-mvp-tab-zoning" : activeTab === "hotspots" ? "live-mvp-tab-hotspots" : "live-mvp-tab-seal"}>
-        <AnimatePresence mode="wait">
-          {activeTab === "rates" && (
+        {/* Tab Contents */}
+        <div className="relative z-10 min-h-[220px]">
+          <TabsContent value="rates" className="mt-0">
             <motion.div
-              key="rates"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
               className="grid grid-cols-1 md:grid-cols-3 gap-4"
             >
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
@@ -481,14 +467,12 @@ export const LiveMvpGisCard: React.FC = () => {
                 </div>
               </div>
             </motion.div>
-          )}
+          </TabsContent>
 
-          {activeTab === "buffer" && (
+          <TabsContent value="buffer" className="mt-0">
             <motion.div
-              key="buffer"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
               className="grid grid-cols-1 md:grid-cols-3 gap-4"
             >
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5">
@@ -518,14 +502,12 @@ export const LiveMvpGisCard: React.FC = () => {
                 </div>
               </div>
             </motion.div>
-          )}
+          </TabsContent>
 
-          {activeTab === "zoning" && (
+          <TabsContent value="zoning" className="mt-0">
             <motion.div
-              key="zoning"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
               className="grid grid-cols-1 md:grid-cols-3 gap-4"
             >
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5">
@@ -561,14 +543,12 @@ export const LiveMvpGisCard: React.FC = () => {
                 </div>
               </div>
             </motion.div>
-          )}
+          </TabsContent>
 
-          {activeTab === "hotspots" && (
+          <TabsContent value="hotspots" className="mt-0">
             <motion.div
-              key="hotspots"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
               className="space-y-4"
             >
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -656,14 +636,12 @@ export const LiveMvpGisCard: React.FC = () => {
                 </div>
               </div>
             </motion.div>
-          )}
+          </TabsContent>
 
-          {activeTab === "seal" && (
+          <TabsContent value="seal" className="mt-0">
             <motion.div
-              key="seal"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
               className="bg-surface-950/90 border border-state-success/30 rounded-2xl p-5 flex flex-col md:flex-row items-center justify-between gap-6"
             >
               <div className="flex items-center gap-4">
@@ -682,9 +660,12 @@ export const LiveMvpGisCard: React.FC = () => {
                 </div>
               </div>
             </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+          </TabsContent>
+        </div>
+      </Tabs>
+          </TabsContent>
+        ))}
+      </Tabs>
 
       <div className="mt-6 pt-6 border-t border-surface-800 flex flex-col sm:flex-row items-center justify-between gap-4 relative z-10">
         <div className="flex items-center gap-2 text-surface-300 text-xs">

@@ -48,8 +48,9 @@
  */
 
 import React, { useState } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/Tabs";
 import {
   Map,
   Building2,
@@ -359,9 +360,6 @@ export const AppScreensExplorer: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>("webgis-map");
   const reduceMotion = useReducedMotion();
 
-  const selectedWorkstation =
-    APP_WORKSTATIONS.find((w) => w.id === activeTab) || APP_WORKSTATIONS[0];
-
   return (
     <section
       id="app-screens-explorer"
@@ -377,54 +375,47 @@ export const AppScreensExplorer: React.FC = () => {
           subtitle="Explore the purpose-built modules comprising the CapeWise Urban Property Intelligence platform — from public-first WebGIS to development screening and multi-tenant diligence."
         />
 
-        {/* Tab Navigation Strip */}
-        <div
-          role="tablist"
-          aria-label="CapeWise Workstations"
-          className="mb-10 flex flex-wrap items-center justify-start gap-2.5 rounded-2xl border border-surface-50/15 bg-surface-900/80 p-2 backdrop-blur-md overflow-x-auto"
-        >
-          {APP_WORKSTATIONS.map((workstation) => {
-            const Icon = workstation.icon;
-            const isActive = workstation.id === activeTab;
-            return (
-              <button
-                key={workstation.id}
-                role="tab"
-                aria-selected={isActive}
-                aria-controls={`workstation-panel-${workstation.id}`}
-                id={`workstation-tab-${workstation.id}`}
-                onClick={() => setActiveTab(workstation.id)}
-                className={`inline-flex min-h-[44px] items-center gap-2.5 rounded-xl px-4 py-2.5 text-xs font-semibold tracking-wide transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                  isActive
-                    ? "bg-primary-600 text-white shadow-lg shadow-primary-600/30 font-bold"
-                    : "text-surface-200 hover:bg-surface-800/80 hover:text-white"
-                }`}
-              >
-                <Icon className={`h-4 w-4 ${isActive ? "text-white" : "text-surface-300"}`} aria-hidden="true" />
-                <span>{workstation.name}</span>
-                {workstation.isAuthGated && (
-                  <span className="hidden sm:inline-block rounded-full bg-surface-800 px-1.5 py-0.5 text-[9px] font-medium text-surface-200 border border-surface-700/60">
-                    Pro
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Active Workstation Display */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={selectedWorkstation.id}
-            id={`workstation-panel-${selectedWorkstation.id}`}
-            role="tabpanel"
-            aria-labelledby={`workstation-tab-${selectedWorkstation.id}`}
-            initial={reduceMotion ? false : { opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduceMotion ? undefined : { opacity: 0, y: -16 }}
-            transition={{ duration: 0.35 }}
-            className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-stretch"
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
+          {/* Tab Navigation Strip */}
+          <TabsList
+            variant="pill"
+            aria-label="CapeWise Workstations"
+            className="mb-10 gap-2.5 rounded-2xl border border-surface-50/15 bg-surface-900/80 p-2 backdrop-blur-md overflow-x-auto"
           >
+            {APP_WORKSTATIONS.map((workstation) => {
+              const Icon = workstation.icon;
+              return (
+                <TabsTrigger
+                  key={workstation.id}
+                  variant="pill"
+                  value={workstation.id}
+                  className="gap-2.5 px-4 py-2.5 border-transparent bg-transparent text-surface-200 hover:bg-surface-800/80 data-[state=active]:shadow-lg"
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  <span>{workstation.name}</span>
+                  {workstation.isAuthGated && (
+                    <span className="hidden sm:inline-block rounded-full bg-surface-800 px-1.5 py-0.5 text-[9px] font-medium text-surface-200 border border-surface-700/60">
+                      Pro
+                    </span>
+                  )}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+
+          {/* Active Workstation Display */}
+          {APP_WORKSTATIONS.map((selectedWorkstation) => (
+            <TabsContent
+              key={selectedWorkstation.id}
+              value={selectedWorkstation.id}
+              className="mt-0"
+            >
+              <motion.div
+                initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35 }}
+                className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-stretch"
+              >
             {/* Left Narrative Panel (7 cols) */}
             <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
               <SpatialCard accent="primary" className="p-6 sm:p-8 flex-1 flex flex-col justify-between">
@@ -600,8 +591,10 @@ export const AppScreensExplorer: React.FC = () => {
                 </div>
               </SpatialCard>
             </div>
-          </motion.div>
-        </AnimatePresence>
+              </motion.div>
+            </TabsContent>
+          ))}
+        </Tabs>
       </div>
     </section>
   );
