@@ -35,6 +35,8 @@
  *   - 2026-12-24: Created to cover workspace error handlers and DataStatusDashboard fixes.
  *   - 2026-12-24: Bind JSDOM EventTarget, pre-import lazy Toast module, stub globalThis.fetch,
  *     and add bounded waitFor polling for deterministic CI execution.
+ *   - 2026-12-27: Dynamically import Toaster and workspace pages after withDom() initializes JSDOM
+ *     so @radix-ui/utils evaluates canUseDOM=true.
  * ============================================================
  */
 
@@ -52,15 +54,8 @@ import { CompareProvider } from '@/contexts/CompareContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
-import { Toaster } from '@/components/ui/Toaster';
 import { useToast } from '@/components/ui/useToast';
 import type { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
-import { ProjectsPage } from '../ProjectsPage';
-import { DashboardPage } from '../DashboardPage';
-import { BookmarksPage } from '../BookmarksPage';
-import { SavedMapsPage } from '../SavedMapsPage';
-import { ParcelDetailPage } from '../ParcelDetailPage';
-import { DataStatusDashboard } from '../DataStatusDashboard';
 
 function makeAuthValue() {
   return {
@@ -148,7 +143,10 @@ async function withDom(fn: (h: DomHarness) => Promise<void>, url = 'http://local
   // Pre-load the lazy Toast module used by Toaster so Suspense resolves deterministically under CI load.
   await import('@/components/ui/Toast');
 
-  const { createRoot } = await import('react-dom/client');
+  const [{ Toaster }, { createRoot }] = await Promise.all([
+    import('@/components/ui/Toaster'),
+    import('react-dom/client'),
+  ]);
   const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
@@ -251,6 +249,7 @@ describe('Workspace page ErrorState onRetry handlers', () => {
     });
 
     await withDom(async (h) => {
+      const { ProjectsPage } = await import('../ProjectsPage');
       await h.render(
         <MemoryRouter initialEntries={['/app/projects']}>
           <ProjectsPage projectsHook={failingProjectsHook} />
@@ -290,6 +289,7 @@ describe('Workspace page ErrorState onRetry handlers', () => {
     });
 
     await withDom(async (h) => {
+      const { DashboardPage } = await import('../DashboardPage');
       await h.render(
         <MemoryRouter initialEntries={['/app/dashboard']}>
           <DashboardPage projectsHook={failingProjectsHook} />
@@ -323,6 +323,7 @@ describe('Workspace page ErrorState onRetry handlers', () => {
     });
 
     await withDom(async (h) => {
+      const { BookmarksPage } = await import('../BookmarksPage');
       await h.render(
         <MemoryRouter initialEntries={['/app/bookmarks']}>
           <BookmarksPage bookmarksHook={failingBookmarksHook} />
@@ -355,6 +356,7 @@ describe('Workspace page ErrorState onRetry handlers', () => {
     });
 
     await withDom(async (h) => {
+      const { SavedMapsPage } = await import('../SavedMapsPage');
       await h.render(
         <MemoryRouter initialEntries={['/app/saved-maps']}>
           <SavedMapsPage savedMapsHook={failingSavedMapsHook} />
@@ -396,6 +398,7 @@ describe('ParcelDetailPage retryTick refetch', () => {
     };
 
     await withDom(async (h) => {
+      const { ParcelDetailPage } = await import('../ParcelDetailPage');
       await h.render(
         <MemoryRouter initialEntries={['/app/parcel/cct-104958']}>
           <Routes>
@@ -431,6 +434,7 @@ describe('ParcelDetailPage retryTick refetch', () => {
 describe('DataStatusDashboard failed badge and Run Validations action', () => {
   it('renders the Failed status badge for openaerialmap and updates timestamps with toast on Run Validations', async () => {
     await withDom(async (h) => {
+      const { DataStatusDashboard } = await import('../DataStatusDashboard');
       await h.render(
         <MemoryRouter initialEntries={['/app/data-status']}>
           <DataStatusDashboard />

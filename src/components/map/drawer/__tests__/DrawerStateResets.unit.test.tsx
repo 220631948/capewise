@@ -5,6 +5,8 @@
  *   Behavioral unit tests verifying synchronous tab fallback in DrawerShell,
  *   wildfire risk reset + AbortController cleanup in EnvironmentTab, and
  *   RightDetailDrawer per-parcel reset contracts.
+ * CHANGE NOTES:
+ *   - 2026-12-27: Dynamically import Radix-backed drawer components after setupJsdom() so @radix-ui/utils evaluates canUseDOM=true.
  * ============================================================
  */
 
@@ -12,11 +14,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import { TabsContent } from '@/components/ui/Tabs';
 import { AuthContext } from '@/contexts/AuthContext';
-import { DrawerShell } from '../DrawerShell';
-import { CANONICAL_DRAWER_TABS } from '../DrawerTabBar';
-import { EnvironmentTab } from '../EnvironmentTab';
 import type { CanonicalDrawerTab, DrawerTabComponentProps } from '../types';
 import type { ParcelRecord } from '@/types/domain';
 
@@ -135,7 +133,12 @@ function makeEnvironmentProps(feature: ParcelRecord): DrawerTabComponentProps {
 describe('DrawerShell synchronous tab fallback', () => {
   it('falls back to overview immediately when scheme-units is active on a freehold parcel', async () => {
     const env = setupJsdom();
-    const { createRoot } = await import('react-dom/client');
+    const [{ TabsContent }, { DrawerShell }, { CANONICAL_DRAWER_TABS }, { createRoot }] = await Promise.all([
+      import('@/components/ui/Tabs'),
+      import('../DrawerShell'),
+      import('../DrawerTabBar'),
+      import('react-dom/client'),
+    ]);
     const root = createRoot(env.container);
     const notifiedTabs: CanonicalDrawerTab[] = [];
 
@@ -176,7 +179,11 @@ describe('DrawerShell synchronous tab fallback', () => {
 
   it('falls back to overview immediately when valuation is active on a user drawing', async () => {
     const env = setupJsdom();
-    const { createRoot } = await import('react-dom/client');
+    const [{ TabsContent }, { DrawerShell }, { createRoot }] = await Promise.all([
+      import('@/components/ui/Tabs'),
+      import('../DrawerShell'),
+      import('react-dom/client'),
+    ]);
     const root = createRoot(env.container);
     const notifiedTabs: CanonicalDrawerTab[] = [];
 
@@ -229,7 +236,10 @@ describe('DrawerShell synchronous tab fallback', () => {
 describe('EnvironmentTab wildfire reset and AbortController', () => {
   it('clears wildfireAssessment on early return and aborts obsolete /api/environmental/risk requests', async () => {
     const env = setupJsdom();
-    const { createRoot } = await import('react-dom/client');
+    const [{ EnvironmentTab }, { createRoot }] = await Promise.all([
+      import('../EnvironmentTab'),
+      import('react-dom/client'),
+    ]);
     const root = createRoot(env.container);
 
     const prevFetch = globalThis.fetch;
