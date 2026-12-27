@@ -666,7 +666,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                             if (parcelLookupError) setParcelLookupError(null);
                           }}
                           placeholder="e.g. 14289"
-                          className="w-full min-h-[44px] rounded-lg border border-border-default bg-elevated px-3 py-2 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="w-full min-h-[44px] rounded-lg border border-border-control bg-elevated px-3 py-2 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         />
                       </div>
                       <div className="flex items-end">
