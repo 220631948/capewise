@@ -327,6 +327,7 @@ import {
    OsintVerificationModal,
    PropertyComparisonModal,
    ExportDataModal,
+   PrintMapSheetModal,
    RatesCalculatorModal,
    CadastreDataTableModal,
    OpenDataPortalExplorerModal,
@@ -4724,9 +4725,53 @@ export const MapPage = () => {
     }
   }, [showGisAgent, activeMajorOverlay, setShowGisAgent, setShowMarketChat, setRightRailTab, setActiveMajorOverlay]);
 
+  const [showPrintSheetModal, setShowPrintSheetModal] = useState(false);
+
   const handleToggleExportDialog = useCallback(() => {
     setShowExportDialog((prev) => !prev);
   }, [setShowExportDialog]);
+
+  const handleOpenPrintMapSheet = useCallback(() => {
+    setShowPrintSheetModal(true);
+  }, []);
+
+  const getPrintViewportContext = useCallback(() => {
+    const vs = viewStateRef.current;
+    const zoom = Number.isFinite(vs.zoom) ? vs.zoom : 13;
+    const bearing = Number.isFinite(vs.bearing) ? vs.bearing : 0;
+    try {
+      const map = mapRef.current?.getMap?.();
+      const b = map?.getBounds?.();
+      if (b) {
+        const sw = b.getSouthWest();
+        const ne = b.getNorthEast();
+        if (
+          Number.isFinite(sw.lng) &&
+          Number.isFinite(sw.lat) &&
+          Number.isFinite(ne.lng) &&
+          Number.isFinite(ne.lat) &&
+          sw.lng < ne.lng &&
+          sw.lat < ne.lat
+        ) {
+          return {
+            bounds: [sw.lng, sw.lat, ne.lng, ne.lat] as [number, number, number, number],
+            zoom,
+            bearing,
+          };
+        }
+      }
+    } catch {
+      // Fall back to viewState-derived bounds
+    }
+    const lng = Number.isFinite(vs.longitude) && (vs.longitude !== 0 || vs.latitude !== 0) ? vs.longitude : 18.4241;
+    const lat = Number.isFinite(vs.latitude) && (vs.longitude !== 0 || vs.latitude !== 0) ? vs.latitude : -33.9249;
+    const delta = Math.max(0.004, 0.32 / Math.pow(2, Math.max(0, zoom - 10)));
+    return {
+      bounds: [lng - delta, lat - delta * 0.7, lng + delta, lat + delta * 0.7] as [number, number, number, number],
+      zoom,
+      bearing,
+    };
+  }, []);
 
   const handleToggleCollaborationPanel = useCallback(() => {
     setShowCollaborationPanel((prev) => !prev);
@@ -5082,6 +5127,7 @@ export const MapPage = () => {
               {/* Top-Right Workbench Action Bar (Unified Export Hub, Right-Rail Toggle, Utilities) */}
               <MapWorkbenchActions
                 onOpenExportData={handleToggleExportDialog}
+                onOpenPrintMapSheet={handleOpenPrintMapSheet}
                 onCaptureView={handleCaptureView}
                 onOpenParcelTableExport={handleOpenParcelTableExport}
                 showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
@@ -6711,6 +6757,26 @@ export const MapPage = () => {
                   annotations={annotations}
                   activeLayers={activeLayers}
                   getMapContext={handleGetExportMapContext}
+                />
+              </Suspense>
+            )}
+
+            {showPrintSheetModal && (
+              <Suspense fallback={null}>
+                <PrintMapSheetModal
+                  isOpen={showPrintSheetModal}
+                  onClose={() => setShowPrintSheetModal(false)}
+                  viewport={getPrintViewportContext()}
+                  activeLayers={activeLayers}
+                  defaultTitle={
+                    selectedErf?.erfNumber
+                      ? `Erf ${selectedErf.erfNumber}${selectedErf.suburb ? ` — ${selectedErf.suburb}` : ''} Cartographic Sheet`
+                      : activeProject?.title
+                        ? `${activeProject.title} — Cartographic Map Sheet`
+                        : 'Cape Town Spatial Map Sheet'
+                  }
+                  erfNumber={selectedErf?.erfNumber ? String(selectedErf.erfNumber) : undefined}
+                  suburb={selectedErf?.suburb ? String(selectedErf.suburb) : undefined}
                 />
               </Suspense>
             )}

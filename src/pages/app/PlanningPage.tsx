@@ -142,6 +142,10 @@ import { type ParcelRecord } from '@/types/domain';
 import { cn } from '@/lib/utils';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  MapPrintSheetError,
+  requestCartographicPrintSheet,
+} from '@/services/mapPrintClient';
 
 type StudioTab = 
   | 'observatory' 
@@ -183,6 +187,11 @@ export const PlanningPage: React.FC = () => {
   const [reportProgressPct, setReportProgressPct] = useState<number>(0);
   const [reportError, setReportError] = useState<string | null>(null);
   const reportCancelRef = React.useRef(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [isPdfExportSlow, setIsPdfExportSlow] = useState<boolean>(false);
+  const [pdfExportError, setPdfExportError] = useState<MapPrintSheetError | null>(null);
+  const [lastPdfSealCode, setLastPdfSealCode] = useState<string | null>(null);
+  const pdfExportAbortRef = React.useRef<AbortController | null>(null);
   const [accessProfile, setAccessProfile] = useState<FifteenMinuteCityProfile | null>(null);
   const [climateProfile, setClimateProfile] = useState<ParcelClimateResilienceProfile | null>(null);
   const [screeningResult, setScreeningResult] = useState<ScreeningAssessment | null>(null);
@@ -343,6 +352,96 @@ export const PlanningPage: React.FC = () => {
 
   const handleCancelReport = () => {
     reportCancelRef.current = true;
+  };
+
+  const handleCancelPdfExport = () => {
+    pdfExportAbortRef.current?.abort();
+    pdfExportAbortRef.current = null;
+    setIsExportingPdf(false);
+    setIsPdfExportSlow(false);
+  };
+
+  const handleExportDossierPdf = async (allowPartialRender = false) => {
+    if (!activeReport) return;
+    pdfExportAbortRef.current?.abort();
+    const controller = new AbortController();
+    pdfExportAbortRef.current = controller;
+
+    setIsExportingPdf(true);
+    setIsPdfExportSlow(false);
+    setPdfExportError(null);
+
+    const validCenter = extractValidLngLat(activeParcel?.center);
+    const centerLng = validCenter ? validCenter[0] : 18.4241;
+    const centerLat = validCenter ? validCenter[1] : -33.9249;
+    const deltaLng = 0.018;
+    const deltaLat = 0.013;
+
+    try {
+      const result = await requestCartographicPrintSheet(
+        {
+          bounds: [
+            centerLng - deltaLng,
+            centerLat - deltaLat,
+            centerLng + deltaLng,
+            centerLat + deltaLat,
+          ],
+          zoom: 14,
+          bearing: 0,
+          activeLayerIds: ['erf_boundaries', 'zoning_dms'],
+          title: activeReport.title,
+          paperSize: 'A4',
+          orientation: 'portrait',
+          dpi: 300,
+          attestation: true,
+          allowPartialRender,
+          erfNumber: activeParcel?.erfNumber ? String(activeParcel.erfNumber) : undefined,
+          suburb: selectedGeography,
+          dossierSummary: {
+            title: activeReport.title,
+            geography: selectedGeography,
+            createdAt: activeReport.createdAt,
+            executiveSummary: activeReport.executiveSummary,
+            spatialFindings: activeReport.spatialFindings,
+            evidenceCitations: activeReport.evidenceCitations,
+          },
+        },
+        {
+          signal: controller.signal,
+          onSlowNetwork: () => setIsPdfExportSlow(true),
+        },
+      );
+
+      setLastPdfSealCode(result.sealShortCode);
+      toast({
+        title: 'Dossier PDF downloaded',
+        description: result.sealShortCode
+          ? `Saved ${result.filename} (Verification code: ${result.sealShortCode}).`
+          : `Saved ${result.filename}.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      if (err instanceof MapPrintSheetError) {
+        if (err.kind !== 'cancelled') {
+          setPdfExportError(err);
+        }
+      } else {
+        setPdfExportError(
+          new MapPrintSheetError({
+            message: err instanceof Error ? err.message : 'Unable to export dossier PDF.',
+            kind: 'error',
+            code: 'EXPORT_FAILED',
+            retryable: true,
+          }),
+        );
+      }
+    } finally {
+      setIsExportingPdf(false);
+      setIsPdfExportSlow(false);
+      if (pdfExportAbortRef.current === controller) {
+        pdfExportAbortRef.current = null;
+      }
+    }
   };
 
   return (
@@ -1194,11 +1293,69 @@ export const PlanningPage: React.FC = () => {
                     </h3>
                     <p className="text-xs text-surface-400 mt-0.5">Generated: {activeReport.createdAt}</p>
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => window.print()} className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Download className="w-3.5 h-3.5 mr-1.5" aria-hidden />
-                    Print / Export PDF
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    {isExportingPdf && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleCancelPdfExport}
+                        className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        Cancel
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={isExportingPdf}
+                      onClick={() => handleExportDossierPdf(false)}
+                      className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1.5" aria-hidden />
+                      {isExportingPdf ? 'Generating PDF…' : 'Print / Export PDF'}
+                    </Button>
+                  </div>
                 </div>
+
+                {isExportingPdf && isPdfExportSlow && (
+                  <p role="status" aria-live="polite" className="text-xs text-surface-600 dark:text-surface-300 bg-primary-500/10 border border-primary-500/30 rounded-xl px-3 py-2">
+                    Composing the dossier and cartographic map sheet is taking longer than usual. You can keep waiting or cancel and retry.
+                  </p>
+                )}
+
+                {pdfExportError && !isExportingPdf && (
+                  <div role="alert" className="rounded-xl border border-state-error/30 bg-state-error/10 p-3 text-xs space-y-2">
+                    <p className="font-semibold text-surface-900 dark:text-surface-100">{pdfExportError.message}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {pdfExportError.retryable && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => handleExportDossierPdf(false)}
+                          className="min-h-[44px] text-xs font-semibold cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden /> Retry PDF Export
+                        </Button>
+                      )}
+                      {pdfExportError.kind === 'partial_failure' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleExportDossierPdf(true)}
+                          className="min-h-[44px] text-xs font-semibold cursor-pointer"
+                        >
+                          Export without unavailable layers
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {lastPdfSealCode && !isExportingPdf && !pdfExportError && (
+                  <p role="status" aria-live="polite" className="text-xs font-mono text-state-success bg-state-success/10 border border-state-success/30 rounded-xl px-3 py-2">
+                    Exported multi-page PDF with verification code: {lastPdfSealCode}
+                  </p>
+                )}
 
                 <div className="space-y-3 text-xs leading-relaxed">
                   <h4 className="font-bold text-surface-800 dark:text-surface-200 uppercase tracking-wider text-[11px]">

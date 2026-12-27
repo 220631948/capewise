@@ -453,6 +453,7 @@ import {
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
 import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
+import { createMapPrintSheetHandler } from './src/server/routes/mapPrintRoutes.ts';
 import {
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
@@ -6451,6 +6452,36 @@ async function startServer() {
     requireAuth(),
     dossierEntitlementMiddleware,
     createPlanningDossierHandler(planningDossierDeps)
+  );
+
+  // Server-side cartographic print and attestation pipeline (A4/A3 high-DPI PDF)
+  const mapPrintTenantLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 20,
+    keyGenerator: (req) => {
+      const identity = (req as express.Request & { auth?: { identity?: { tenantId?: string } } }).auth?.identity;
+      return identity?.tenantId ? `tenant:${identity.tenantId}` : String(req.ip || 'unknown');
+    },
+    message: {
+      success: false,
+      error: 'Too many map print requests for this workspace. Please wait a moment and try again.',
+      code: 'RATE_LIMITED',
+    },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  app.post(
+    '/api/map/print-sheet',
+    mapsLimiter,
+    requireAuth(),
+    mapPrintTenantLimiter,
+    express.json({ limit: '128kb' }),
+    createMapPrintSheetHandler({
+      getDb,
+      sanitizeAgentText,
+      resolvePlanningTenant,
+      verificationLedger: DOSSIER_VERIFICATION_LEDGER,
+    })
   );
 
   // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
