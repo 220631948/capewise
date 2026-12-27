@@ -91,8 +91,8 @@ export const FirebaseAuthUsersTable: React.FC = () => {
   if (profile?.role !== 'super_admin') return null;
 
   return (
-    <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden mt-6">
-      <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900 mb-4">
+    <div className="p-5 rounded-xl bg-elevated border border-border-default shadow-md overflow-hidden mt-6">
+      <div className="flex items-center justify-between pb-4 border-b border-border-default mb-4">
         <div className="flex items-center gap-2">
           <Shield className="w-5 h-5 text-primary-500" />
           <h3 className="font-semibold text-surface-900 dark:text-white">Active Firebase Auth Contexts</h3>
@@ -117,9 +117,9 @@ export const FirebaseAuthUsersTable: React.FC = () => {
       ) : (
         <Table
           caption="Authentication user accounts"
-          className="w-full text-left text-xs text-surface-700 dark:text-surface-400"
+          className="w-full text-left text-xs text-fg-secondary"
         >
-          <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+          <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
             <tr>
               <TableHead className="h-auto py-3 px-4 font-bold text-inherit">UID / Email</TableHead>
               <TableHead className="h-auto py-3 px-4 font-bold text-inherit">Status & Login</TableHead>
@@ -128,9 +128,9 @@ export const FirebaseAuthUsersTable: React.FC = () => {
               <TableHead className="h-auto py-3 px-4 font-bold text-inherit text-right">Created</TableHead>
             </tr>
           </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
+            <tbody className="divide-y divide-border-default">
               {authUsers.map(user => (
-                <tr key={user.uid} className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors">
+                <tr key={user.uid} className="hover:bg-muted/10 transition-colors">
                   <td className="py-3 px-4">
                     <div className="flex flex-col min-w-0">
                       <span className="font-mono font-bold text-surface-900 dark:text-white text-[11px]">{user.uid}</span>
@@ -149,7 +149,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                     </div>
                   </td>
                   <td className="py-3 px-4">
-                    <span className="px-2 py-0.5 bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded text-[10px] font-mono font-bold text-surface-700 dark:text-surface-300">
+                    <span className="px-2 py-0.5 bg-muted border border-border-default rounded text-[10px] font-mono font-bold text-fg-secondary">
                       {user.customClaims?.role || 'user'}
                     </span>
                   </td>
