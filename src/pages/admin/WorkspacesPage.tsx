@@ -188,10 +188,10 @@ export const WorkspacesPage: React.FC = () => {
         <div className="p-4 rounded-full bg-state-warning/10 text-state-warning mb-4">
           <Lock className="w-10 h-10" />
         </div>
-        <h1 className="text-xl font-bold text-surface-900 dark:text-surface-100 mb-2">
+        <h1 className="text-xl font-bold text-fg-primary mb-2">
           Workspace Administration Restricted
         </h1>
-        <p className="text-sm text-surface-600 dark:text-surface-400 max-w-md">
+        <p className="text-sm text-fg-secondary max-w-md">
           Access to workspace governance, seat licensing, and multi-tenant administration requires
           Tenant Admin or Super Admin privileges.
         </p>
@@ -202,15 +202,15 @@ export const WorkspacesPage: React.FC = () => {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-800 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border-default pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Building2 className="w-6 h-6 text-primary-600" />
-            <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-100 font-display">
+            <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
               Enterprise Workspaces & Governance
             </h1>
           </div>
-          <p className="text-sm text-surface-600 dark:text-surface-400">
+          <p className="text-sm text-fg-secondary">
             Manage multi-tenant workspaces, seat allocations, and RBAC governance contracts.
           </p>
         </div>
@@ -218,17 +218,17 @@ export const WorkspacesPage: React.FC = () => {
 
       {/* Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
+        <div className="p-4 rounded-xl border border-border-default bg-elevated flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Total Workspaces</span>
-            <span className="text-2xl font-bold text-surface-900 dark:text-surface-100 mt-1 block">
+            <span className="text-2xl font-bold text-fg-primary mt-1 block">
               {workspaces.length}
             </span>
           </div>
           <Building2 className="w-8 h-8 text-surface-400/50" />
         </div>
 
-        <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
+        <div className="p-4 rounded-xl border border-border-default bg-elevated flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Active Seats</span>
             <span className="text-2xl font-bold text-state-success mt-1 block">
@@ -238,7 +238,7 @@ export const WorkspacesPage: React.FC = () => {
           <Users className="w-8 h-8 text-surface-400/50" />
         </div>
 
-        <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between">
+        <div className="p-4 rounded-xl border border-border-default bg-elevated flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">Total Capacity</span>
             <span className="text-2xl font-bold text-primary-600 dark:text-primary-400 mt-1 block">
@@ -258,15 +258,15 @@ export const WorkspacesPage: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search workspaces by name or admin email..."
-            className="w-full pl-9 pr-4 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full pl-9 pr-4 py-2 text-sm rounded-lg border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
           />
         </div>
       </div>
 
       {/* Workspaces Table */}
-      <div className="rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-2xs">
+      <div className="rounded-xl border border-border-default overflow-hidden bg-elevated shadow-2xs">
         <Table disableWrapper caption="Organization workspaces and seat utilization" className="w-full text-left text-sm border-collapse">
-          <thead className="bg-surface-100 dark:bg-surface-800/60 text-xs font-semibold uppercase text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-800">
+          <thead className="bg-muted/60 text-xs font-semibold uppercase text-fg-secondary border-b border-border-default">
             <tr>
               <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">Workspace Name</TableHead>
               <TableHead className="h-auto px-4 py-3 font-semibold text-inherit">Subscription Tier</TableHead>
@@ -276,29 +276,29 @@ export const WorkspacesPage: React.FC = () => {
               <TableHead className="h-auto px-4 py-3 font-semibold text-inherit text-right">Actions</TableHead>
             </tr>
           </thead>
-          <tbody className="divide-y divide-surface-200 dark:divide-surface-800">
+          <tbody className="divide-y divide-border-default">
             {filtered.map((ws) => {
               const utilPercent = Math.round((ws.seatCount / ws.maxSeats) * 100);
               return (
-                <tr key={ws.id} className="hover:bg-surface-100/50 dark:hover:bg-surface-800/40 transition-colors">
-                  <td className="px-4 py-3.5 font-medium text-surface-900 dark:text-surface-100">
+                <tr key={ws.id} className="hover:bg-muted/50 transition-colors">
+                  <td className="px-4 py-3.5 font-medium text-fg-primary">
                     <div className="flex items-center gap-2">
                       <Building2 className="w-4 h-4 text-primary-600 shrink-0" />
                       <span>{ws.name}</span>
                     </div>
                   </td>
-                  <td className="px-4 py-3.5 capitalize text-surface-700 dark:text-surface-300">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-surface-200 dark:bg-surface-700 text-surface-800 dark:text-surface-200">
+                  <td className="px-4 py-3.5 capitalize text-fg-secondary">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-muted text-fg-primary">
                       {ws.tier}
                     </span>
                   </td>
-                  <td className="px-4 py-3.5 text-surface-700 dark:text-surface-300">
+                  <td className="px-4 py-3.5 text-fg-secondary">
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span>{ws.seatCount} / {ws.maxSeats} seats</span>
                         <span className="font-semibold text-surface-500">{utilPercent}%</span>
                       </div>
-                      <div className="w-32 h-1.5 rounded-full bg-surface-200 dark:bg-surface-700 overflow-hidden">
+                      <div className="w-32 h-1.5 rounded-full bg-muted overflow-hidden">
                         <div
                           className="h-full bg-primary-600 rounded-full"
                           style={{ width: `${Math.min(utilPercent, 100)}%` }}
@@ -306,7 +306,7 @@ export const WorkspacesPage: React.FC = () => {
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3.5 text-surface-600 dark:text-surface-400 font-mono text-xs">
+                  <td className="px-4 py-3.5 text-fg-secondary font-mono text-xs">
                     {ws.adminEmail}
                   </td>
                   <td className="px-4 py-3.5">
@@ -341,19 +341,19 @@ export const WorkspacesPage: React.FC = () => {
       >
         <DialogContent
           size="md"
-          className="bg-surface-50 dark:bg-surface-900 rounded-2xl p-6 shadow-xl border-surface-200 dark:border-surface-800 space-y-4 gap-0"
+          className="bg-elevated rounded-2xl p-6 shadow-xl border-border-default space-y-4 gap-0"
         >
           {selectedWorkspace && (
             <>
-              <DialogTitle className="text-lg font-bold text-surface-900 dark:text-surface-100">
+              <DialogTitle className="text-lg font-bold text-fg-primary">
                 Adjust Seat Allocation
               </DialogTitle>
-              <DialogDescription className="text-xs text-surface-600 dark:text-surface-400">
+              <DialogDescription className="text-xs text-fg-secondary">
                 Set the maximum licensed user seat count for <strong>{selectedWorkspace.name}</strong>.
               </DialogDescription>
 
               <div className="space-y-2">
-                <label htmlFor="seat-count-input" className="text-xs font-semibold text-surface-700 dark:text-surface-300 block">
+                <label htmlFor="seat-count-input" className="text-xs font-semibold text-fg-secondary block">
                   Total Allocated Seats (Minimum {selectedWorkspace.seatCount})
                 </label>
                 <input
@@ -363,7 +363,7 @@ export const WorkspacesPage: React.FC = () => {
                   max={500}
                   value={editingSeats}
                   onChange={(e) => setEditingSeats(parseInt(e.target.value, 10) || selectedWorkspace.seatCount)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-border-control bg-muted text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
                 />
               </div>
 
