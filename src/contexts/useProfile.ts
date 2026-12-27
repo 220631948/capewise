@@ -91,7 +91,7 @@ export interface UserProfile {
   theme: string;
   notificationPreferences?: {
     emailAlerts: boolean;
-    productUpdates: boolean;
+    productUpdates?: boolean;
   };
   createdAt?: any;
   updatedAt?: any;

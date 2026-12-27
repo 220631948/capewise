@@ -48,6 +48,11 @@
  *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Wired `user_profiles/{uid}.notificationPreferences.emailAlerts`
+ *     (batch-fetched via `db.getAll`) and per-watchlist `alertsEnabled` into
+ *     post-commit alert email dispatch via `WatchlistAlertEmailService` (Resend
+ *     with `firestore_mail_queue` fallback), isolated in try/catch so email
+ *     failures never block or roll back `match_logs`.
  *   - 2026-12-24: Exported `matchesPropertyFilters` and extended filter evaluation
  *     to support `allotmentAreas`, `zonings`, `municipalities`, and `propertyTypes`
  *     arrays alongside legacy `allotmentArea`, `zoning`, and price checks.
@@ -81,6 +86,11 @@
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getAdminDb } from './admin';
+import {
+  WatchlistAlertEmailService,
+  type WatchlistAlertEmailDispatchResult,
+  type WatchlistAlertEmailPayload,
+} from './watchlistAlertEmail';
 
 export const WATCHED_PROPERTY_FIELDS = [
   'allotmentArea',
@@ -117,9 +127,21 @@ export interface WatchlistDbAdapter {
   getWatchlistsByOwners?: (ownerUids: string[]) => Promise<WatchlistFirestoreDoc[]>;
   getUserDoc: (uid: string) => Promise<WatchlistUserDoc>;
   getUserDocs?: (uids: string[]) => Promise<Map<string, WatchlistUserDoc>>;
+  getUserProfileDocs?: (uids: string[]) => Promise<Map<string, WatchlistUserDoc>>;
+  getCachedUserEmail?: (uid: string) => string | undefined;
+  enqueueMail?: (outboxId: string, doc: Record<string, unknown>) => Promise<void>;
   hasExistingMatchLog: (watchlistId: string, erfNumber: string) => Promise<boolean>;
   getExistingMatchLogWatchlistIds?: (erfNumber: string) => Promise<Set<string>>;
   commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
+}
+
+export interface WatchlistAlertOptions {
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+  logger?: Pick<Console, 'warn' | 'error'>;
+  sendAlertEmail?: (
+    payload: WatchlistAlertEmailPayload
+  ) => Promise<WatchlistAlertEmailDispatchResult>;
 }
 
 function chunkArray<T>(items: T[], chunkSize: number): T[][] {
@@ -154,7 +176,54 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+function extractTrimmedEmail(data: Record<string, any> | undefined): string | undefined {
+  const raw = data?.email;
+  if (typeof raw !== 'string') {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
+  const cachedUserEmails = new Map<string, string>();
+
+  async function batchGetCollectionDocs(
+    collectionName: string,
+    uids: string[]
+  ): Promise<Map<string, WatchlistUserDoc>> {
+    const uniqueUids = Array.from(
+      new Set(
+        uids
+          .map((uid) => (typeof uid === 'string' ? uid.trim() : ''))
+          .filter(Boolean)
+      )
+    );
+    const result = new Map<string, WatchlistUserDoc>();
+    if (uniqueUids.length === 0) {
+      return result;
+    }
+    const chunks = chunkArray(uniqueUids, FIRESTORE_GET_ALL_CHUNK_LIMIT);
+    const chunkResults = await mapWithConcurrency(
+      chunks,
+      MAX_CONCURRENT_CHUNK_QUERIES,
+      async (uidChunk) => {
+        const refs = uidChunk.map((uid) => db.collection(collectionName).doc(uid));
+        const snaps = await db.getAll(...refs);
+        return { uidChunk, snaps };
+      }
+    );
+    for (const { uidChunk, snaps } of chunkResults) {
+      for (let j = 0; j < uidChunk.length; j += 1) {
+        const snap = snaps[j];
+        if (snap) {
+          result.set(snap.id || uidChunk[j], snap);
+        }
+      }
+    }
+    return result;
+  }
+
   return {
     getWatchlists: async () => {
       const snap = await db.collection('watchlists').get();
@@ -170,6 +239,10 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
         const trimmed = typeof doc.id === 'string' ? doc.id.trim() : '';
         if (trimmed) {
           uids.add(trimmed);
+          const email = extractTrimmedEmail(doc.data?.());
+          if (email) {
+            cachedUserEmails.set(trimmed, email);
+          }
         }
       }
       return Array.from(uids);
@@ -200,39 +273,29 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
       return chunkDocs.flat();
     },
     getUserDoc: async (uid: string) => {
-      return db.collection('users').doc(uid).get();
+      const snap = await db.collection('users').doc(uid).get();
+      const email = extractTrimmedEmail(snap.data?.());
+      if (email) {
+        cachedUserEmails.set(uid, email);
+      }
+      return snap;
     },
     getUserDocs: async (uids: string[]) => {
-      const uniqueUids = Array.from(
-        new Set(
-          uids
-            .map((uid) => (typeof uid === 'string' ? uid.trim() : ''))
-            .filter(Boolean)
-        )
-      );
-      const result = new Map<string, WatchlistUserDoc>();
-      if (uniqueUids.length === 0) {
-        return result;
-      }
-      const chunks = chunkArray(uniqueUids, FIRESTORE_GET_ALL_CHUNK_LIMIT);
-      const chunkResults = await mapWithConcurrency(
-        chunks,
-        MAX_CONCURRENT_CHUNK_QUERIES,
-        async (uidChunk) => {
-          const refs = uidChunk.map((uid) => db.collection('users').doc(uid));
-          const snaps = await db.getAll(...refs);
-          return { uidChunk, snaps };
-        }
-      );
-      for (const { uidChunk, snaps } of chunkResults) {
-        for (let j = 0; j < uidChunk.length; j += 1) {
-          const snap = snaps[j];
-          if (snap) {
-            result.set(snap.id || uidChunk[j], snap);
-          }
+      const result = await batchGetCollectionDocs('users', uids);
+      for (const [uid, snap] of result.entries()) {
+        const email = extractTrimmedEmail(snap.data?.());
+        if (email) {
+          cachedUserEmails.set(uid, email);
         }
       }
       return result;
+    },
+    getUserProfileDocs: async (uids: string[]) => {
+      return batchGetCollectionDocs('user_profiles', uids);
+    },
+    getCachedUserEmail: (uid: string) => cachedUserEmails.get(uid),
+    enqueueMail: async (outboxId: string, doc: Record<string, unknown>) => {
+      await db.collection('mail').doc(outboxId).set(doc, { merge: true });
     },
     hasExistingMatchLog: async (watchlistId: string, erfNumber: string) => {
       const existingMatch = await db
@@ -368,6 +431,8 @@ export function matchesPropertyFilters(
 
 interface CandidateMatch {
   watchlistId: string;
+  watchlistName?: string;
+  alertsEnabled: boolean;
   ownerUid: string;
   ownerTenantId: string | null;
 }
@@ -380,22 +445,31 @@ function extractOwnerTenantId(userSnap: WatchlistUserDoc | undefined): string | 
   return typeof rawTenant === 'string' ? rawTenant.trim() : '';
 }
 
-async function resolveOwnerTenants(
+async function resolveOwnerUsers(
   ownerUids: string[],
   adapter: WatchlistDbAdapter
-): Promise<Map<string, string | null>> {
+): Promise<{
+  ownerTenantMap: Map<string, string | null>;
+  ownerEmailMap: Map<string, string>;
+}> {
   const ownerTenantMap = new Map<string, string | null>();
+  const ownerEmailMap = new Map<string, string>();
   const uniqueUids = Array.from(new Set(ownerUids));
   if (uniqueUids.length === 0) {
-    return ownerTenantMap;
+    return { ownerTenantMap, ownerEmailMap };
   }
 
   if (adapter.getUserDocs) {
     const userDocs = await adapter.getUserDocs(uniqueUids);
     for (const uid of uniqueUids) {
-      ownerTenantMap.set(uid, extractOwnerTenantId(userDocs.get(uid)));
+      const snap = userDocs.get(uid);
+      ownerTenantMap.set(uid, extractOwnerTenantId(snap));
+      const email = snap?.exists ? extractTrimmedEmail(snap.data?.()) : undefined;
+      if (email) {
+        ownerEmailMap.set(uid, email);
+      }
     }
-    return ownerTenantMap;
+    return { ownerTenantMap, ownerEmailMap };
   }
 
   const snaps = await mapWithConcurrency(
@@ -405,14 +479,99 @@ async function resolveOwnerTenants(
   );
   for (const { uid, snap } of snaps) {
     ownerTenantMap.set(uid, extractOwnerTenantId(snap));
+    const email = snap?.exists ? extractTrimmedEmail(snap.data?.()) : undefined;
+    if (email) {
+      ownerEmailMap.set(uid, email);
+    }
   }
-  return ownerTenantMap;
+  return { ownerTenantMap, ownerEmailMap };
+}
+
+interface CreatedMatchAlertTarget {
+  watchlistId: string;
+  watchlistName?: string;
+  ownerUid: string;
+  erfNumber: string;
+  allotmentArea: string;
+  matchedAt: string;
+  tenantId?: string;
+}
+
+async function dispatchWatchlistAlertEmails(
+  targets: CreatedMatchAlertTarget[],
+  ownerEmailMap: Map<string, string>,
+  adapter: WatchlistDbAdapter,
+  options?: WatchlistAlertOptions
+): Promise<void> {
+  if (targets.length === 0) {
+    return;
+  }
+
+  const logger = options?.logger ?? console;
+  const uniqueOwnerUids = Array.from(new Set(targets.map((t) => t.ownerUid)));
+
+  let profileDocs = new Map<string, WatchlistUserDoc>();
+  if (adapter.getUserProfileDocs) {
+    profileDocs = await adapter.getUserProfileDocs(uniqueOwnerUids);
+  }
+
+  const emailService = options?.sendAlertEmail
+    ? null
+    : new WatchlistAlertEmailService({
+        enqueueMail: adapter.enqueueMail,
+        env: options?.env,
+        fetchImpl: options?.fetchImpl,
+        logger,
+      });
+
+  await mapWithConcurrency(targets, FALLBACK_CONCURRENCY_LIMIT, async (target) => {
+    const profileSnap = profileDocs.get(target.ownerUid);
+    const profileData = profileSnap?.exists ? profileSnap.data?.() : undefined;
+    const emailAlertsFlag = profileData?.notificationPreferences?.emailAlerts;
+    // Default to true when unset; suppress only when explicitly false.
+    if (emailAlertsFlag === false) {
+      return;
+    }
+
+    const toEmail =
+      ownerEmailMap.get(target.ownerUid) ||
+      adapter.getCachedUserEmail?.(target.ownerUid) ||
+      extractTrimmedEmail(profileData);
+    if (!toEmail) {
+      return;
+    }
+
+    const payload: WatchlistAlertEmailPayload = {
+      watchlistId: target.watchlistId,
+      watchlistName: target.watchlistName,
+      ownerUid: target.ownerUid,
+      toEmail,
+      erfNumber: target.erfNumber,
+      allotmentArea: target.allotmentArea,
+      matchedAt: target.matchedAt,
+      tenantId: target.tenantId,
+    };
+
+    try {
+      if (options?.sendAlertEmail) {
+        await options.sendAlertEmail(payload);
+      } else if (emailService) {
+        await emailService.sendMatchAlert(payload);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error(
+        `[watchlistAlerts] Failed to send alert email for watchlist=${target.watchlistId} erf=${target.erfNumber}: ${msg}`
+      );
+    }
+  });
 }
 
 export async function checkWatchlists(
   property: Record<string, any>,
   propertyId: string,
-  dbAdapter?: WatchlistDbAdapter
+  dbAdapter?: WatchlistDbAdapter,
+  options?: WatchlistAlertOptions
 ): Promise<Array<Record<string, unknown>>> {
   const adapter = dbAdapter ?? createFirestoreAdapter(getAdminDb());
 
@@ -420,6 +579,7 @@ export async function checkWatchlists(
     typeof property.tenantId === 'string' ? property.tenantId.trim() : '';
   const erfNumber = String(property.erfNumber || propertyId);
   const candidates: CandidateMatch[] = [];
+  const ownerEmailMap = new Map<string, string>();
 
   if (propertyTenantId.length > 0 && adapter.getTenantOwnerUids && adapter.getWatchlistsByOwners) {
     // Tenant-scoped fast path: resolve authoritative owner UIDs in this tenant,
@@ -448,6 +608,8 @@ export async function checkWatchlists(
       }
       candidates.push({
         watchlistId: doc.id,
+        watchlistName: typeof list.name === 'string' ? list.name.trim() : undefined,
+        alertsEnabled: list.alertsEnabled !== false,
         ownerUid,
         ownerTenantId: propertyTenantId,
       });
@@ -456,7 +618,12 @@ export async function checkWatchlists(
     // Legacy/public property path (empty property.tenantId) or legacy mock adapter fallback:
     // evaluate property filters first before resolving owner documents.
     const watchlistDocs = await adapter.getWatchlists();
-    const filterMatched: Array<{ watchlistId: string; ownerUid: string }> = [];
+    const filterMatched: Array<{
+      watchlistId: string;
+      watchlistName?: string;
+      alertsEnabled: boolean;
+      ownerUid: string;
+    }> = [];
 
     for (const doc of watchlistDocs) {
       const list = doc.data() || {};
@@ -467,20 +634,28 @@ export async function checkWatchlists(
       if (!matchesPropertyFilters(list.filters, property)) {
         continue;
       }
-      filterMatched.push({ watchlistId: doc.id, ownerUid });
+      filterMatched.push({
+        watchlistId: doc.id,
+        watchlistName: typeof list.name === 'string' ? list.name.trim() : undefined,
+        alertsEnabled: list.alertsEnabled !== false,
+        ownerUid,
+      });
     }
 
     if (filterMatched.length === 0) {
       return [];
     }
 
-    const ownerTenants = await resolveOwnerTenants(
+    const resolvedOwners = await resolveOwnerUsers(
       filterMatched.map((m) => m.ownerUid),
       adapter
     );
+    for (const [uid, email] of resolvedOwners.ownerEmailMap.entries()) {
+      ownerEmailMap.set(uid, email);
+    }
 
     for (const matched of filterMatched) {
-      const ownerTenantId = ownerTenants.get(matched.ownerUid) ?? null;
+      const ownerTenantId = resolvedOwners.ownerTenantMap.get(matched.ownerUid) ?? null;
 
       // Fail closed when the property is tenant-scoped and either the owner user doc is missing
       // or the owner belongs to a different (or empty) tenant.
@@ -492,6 +667,8 @@ export async function checkWatchlists(
 
       candidates.push({
         watchlistId: matched.watchlistId,
+        watchlistName: matched.watchlistName,
+        alertsEnabled: matched.alertsEnabled,
         ownerUid: matched.ownerUid,
         ownerTenantId,
       });
@@ -521,6 +698,7 @@ export async function checkWatchlists(
   }
 
   const matchesToCreate: Array<Record<string, unknown>> = [];
+  const alertTargets: CreatedMatchAlertTarget[] = [];
   const seenWatchlistIds = new Set<string>(existingWatchlistIds);
   const now = new Date().toISOString();
 
@@ -530,11 +708,12 @@ export async function checkWatchlists(
     }
 
     seenWatchlistIds.add(candidate.watchlistId);
+    const allotmentArea = property.allotmentArea || 'Unknown';
     const entry: Record<string, unknown> = {
       watchlistId: candidate.watchlistId,
       ownerUid: candidate.ownerUid,
       erfNumber,
-      allotmentArea: property.allotmentArea || 'Unknown',
+      allotmentArea,
       matchedAt: now,
       read: false,
     };
@@ -542,10 +721,32 @@ export async function checkWatchlists(
       entry.tenantId = candidate.ownerTenantId;
     }
     matchesToCreate.push(entry);
+
+    if (candidate.alertsEnabled) {
+      alertTargets.push({
+        watchlistId: candidate.watchlistId,
+        watchlistName: candidate.watchlistName,
+        ownerUid: candidate.ownerUid,
+        erfNumber,
+        allotmentArea,
+        matchedAt: now,
+        tenantId: candidate.ownerTenantId || undefined,
+      });
+    }
   }
 
   if (matchesToCreate.length > 0) {
     await adapter.commitMatchLogs(matchesToCreate);
+
+    if (alertTargets.length > 0) {
+      try {
+        await dispatchWatchlistAlertEmails(alertTargets, ownerEmailMap, adapter, options);
+      } catch (err: unknown) {
+        const logger = options?.logger ?? console;
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error(`[watchlistAlerts] Non-fatal alert email pipeline error: ${msg}`);
+      }
+    }
   }
 
   return matchesToCreate;
@@ -555,12 +756,13 @@ export async function handlePropertyUpdated(
   before: Record<string, any> | undefined,
   after: Record<string, any> | undefined,
   propertyId: string,
-  dbAdapter?: WatchlistDbAdapter
+  dbAdapter?: WatchlistDbAdapter,
+  options?: WatchlistAlertOptions
 ): Promise<Array<Record<string, unknown>>> {
   if (!after || !hasWatchedFieldsChanged(before, after)) {
     return [];
   }
-  return checkWatchlists(after, propertyId, dbAdapter);
+  return checkWatchlists(after, propertyId, dbAdapter, options);
 }
 
 export const onPropertyCreated = onDocumentCreated('erfs/{erfId}', async (event) => {

@@ -73,7 +73,7 @@ export interface LayerPreferences {
     zoom: number;
     pitch?: number;
     bearing?: number;
-  };
+  } | null;
   createdAt?: any;
   updatedAt?: any;
 }

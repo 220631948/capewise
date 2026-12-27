@@ -665,3 +665,346 @@ test('matchesPropertyFilters evaluates allotmentAreas, municipalities, propertyT
     false
   );
 });
+
+test('emailAlerts: false in user_profiles suppresses outbound email while still committing match_logs', async () => {
+  const queuedMail: Array<{ outboxId: string; doc: Record<string, unknown> }> = [];
+  const committedLogs: Array<Record<string, unknown>> = [];
+  let profileBatchCalls = 0;
+
+  const adapter: WatchlistDbAdapter = {
+    getWatchlists: async () => [],
+    getTenantOwnerUids: async () => ['owner-muted', 'owner-enabled', 'owner-default'],
+    getWatchlistsByOwners: async () => [
+      {
+        id: 'wl-muted',
+        data: () => ({
+          ownerUid: 'owner-muted',
+          name: 'Muted Watchlist',
+          alertsEnabled: true,
+          filters: { allotmentArea: 'Sea Point' },
+        }),
+      },
+      {
+        id: 'wl-enabled',
+        data: () => ({
+          ownerUid: 'owner-enabled',
+          name: 'Sea Point Alerts',
+          alertsEnabled: true,
+          filters: { allotmentArea: 'Sea Point' },
+        }),
+      },
+      {
+        id: 'wl-default',
+        data: () => ({
+          ownerUid: 'owner-default',
+          name: 'Default Pref Watchlist',
+          alertsEnabled: true,
+          filters: { allotmentArea: 'Sea Point' },
+        }),
+      },
+      {
+        id: 'wl-per-list-off',
+        data: () => ({
+          ownerUid: 'owner-enabled',
+          name: 'Silent Watchlist',
+          alertsEnabled: false,
+          filters: { allotmentArea: 'Sea Point' },
+        }),
+      },
+    ],
+    getUserDoc: async () => ({ exists: false, data: () => undefined }),
+    getCachedUserEmail: (uid: string) => `${uid}@example.com`,
+    getUserProfileDocs: async (uids: string[]) => {
+      profileBatchCalls += 1;
+      const map = new Map();
+      for (const uid of uids) {
+        if (uid === 'owner-muted') {
+          map.set(uid, {
+            exists: true,
+            data: () => ({ notificationPreferences: { emailAlerts: false } }),
+          });
+        } else if (uid === 'owner-enabled') {
+          map.set(uid, {
+            exists: true,
+            data: () => ({ notificationPreferences: { emailAlerts: true } }),
+          });
+        } else {
+          // owner-default has no notificationPreferences set -> defaults to true
+          map.set(uid, { exists: true, data: () => ({}) });
+        }
+      }
+      return map;
+    },
+    enqueueMail: async (outboxId, doc) => {
+      queuedMail.push({ outboxId, doc });
+    },
+    hasExistingMatchLog: async () => false,
+    getExistingMatchLogWatchlistIds: async () => new Set<string>(),
+    commitMatchLogs: async (entries) => {
+      committedLogs.push(...entries);
+    },
+  };
+
+  const created = await checkWatchlists(
+    { erfNumber: '5010', allotmentArea: 'Sea Point', tenantId: 'tenant-alerts' },
+    'erf-5010',
+    adapter,
+    { env: {} }
+  );
+
+  // All 4 matching watchlists still record in-app match_logs
+  assert.equal(created.length, 4);
+  assert.equal(committedLogs.length, 4);
+
+  // user_profiles batch-fetched once (no N+1 reads)
+  assert.equal(profileBatchCalls, 1);
+
+  // Only owner-enabled (wl-enabled) and owner-default (wl-default) get emails;
+  // owner-muted (emailAlerts: false) and wl-per-list-off (alertsEnabled: false) are suppressed.
+  assert.equal(queuedMail.length, 2);
+  const recipients = queuedMail.map((m) => (m.doc.to as string[])[0]).sort();
+  assert.deepEqual(recipients, ['owner-default@example.com', 'owner-enabled@example.com']);
+
+  for (const mail of queuedMail) {
+    const message = mail.doc.message as { subject: string; text: string; html: string };
+    assert.match(message.subject, /5010/);
+    assert.match(message.text, /\/app\/watchlists/);
+    assert.match(message.text, /\/app\/profile/);
+    assert.match(message.html, /\/app\/watchlists/);
+    assert.match(message.html, /\/app\/profile/);
+  }
+});
+
+test('RESEND_API_KEY sends deduplicated watchlist alert via Resend and falls back to firestore_mail_queue on failure without blocking match_logs', async () => {
+  const resendCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const queuedMail: Array<{ outboxId: string; doc: Record<string, unknown> }> = [];
+  const committedLogs: Array<Record<string, unknown>> = [];
+  const loggedErrors: string[] = [];
+
+  const makeAdapter = (existingIds: Set<string>, failQueue = false): WatchlistDbAdapter => ({
+    getWatchlists: async () => [
+      {
+        id: 'wl-resend-1',
+        data: () => ({
+          ownerUid: 'owner-1',
+          name: 'Camps Bay Deals',
+          alertsEnabled: true,
+          filters: { allotmentArea: 'Camps Bay' },
+        }),
+      },
+    ],
+    getUserDoc: async () => ({
+      exists: true,
+      data: () => ({ email: 'analyst@capewise.co.za' }),
+    }),
+    getUserDocs: async () =>
+      new Map([
+        ['owner-1', { exists: true, data: () => ({ email: 'analyst@capewise.co.za' }) }],
+      ]),
+    getUserProfileDocs: async () =>
+      new Map([
+        [
+          'owner-1',
+          { exists: true, data: () => ({ notificationPreferences: { emailAlerts: true } }) },
+        ],
+      ]),
+    enqueueMail: async (outboxId, doc) => {
+      if (failQueue) {
+        throw new Error('Simulated /mail write failure');
+      }
+      queuedMail.push({ outboxId, doc });
+    },
+    hasExistingMatchLog: async (wlId) => existingIds.has(wlId),
+    getExistingMatchLogWatchlistIds: async () => existingIds,
+    commitMatchLogs: async (entries) => {
+      committedLogs.push(...entries);
+    },
+  });
+
+  // 1. Successful Resend delivery
+  await checkWatchlists(
+    { erfNumber: '900', allotmentArea: 'Camps Bay' },
+    'erf-900',
+    makeAdapter(new Set()),
+    {
+      env: { RESEND_API_KEY: 're_test_key', APP_BASE_URL: 'https://app.capewise.co.za' },
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        resendCalls.push({
+          url: String(url),
+          body: JSON.parse(String(init?.body || '{}')),
+        });
+        return new Response(JSON.stringify({ id: 'email-1' }), { status: 200 });
+      }) as typeof fetch,
+    }
+  );
+  assert.equal(committedLogs.length, 1);
+  assert.equal(resendCalls.length, 1);
+  assert.equal(resendCalls[0].url, 'https://api.resend.com/emails');
+  assert.deepEqual(resendCalls[0].body.to, ['analyst@capewise.co.za']);
+  assert.equal(queuedMail.length, 0);
+
+  // 2. Duplicate property update for same (watchlistId, erfNumber) sends 0 additional emails
+  await checkWatchlists(
+    { erfNumber: '900', allotmentArea: 'Camps Bay' },
+    'erf-900',
+    makeAdapter(new Set(['wl-resend-1'])),
+    {
+      env: { RESEND_API_KEY: 're_test_key' },
+      fetchImpl: (async () => {
+        throw new Error('Must not call Resend for deduplicated match');
+      }) as typeof fetch,
+    }
+  );
+  assert.equal(resendCalls.length, 1);
+
+  // 3. Resend 500 falls back to firestore_mail_queue
+  await checkWatchlists(
+    { erfNumber: '901', allotmentArea: 'Camps Bay' },
+    'erf-901',
+    makeAdapter(new Set()),
+    {
+      env: { RESEND_API_KEY: 're_test_key' },
+      fetchImpl: (async () => new Response('upstream error', { status: 500 })) as typeof fetch,
+      logger: {
+        warn: () => {},
+        error: (...args: unknown[]) => loggedErrors.push(args.map(String).join(' ')),
+      },
+    }
+  );
+  assert.equal(committedLogs.length, 2);
+  assert.equal(queuedMail.length, 1);
+  assert.equal(queuedMail[0].outboxId, 'watchlist_wl-resend-1_901');
+
+  // 4. Even if both Resend and /mail queue fail, match_logs commit still succeeds
+  const createdOnTotalMailFailure = await checkWatchlists(
+    { erfNumber: '902', allotmentArea: 'Camps Bay' },
+    'erf-902',
+    makeAdapter(new Set(), true),
+    {
+      env: { RESEND_API_KEY: 're_test_key' },
+      fetchImpl: (async () => {
+        throw new Error('network down');
+      }) as typeof fetch,
+      logger: {
+        warn: () => {},
+        error: (...args: unknown[]) => loggedErrors.push(args.map(String).join(' ')),
+      },
+    }
+  );
+  assert.equal(createdOnTotalMailFailure.length, 1);
+  assert.equal(committedLogs.length, 3);
+  assert.ok(loggedErrors.length >= 2);
+});
+
+test('createFirestoreAdapter batch-fetches user_profiles via db.getAll and writes fallback mail docs', async () => {
+  const getAllCollections: string[][] = [];
+  const writtenMail: Record<string, Record<string, unknown>> = {};
+  const writtenLogs: Array<Record<string, unknown>> = [];
+
+  const users: Record<string, { tenantId: string; email: string }> = {
+    'u-1': { tenantId: 'tenant-z', email: 'u1@example.com' },
+    'u-2': { tenantId: 'tenant-z', email: 'u2@example.com' },
+  };
+  const profiles: Record<string, { notificationPreferences?: { emailAlerts?: boolean } }> = {
+    'u-1': { notificationPreferences: { emailAlerts: true } },
+    'u-2': { notificationPreferences: { emailAlerts: false } },
+  };
+
+  const db: any = {
+    collection(name: string) {
+      if (name === 'users') {
+        return {
+          where: () => ({
+            get: async () => ({
+              docs: Object.entries(users).map(([id, data]) => ({
+                id,
+                exists: true,
+                data: () => data,
+              })),
+            }),
+          }),
+          doc: (id: string) => ({ id, __collection: 'users' }),
+        };
+      }
+      if (name === 'user_profiles') {
+        return {
+          doc: (id: string) => ({ id, __collection: 'user_profiles' }),
+        };
+      }
+      if (name === 'watchlists') {
+        return {
+          where: () => ({
+            get: async () => ({
+              docs: [
+                {
+                  id: 'wl-z1',
+                  data: () => ({
+                    ownerUid: 'u-1',
+                    name: 'Z1',
+                    alertsEnabled: true,
+                    filters: { allotmentArea: 'Newlands' },
+                  }),
+                },
+                {
+                  id: 'wl-z2',
+                  data: () => ({
+                    ownerUid: 'u-2',
+                    name: 'Z2',
+                    alertsEnabled: true,
+                    filters: { allotmentArea: 'Newlands' },
+                  }),
+                },
+              ],
+            }),
+          }),
+        };
+      }
+      if (name === 'match_logs') {
+        return {
+          where: () => ({ get: async () => ({ docs: [] }) }),
+          doc: () => ({ id: `log-${writtenLogs.length + 1}` }),
+        };
+      }
+      if (name === 'mail') {
+        return {
+          doc: (id: string) => ({
+            set: async (doc: Record<string, unknown>) => {
+              writtenMail[id] = doc;
+            },
+          }),
+        };
+      }
+      throw new Error(`Unexpected collection: ${name}`);
+    },
+    async getAll(...refs: Array<{ id: string; __collection: string }>) {
+      getAllCollections.push(refs.map((r) => `${r.__collection}/${r.id}`));
+      return refs.map((r) => {
+        const data = r.__collection === 'user_profiles' ? profiles[r.id] : users[r.id];
+        return { id: r.id, exists: Boolean(data), data: () => data };
+      });
+    },
+    batch() {
+      const staged: Array<Record<string, unknown>> = [];
+      return {
+        set: (_ref: unknown, data: Record<string, unknown>) => staged.push(data),
+        commit: async () => {
+          writtenLogs.push(...staged);
+        },
+      };
+    },
+  };
+
+  const created = await checkWatchlists(
+    { erfNumber: '3301', allotmentArea: 'Newlands', tenantId: 'tenant-z' },
+    'erf-3301',
+    createFirestoreAdapter(db),
+    { env: {} }
+  );
+
+  assert.equal(created.length, 2);
+  assert.equal(writtenLogs.length, 2);
+  assert.equal(getAllCollections.length, 1, 'Expected 1 batched db.getAll RPC for user_profiles');
+  assert.deepEqual(getAllCollections[0].sort(), ['user_profiles/u-1', 'user_profiles/u-2']);
+  assert.deepEqual(Object.keys(writtenMail), ['watchlist_wl-z1_3301']);
+  assert.deepEqual(writtenMail['watchlist_wl-z1_3301'].to, ['u1@example.com']);
+});

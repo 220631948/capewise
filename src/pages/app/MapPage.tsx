@@ -609,6 +609,10 @@ import {
   computeImportedLayerFitBounds,
 } from './map/importLayerDeepLink';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  resolveInitialMapCamera,
+  resolveStartupLayers,
+} from '@/pages/app/map/mapDefaults';
 
 const DEFAULT_STYLE: DrawingStyle = {
   strokeColor: "#e11d48", // rose-600
@@ -2703,31 +2707,17 @@ export const MapPage = () => {
       // Only apply defaults if location.state or shared URL params didn't override bounds
       const state = location.state as any;
       if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam) {
-        if (layerPrefs?.viewState) {
+        const initialCamera = resolveInitialMapCamera(layerPrefs, profile);
+        if (initialCamera) {
           setViewState((prev) => ({
             ...prev,
-            ...layerPrefs.viewState
-          }));
-        } else {
-          setViewState((prev) => ({
-            ...prev,
-            latitude: profile.defaultMapCenter.lat,
-            longitude: profile.defaultMapCenter.lng,
-            zoom: (profile.defaultZoom && profile.defaultZoom >= 13) ? profile.defaultZoom : 14,
+            ...initialCamera,
           }));
         }
       }
       if (!urlOverrides.hasLayers && (layerPrefs?.defaultViews || profile?.preferredLayers)) {
-        const allDesiredLayers = Array.from(
-          new Set(layerPrefs?.defaultViews?.length
-            ? layerPrefs.defaultViews
-            : (profile?.preferredLayers ?? []))
-        );
-        if (allDesiredLayers.length > 0) {
-          // Lean Core Default: Keep initial active layers lean on cold start (<= 5).
-          // Do not auto-expand to 50+ layers after 3s, which causes network storms and crashes LCP.
-          const CRITICAL_LAYER_COUNT = 5;
-          const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
+        const criticalLayers = resolveStartupLayers(layerPrefs, profile);
+        if (criticalLayers.length > 0) {
           setActiveLayers(
             mergeImportLayerIntoActiveLayers(criticalLayers, Boolean(importLayerParam)),
           );
