@@ -56,6 +56,7 @@
 import React, { useState } from 'react';
 import { UserPlus, X, Loader2, Key } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
@@ -129,9 +130,15 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               Create a new user account and assign a workspace role.
             </DialogDescription>
           </div>
-          <button onClick={onClose} aria-label="Close dialog" className="text-surface-400 hover:text-surface-600">
-            <X className="w-5 h-5" />
-          </button>
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Close dialog"
+            onClick={onClose}
+            iconClassName="w-5 h-5"
+            className="text-surface-400 hover:text-surface-600"
+          />
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
@@ -151,7 +158,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               onChange={e => setDisplayName(e.target.value)}
               placeholder="e.g. Jane Doe"
               aria-label="Full Name"
-              className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
+              className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
             />
           </div>
 
@@ -165,7 +172,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               onChange={e => setEmail(e.target.value)}
               placeholder="e.g. user@domain.gov.za"
               aria-label="Email Address"
-              className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
+              className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
             />
           </div>
 
@@ -180,7 +187,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
                 onChange={e => setPassword(e.target.value)}
                 placeholder="Required for local login"
                 aria-label="Temporary Password"
-                className="w-full px-3 py-2 pl-9 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
+                className="w-full px-3 py-2 pl-9 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
               />
               <Key className="w-4 h-4 text-surface-400 absolute left-3 top-2.5" />
             </div>
@@ -197,7 +204,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
                 onChange={e => setTenantId(e.target.value)}
                 placeholder="tenant_coct_statutory"
                 aria-label="Assign to Tenant (ID)"
-                className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-state-success font-mono text-xs"
+                className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success font-mono text-xs"
               />
             </div>
           )}
@@ -210,7 +217,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               value={role}
               onChange={e => setRole(e.target.value)}
               aria-label="Role"
-              className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
+              className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
             >
               <option value="standard_user">Standard User (Analyst)</option>
               <option value="tenant_admin">Tenant Admin (Lead)</option>

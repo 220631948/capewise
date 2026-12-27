@@ -57,6 +57,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import {
   ArrowLeft,
   Trash2,
@@ -593,12 +594,14 @@ export const ComparePage = () => {
             />
 
             {hasBookmarks && (
-              <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
-                <h2 className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</h2>
-                <p className="text-sm text-state-success">
-                  Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.
-                </p>
-              </div>
+              <HeadingSection>
+                <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
+                  <SectionHeading className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</SectionHeading>
+                  <p className="text-sm text-state-success">
+                    Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.
+                  </p>
+                </div>
+              </HeadingSection>
             )}
           </div>
 
@@ -616,15 +619,16 @@ export const ComparePage = () => {
               <AIComparisonSummary items={compareItems} dossier={dossier} />
 
               {compareItems.length >= 2 ? (
-                <section
-                  aria-label="Scenario weighting"
-                  className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                        Scenario weighting
-                      </h2>
+                <HeadingSection>
+                  <section
+                    aria-label="Scenario weighting"
+                    className="rounded-xl border border-border-default bg-elevated p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <SectionHeading className="text-sm font-bold text-fg-primary">
+                          Scenario weighting
+                        </SectionHeading>
                       <p className="text-xs text-surface-500">
                         Deterministic ranking from observed dossier fields only. Missing fields show as insufficient data.
                       </p>
@@ -643,9 +647,9 @@ export const ComparePage = () => {
                     {(['extent', 'affordability', 'evidence'] as const).map((k) => (
                       <label
                         key={k}
-                        className="block rounded-lg border border-surface-200 bg-surface-100 p-3 dark:border-surface-700 dark:bg-surface-800"
+                        className="block rounded-lg border border-border-default bg-muted p-3"
                       >
-                        <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500">
+                        <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-fg-secondary">
                           <span>{k}</span>
                           <span className="font-mono">{weights[k]}</span>
                         </span>
@@ -663,16 +667,16 @@ export const ComparePage = () => {
                     ))}
                   </div>
                   {isHydratingParcels && (!leader || leader.total === null) ? (
-                    <div role="status" className="mt-3 flex items-center gap-2 rounded-lg border border-surface-200 bg-surface-100 p-3 text-xs text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300">
+                    <div role="status" className="mt-3 flex items-center gap-2 rounded-lg border border-border-default bg-muted p-3 text-xs text-fg-secondary">
                       <Loader2 className="w-4 h-4 animate-spin text-primary-500 shrink-0" aria-hidden="true" />
                       <span>Loading live municipal parcel records for scenario ranking…</span>
                     </div>
                   ) : leader && leader.total !== null ? (
                     <div role="status" className="mt-3 rounded-lg border border-primary-500/20 bg-primary-500/5 p-3">
-                      <p className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                      <p className="text-sm font-bold text-fg-primary">
                         Leading: {leader.label} — {leader.total}/100 (rank 1 of {scores.length})
                       </p>
-                      <p className="mt-1 text-xs text-surface-600 dark:text-surface-300">
+                      <p className="mt-1 text-xs text-fg-secondary">
                         Why: extent {leader.extent ?? 'insufficient data'} • affordability{' '}
                         {leader.affordability ?? 'insufficient data'} • evidence{' '}
                         {leader.evidence ?? 'insufficient data'}
@@ -683,7 +687,7 @@ export const ComparePage = () => {
                       </p>
                       <ol className="mt-2 space-y-1">
                         {scores.map((s) => (
-                          <li key={s.id} className="font-mono text-xs text-surface-600 dark:text-surface-300">
+                          <li key={s.id} className="font-mono text-xs text-fg-secondary">
                             #{s.rank} {s.label} — {s.total ?? 'insufficient data'}/100
                             {s.missing.length > 0 ? ` (missing ${s.missing.join(', ')})` : ''}
                           </li>
@@ -731,6 +735,7 @@ export const ComparePage = () => {
                     </InlineAlert>
                   )}
                 </section>
+                </HeadingSection>
               ) : (
                 <p
                   role="status"
