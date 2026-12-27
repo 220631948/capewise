@@ -157,7 +157,7 @@ function ControllerHarness({
 
 function wrapWithAuth(element: React.ReactElement) {
   return React.createElement(
-    AuthContext.Provider,
+    AuthContext,
     {
       value: {
         user: { uid: 'u-1', email: 'analyst@capewise.test' },
