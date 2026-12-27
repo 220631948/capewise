@@ -377,10 +377,10 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
               ThemeProvider,
               null,
               React.createElement(
-                ProfileContext.Provider,
+                ProfileContext,
                 { value: makeProfileValue({ role: 'super_admin', isSuperAdmin: true, browseMode: 'admin' }) },
                 React.createElement(
-                  WorkspaceContext.Provider,
+                  WorkspaceContext,
                   { value: makeWorkspaceValue() },
                   React.createElement(Map3DPage)
                 )
@@ -412,7 +412,7 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
           MemoryRouter,
           { initialEntries: ['/app/map-3d'] },
           React.createElement(
-            AuthContext.Provider,
+            AuthContext,
             { value: makeGuestAuthValue() },
             React.createElement(
               MotionPreferenceProvider,
@@ -421,10 +421,10 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
                 ThemeProvider,
                 null,
                 React.createElement(
-                  ProfileContext.Provider,
+                  ProfileContext,
                   { value: makeProfileValue({ role: 'standard_user', isSuperAdmin: false, browseMode: 'general' }) },
                   React.createElement(
-                    WorkspaceContext.Provider,
+                    WorkspaceContext,
                     { value: makeWorkspaceValue() },
                     React.createElement(Map3DPage)
                   )
@@ -468,10 +468,10 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
           MemoryRouter,
           { initialEntries: ['/app/map'] },
           React.createElement(
-            AuthContext.Provider,
+            AuthContext,
             { value: makeGuestAuthValue() },
             React.createElement(
-              ProfileContext.Provider,
+              ProfileContext,
               {
                 value: {
                   ...makeProfileValue({ role: 'standard_user', isSuperAdmin: false, browseMode: 'general' }),
@@ -482,7 +482,7 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
                 ImpersonationProvider,
                 null,
                 React.createElement(
-                  WorkspaceContext.Provider,
+                  WorkspaceContext,
                   { value: makeWorkspaceValue() },
                   React.createElement(
                     MotionPreferenceProvider,
@@ -589,7 +589,7 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
 
       await mount(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: makeGuestAuthValue() },
           React.createElement(
             ConnectionHealthProvider,
@@ -652,10 +652,10 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
 
       await mount(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: makeAuthValue('tenant_admin') },
           React.createElement(
-            ProfileContext.Provider,
+            ProfileContext,
             { value: makeProfileValue({ role: 'tenant_admin', isTenantAdmin: true }) },
             React.createElement(
               MemoryRouter,

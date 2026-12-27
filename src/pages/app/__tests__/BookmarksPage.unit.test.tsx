@@ -47,7 +47,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext.Provider>['value']>;
+type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext>['value']>;
 
 function makeAuthValue(): AuthContextValue {
   return {
@@ -188,7 +188,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
             MemoryRouter,
             null,
             ReactMod.createElement(
-              AuthCtx.Provider,
+              AuthCtx,
               { value: makeAuthValue() },
               ReactMod.createElement(
                 CompareProvider,
