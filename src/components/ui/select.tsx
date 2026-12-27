@@ -37,6 +37,8 @@
  *   - 2026-12-21: Migrated trigger, portal content, label, item, and separator to
  *     semantic theme tokens (bg-elevated, bg-muted, border-border-default,
  *     text-fg-primary, text-fg-secondary).
+ *   - 2026-12-27: Migrated SelectTrigger border to border-border-control and
+ *     ChevronDown icon from opacity-50 to text-fg-secondary for WCAG 2.2 SC 1.4.11 AA.
  *
  * AI AGENT NOTES:
  *   - Keep all named exports for consumers of the full surface
