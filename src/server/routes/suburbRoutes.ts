@@ -174,7 +174,18 @@ const suburbLimiter = rateLimit({
 });
 
 /** Sort keys the dashboard may request. Anything else is a 400. */
-const SORT_KEYS = ['suburb', 'medianValueZar', 'zarPerSqm', 'propertyCount', 'valueChangePct'] as const;
+const SORT_KEYS = [
+  'suburb',
+  'medianValueZar',
+  'gv2025Median',
+  'zarPerSqm',
+  'propertyCount',
+  'valueChangePct',
+  'safetyIndex',
+  'schoolCount',
+  'healthcareAccess',
+  'civicResponsiveness',
+] as const;
 type SortKey = (typeof SORT_KEYS)[number];
 
 const DEFAULT_PAGE_SIZE = 20;

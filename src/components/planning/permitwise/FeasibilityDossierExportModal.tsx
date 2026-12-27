@@ -326,7 +326,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-100 dark:bg-surface-800/80">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary-600 text-white flex items-center justify-center shadow-sm">
+            <div className="w-8 h-8 rounded-lg bg-primary-600 text-surface-50 flex items-center justify-center shadow-sm">
               <FileText className="w-4 h-4" />
             </div>
             <div>
@@ -405,7 +405,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       transform: translate(-50%, -50%) rotate(-45deg);
                       font-size: 42px;
                       font-weight: 900;
-                      color: rgba(0, 0, 0, 0.08);
+                      color: rgba(15, 23, 42, 0.08);
                       pointer-events: none;
                       z-index: 9999;
                       white-space: nowrap;
@@ -738,7 +738,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <p className="text-[10px] text-state-success font-mono">
                         Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
                       </p>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-solid text-white">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-solid text-surface-50">
                         ACTIVE
                       </span>
                     </div>
@@ -747,12 +747,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       type="button"
                       onClick={() => handleRegisterSeal()}
                       disabled={sealState === 'registering'}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                     >
                       {sealState === 'registering' ? (
                         <>
                           <span
-                            className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin"
+                            className="w-3 h-3 border-2 border-surface-500 border-t-transparent rounded-full animate-spin"
                             aria-hidden="true"
                           />
                           Registering seal on ledger…

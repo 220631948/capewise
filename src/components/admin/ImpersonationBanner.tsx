@@ -74,11 +74,11 @@ export const ImpersonationBanner = () => {
   return (
     <div 
       id="impersonation-notification-bar"
-      className="w-full shrink-0 z-50 bg-gradient-to-r from-state-warning via-state-error to-state-warning text-white shadow-lg border-b border-state-error/60 font-sans transition-all duration-300"
+      className="w-full shrink-0 z-50 bg-gradient-to-r from-state-warning via-state-error to-state-warning text-surface-50 shadow-lg border-b border-state-error/60 font-sans transition-all duration-300"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-col sm:flex-row items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center justify-center bg-black/20 rounded-lg p-1.5 shrink-0 border border-white/20 shadow-inner">
+          <div className="flex items-center justify-center bg-surface-900/20 rounded-lg p-1.5 shrink-0 border border-surface-500/40 shadow-inner">
             <ShieldAlert className="w-5 h-5 text-state-warning" aria-hidden="true" />
           </div>
 
@@ -98,7 +98,7 @@ export const ImpersonationBanner = () => {
 
             <div className="flex items-center gap-1.5 truncate">
               <UserCheck className="w-3.5 h-3.5 text-state-warning shrink-0" />
-              <span className="font-semibold text-white truncate" title={impersonatedIdentifier}>
+              <span className="font-semibold text-surface-50 truncate" title={impersonatedIdentifier}>
                 {impersonatedIdentifier}
               </span>
               {impersonatingAdminUid && (
@@ -121,7 +121,7 @@ export const ImpersonationBanner = () => {
             size="sm"
             onClick={handleStop}
             disabled={isStopping}
-            className="bg-surface-50 text-state-error hover:bg-state-error/15 border-white shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
+            className="bg-surface-50 text-state-error hover:bg-state-error/15 border-surface-500 shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
             id="end-impersonation-btn"
           >
             {isStopping ? (

@@ -279,6 +279,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     MCP_SESSION_FORBIDDEN on cross-user, cross-tenant, or mismatched-auth-mode
  *     POSTs) with cleanup on close and initialization errors.
  *
+ *   - 2026-12-27: Mounted registerSuburbStatsRoutes(app) from
+ *     src/server/routes/suburbStatsRoutes.ts adding read-only GET
+ *     /api/suburbs/meta and GET /api/suburbs/:slug sourced from
+ *     cctOpenDataClient (demo parcel index, DEMO_FIXTURE_CADASTRE).
+ *     GET /api/suburbs remains owned by suburbRoutes.ts.
+ *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
  *   - Never expose AZURE_STORAGE_CONNECTION_STRING or account keys to clients
@@ -603,6 +609,7 @@ import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/wor
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
+import { registerSuburbStatsRoutes } from './src/server/routes/suburbStatsRoutes.ts';
 import {
   createGeminiHandler,
   createSpatialAnalyzeHandler,
@@ -5441,6 +5448,47 @@ async function startServer() {
       if (operation !== 'write' && operation !== 'read') {
         return res.status(400).json({ error: "operation must be 'write' or 'read'." });
       }
+
+      // P1-02: Virus/malware scanning gate for upload SAS minting.
+      // Rejects potentially executable file types and misleading content types
+      // before a write SAS token is issued. Full server-side virus scanning
+      // (e.g. ClamAV integration) should be added when production AV tooling
+      // is provisioned; this is a fail-soft gate that blocks known-dangerous
+      // extensions and MIME types at the SAS-issuance layer.
+      if (operation === 'write') {
+        const dangerousExtensions = [
+          '.exe', '.dll', '.bat', '.cmd', '.com', '.scr', '.vbs', '.js',
+          '.jar', '.class', '.sh', '.ps1', '.py', '.rb', '.pl', '.php',
+          '.asp', '.aspx', '.jsp', '.msi', '.dmg', '.pkg', '.deb', '.rpm',
+        ];
+        const ext = blobPath.toLowerCase().substring(blobPath.lastIndexOf('.'));
+        if (dangerousExtensions.includes(ext)) {
+          return res.status(400).json({
+            error: 'File type not permitted for upload.',
+            code: 'UPLOAD_BLOCKED_FILE_TYPE',
+          });
+        }
+        const dangerousMimeTypes = [
+          'application/x-executable',
+          'application/x-msdownload',
+          'application/x-msdos-executable',
+          'application/x-sh',
+          'application/x-java',
+          'application/javascript',
+          'text/javascript',
+          'text/x-script',
+        ];
+        if (
+          typeof contentType === 'string' &&
+          dangerousMimeTypes.includes(contentType.toLowerCase().trim())
+        ) {
+          return res.status(400).json({
+            error: 'Content type not permitted for upload.',
+            code: 'UPLOAD_BLOCKED_MIME_TYPE',
+          });
+        }
+      }
+
       const sdk = await loadAzureBlobSdk();
       if (!sdk) return res.status(503).json({ error: 'Azure Storage SDK unavailable on this server.' });
       const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
@@ -5622,6 +5670,7 @@ async function startServer() {
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
+  registerSuburbStatsRoutes(app);
 
   app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
     const db = getDb();

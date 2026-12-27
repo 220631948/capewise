@@ -24,6 +24,9 @@ export type { SuburbTableProps } from './SuburbTable';
 
 export { SuburbRow } from './SuburbRow';
 
+export { SuburbCompare } from './SuburbCompare';
+export { MAX_COMPARE_SUBURBS } from './SuburbCompare';
+
 export { SuburbChoroplethLayer } from './SuburbChoroplethLayer';
 export type { SuburbChoroplethLayerProps } from './SuburbChoroplethLayer';
 

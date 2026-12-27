@@ -53,14 +53,23 @@ export function enrichSuburbStats(suburbs: any[]): SuburbListItem[] {
       ? ((s.GV2025_VAL - s.GV2022_VAL) / s.GV2022_VAL) * 100
       : null;
     const provenanceBadge = 'CCT Open Data Portal — municipal valuation roll GV2025';
-
+    // gv2025Median mirrors the valuation-roll median for use as a ranking sort key.
+    // Livability metrics (safetyIndex, schoolCount, healthcareAccess,
+    // civicResponsiveness) are not carried by the CoCT valuation roll and are
+    // intentionally null until a source dataset is wired up. No values are
+    // fabricated here.
     return {
       suburb: s.OFFICIAL_SUBURB ?? '',
       medianValueZar,
+      gv2025Median: medianValueZar,
       zarPerSqm,
       propertyCount,
       valueChangePct: valueChangePct != null ? Math.round(valueChangePct * 10) / 10 : null,
       provenanceBadge,
+      safetyIndex: null,
+      schoolCount: null,
+      healthcareAccess: null,
+      civicResponsiveness: null,
     };
   }).filter((s) => s.suburb && s.suburb.trim() !== '');
 }

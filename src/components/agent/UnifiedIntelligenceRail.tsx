@@ -57,6 +57,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   Bot,
   Play,
@@ -119,6 +120,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 }) => {
   const [query, setQuery] = useState(initialQuery || '');
   const [isRunning, setIsRunning] = useState(false);
+  const { user } = useAuth();
   const [currentPlan, setCurrentPlan] = useState<AgentPlan | null>(null);
   const [steps, setSteps] = useState<UiStep[]>([]);
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
@@ -240,10 +242,12 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       }
 
       try {
+        const idToken = user ? await user.getIdToken() : null;
         const response = await fetch('/api/agent/stream', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
           },
           body: JSON.stringify({
             query: trimmed,
@@ -387,7 +391,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         abortControllerRef.current = null;
       }
     },
-    [isRunning, viewportCenter, clearScratchpad, setScratchpadFeatures]
+    [isRunning, viewportCenter, clearScratchpad, setScratchpadFeatures, user]
   );
 
   const handleSaveToWorkspace = () => {

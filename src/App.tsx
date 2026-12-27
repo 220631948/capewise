@@ -186,6 +186,8 @@ const ProjectDetailPage = lazy(() => import('@/pages/app/ProjectDetailPage').the
 const ParcelDetailPage = lazy(() => import('@/pages/app/ParcelDetailPage').then(m => ({ default: m.ParcelDetailPage })));
 const AreaIndexPage = lazy(() => import('@/pages/app/AreaIndexPage').then(m => ({ default: m.AreaIndexPage })));
 const SuburbIndexPage = lazy(() => import('@/pages/app/SuburbIndexPage').then(m => ({ default: m.SuburbIndexPage })));
+const SuburbRankingsPage = lazy(() => import('@/pages/app/SuburbRankingsPage').then(m => ({ default: m.SuburbRankingsPage })));
+const SuburbProfilePage = lazy(() => import('@/pages/app/SuburbProfilePage').then(m => ({ default: m.SuburbProfilePage })));
 const AreaDetailPage = lazy(() => import('@/pages/app/AreaDetailPage').then(m => ({ default: m.AreaDetailPage })));
 const ComparePage = lazy(() => import('@/pages/app/ComparePage').then(m => ({ default: m.ComparePage })));
 const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then(m => ({ default: m.ProfilePage })));
@@ -249,6 +251,8 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   deals: DealsPage,
   areas: AreaIndexPage,
   suburbs: SuburbIndexPage,
+  'suburbs/:slug': SuburbProfilePage,
+  'suburb-rankings': SuburbRankingsPage,
   'areas/:areaId': AreaDetailPage,
   compare: ComparePage,
   verification: FeatureVerificationPage,
