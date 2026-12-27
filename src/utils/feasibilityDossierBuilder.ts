@@ -28,9 +28,9 @@
  *   - DOSSIER_CADASTRAL_SOURCE
  *
  * DEPENDENCIES:
- *   - @/services/SpatialComputationService (coctFY2025)
- *   - @/services/permitwise/dms2015RulesMatrix (getDmsZoningRules)
- *   - @/services/ZoningEnvelopeMassingService (getDmsZoningParams)
+ *   - @/utils/municipalRatesCalculator (calculateDualModelMunicipalRates, SAPOA_JUDICIAL_NOTICE, UNVALUED_PARCEL_EXPLANATORY_NOTE)
+ *   - @/utils/dmsZoningRightsMapper (mapDmsZoningRights)
+ *   - @/services/dossierStatutoryConstants (DOSSIER_PROVENANCE_STATUTORY_DISCLAIMER, DOSSIER_DATA_LICENSE_ATTRIBUTION, DOSSIER_CADASTRAL_SOURCE)
  *   - @/services/reports/browserSealDigest (computeCanonicalPayloadDigestAsync, deriveShortCode)
  *   - @/services/permitwise/FeasibilityDossierService (type-only: DossierProfile, FeasibilityDossierPayload)
  *   - @/services/reports/types (type-only: CanonicalSealPayload)
@@ -43,6 +43,9 @@
  *     Cryptographically sealed base FeasibilityDossierPayload
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Delegated dual-model rates calculation, DMS 2015 zoning rights mapping,
+ *     and statutory provenance strings to municipalRatesCalculator.ts,
+ *     dmsZoningRightsMapper.ts, and dossierStatutoryConstants.ts.
  *   - 2026-12-27: Extracted from FeasibilityDossierService.ts and dossierPdfService.ts
  *     to eliminate 135-line duplication while preserving bundle isolation and exact
  *     caller-specific defaults (fail-closed missing zoning vs fallback SR1; unvalued
@@ -55,9 +58,17 @@
  * ============================================================
  */
 
-import { coctFY2025 } from '@/services/SpatialComputationService';
-import { getDmsZoningRules } from '@/services/permitwise/dms2015RulesMatrix';
-import { getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import {
+  calculateDualModelMunicipalRates,
+  SAPOA_JUDICIAL_NOTICE,
+  UNVALUED_PARCEL_EXPLANATORY_NOTE,
+} from '@/utils/municipalRatesCalculator';
+import { mapDmsZoningRights } from '@/utils/dmsZoningRightsMapper';
+import {
+  DOSSIER_CADASTRAL_SOURCE,
+  DOSSIER_DATA_LICENSE_ATTRIBUTION,
+  DOSSIER_PROVENANCE_STATUTORY_DISCLAIMER as DOSSIER_LEGAL_STATUTORY_DISCLAIMER,
+} from '@/services/dossierStatutoryConstants';
 import {
   computeCanonicalPayloadDigestAsync,
   deriveShortCode,
@@ -68,20 +79,13 @@ import type {
 } from '@/services/permitwise/FeasibilityDossierService';
 import type { CanonicalSealPayload } from '@/services/reports/types';
 
-export const SAPOA_JUDICIAL_NOTICE =
-  'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
-
-export const UNVALUED_PARCEL_EXPLANATORY_NOTE =
-  'Property not individually valued on current General Valuation Roll (common on state-owned land, newly subdivided erven, or unlinked sectional titles). Valuation and monthly rates require Supplementary Roll inspection or formal valuation.';
-
-export const DOSSIER_LEGAL_STATUTORY_DISCLAIMER =
-  'STATUTORY NOTICE: This dossier provides automated spatial intelligence compiled from City of Cape Town open spatial datasets. It does not constitute statutory land use approval or professional town planning representation under the Planning Profession Act 36 of 2002.';
-
-export const DOSSIER_DATA_LICENSE_ATTRIBUTION =
-  'Data derived under City of Cape Town Council Open Data Policy 27781 (Sections 2.1.3, 7.2) and Chief Surveyor-General cadastral feeds under the Spatial Data Infrastructure Act 54 of 2003.';
-
-export const DOSSIER_CADASTRAL_SOURCE =
-  'Surveyor-General SG26 Cadastre • CoCT Development Management Scheme (DMS 2015)';
+export {
+  SAPOA_JUDICIAL_NOTICE,
+  UNVALUED_PARCEL_EXPLANATORY_NOTE,
+  DOSSIER_LEGAL_STATUTORY_DISCLAIMER,
+  DOSSIER_DATA_LICENSE_ATTRIBUTION,
+  DOSSIER_CADASTRAL_SOURCE,
+};
 
 export interface BaseFeasibilityDossierInput {
   erfNumber: string;
@@ -122,74 +126,14 @@ export async function buildBaseFeasibilityDossierPayload(
   const tenantId = input.tenantId || 'public';
 
   // 1. Municipal Rates Calculation (Dual-Model Engine)
-  const isCommercial =
-    zoningCode.includes('GB') ||
-    zoningCode.includes('MU') ||
-    zoningCode.includes('CO') ||
-    zoningCode.includes('IN') ||
-    zoningCode.includes('GI');
-
-  let municipalRates: FeasibilityDossierPayload['municipalRates'];
-
-  if (hasValuation) {
-    const promulgated = coctFY2025(rawValuation, zoningCode);
-    const promulgatedRateFactor = promulgated.isCommercial
-      ? promulgated.band.commercialRateFactor
-      : promulgated.band.residentialRateFactor;
-    const interimFactor = isCommercial ? 0.01308 : 0.00654;
-    const residentialRebate = isCommercial ? 0 : promulgated.exemptValueZar;
-    const interimTaxable = Math.max(0, rawValuation - residentialRebate);
-    const interimMonthly = (interimTaxable * interimFactor) / 12;
-
-    municipalRates = {
-      valuationStatus: 'VALUED',
-      valuationZar: rawValuation,
-      promulgatedModel: {
-        monthlyRatesZar: promulgated.monthlyPropertyRatesZar,
-        rateFactor: promulgatedRateFactor,
-        annualRatesZar: promulgated.monthlyPropertyRatesZar * 12,
-        description: `City of Cape Town Promulgated Sliding Scale Tariff (coctFY2025 - ${promulgated.band.tier})`,
-      },
-      interimUniformModel: {
-        monthlyRatesZar: interimMonthly,
-        rateFactor: interimFactor,
-        annualRatesZar: interimMonthly * 12,
-        description: isCommercial
-          ? 'Post-Judgment Interim Uniform Rate (1.308% Commercial Base)'
-          : 'Post-Judgment Interim Uniform Rate (0.654% Residential Base)',
-      },
-      judicialNotice: SAPOA_JUDICIAL_NOTICE,
-    };
-  } else {
-    municipalRates = {
-      valuationStatus: 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED',
-      valuationZar: null,
-      promulgatedModel: {
-        monthlyRatesZar: null,
-        rateFactor: 0,
-        annualRatesZar: null,
-        description: 'Not Assessed on General Valuation Roll',
-      },
-      interimUniformModel: {
-        monthlyRatesZar: null,
-        rateFactor: 0,
-        annualRatesZar: null,
-        description: 'Not Assessed on General Valuation Roll',
-      },
-      judicialNotice: SAPOA_JUDICIAL_NOTICE,
-      ...(input.includeUnvaluedExplanatoryNote
-        ? { explanatoryNote: UNVALUED_PARCEL_EXPLANATORY_NOTE }
-        : {}),
-    };
-  }
+  const municipalRates = calculateDualModelMunicipalRates({
+    valuationZar: rawValuation,
+    zoningCode,
+    includeUnvaluedExplanatoryNote: input.includeUnvaluedExplanatoryNote,
+  });
 
   // 2. Statutory Zoning Rights Table
-  const rules = getDmsZoningRules(zoningCode);
-  const baseParams = getDmsZoningParams(zoningCode);
-  // An unresolved zone (absent code, or a code the DMS matrix does not carry) must never be
-  // sealed as if it were a real entitlement: `category === 'OTHER'` is the matrix's own
-  // "unrecognised" marker, so it is treated here as unavailable rather than as rights.
-  const zoningResolved = zoningCode.length > 0 && rules.category !== 'OTHER';
+  const { zoningResolved, zoning } = mapDmsZoningRights(zoningCode);
 
   // 3. Canonical Payload Serialization & SHA-256 Sealing (POPIA Separable Identity)
   const canonicalPayload = {
@@ -223,18 +167,7 @@ export async function buildBaseFeasibilityDossierPayload(
       registeredOwner: 'Private Individual (POPIA Protected)',
     },
     municipalRates,
-    zoning: {
-      code: zoningResolved ? zoningCode : 'UNAVAILABLE',
-      schemeName: zoningResolved
-        ? rules.name
-        : 'Not confirmed against the CoCT DMS 2015 scheme map',
-      category: zoningResolved ? rules.category || baseParams.category : 'UNAVAILABLE',
-      primaryRights: zoningResolved ? rules.primaryUses.map((u) => u.useName) : [],
-      consentUses: zoningResolved ? rules.consentUses.map((u) => u.useName) : [],
-      prohibitedUses: zoningResolved
-        ? rules.prohibitedUses || ['Prohibited uses per DMS 2015 schedule']
-        : ['Not determined — zoning unavailable'],
-    },
+    zoning,
     legalAndProvenance: {
       cryptographicSealSha256: seal,
       shortCode,
