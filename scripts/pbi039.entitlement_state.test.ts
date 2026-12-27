@@ -273,3 +273,101 @@ test('useDossierEntitlement unlocks via workspace subscription without token and
     dom.window.close();
   }
 });
+
+test('useDossierEntitlement resolves guest_cookie entitlement with credentials included when auth.currentUser is null and scopes by (sg26, profile)', async () => {
+  await auth.authStateReady();
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedFetch = globalThis.fetch;
+  const savedUser = auth.currentUser;
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true });
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  (auth as any).currentUser = null;
+
+  const seenRequests: Array<{ url: string; init?: RequestInit }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    seenRequests.push({ url, init });
+    if (url.includes('sg26=parcel-guest-1') && url.includes('profile=TIER_2_FEASIBILITY')) {
+      return new Response(
+        JSON.stringify({
+          entitled: true,
+          isEntitled: true,
+          entitlementSource: 'guest_cookie',
+          sealId: 'seal_guest_001',
+          shortCode: 'CW-GUEST001',
+          downloadUrl: '/api/commercial/artifacts/seal_guest_001/download',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        entitled: false,
+        isEntitled: false,
+        entitlementSource: null,
+        sealId: null,
+        shortCode: null,
+        downloadUrl: null,
+        expiresAt: null,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  let state!: DossierEntitlementState;
+  function Probe({ sg26, profile }: { sg26: string; profile: DossierProfile }) {
+    state = useDossierEntitlement({ sg26, profile });
+    return null;
+  }
+
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  try {
+    // 1. Paid (parcel-guest-1, TIER_2_FEASIBILITY) resolves via signed cookie with credentials: 'include'
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: 'parcel-guest-1', profile: 'TIER_2_FEASIBILITY' }))
+    );
+    assert.equal(state.isEntitled, true);
+    assert.equal(state.entitlementSource, 'guest_cookie');
+    assert.equal(state.sealId, 'seal_guest_001');
+    assert.equal(state.shortCode, 'CW-GUEST001');
+    assert.equal(state.downloadUrl, '/api/commercial/artifacts/seal_guest_001/download');
+    assert.equal(seenRequests[0]?.init?.credentials, 'include');
+    assert.equal(seenRequests[0]?.init?.headers, undefined, 'guest request must not send Authorization header');
+
+    // 2. Switching to unpaid tier fails closed
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: 'parcel-guest-1', profile: 'TIER_1_FACTUAL' }))
+    );
+    assert.equal(state.isEntitled, false);
+    assert.equal(state.sealId, null);
+    assert.equal(state.downloadUrl, null);
+
+    // 3. Switching to different parcel fails closed
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: 'parcel-guest-2', profile: 'TIER_2_FEASIBILITY' }))
+    );
+    assert.equal(state.isEntitled, false);
+
+    // 4. Switching back to paid (parcel-guest-1, TIER_2_FEASIBILITY) re-validates
+    await act(async () =>
+      root.render(createElement(Probe, { sg26: 'parcel-guest-1', profile: 'TIER_2_FEASIBILITY' }))
+    );
+    assert.equal(state.isEntitled, true);
+    assert.equal(state.entitlementSource, 'guest_cookie');
+    assert.equal(state.sealId, 'seal_guest_001');
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+    (auth as any).currentUser = savedUser;
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});

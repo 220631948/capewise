@@ -128,7 +128,6 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
   const [isCommercialCheckoutOpen, setIsCommercialCheckoutOpen] = useState(false);
-  const [guestEntitledToken, setGuestEntitledToken] = useState<string | null>(null);
 
   const sg26Code = feature.propertyId || dossier?.property?.sg26Code || '';
   const erfLabel = dossier?.property?.erfNumber || feature.erfNumber || 'Parcel';
@@ -137,8 +136,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const {
     isEntitled,
     entitlementSource,
-    entitlementToken,
-    expiresAt: entitlementExpiresAt,
+    sealId: entitlementSealId,
+    shortCode: entitlementShortCode,
+    downloadUrl: entitlementDownloadUrl,
     planId: subscriptionPlanId,
     exportsUsed: subscriptionExportsUsed,
     exportQuota: subscriptionExportQuota,
@@ -146,6 +146,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     isLoading: isEntitlementLoading,
     isCheckingOut,
     checkoutError,
+    checkStatus: refreshEntitlementStatus,
     startCheckout,
   } = useDossierEntitlement({
     sg26: sg26Code,
@@ -154,13 +155,19 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     suburb: suburbLabel,
   });
 
-  const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
-  const effectiveToken = entitlementToken || guestEntitledToken;
-  const isSubscriptionEntitled = isEntitled && entitlementSource === 'subscription';
-  const remainingSubscriptionExports =
-    subscriptionExportQuota !== null && subscriptionExportsUsed !== null
-      ? Math.max(0, subscriptionExportQuota - subscriptionExportsUsed)
-      : null;
+  const isServerSealedEntitlement =
+    isEntitled &&
+    (entitlementSource === 'guest_cookie' ||
+      (!auth.currentUser && Boolean(entitlementSealId || entitlementDownloadUrl)));
+  const activeSealInfo =
+    sealState === 'registered' && sealInfo
+      ? sealInfo
+      : isServerSealedEntitlement && entitlementSealId
+        ? {
+            shortCode: entitlementShortCode || `CW-${entitlementSealId.slice(0, 8).toUpperCase()}`,
+            verificationPath: `/verify/${entitlementSealId}`,
+          }
+        : null;
   const formattedPlanLabel = subscriptionPlanId
     ? subscriptionPlanId.charAt(0).toUpperCase() + subscriptionPlanId.slice(1)
     : 'Workspace';
@@ -318,16 +325,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     }
   };
 
-  // Real Vector PDF download using pdf-lib (buildDossierPdfFromPayload)
+  // Real Vector PDF download using pdf-lib (buildDossierPdfFromPayload) or
+  // direct server-sealed artifact stream for guest cookie entitlements.
   const handleDownloadVectorPdf = async () => {
     if (!dossier) return;
 
-    if (!auth.currentUser && !effectiveToken) {
-      setIsCommercialCheckoutOpen(true);
-      return;
-    }
-
-    if (!effectiveIsEntitled) {
+    if (!isEntitled) {
       if (!auth.currentUser) {
         setIsCommercialCheckoutOpen(true);
         return;
@@ -340,6 +343,35 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setPdfError(null);
 
     try {
+      // Server-sealed guest entitlements already have an official sealed PDF
+      // stored on the server; stream it directly via the signed HttpOnly cookie
+      // (or returned downloadUrl) without calling Firebase-only handleRegisterSeal.
+      if (isServerSealedEntitlement && (entitlementDownloadUrl || entitlementSealId)) {
+        const artifactPath =
+          entitlementDownloadUrl ||
+          `/api/commercial/artifacts/${encodeURIComponent(entitlementSealId!)}/download`;
+        const resp = await fetch(resolveApiUrl(artifactPath), {
+          credentials: 'include',
+          headers: { Accept: 'application/pdf, application/json' },
+        });
+        if (!resp.ok) {
+          const body = await resp.json().catch(() => ({} as Record<string, unknown>));
+          if (resp.status === 401 || resp.status === 403) {
+            void refreshEntitlementStatus();
+          }
+          throw new Error(
+            typeof body.error === 'string' && body.error.trim()
+              ? body.error
+              : `Sealed PDF download failed (HTTP ${resp.status}).`
+          );
+        }
+        const blob = await resp.blob();
+        const erf = dossier.property.erfNumber || 'Parcel';
+        const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
+        downloadBlob(blob, `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`);
+        return;
+      }
+
       // Auto-register seal if not yet registered. Block the download until
       // registration succeeds (QDR-130: extend until fulfilled — do not ship an
       // unregistered/unsealed paid artifact).
@@ -470,7 +502,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               {/* Print Watermark Style (ADVISORY PREVIEW when unentitled) */}
               <style>{`
                 @media print {
-                  ${!effectiveIsEntitled ? `
+                  ${!isEntitled ? `
                     body::before {
                       content: "ADVISORY PREVIEW - NOT CERTIFIED";
                       position: fixed;
@@ -489,7 +521,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               `}</style>
 
               {/* Commercial Entitlement Status Banner */}
-              {isEntitlementLoading && !effectiveIsEntitled ? (
+              {isEntitlementLoading && !isEntitled ? (
                 <div
                   className="p-3 rounded-xl bg-surface-100 border border-surface-200 text-surface-600 flex items-center gap-2.5 text-xs"
                   role="status"
@@ -501,7 +533,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   />
                   <span>Checking 24-hour parcel access status…</span>
                 </div>
-              ) : effectiveIsEntitled ? (
+              ) : isEntitled ? (
                 <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
@@ -807,10 +839,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
                 {/* Ledger Registration Surface */}
                 <div className="pt-1 border-t border-surface-200 dark:border-surface-800 space-y-1.5">
-                  {sealState === 'registered' && sealInfo ? (
+                  {activeSealInfo ? (
                     <div className="flex items-center justify-between bg-state-success/10 border border-state-success/20 px-2.5 py-1.5 rounded-lg">
                       <p className="text-[10px] text-state-success font-mono">
-                        Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
+                        Ledger-registered: <span className="font-bold">{activeSealInfo.shortCode}</span> · {activeSealInfo.verificationPath}
                       </p>
                       <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-bg border border-state-success-border text-state-success">
                         ACTIVE
@@ -914,7 +946,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               <span>Print Dossier</span>
             </Button>
 
-            {!effectiveIsEntitled ? (
+            {!isEntitled ? (
               <Button
                 variant="primary"
                 size="sm"
@@ -986,9 +1018,22 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             initialProfile={selectedProfile}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);
-              setGuestEntitledToken(result.entitlementToken);
-              setSealState('registered');
-              setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
+              if (result.entitlementToken) {
+                try {
+                  await fetch(resolveApiUrl('/api/commercial/guest-session'), {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      entitlementToken: result.entitlementToken,
+                      shortCode: result.shortCode,
+                    }),
+                  });
+                } catch {
+                  // Best-effort handoff; checkStatus below verifies the server cookie state.
+                }
+              }
+              await refreshEntitlementStatus();
               if (result.downloadUrl) {
                 window.open(result.downloadUrl, '_blank');
               }

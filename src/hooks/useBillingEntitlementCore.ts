@@ -72,12 +72,15 @@ export interface UseBillingEntitlementCoreOptions {
   logTag: string;
 }
 
-export type EntitlementSource = 'per_parcel_token' | 'subscription';
+export type EntitlementSource = 'per_parcel_token' | 'subscription' | 'guest_cookie';
 
 export interface BillingEntitlementState {
   isEntitled: boolean;
   entitlementSource: EntitlementSource | null;
   entitlementToken: string | null;
+  sealId: string | null;
+  shortCode: string | null;
+  downloadUrl: string | null;
   expiresAt: string | null;
   planId: string | null;
   exportsUsed: number | null;
@@ -105,6 +108,9 @@ export function useBillingEntitlementCore({
   const [isEntitled, setIsEntitled] = useState(false);
   const [entitlementSource, setEntitlementSource] = useState<EntitlementSource | null>(null);
   const [entitlementToken, setEntitlementToken] = useState<string | null>(null);
+  const [sealId, setSealId] = useState<string | null>(null);
+  const [shortCode, setShortCode] = useState<string | null>(null);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [planId, setPlanId] = useState<string | null>(null);
   const [exportsUsed, setExportsUsed] = useState<number | null>(null);
@@ -159,6 +165,9 @@ export function useBillingEntitlementCore({
       if (!isCurrent()) return false;
       setIsEntitled(false);
       setEntitlementToken(null);
+      setSealId(null);
+      setShortCode(null);
+      setDownloadUrl(null);
       setExpiresAt(null);
       setEntitlementSource(subscriptionMeta?.entitlementSource ?? null);
       setPlanId(subscriptionMeta?.planId ?? null);
@@ -173,17 +182,24 @@ export function useBillingEntitlementCore({
     if (!hasRequiredKeys) return applyDenied();
 
     const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-    if (!idToken) return applyDenied();
+    const wasAuthenticated = Boolean(idToken);
 
     try {
       setIsLoading(true);
       const url = resolveApiUrl(`/api/billing/entitlements/status?${statusQuery}`);
 
-      const resp = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
+      const fetchInit: RequestInit = {
+        credentials: 'include',
+        ...(idToken
+          ? {
+              headers: {
+                Authorization: `Bearer ${idToken}`,
+              },
+            }
+          : {}),
+      };
+
+      const resp = await fetch(url, fetchInit);
 
       if (!resp.ok) {
         setIsLoading(false);
@@ -194,16 +210,27 @@ export function useBillingEntitlementCore({
 
       const data = await resp.json();
       setIsLoading(false);
-      // Auth lost while the request was in flight: a sign-out must never leave
-      // an entitlement grant behind.
-      if (!auth.currentUser) return applyDenied();
+      // Auth lost while an authenticated request was in flight: a sign-out must
+      // never leave an authenticated entitlement grant behind.
+      if (wasAuthenticated && !auth.currentUser) return applyDenied();
       if (!isCurrent()) return false;
+      const isGranted = Boolean(data.entitled ?? data.isEntitled);
       const source: EntitlementSource | null =
-        data.entitlementSource === 'subscription' || data.entitlementSource === 'per_parcel_token'
+        data.entitlementSource === 'subscription' ||
+        data.entitlementSource === 'per_parcel_token' ||
+        data.entitlementSource === 'guest_cookie'
           ? data.entitlementSource
           : data.token
             ? 'per_parcel_token'
             : null;
+      const parsedSealId =
+        typeof data.sealId === 'string' && data.sealId.trim() ? data.sealId.trim() : null;
+      const parsedShortCode =
+        typeof data.shortCode === 'string' && data.shortCode.trim() ? data.shortCode.trim() : null;
+      const parsedDownloadUrl =
+        typeof data.downloadUrl === 'string' && data.downloadUrl.trim()
+          ? data.downloadUrl.trim()
+          : null;
       const parsedPlanId = typeof data.planId === 'string' ? data.planId : null;
       const parsedExportsUsed = typeof data.exportsUsed === 'number' ? data.exportsUsed : null;
       const parsedExportQuota = typeof data.exportQuota === 'number' ? data.exportQuota : null;
@@ -212,10 +239,18 @@ export function useBillingEntitlementCore({
         data.reason === 'QUOTA_EXHAUSTED' ||
         (parsedExportsUsed !== null && parsedExportQuota !== null && parsedExportsUsed >= parsedExportQuota);
 
-      if (data.entitled && (source === 'subscription' || Boolean(data.token))) {
+      const hasValidGrantEvidence =
+        source === 'subscription' ||
+        (source === 'per_parcel_token' && Boolean(data.token)) ||
+        (source === 'guest_cookie' && Boolean(parsedSealId || parsedDownloadUrl));
+
+      if (isGranted && hasValidGrantEvidence) {
         setIsEntitled(true);
         setEntitlementSource(source);
         setEntitlementToken(typeof data.token === 'string' ? data.token : null);
+        setSealId(parsedSealId);
+        setShortCode(parsedShortCode);
+        setDownloadUrl(parsedDownloadUrl);
         setExpiresAt(data.expiresAt || null);
         setPlanId(parsedPlanId);
         setExportsUsed(parsedExportsUsed);
@@ -243,10 +278,24 @@ export function useBillingEntitlementCore({
 
   // Track the parcel/profile/feature key the UI currently shows so stale
   // responses are recognised. Declared before the query effect so a re-render
-  // with a new key updates activeKeyRef before that key's own check starts.
+  // with a new key updates activeKeyRef and clears any prior key's grant
+  // before that key's own check starts.
   useEffect(() => {
+    if (activeKeyRef.current && activeKeyRef.current !== requestKey) {
+      setIsEntitled(false);
+      setEntitlementSource(null);
+      setEntitlementToken(null);
+      setSealId(null);
+      setShortCode(null);
+      setDownloadUrl(null);
+      setExpiresAt(null);
+      setPlanId(null);
+      setExportsUsed(null);
+      setExportQuota(null);
+      setQuotaExhausted(false);
+    }
     activeKeyRef.current = requestKey;
-  });
+  }, [requestKey]);
 
   // Query on mount or when key inputs change
   useEffect(() => {
@@ -375,6 +424,9 @@ export function useBillingEntitlementCore({
     isEntitled,
     entitlementSource,
     entitlementToken,
+    sealId,
+    shortCode,
+    downloadUrl,
     expiresAt,
     planId,
     exportsUsed,

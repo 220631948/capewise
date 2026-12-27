@@ -531,6 +531,14 @@ import {
 import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
+import {
+  upsertGuestEntitlementEntry,
+  verifyGuestEntitlementCookie,
+  findMatchingGuestEntitlement,
+  findGuestEntitlementBySealId,
+  formatGuestEntitlementSetCookie,
+  isSecureCookieRequest,
+} from './src/server/guestEntitlementCookie.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import {
   CommercialRecoveryEmailService,
@@ -3164,25 +3172,85 @@ async function startServer() {
     }
   });
 
-  // 3. Query parcel entitlement status (24-hour per-parcel token or active workspace subscription)
-  app.get("/api/billing/entitlements/status", requireAuth({ structuredErrors: true }), async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
-    }
+  // 3. Query parcel entitlement status (Firebase Bearer token or signed HttpOnly guest cookie)
+  app.get("/api/billing/entitlements/status", async (req: express.Request, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
 
-    const authReq = req as AuthedRequest;
-    const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
-    const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email;
-    const tenantId = authReq.auth?.identity?.tenantId;
-    const isSuperAdmin = Boolean(
-      authReq.auth?.identity?.isSuperAdmin || authReq.auth?.identity?.role === 'super_admin'
-    );
-    const sg26 = String(req.query.sg26 || '');
+    const sg26 = String(req.query.sg26 || '').trim();
     const profile = (req.query.profile as DossierProfile) || 'TIER_1_FACTUAL';
 
     if (!sg26) {
       return res.status(400).json({ error: "sg26 query parameter is required" });
+    }
+
+    const resolveGuestCookieStatus = (secretKey: string) => {
+      if (!secretKey) return null;
+      const entries = verifyGuestEntitlementCookie(req.headers.cookie, secretKey);
+      const match = findMatchingGuestEntitlement(entries, sg26, profile);
+      if (!match) return null;
+      return {
+        entitled: true,
+        isEntitled: true,
+        entitlementSource: 'guest_cookie' as const,
+        sealId: match.sealId,
+        shortCode: match.shortCode ?? null,
+        downloadUrl: `/api/commercial/artifacts/${encodeURIComponent(match.sealId)}/download`,
+        expiresAt: new Date(match.expiresAt).toISOString(),
+      };
+    };
+
+    const bearerToken = extractBearerToken(req);
+
+    // Guest path: no Firebase Bearer token — resolve strictly from signed HttpOnly guest cookie
+    if (!bearerToken) {
+      const secretKey = resolvePaymentSecretKey();
+      if (!secretKey) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
+      const guestStatus = resolveGuestCookieStatus(secretKey);
+      if (guestStatus) {
+        return res.json(guestStatus);
+      }
+      return res.json({
+        entitled: false,
+        isEntitled: false,
+        entitlementSource: null,
+        sealId: null,
+        shortCode: null,
+        downloadUrl: null,
+        expiresAt: null,
+      });
+    }
+
+    // Authenticated path: verify Firebase Bearer token and resolve identity
+    const db = getDb();
+    const adminAuth = getAdminAuth();
+    if (!adminAuth || !db) {
+      return res.status(500).json({
+        error: 'Firebase Admin not initialized',
+        code: 'AUTH_PROVIDER_UNAVAILABLE',
+      });
+    }
+
+    let uid: string | undefined;
+    let buyerEmail: string | undefined;
+    let tenantId: string | undefined;
+    let isSuperAdmin = false;
+    try {
+      const decoded = await adminAuth.verifyIdToken(bearerToken);
+      const identity = await resolveRequesterIdentity(decoded, { db });
+      uid = identity?.uid || decoded.uid;
+      buyerEmail = identity?.email || decoded.email;
+      tenantId = identity?.tenantId ?? undefined;
+      isSuperAdmin = Boolean(identity?.isSuperAdmin || identity?.role === 'super_admin');
+    } catch {
+      return res.status(401).json({
+        error: 'invalid or expired bearer token',
+        code: 'UNAUTHENTICATED',
+      });
     }
 
     try {
@@ -3226,9 +3294,28 @@ async function startServer() {
         token,
       });
 
-      return res.json(result);
+      if (!result.entitled) {
+        const secretKey = resolvePaymentSecretKey();
+        const guestStatus = secretKey ? resolveGuestCookieStatus(secretKey) : null;
+        if (guestStatus) {
+          return res.json(guestStatus);
+        }
+      }
+
+      return res.json({
+        ...result,
+        isEntitled: result.entitled,
+        ...(result.sealId
+          ? { downloadUrl: `/api/commercial/artifacts/${encodeURIComponent(result.sealId)}/download` }
+          : {}),
+      });
     } catch (err) {
       if (err?.message === 'FIRESTORE_TIMEOUT') {
+        const secretKey = resolvePaymentSecretKey();
+        const guestStatus = secretKey ? resolveGuestCookieStatus(secretKey) : null;
+        if (guestStatus) {
+          return res.json(guestStatus);
+        }
         return res.status(503).json({
           error: 'Entitlement store unavailable',
           code: 'ENTITLEMENT_STORE_UNAVAILABLE',
@@ -7323,8 +7410,44 @@ async function startServer() {
         if (seal) shortCode = seal.shortCode;
       }
 
+      const orderStatus = txData.status || 'PENDING';
+      if (orderStatus === 'PAID' && sealId && typeof txData.entitlementToken === 'string' && txData.entitlementToken.trim()) {
+        const secretKey = resolvePaymentSecretKey();
+        const gateway = getPaymentGateway();
+        if (secretKey && gateway) {
+          const verification = gateway.verifyEntitlementToken(txData.entitlementToken.trim());
+          const entrySg26 = String(verification.sg26 || txData.sg26 || '').trim();
+          const entryProfile = (verification.profile || txData.profile) as DossierProfile | undefined;
+          const entryExpiresAt = verification.expiresAt || Date.now() + 24 * 3600 * 1000;
+          if (
+            verification.valid &&
+            entrySg26 &&
+            (entryProfile === 'TIER_1_FACTUAL' || entryProfile === 'TIER_2_FEASIBILITY')
+          ) {
+            const { cookieValue, maxAgeSeconds } = upsertGuestEntitlementEntry(
+              req.headers.cookie,
+              {
+                sg26: entrySg26,
+                profile: entryProfile,
+                sealId,
+                shortCode,
+                expiresAt: entryExpiresAt,
+              },
+              secretKey
+            );
+            res.append(
+              'Set-Cookie',
+              formatGuestEntitlementSetCookie(cookieValue, {
+                maxAgeSeconds,
+                secure: isSecureCookieRequest(req),
+              })
+            );
+          }
+        }
+      }
+
       res.json({
-        status: txData.status || 'PENDING',
+        status: orderStatus,
         sealId,
         shortCode,
         entitlementToken: txData.entitlementToken,
@@ -7335,6 +7458,97 @@ async function startServer() {
           sealId && txData.entitlementToken
             ? `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(txData.entitlementToken)}`
             : undefined,
+      });
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
+  // 4b-iii. Guest entitlement cookie handoff — verifies an HMAC-signed entitlement token
+  // and stores a compact, bounded (sg26, profile, sealId, expiresAt) entry in an HttpOnly cookie.
+  app.post('/api/commercial/guest-session', planningLimiter, async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const secretKey = resolvePaymentSecretKey();
+      const gateway = getPaymentGateway();
+      if (!secretKey || !gateway) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
+
+      const rawToken = typeof req.body?.entitlementToken === 'string' ? req.body.entitlementToken.trim() : '';
+      if (!rawToken) {
+        return res.status(400).json({ error: 'entitlementToken is required', code: 'MISSING_ENTITLEMENT_TOKEN' });
+      }
+
+      const verification = gateway.verifyEntitlementToken(rawToken);
+      if (!verification.valid) {
+        if (verification.reason === 'TOKEN_EXPIRED') {
+          return res.status(403).json({
+            error: 'Entitlement token has expired.',
+            code: 'TOKEN_EXPIRED',
+            reason: 'TOKEN_EXPIRED',
+          });
+        }
+        return res.status(401).json({
+          error: 'Entitlement token invalid or expired.',
+          code: 'TOKEN_INVALID_OR_EXPIRED',
+          reason: verification.reason,
+        });
+      }
+
+      const sealId = typeof verification.sealId === 'string' ? verification.sealId.trim() : '';
+      const sg26 = typeof verification.sg26 === 'string' ? verification.sg26.trim() : '';
+      const profile = verification.profile;
+      const expiresAt = typeof verification.expiresAt === 'number' ? verification.expiresAt : 0;
+
+      if (
+        !sealId ||
+        !sg26 ||
+        (profile !== 'TIER_1_FACTUAL' && profile !== 'TIER_2_FEASIBILITY') ||
+        !Number.isFinite(expiresAt) ||
+        expiresAt <= Date.now()
+      ) {
+        return res.status(400).json({
+          error: 'Entitlement token is missing required parcel or profile claims.',
+          code: 'INVALID_ENTITLEMENT_CLAIMS',
+        });
+      }
+
+      const requestedShortCode =
+        typeof req.body?.shortCode === 'string' && req.body.shortCode.trim()
+          ? req.body.shortCode.trim()
+          : undefined;
+      const shortCode = requestedShortCode || `CW-${sealId.slice(0, 8).toUpperCase()}`;
+
+      const { cookieValue, maxAgeSeconds } = upsertGuestEntitlementEntry(
+        req.headers.cookie,
+        {
+          sg26,
+          profile,
+          sealId,
+          shortCode,
+          expiresAt,
+        },
+        secretKey
+      );
+
+      res.append(
+        'Set-Cookie',
+        formatGuestEntitlementSetCookie(cookieValue, {
+          maxAgeSeconds,
+          secure: isSecureCookieRequest(req),
+        })
+      );
+
+      return res.json({
+        ok: true,
+        entitled: true,
+        isEntitled: true,
+        entitlementSource: 'guest_cookie',
+        sealId,
+        shortCode,
+        downloadUrl: `/api/commercial/artifacts/${encodeURIComponent(sealId)}/download`,
+        expiresAt: new Date(expiresAt).toISOString(),
       });
     } catch (err) {
       planningError(res, err);
@@ -7581,7 +7795,7 @@ async function startServer() {
     }
   });
 
-  // 4e. Artifact download — validates 24hr entitlement token, streams sealed PDF from Azure Blob Storage.
+  // 4e. Artifact download — validates 24hr entitlement token or signed guest cookie, streams sealed PDF from Azure Blob Storage.
   app.get('/api/commercial/artifacts/:sealId/download', planningLimiter, async (req, res) => {
     try {
       const sealId = String(req.params.sealId || '').trim();
@@ -7589,42 +7803,51 @@ async function startServer() {
       if (!sealId) {
         return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
       }
-      if (!token) {
-        return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
-      }
 
-      const gateway = getPaymentGateway();
-      if (!gateway) {
-        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
-      }
-      const verification = gateway.verifyEntitlementToken(token);
-      if (!verification.valid) {
-        if (verification.reason === 'TOKEN_EXPIRED') {
-          const recoveryPath = `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(sealId)}`;
-          const acceptHeader = String(req.headers.accept || '');
-          if (acceptHeader.includes('text/html') && !acceptHeader.includes('application/json')) {
-            return res.redirect(302, recoveryPath);
+      if (token) {
+        const gateway = getPaymentGateway();
+        if (!gateway) {
+          return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+        }
+        const verification = gateway.verifyEntitlementToken(token);
+        if (!verification.valid) {
+          if (verification.reason === 'TOKEN_EXPIRED') {
+            const recoveryPath = `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(sealId)}`;
+            const acceptHeader = String(req.headers.accept || '');
+            if (acceptHeader.includes('text/html') && !acceptHeader.includes('application/json')) {
+              return res.redirect(302, recoveryPath);
+            }
+            return res.status(403).json({
+              error: 'Download link has expired after the 24-hour entitlement window.',
+              code: 'TOKEN_EXPIRED',
+              reason: 'TOKEN_EXPIRED',
+              recoveryPath,
+            });
           }
-          return res.status(403).json({
-            error: 'Download link has expired after the 24-hour entitlement window.',
-            code: 'TOKEN_EXPIRED',
-            reason: 'TOKEN_EXPIRED',
-            recoveryPath,
+          return res.status(401).json({
+            error: 'Token invalid or expired',
+            code: 'TOKEN_INVALID_OR_EXPIRED',
+            reason: verification.reason,
           });
         }
-        return res.status(401).json({
-          error: 'Token invalid or expired',
-          code: 'TOKEN_INVALID_OR_EXPIRED',
-          reason: verification.reason,
-        });
-      }
 
-      // Verify token's sealId matches the requested sealId
-      if (verification.sealId && verification.sealId !== sealId) {
-        return res.status(403).json({
-          error: 'Token seal mismatch',
-          code: 'TOKEN_SEAL_MISMATCH',
-        });
+        // Verify token's sealId matches the requested sealId
+        if (verification.sealId && verification.sealId !== sealId) {
+          return res.status(403).json({
+            error: 'Token seal mismatch',
+            code: 'TOKEN_SEAL_MISMATCH',
+          });
+        }
+      } else {
+        const secretKey = resolvePaymentSecretKey();
+        if (!secretKey) {
+          return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+        }
+        const guestEntries = verifyGuestEntitlementCookie(req.headers.cookie, secretKey);
+        const guestMatch = findGuestEntitlementBySealId(guestEntries, sealId);
+        if (!guestMatch) {
+          return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
+        }
       }
 
       const db = getDb();

@@ -62,6 +62,9 @@ export interface EntitlementState {
   isEntitled: boolean;
   entitlementSource: EntitlementSource | null;
   entitlementToken: string | null;
+  sealId: string | null;
+  shortCode: string | null;
+  downloadUrl: string | null;
   expiresAt: string | null;
   planId: string | null;
   exportsUsed: number | null;

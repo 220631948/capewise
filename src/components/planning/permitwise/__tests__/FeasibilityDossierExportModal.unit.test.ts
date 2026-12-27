@@ -685,3 +685,191 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
     globalThis.fetch = origFetch;
   }
 });
+
+test('14. Guest cookie entitlement scopes by tier, removes guestEntitledToken, and downloads sealed PDF without Firebase seal registration', async () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const modalSrc = fs.readFileSync(path.resolve(here, '../FeasibilityDossierExportModal.tsx'), 'utf8');
+  assert.equal(
+    modalSrc.includes('guestEntitledToken'),
+    false,
+    'FeasibilityDossierExportModal.tsx must not contain local guestEntitledToken state'
+  );
+
+  const guestFeature: ErfRecord = {
+    ...mockFeature,
+    propertyId: 'C0160000000000010000000000',
+  };
+  const tier2Dossier = await FeasibilityDossierService.generateDossier(guestFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 88,
+  });
+  const tier1Dossier = await FeasibilityDossierService.generateDossier(guestFeature, {
+    profile: 'TIER_1_FACTUAL',
+  });
+
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  const fetchedUrls: Array<{ url: string; credentials?: RequestCredentials }> = [];
+  let sealRegisterCalls = 0;
+
+  URL.createObjectURL = () => 'blob:mock-guest-pdf';
+  URL.revokeObjectURL = () => {};
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    fetchedUrls.push({ url, credentials: init?.credentials });
+
+    if (url.includes('/dossier/compile')) {
+      const body = JSON.parse(String(init?.body || '{}')) as { profile?: string };
+      const payload = body.profile === 'TIER_1_FACTUAL' ? tier1Dossier : tier2Dossier;
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    if (url.includes('/api/permitwise/parcels/') && url.endsWith('/dossier')) {
+      sealRegisterCalls += 1;
+      return new Response(JSON.stringify({ error: 'UNAUTHENTICATED' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
+    if (url.includes('/api/billing/entitlements/status')) {
+      if (url.includes('profile=TIER_2_FEASIBILITY')) {
+        return new Response(
+          JSON.stringify({
+            entitled: true,
+            isEntitled: true,
+            entitlementSource: 'guest_cookie',
+            sealId: 'seal_guest_t2',
+            shortCode: 'CW-GUESTT2',
+            downloadUrl: '/api/commercial/artifacts/seal_guest_t2/download',
+            expiresAt: '2099-01-01T00:00:00.000Z',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          entitled: false,
+          isEntitled: false,
+          entitlementSource: null,
+          sealId: null,
+          shortCode: null,
+          downloadUrl: null,
+          expiresAt: null,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    if (url.includes('/api/commercial/artifacts/seal_guest_t2/download')) {
+      return new Response(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]), {
+        status: 200,
+        headers: { 'content-type': 'application/pdf' },
+      });
+    }
+
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: guestFeature,
+              initialProfile: 'TIER_2_FEASIBILITY',
+              opportunityScore: 88,
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        // Paid TIER_2_FEASIBILITY shows 24-Hour Parcel Access Active + Download Official PDF
+        assert.ok(
+          (document.body.textContent || '').includes('24-Hour Parcel Access Active'),
+          'guest cookie entitlement must show 24-Hour Parcel Access Active banner'
+        );
+        assert.ok(
+          (document.body.textContent || '').includes('CW-GUESTT2'),
+          'server-sealed shortCode must display in ledger surface'
+        );
+
+        // Switch to unpaid TIER_1_FACTUAL -> must fail closed and show PayFast unlock CTA
+        const tier1Btn = findButtonByText(document, 'Public Records & Rates');
+        assert.ok(tier1Btn);
+        await act(async () => {
+          tier1Btn.click();
+        });
+        await flushMicrotasks();
+
+        assert.equal(
+          (document.body.textContent || '').includes('24-Hour Parcel Access Active'),
+          false,
+          'unpaid tier must NOT display unlocked banner'
+        );
+        assert.ok(
+          findButtonByText(document, 'Unlock PDF with PayFast'),
+          'unpaid tier must display PayFast unlock CTA'
+        );
+
+        // Switch back to paid TIER_2_FEASIBILITY (triggers recompile, resetting sealState to idle)
+        const tier2Btn = findButtonByText(document, '3D Massing, Departures');
+        assert.ok(tier2Btn);
+        await act(async () => {
+          tier2Btn.click();
+        });
+        await flushMicrotasks();
+
+        assert.ok(
+          (document.body.textContent || '').includes('24-Hour Parcel Access Active'),
+          'switching back to paid tier must restore unlocked banner'
+        );
+
+        // Click Download Official PDF after recompile -> must stream sealed artifact directly
+        const downloadBtn = findButtonByText(document, 'Download Official PDF');
+        assert.ok(downloadBtn, 'Download Official PDF button must be present');
+        await act(async () => {
+          downloadBtn.click();
+        });
+        await flushMicrotasks();
+
+        assert.equal(
+          sealRegisterCalls,
+          0,
+          'guest download must bypass Firebase-only POST /api/permitwise/parcels/:sg26/dossier'
+        );
+        const artifactDownload = fetchedUrls.find((req) =>
+          req.url.includes('/api/commercial/artifacts/seal_guest_t2/download')
+        );
+        assert.ok(artifactDownload, 'guest download must fetch /api/commercial/artifacts/:sealId/download');
+        assert.equal(
+          artifactDownload.credentials,
+          'include',
+          'guest artifact download must send credentials: include'
+        );
+        assert.equal(
+          (document.body.textContent || '').includes('Sign in required'),
+          false,
+          'guest download must not surface Firebase sign-in errors'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  }
+});

@@ -120,7 +120,10 @@ export const CommercialSuccessPage: React.FC = () => {
     }
 
     try {
-      const res = await fetch(resolveApiUrl(`/api/commercial/orders/${encodeURIComponent(ref)}/status`));
+      const res = await fetch(
+        resolveApiUrl(`/api/commercial/orders/${encodeURIComponent(ref)}/status`),
+        { credentials: 'include' }
+      );
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body?.error || 'Could not confirm your order status yet.');
@@ -179,6 +182,15 @@ export const CommercialSuccessPage: React.FC = () => {
         downloadUrl: `/api/commercial/artifacts/${encodeURIComponent(directSealId)}/download?token=${encodeURIComponent(directToken)}`,
       });
       setStatus('ready');
+      void fetch(resolveApiUrl('/api/commercial/guest-session'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          entitlementToken: directToken,
+          shortCode: directShortCode || undefined,
+        }),
+      }).catch(() => undefined);
       return;
     }
 
@@ -205,6 +217,7 @@ export const CommercialSuccessPage: React.FC = () => {
 
     try {
       const response = await fetch(resolveApiUrl(entitlement.downloadUrl), {
+        credentials: 'include',
         headers: { Accept: 'application/pdf, application/json' },
       });
 
