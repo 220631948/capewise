@@ -113,12 +113,12 @@ const FALLBACK_CONCURRENCY_LIMIT = 10;
 
 export interface WatchlistFirestoreDoc {
   id: string;
-  data: () => Record<string, any> | undefined;
+  data: () => Record<string, unknown> | undefined;
 }
 
 export interface WatchlistUserDoc {
   exists: boolean;
-  data: () => Record<string, any> | undefined;
+  data: () => Record<string, unknown> | undefined;
 }
 
 export interface WatchlistDbAdapter {
@@ -176,7 +176,7 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-function extractTrimmedEmail(data: Record<string, any> | undefined): string | undefined {
+function extractTrimmedEmail(data: Record<string, unknown> | undefined): string | undefined {
   const raw = data?.email;
   if (typeof raw !== 'string') {
     return undefined;
@@ -335,8 +335,8 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
 }
 
 export function hasWatchedFieldsChanged(
-  before: Record<string, any> | undefined,
-  after: Record<string, any> | undefined
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined
 ): boolean {
   if (!after) {
     return false;
@@ -370,8 +370,8 @@ function normalizeFilterValues(single?: unknown, list?: unknown): string[] {
 }
 
 export function matchesPropertyFilters(
-  rawFilters: Record<string, any> | undefined,
-  property: Record<string, any>
+  rawFilters: Record<string, unknown> | undefined,
+  property: Record<string, unknown>
 ): boolean {
   const filters = rawFilters || {};
 
@@ -418,10 +418,15 @@ export function matchesPropertyFilters(
   }
 
   // Check Price against askingPrice, lastValuation, or landValue
-  const priceToCompare = property.askingPrice || property.lastValuation || property.landValue;
-  if (priceToCompare) {
-    if (filters.minPrice && priceToCompare < filters.minPrice) return false;
-    if (filters.maxPrice && priceToCompare > filters.maxPrice) return false;
+  const rawPrice = property.askingPrice || property.lastValuation || property.landValue;
+  if (rawPrice) {
+    const priceToCompare = typeof rawPrice === 'number' ? rawPrice : Number(rawPrice);
+    const minPrice =
+      typeof filters.minPrice === 'number' ? filters.minPrice : Number(filters.minPrice);
+    const maxPrice =
+      typeof filters.maxPrice === 'number' ? filters.maxPrice : Number(filters.maxPrice);
+    if (filters.minPrice && priceToCompare < minPrice) return false;
+    if (filters.maxPrice && priceToCompare > maxPrice) return false;
   } else if (filters.minPrice || filters.maxPrice) {
     return false;
   }
@@ -527,7 +532,13 @@ async function dispatchWatchlistAlertEmails(
   await mapWithConcurrency(targets, FALLBACK_CONCURRENCY_LIMIT, async (target) => {
     const profileSnap = profileDocs.get(target.ownerUid);
     const profileData = profileSnap?.exists ? profileSnap.data?.() : undefined;
-    const emailAlertsFlag = profileData?.notificationPreferences?.emailAlerts;
+    const notificationPrefs =
+      profileData &&
+      typeof profileData.notificationPreferences === 'object' &&
+      profileData.notificationPreferences !== null
+        ? (profileData.notificationPreferences as Record<string, unknown>)
+        : undefined;
+    const emailAlertsFlag = notificationPrefs?.emailAlerts;
     // Default to true when unset; suppress only when explicitly false.
     if (emailAlertsFlag === false) {
       return;
@@ -568,7 +579,7 @@ async function dispatchWatchlistAlertEmails(
 }
 
 export async function checkWatchlists(
-  property: Record<string, any>,
+  property: Record<string, unknown>,
   propertyId: string,
   dbAdapter?: WatchlistDbAdapter,
   options?: WatchlistAlertOptions
@@ -603,7 +614,11 @@ export async function checkWatchlists(
       if (!ownerUid || !authorizedOwnerUids.has(ownerUid)) {
         continue;
       }
-      if (!matchesPropertyFilters(list.filters, property)) {
+      const listFilters =
+        list.filters && typeof list.filters === 'object'
+          ? (list.filters as Record<string, unknown>)
+          : undefined;
+      if (!matchesPropertyFilters(listFilters, property)) {
         continue;
       }
       candidates.push({
@@ -631,7 +646,11 @@ export async function checkWatchlists(
       if (!ownerUid) {
         continue;
       }
-      if (!matchesPropertyFilters(list.filters, property)) {
+      const fallbackFilters =
+        list.filters && typeof list.filters === 'object'
+          ? (list.filters as Record<string, unknown>)
+          : undefined;
+      if (!matchesPropertyFilters(fallbackFilters, property)) {
         continue;
       }
       filterMatched.push({
@@ -708,7 +727,10 @@ export async function checkWatchlists(
     }
 
     seenWatchlistIds.add(candidate.watchlistId);
-    const allotmentArea = property.allotmentArea || 'Unknown';
+    const allotmentArea =
+      typeof property.allotmentArea === 'string' && property.allotmentArea
+        ? property.allotmentArea
+        : 'Unknown';
     const entry: Record<string, unknown> = {
       watchlistId: candidate.watchlistId,
       ownerUid: candidate.ownerUid,
@@ -753,8 +775,8 @@ export async function checkWatchlists(
 }
 
 export async function handlePropertyUpdated(
-  before: Record<string, any> | undefined,
-  after: Record<string, any> | undefined,
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
   propertyId: string,
   dbAdapter?: WatchlistDbAdapter,
   options?: WatchlistAlertOptions
