@@ -64,7 +64,7 @@ function lintTsx(code, filename = 'src/components/TestComponent.tsx') {
   );
 }
 
-test('no-undersized-custom-controls flags sub-24px raw checkboxes and hand-rolled switch pills', () => {
+test('no-undersized-custom-controls flags sub-24px or bare raw checkboxes and hand-rolled switch pills', () => {
   const invalidCases = [
     'const A = () => <input type="checkbox" className="h-3 w-3" />;',
     'const B = () => <input type="checkbox" className="h-3.5 w-3.5 rounded" />;',
@@ -72,6 +72,9 @@ test('no-undersized-custom-controls flags sub-24px raw checkboxes and hand-rolle
     'const D = () => <label className="flex items-center gap-1 py-0.5 text-xs"><input type="checkbox" className="w-3.5 h-3.5" /><span>Toggle</span></label>;',
     'const E = () => <button role="switch" aria-checked={true} onClick={() => {}} className="w-9 h-5 rounded-full" />;',
     'const F = () => <button onClick={() => {}} className={cn("w-8 h-4 rounded-full flex items-center", true ? "bg-primary-500" : "bg-surface-300")} />;',
+    'const G = () => <input type="checkbox" />;',
+    'const H = () => <input type="checkbox" className="rounded border-surface-300 text-primary-600" />;',
+    'const I = () => <label className="inline-flex items-center gap-2 text-xs"><input type="checkbox" className="rounded" /><span>Alerts</span></label>;',
   ];
 
   for (const code of invalidCases) {
@@ -94,6 +97,8 @@ test('no-undersized-custom-controls allows shared primitives and >=24px label-wr
     'const E = () => <label className="flex items-center justify-between p-4"><input type="checkbox" className="w-5 h-5" /></label>;',
     'const F = () => <input type="checkbox" className="min-h-[44px] min-w-[44px]" />;',
     'const G = () => <button type="button" className="h-6 w-6 rounded-full" aria-label="Color" />;',
+    'const H = () => <label className="inline-flex min-h-6 min-w-6 items-center gap-2 text-xs"><input type="checkbox" className="rounded" /><span>Include</span></label>;',
+    'const I = () => <input type="checkbox" className="min-h-6 min-w-6 rounded" />;',
   ];
 
   for (const code of validCases) {

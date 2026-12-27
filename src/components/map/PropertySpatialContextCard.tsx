@@ -304,7 +304,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         <Card className="p-3 bg-state-warning/10 border border-state-warning/30 text-state-warning text-xs flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
           <span className="flex-1">{error}</span>
-          <Button variant="ghost" size="sm" onClick={() => setReloadTrigger(prev => prev + 1)} className="text-xs font-semibold underline p-0 h-auto">
+          <Button variant="ghost" size="sm" onClick={() => setReloadTrigger(prev => prev + 1)} className="text-xs font-semibold underline p-0 h-auto min-h-6">
             Retry
           </Button>
         </Card>

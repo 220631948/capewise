@@ -53,6 +53,9 @@
  *     DealsPage owns stage mutation feedback; guarded stage mutations with
  *     useAsyncAction + parent isStageUpdating prop and disabled both footer
  *     stage buttons while updates are in flight.
+ *   - 2026-12-27: Removed hardcoded General Residential 4 fallback when
+ *     evidenceDossier.zoningEnvelope is absent; renders explicit unverified
+ *     zoning notice and Unavailable placeholders via resolveDossierZoningInfo.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, valid shades 50-950 only
@@ -73,6 +76,7 @@ import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
+import { resolveDossierZoningInfo, UNVERIFIED_ZONING_CODE } from '../dealZoningUtils';
 
 
 import {
@@ -164,7 +168,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       };
     }
 
-    const matrix = coctFY2025(deal.value || 0, deal.zoning || 'Single Residential 1');
+    const structuredZoning =
+      dossier?.zoningEnvelope?.zoningCode || deal.zoningCode || deal.zoning || UNVERIFIED_ZONING_CODE;
+    const matrix = coctFY2025(deal.value || 0, structuredZoning);
     const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
 
     return {
@@ -184,21 +190,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   const zoningInfo = useMemo(() => {
     if (!deal) return null;
-    if (dossier?.zoningEnvelope) {
-      return {
-        ...dossier.zoningEnvelope,
-        primaryPermittedUses: dossier.zoningEnvelope.primaryPermittedUses ?? ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
-      };
-    }
-    return {
-      zoningCode: deal.zoning || 'GR4',
-      category: 'General Residential 4',
-      floorFactor: deal.floorFactor ?? 1.5,
-      maxHeightMeters: 15,
-      maxCoveragePercent: 60,
-      primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
-    };
-  }, [dossier, deal]);
+    return resolveDossierZoningInfo(deal);
+  }, [deal]);
 
   if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
 
@@ -506,7 +499,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               </div>
 
               {/* Legal Formula Citation */}
-              <div className="p-3 bg-inverse/40 border border-surface-800/80 rounded-xl flex items-start gap-2 text-[11px] text-fg-inverse/80">
+              <div className="p-3 bg-inverse/40 border border-surface-800/80 rounded-xl flex items-start gap-2 text-[11px] text-fg-secondary">
                 <ShieldCheck className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold text-fg-inverse">Statutory Citation & Compliance</div>
@@ -519,6 +512,21 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           {/* TAB 2: ZONING & RIGHTS */}
           <TabsContent value="zoning" className="mt-0">
             <div className="space-y-4">
+              {!zoningInfo.isVerified && (
+                <div
+                  role="status"
+                  className="p-3 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-2.5 text-xs"
+                >
+                  <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                  <div>
+                    <div className="font-semibold">Unverified Zoning Envelope</div>
+                    <p className="text-[11px] mt-0.5">
+                      No frozen DMS 2015 zoning envelope is attached to this deal. Height, coverage, floor factor, and permissible uses are unavailable until verified against City of Cape Town zoning records.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-inverse/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-fg-secondary block uppercase font-mono">Zoning Scheme</span>
@@ -526,26 +534,34 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 </div>
                 <div className="p-3 bg-inverse/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-fg-secondary block uppercase font-mono">Floor Factor (FAR)</span>
-                  <span className="text-base font-bold text-fg-inverse font-mono">{zoningInfo.floorFactor}</span>
+                  <span className="text-base font-bold text-fg-inverse font-mono">
+                    {zoningInfo.floorFactor != null ? zoningInfo.floorFactor : 'Unavailable'}
+                  </span>
                 </div>
                 <div className="p-3 bg-inverse/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-fg-secondary block uppercase font-mono">Max Height</span>
-                  <span className="text-base font-bold text-fg-inverse font-mono">{zoningInfo.maxHeightMeters}m</span>
+                  <span className="text-base font-bold text-fg-inverse font-mono">
+                    {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : 'Unavailable'}
+                  </span>
                 </div>
                 <div className="p-3 bg-inverse/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-fg-secondary block uppercase font-mono">Max Coverage</span>
-                  <span className="text-base font-bold text-fg-inverse font-mono">{zoningInfo.maxCoveragePercent}%</span>
+                  <span className="text-base font-bold text-fg-inverse font-mono">
+                    {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : 'Unavailable'}
+                  </span>
                 </div>
               </div>
 
               <div className="p-4 bg-inverse/60 border border-surface-800 rounded-xl space-y-2">
                 <span className="text-xs font-semibold text-fg-inverse block">Zoning Scheme Category</span>
-                <p className="text-xs text-fg-inverse font-sans">{zoningInfo.category}</p>
+                <p className="text-xs text-fg-inverse font-sans">
+                  {zoningInfo.category ?? 'Unverified — no DMS 2015 zoning category captured'}
+                </p>
               </div>
 
-              {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
-                <div className="p-4 bg-inverse/60 border border-surface-800 rounded-xl space-y-2">
-                  <span className="text-xs font-semibold text-fg-inverse block">Primary Permissible Uses (DMS 2015)</span>
+              <div className="p-4 bg-inverse/60 border border-surface-800 rounded-xl space-y-2">
+                <span className="text-xs font-semibold text-fg-inverse block">Primary Permissible Uses (DMS 2015)</span>
+                {zoningInfo.primaryPermittedUses.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {zoningInfo.primaryPermittedUses.map((use, idx) => (
                       <span key={idx} className="bg-inverse border border-surface-700 px-2.5 py-1 rounded-md text-xs text-fg-inverse font-mono">
@@ -553,8 +569,12 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       </span>
                     ))}
                   </div>
-                </div>
-              )}
+                ) : (
+                  <p className="text-xs text-fg-secondary font-mono">
+                    Unavailable — verify DMS 2015 zoning certificate before relying on permitted uses.
+                  </p>
+                )}
+              </div>
             </div>
           </TabsContent>
 
@@ -624,14 +644,14 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                         className={cn(
                           'p-3 rounded-xl border transition-all flex items-start gap-3 text-left',
                           isVerified
-                            ? 'bg-inverse/40 border-surface-800/80 text-fg-inverse/80'
+                            ? 'bg-inverse/40 border-surface-800/80 text-fg-secondary'
                             : 'bg-inverse/80 border-surface-700/80 text-fg-inverse'
                         )}
                       >
                         <button
                           type="button"
                           onClick={() => handleToggleChecklistItem(item.id)}
-                          className="mt-0.5 text-fg-secondary hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
+                          className="mt-0.5 target-min-24 text-fg-secondary hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
                           aria-label={`Toggle ${item.title}`}
                         >
                           {isVerified ? (
@@ -646,7 +666,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             <span className={cn('text-xs font-semibold', isVerified ? 'line-through text-fg-secondary' : 'text-fg-inverse')}>
                               {item.title}
                             </span>
-                            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded uppercase bg-inverse text-fg-inverse/80 border border-surface-700">
+                            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded uppercase bg-inverse text-fg-secondary border border-surface-700">
                               {item.category}
                             </span>
                           </div>

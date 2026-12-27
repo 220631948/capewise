@@ -111,7 +111,7 @@ export const GuestMapTip: React.FC = () => {
       role="region"
       aria-label="Guest map getting started tip"
       data-overlay-id="guest-map-tip"
-      className="pointer-events-auto absolute bottom-[var(--hud-bottom-left-clearance)] left-[var(--hud-side-inset)] z-[var(--z-tool-strip,30)] w-[calc(100%-var(--hud-side-inset)-var(--hud-control-stack-clearance))] sm:w-auto max-w-sm rounded-xl border border-border-default bg-elevated/95 p-3.5 text-fg-primary shadow-lg backdrop-blur-md"
+      className="pointer-events-auto absolute bottom-[var(--hud-bottom-left-clearance)] left-[var(--hud-side-inset)] z-[var(--z-tool-strip,30)] w-[calc(100%-var(--hud-side-inset)-var(--hud-control-stack-clearance))] sm:w-auto max-w-sm rounded-xl border border-border-default bg-canvas/95 p-3.5 text-fg-primary shadow-lg backdrop-blur-md"
     >
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-600/10 text-primary-600 dark:text-primary-500">
@@ -126,7 +126,7 @@ export const GuestMapTip: React.FC = () => {
               type="button"
               onClick={handleDismiss}
               aria-label="Dismiss map tip"
-              className="-mr-1.5 -mt-1.5 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="-mr-1.5 -mt-1.5 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-fg-secondary hover:bg-muted hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -138,14 +138,14 @@ export const GuestMapTip: React.FC = () => {
             <Link
               to="/sign-up"
               state={{ from: location }}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-600 px-3.5 text-xs font-semibold text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-fg-on-primary dark:hover:bg-primary-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill px-3.5 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Create account
             </Link>
             <button
               type="button"
               onClick={handleDismiss}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-default bg-elevated px-3 text-xs font-semibold text-fg-primary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-default bg-canvas px-3 text-xs font-semibold text-fg-primary hover:bg-muted hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Dismiss
             </button>

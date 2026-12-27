@@ -189,7 +189,7 @@ export const TenantRoleEditPage: React.FC = () => {
       <div>
         <button 
           onClick={() => navigate('/app/roles')}
-          className="flex items-center text-sm text-fg-secondary hover:text-fg-primary transition-colors mb-4"
+          className="flex min-h-6 items-center text-sm text-fg-secondary hover:text-surface-900 transition-colors mb-4"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Roles
@@ -200,7 +200,7 @@ export const TenantRoleEditPage: React.FC = () => {
         <p className="text-fg-secondary">Define access permissions for this role.</p>
       </div>
 
-      <div className="bg-elevated rounded-2xl border border-border-default overflow-hidden shadow-sm">
+      <div className="bg-canvas rounded-2xl border border-border-default overflow-hidden shadow-sm">
         <form onSubmit={handleSave} className="p-6 space-y-6">
           {error && (
             <InlineAlert variant="error" className="p-4 text-sm">
@@ -219,7 +219,7 @@ export const TenantRoleEditPage: React.FC = () => {
                   value={roleName}
                   onChange={e => setRoleName(e.target.value)}
                   required
-                  className="bg-elevated border-border-default"
+                  className="bg-canvas border-border-default"
                   disabled={!!error && roleId !== 'new'}
                 />
               </div>
@@ -233,7 +233,7 @@ export const TenantRoleEditPage: React.FC = () => {
                   value={roleDesc}
                   onChange={e => setRoleDesc(e.target.value)}
                   required
-                  className="bg-elevated border-border-default"
+                  className="bg-canvas border-border-default"
                   disabled={!!error && roleId !== 'new'}
                 />
               </div>
@@ -249,14 +249,14 @@ export const TenantRoleEditPage: React.FC = () => {
                       "flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer select-none",
                       selectedPerms.includes(perm.id) 
                         ? "bg-primary-50 border-primary-200 shadow-sm" 
-                        : "bg-elevated border-border-default hover:bg-muted"
+                        : "bg-canvas border-border-default hover:bg-surface-50"
                     )}
                   >
                     <input 
                       type="checkbox"
                       checked={selectedPerms.includes(perm.id)}
                       onChange={() => togglePermission(perm.id)}
-                      className="mt-1 h-4 w-4 rounded border-border-default text-primary-600 focus:ring-primary-500"
+                      className="mt-1 h-4 w-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
                     />
                     <div className="flex-1 min-w-0">
                       <p className={cn("text-sm font-bold", selectedPerms.includes(perm.id) ? "text-primary-900" : "text-fg-primary")}>
@@ -272,7 +272,7 @@ export const TenantRoleEditPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-elevated -mx-6 -mb-6 p-6 mt-8 flex justify-end gap-3 border-t border-border-default">
+          <div className="bg-canvas -mx-6 -mb-6 p-6 mt-8 flex justify-end gap-3 border-t border-border-default">
             <Button type="button" variant="ghost" onClick={() => navigate('/app/roles')} disabled={saving}>
               Cancel
             </Button>

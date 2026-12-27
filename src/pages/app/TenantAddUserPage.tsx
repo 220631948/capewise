@@ -124,7 +124,7 @@ export const TenantAddUserPage: React.FC = () => {
       <div>
         <button 
           onClick={() => navigate('/app/team')}
-          className="flex items-center text-sm text-fg-secondary hover:text-fg-primary transition-colors mb-4"
+          className="flex min-h-6 items-center text-sm text-fg-secondary hover:text-surface-900 transition-colors mb-4"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Team
@@ -133,7 +133,7 @@ export const TenantAddUserPage: React.FC = () => {
         <p className="text-fg-secondary">Send a single-use onboarding invitation link to add a teammate to your workspace.</p>
       </div>
 
-      <div className="bg-elevated rounded-2xl border border-border-default overflow-hidden shadow-sm">
+      <div className="bg-canvas rounded-2xl border border-border-default overflow-hidden shadow-sm">
         <form onSubmit={handleInvite} className="p-6 space-y-6">
           {inviteSentMessage && (
             <div
@@ -207,7 +207,7 @@ export const TenantAddUserPage: React.FC = () => {
                     key={role.id}
                     className={`
                       relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2 focus-within:ring-offset-surface-50 
-                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-border-default bg-elevated hover:bg-muted'}
+                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-border-default bg-canvas hover:bg-surface-50'}
                     `}
                   >
                     <input
@@ -237,7 +237,7 @@ export const TenantAddUserPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-elevated -mx-6 -mb-6 p-6 mt-8 flex justify-end gap-3 border-t border-border-default">
+          <div className="bg-canvas -mx-6 -mb-6 p-6 mt-8 flex justify-end gap-3 border-t border-border-default">
             <Button type="button" variant="outline" onClick={() => navigate('/app/team')}>
               Cancel
             </Button>

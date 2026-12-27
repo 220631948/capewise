@@ -131,8 +131,8 @@ export const RBACDiagnosticView: React.FC = () => {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
       {/* Active User Sessions & Impersonation States */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md">
-        <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
+      <div className="p-5 rounded-xl bg-elevated border border-border-default shadow-md">
+        <div className="flex items-center justify-between pb-4 border-b border-border-default">
           <div className="flex items-center gap-2">
             <Users className="w-4.5 h-4.5 text-primary-500" />
             <h2 className="font-semibold text-sm text-surface-900 dark:text-white">Active Sessions & Impersonation States</h2>
@@ -159,9 +159,9 @@ export const RBACDiagnosticView: React.FC = () => {
           ) : (
             <Table
               caption="Active impersonation and access audit sessions"
-              className="w-full text-left text-xs text-surface-700 dark:text-surface-400"
+              className="w-full text-left text-xs text-fg-secondary"
             >
-              <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+              <thead className="bg-elevated/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-border-default">
                 <tr>
                   <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Administrator</TableHead>
                   <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Target UID</TableHead>
@@ -169,7 +169,7 @@ export const RBACDiagnosticView: React.FC = () => {
                   <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit text-right">Status</TableHead>
                 </tr>
               </thead>
-                <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
+                <tbody className="divide-y divide-border-default">
                   {isImpersonating && (
                     <tr className="bg-state-success-bg">
                       <td className="py-3 px-3 font-mono text-[11px] font-bold text-state-success">
@@ -192,9 +192,9 @@ export const RBACDiagnosticView: React.FC = () => {
                     </tr>
                   )}
                   {activeSessions.map(session => (
-                    <tr key={session.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
+                    <tr key={session.id} className="hover:bg-muted/20 transition-colors">
                       <td className="py-3 px-3 max-w-[120px] truncate" title={session.actorUid}>
-                        <span className="font-mono text-[11px] text-surface-800 dark:text-surface-300">
+                        <span className="font-mono text-[11px] text-fg-primary">
                           {session.actorUid}
                         </span>
                       </td>
@@ -219,8 +219,8 @@ export const RBACDiagnosticView: React.FC = () => {
       </div>
 
       {/* RBAC Diagnostic Logging View */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md">
-        <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
+      <div className="p-5 rounded-xl bg-elevated border border-border-default shadow-md">
+        <div className="flex items-center justify-between pb-4 border-b border-border-default">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4.5 h-4.5 text-state-warning" />
             <h2 className="font-semibold text-sm text-surface-900 dark:text-white">RBAC Diagnostic Logs & Failures</h2>
@@ -252,10 +252,10 @@ export const RBACDiagnosticView: React.FC = () => {
                         {new Date(log.timestamp).toLocaleTimeString()}
                       </span>
                     </div>
-                    <p className="text-xs font-medium text-surface-900 dark:text-surface-200 truncate mb-1" title={log.url}>
+                    <p className="text-xs font-medium text-fg-primary truncate mb-1" title={log.url}>
                       {log.url}
                     </p>
-                    <p className="text-[11px] text-state-error italic font-mono bg-surface-50 dark:bg-surface-900 p-1.5 rounded border border-state-error-border max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
+                    <p className="text-[11px] text-state-error italic font-mono bg-elevated p-1.5 rounded border border-state-error-border max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
                       {log.error || "Unknown authentication/authorization error"}
                     </p>
                   </div>

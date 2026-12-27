@@ -93,14 +93,14 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
 
   if (isLoading) {
     return (
-      <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-6 space-y-4">
+      <div className="bg-elevated rounded-xl border border-border-default p-6 space-y-4">
         <div className="flex items-center gap-2 text-sm text-fg-secondary">
           <span className="animate-spin h-5 w-5 border-2 border-primary-500 border-t-transparent rounded-full" aria-hidden="true" />
           Loading suburb data...
         </div>
         <Table caption="Loading suburb valuation comparison" className="w-full text-left text-sm">
           <thead>
-            <tr className="border-b border-surface-200 dark:border-surface-700">
+            <tr className="border-b border-border-default">
               <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary">Suburb</TableHead>
               <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary">Median Value (ZAR)</TableHead>
               <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary">ZAR/m²</TableHead>
@@ -110,12 +110,12 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
           </thead>
           <tbody>
             {Array.from({ length: 5 }).map((_, i) => (
-              <tr key={i} className="border-b border-surface-100 dark:border-surface-800 animate-pulse">
-                <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-3/4" /></td>
-                <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/2" /></td>
-                <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/3" /></td>
-                <td className="py-3 px-4"><div className="h-4 bg-surface-200 dark:bg-surface-700 rounded w-1/4" /></td>
-                <td className="py-3 px-4"><div className="h-8 bg-surface-200 dark:bg-surface-700 rounded w-24" /></td>
+              <tr key={i} className="border-b border-border-default animate-pulse">
+                <td className="py-3 px-4"><div className="h-4 bg-muted rounded w-3/4" /></td>
+                <td className="py-3 px-4"><div className="h-4 bg-muted rounded w-1/2" /></td>
+                <td className="py-3 px-4"><div className="h-4 bg-muted rounded w-1/3" /></td>
+                <td className="py-3 px-4"><div className="h-4 bg-muted rounded w-1/4" /></td>
+                <td className="py-3 px-4"><div className="h-8 bg-muted rounded w-24" /></td>
               </tr>
             ))}
           </tbody>
@@ -138,7 +138,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
 
   if (filtered.length === 0) {
     return (
-      <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-12 text-center">
+      <div className="bg-elevated rounded-xl border border-border-default p-12 text-center">
         <p className="text-fg-secondary">No suburbs match "{searchQuery}".</p>
         <Button variant="outline" className="mt-4" onClick={() => onSearchChange('')}>
           Clear search
@@ -148,8 +148,8 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
   }
 
   return (
-    <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 border-b border-surface-200 dark:border-surface-800">
+    <div className="bg-elevated rounded-xl border border-border-default overflow-hidden">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 border-b border-border-default">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" aria-hidden="true" />
           <Input
@@ -167,9 +167,9 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
       </div>
 
       <Table caption="Cape Town suburb valuation comparison" className="w-full text-left text-sm">
-        <thead className="bg-surface-100 dark:bg-surface-800/50">
-          <tr className="border-b border-surface-200 dark:border-surface-700">
-            <TableHead className="h-auto py-3 px-4 font-medium text-surface-700 dark:text-surface-300 sticky left-0 bg-surface-100 dark:bg-surface-800/50 z-10">
+        <thead className="bg-muted/50">
+          <tr className="border-b border-border-default">
+            <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary sticky left-0 bg-muted/50 z-10">
               Suburb
             </TableHead>
             {SORTABLE_COLUMNS.map((col) => (
@@ -177,7 +177,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
                 key={col}
                 sortDirection={sortBy === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                 onSort={() => onSort(col)}
-                className="h-auto py-3 px-4 font-medium text-surface-700 dark:text-surface-300 whitespace-nowrap"
+                className="h-auto py-3 px-4 font-medium text-fg-secondary whitespace-nowrap"
                 buttonClassName="hover:text-primary-600 dark:hover:text-primary-400 normal-case tracking-normal"
                 style={{ minWidth: '140px' }}
               >
@@ -189,12 +189,12 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
                 )}
               </SortableTableHead>
             ))}
-            <TableHead className="h-auto py-3 px-4 font-medium text-surface-700 dark:text-surface-300 whitespace-nowrap">
+            <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary whitespace-nowrap">
               Actions
             </TableHead>
           </tr>
         </thead>
-        <tbody className="divide-y divide-surface-200/60 dark:divide-surface-700/60">
+        <tbody className="divide-y divide-border-default/60">
           {filtered.map((suburb) => (
             <SuburbRow key={suburb.suburb} suburb={suburb} />
           ))}

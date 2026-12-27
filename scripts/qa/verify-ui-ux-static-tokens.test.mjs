@@ -230,4 +230,48 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /PASS Dark Mode: Primary text \(fg-primary on bg-canvas\)/);
     });
   });
+
+  test('verifies semantic role contrast pairs and fails closed on same-polarity surface pairings', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RegressionFixture.tsx'),
+        [
+          'export const SamePolarityDirect = () => (',
+          '  <div className="bg-surface-50/95 dark:bg-surface-900/95 text-surface-100 dark:text-surface-50">Invisible text</div>',
+          ');',
+          'export const SamePolarityInherited = () => (',
+          '  <div className="bg-surface-50/95 dark:bg-surface-900/95"><span className="text-surface-100 dark:text-surface-50">Inherited mismatch</span></div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for same-polarity surface pairings');
+      assert.match(failRes.stdout, /PASS Light Mode Semantic: Primary text \(fg-primary on bg-canvas\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode Semantic: Secondary text \(fg-secondary on bg-elevated\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode Semantic: Action link \(primary-400 on bg-muted\)/);
+      assert.match(failRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*2/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RegressionFixture.tsx'),
+        [
+          'export const SemanticCard = () => (',
+          '  <div className="bg-elevated hover:bg-muted text-fg-primary border border-border-default">',
+          '    <span className="text-fg-secondary">Accessible copy</span>',
+          '  </div>',
+          ');',
+          'export const LowOpacityBadgeOnPrimary = () => (',
+          '  <div className="bg-primary-600"><span className="bg-surface-50/20 dark:bg-surface-50/20 text-fg-on-primary">Count</span></div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic role tokens and low-opacity overlays to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*0/);
+    });
+  });
 });

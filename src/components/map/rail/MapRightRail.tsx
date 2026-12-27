@@ -150,14 +150,14 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
       className={cn(
         'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)]',
         'w-full md:w-80 flex flex-col',
-        'bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/80 dark:border-surface-800',
+        'bg-elevated/95 backdrop-blur-md border border-border-default/80',
         'md:rounded-2xl shadow-2xl overflow-hidden pointer-events-auto'
       )}
     >
       {/* Drag handle (mobile only) */}
       <button
         type="button"
-        className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-surface-200/80 dark:border-surface-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+        className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-border-default/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
         onClick={onClose}
         aria-label="Close panel"
       >
@@ -169,7 +169,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
         <div
           role="tablist"
           aria-label="Right panel tabs"
-          className="flex shrink-0 p-1.5 gap-1 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md"
+          className="flex shrink-0 p-1.5 gap-1 border-b border-border-default/80 bg-elevated/95 backdrop-blur-md"
         >
           <button
             role="tab"
@@ -183,7 +183,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
               'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none',
               activeTab === 'agent'
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-2xs'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent'
+                : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/80 border border-transparent'
             )}
           >
             <Bot className="w-3.5 h-3.5 shrink-0" />
@@ -201,7 +201,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
               'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none',
               activeTab === 'chat'
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-2xs'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent'
+                : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/80 border border-transparent'
             )}
           >
             <MessageSquare className="w-3.5 h-3.5 shrink-0" />
@@ -210,7 +210,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
           <button
             onClick={onClose}
             aria-label="Close panel"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-fg-secondary hover:text-fg-primary rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

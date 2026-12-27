@@ -48,10 +48,10 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
 }) => {
   if (isLoading) {
     return (
-      <div className={cn("p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 animate-pulse space-y-3", className)}>
-        <div className="h-5 w-48 bg-surface-200 dark:bg-surface-700 rounded-md" />
-        <div className="h-10 w-full bg-surface-100 dark:bg-surface-800 rounded-lg" />
-        <div className="h-4 w-3/4 bg-surface-200 dark:bg-surface-700 rounded-md" />
+      <div className={cn("p-4 rounded-xl border border-border-default bg-elevated animate-pulse space-y-3", className)}>
+        <div className="h-5 w-48 bg-muted rounded-md" />
+        <div className="h-10 w-full bg-muted rounded-lg" />
+        <div className="h-4 w-3/4 bg-muted rounded-md" />
       </div>
     );
   }
@@ -94,7 +94,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
         return {
           label: 'DATA CURRENTLY UNAVAILABLE',
           icon: Info,
-          bgClass: 'bg-muted/15 text-surface-700 dark:text-surface-400 border-surface-500/30',
+          bgClass: 'bg-surface-500/15 text-fg-secondary border-surface-500/30',
         };
     }
   };
@@ -106,7 +106,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
     <div
       data-testid="wildfire-risk-card"
       className={cn(
-        "p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3.5 transition-colors",
+        "p-4 rounded-xl border border-border-default bg-elevated space-y-3.5 transition-colors",
         className
       )}
     >
@@ -117,10 +117,10 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
             <Flame className="h-4.5 w-4.5" />
           </div>
           <div>
-            <h5 className="text-sm font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+            <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
               Wildfire & Fynbos WUI Screener
             </h5>
-            <p className="text-[11px] text-surface-500 dark:text-surface-400">
+            <p className="text-[11px] text-fg-secondary">
               NASA FIRMS NRT thermal detection & TMNP interface
             </p>
           </div>
@@ -140,41 +140,41 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
 
       {/* Metrics Grid */}
       <div className="grid grid-cols-3 gap-2 text-center">
-        <div className="p-2.5 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50">
-          <span className="text-[10px] uppercase font-bold text-surface-500 dark:text-surface-400">
+        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
+          <span className="text-[10px] uppercase font-bold text-fg-secondary">
             Active (72h)
           </span>
-          <p className="text-sm font-mono font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+          <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
             {assessment ? activeCount : '—'}
           </p>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50">
-          <span className="text-[10px] uppercase font-bold text-surface-500 dark:text-surface-400">
+        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
+          <span className="text-[10px] uppercase font-bold text-fg-secondary">
             Nearest Fire
           </span>
-          <p className="text-xs font-mono font-semibold text-surface-900 dark:text-surface-100 mt-0.5 truncate" title={formattedDistance}>
+          <p className="text-xs font-mono font-semibold text-fg-primary mt-0.5 truncate" title={formattedDistance}>
             {assessment ? formattedDistance : '—'}
           </p>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50">
-          <span className="text-[10px] uppercase font-bold text-surface-500 dark:text-surface-400">
+        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
+          <span className="text-[10px] uppercase font-bold text-fg-secondary">
             5-Yr History
           </span>
-          <p className="text-sm font-mono font-bold text-surface-900 dark:text-surface-100 mt-0.5">
+          <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
             {assessment ? `${historicalCount} fires` : '—'}
           </p>
         </div>
       </div>
 
       {/* Statutory & Provenance Notice */}
-      <div className="p-2.5 rounded-lg bg-surface-100/40 dark:bg-surface-800/30 border border-surface-200/40 dark:border-surface-700/40 text-[11px] text-surface-600 dark:text-surface-300 space-y-1">
-        <div className="flex items-center gap-1.5 font-medium text-surface-700 dark:text-surface-200">
+      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
+        <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
           <Clock className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
           <span>Fynbos Fire Regime Notice (National Veld & Forest Fire Act 101 of 1998)</span>
         </div>
-        <p className="leading-relaxed text-[10px] text-surface-500 dark:text-surface-400">
+        <p className="leading-relaxed text-[10px] text-fg-secondary">
           Table Mountain fynbos vegetation has a natural 10–15 year fire cycle. Absence of active thermal anomalies does not guarantee fire immunity. Insurers and developers must verify firebreaks and municipal clearing notices.
         </p>
       </div>

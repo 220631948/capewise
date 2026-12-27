@@ -90,7 +90,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
       health: { label: 'Health', icon: Hospital, color: 'text-state-error', count: 0 },
       retail: { label: 'Retail', icon: ShoppingBag, color: 'text-state-warning', count: 0 },
       food: { label: 'Dining', icon: Utensils, color: 'text-state-success', count: 0 },
-      other: { label: 'Other', icon: MapPin, color: 'text-fg-secondary', count: 0 }
+      other: { label: 'Other', icon: MapPin, color: 'text-surface-400', count: 0 }
     };
 
     places.forEach(p => {
@@ -137,11 +137,11 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
 
   if (places.length === 0) {
     return (
-      <Card className="p-8 border-2 border-dashed border-surface-200 dark:border-surface-800 bg-surface-50/50 dark:bg-surface-900/50 flex flex-col items-center justify-center text-center">
-         <div className="bg-surface-100 dark:bg-surface-800 p-3 rounded-full mb-3">
+      <Card className="p-8 border-2 border-dashed border-border-default bg-elevated/50 flex flex-col items-center justify-center text-center">
+         <div className="bg-muted p-3 rounded-full mb-3">
            <MapPin className="h-6 w-6 text-fg-secondary" />
          </div>
-         <h4 className="text-sm font-semibold text-surface-900 dark:text-surface-100">No POIs Found</h4>
+         <h4 className="text-sm font-semibold text-fg-primary">No POIs Found</h4>
          <p className="text-xs text-fg-secondary mt-1 max-w-[200px]">No major amenities detected within {radius}m of this location.</p>
       </Card>
     );
@@ -154,7 +154,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
           onClick={() => setSelectedCategory(null)}
           className={cn(
             "px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
-            !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-surface-50 dark:bg-surface-800 text-fg-secondary border-surface-100 dark:border-surface-700 hover:border-surface-300"
+            !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-fg-secondary border-border-default hover:border-surface-300"
           )}
         >
           All ({places.length})
@@ -165,7 +165,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
             onClick={() => setSelectedCategory(key)}
             className={cn(
                "px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
-               selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-surface-50 dark:bg-surface-800 text-fg-secondary border-surface-100 dark:border-surface-700 hover:border-surface-300"
+               selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-fg-secondary border-border-default hover:border-surface-300"
             )}
           >
             <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-white" : cat.color)} />
@@ -176,13 +176,13 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
 
       <div className="grid gap-2">
         {filteredPlaces.slice(0, 15).map((place) => (
-          <div key={place.id} className="group bg-surface-50 dark:bg-surface-800/60 p-3 rounded-xl border border-surface-100 dark:border-surface-800 hover:border-primary-500/30 hover:shadow-sm transition-[color,background-color,border-color,opacity,transform] flex items-start gap-3">
-            <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 text-fg-secondary group-hover:bg-primary-500/10 group-hover:text-primary-500 transition-colors">
+          <div key={place.id} className="group bg-elevated/60 p-3 rounded-xl border border-border-default hover:border-primary-500/30 hover:shadow-sm transition-[color,background-color,border-color,opacity,transform] flex items-start gap-3">
+            <div className="p-2 rounded-lg bg-muted text-fg-secondary group-hover:bg-primary-500/10 group-hover:text-primary-500 transition-colors">
                <MapPin className="w-4 h-4" />
             </div>
             <div className="flex-1 min-w-0">
                <div className="flex items-center justify-between gap-2">
-                 <p className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate tracking-tight">{place.displayName?.text}</p>
+                 <p className="text-xs font-bold text-fg-primary truncate tracking-tight">{place.displayName?.text}</p>
                  {place.rating && (
                    <div className="flex items-center gap-0.5 text-state-warning font-bold text-[10px] shrink-0 bg-state-warning-bg px-1.5 py-0.5 rounded">
                      <Star className="w-2.5 h-2.5 fill-current" />

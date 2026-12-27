@@ -201,8 +201,8 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
 
   if (!parcel) {
     return (
-      <div className={cn('rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900', className)}>
-        <p className="text-sm font-medium text-surface-700 dark:text-surface-200">No parcel selected</p>
+      <div className={cn('rounded-xl border border-border-default bg-elevated p-4', className)}>
+        <p className="text-sm font-medium text-fg-secondary">No parcel selected</p>
         <p className="mt-1 text-xs text-fg-secondary">Select a parcel on the map or from the attribute table to see valuation explainability.</p>
       </div>
     );
@@ -217,7 +217,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
       {/* Header + provenance */}
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="flex items-center gap-2 text-sm font-bold tracking-tight text-surface-900 dark:text-surface-50">
+          <h3 className="flex items-center gap-2 text-sm font-bold tracking-tight text-fg-primary">
             <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
             Valuation Explainability
           </h3>
@@ -243,9 +243,9 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
       </div>
 
       {/* Engine 1: AVM comparable model */}
-      <section aria-label="Comparable sales AVM engine" className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900">
+      <section aria-label="Comparable sales AVM engine" className="rounded-xl border border-border-default bg-elevated p-4">
         <div className="flex items-center justify-between">
-          <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-200">
+          <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-fg-secondary">
             <TrendingUp className="h-3.5 w-3.5 text-state-success" aria-hidden />
             AVM — Comparable Sales Model
           </h4>
@@ -264,10 +264,10 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
         {/* Comparable mini-table */}
         <Table
           caption="Comparable property sales used in valuation"
-          wrapperClassName="mt-3 rounded-lg border border-surface-200 dark:border-surface-800"
+          wrapperClassName="mt-3 rounded-lg border border-border-default"
           className="w-full min-w-[520px] text-left text-xs"
         >
-          <thead className="bg-surface-100 text-[10px] font-bold uppercase tracking-widest text-surface-500 dark:bg-surface-800 dark:text-surface-400">
+          <thead className="bg-muted text-[10px] font-bold uppercase tracking-widest text-fg-secondary">
             <tr>
               <TableHead className="h-auto px-3 py-2 font-bold text-inherit">#</TableHead>
               <TableHead className="h-auto px-3 py-2 font-bold text-inherit">ID</TableHead>
@@ -279,16 +279,16 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
               <TableHead className="h-auto px-3 py-2 font-bold text-inherit">Provenance</TableHead>
             </tr>
           </thead>
-          <tbody className="divide-y divide-surface-200 dark:divide-surface-800">
+          <tbody className="divide-y divide-border-default">
             {resolvedComparableSales.slice(0, 8).map((s, idx) => (
-              <tr key={s.id} className="hover:bg-surface-50 dark:hover:bg-surface-800/50">
+              <tr key={s.id} className="hover:bg-muted/50">
                 <td className="px-3 py-2 font-mono text-fg-secondary">{idx + 1}</td>
-                <td className="px-3 py-2 font-mono text-surface-700 dark:text-surface-200">{s.id}</td>
-                <td className="px-3 py-2 text-right font-mono font-semibold text-surface-900 dark:text-surface-100">R {s.price.toLocaleString()}</td>
-                <td className="px-3 py-2 text-right font-mono text-surface-700 dark:text-surface-300">{s.areaSqm.toLocaleString()}</td>
+                <td className="px-3 py-2 font-mono text-fg-secondary">{s.id}</td>
+                <td className="px-3 py-2 text-right font-mono font-semibold text-fg-primary">R {s.price.toLocaleString()}</td>
+                <td className="px-3 py-2 text-right font-mono text-fg-secondary">{s.areaSqm.toLocaleString()}</td>
                 <td className="px-3 py-2 text-right font-mono text-primary-700 dark:text-primary-300">{s.areaSqm ? Math.round(s.price / s.areaSqm).toLocaleString() : '—'}</td>
-                <td className="px-3 py-2 text-right font-mono text-surface-600 dark:text-surface-400">{s.distanceMeter}</td>
-                <td className="px-3 py-2 font-mono text-surface-600 dark:text-surface-400">{s.date}</td>
+                <td className="px-3 py-2 text-right font-mono text-fg-secondary">{s.distanceMeter}</td>
+                <td className="px-3 py-2 font-mono text-fg-secondary">{s.date}</td>
                 <td className="px-3 py-2">
                   <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold', isFixtureDemoSales ? 'border-state-warning/30 bg-state-warning/10 text-state-warning' : 'border-state-success/20 bg-state-success/10 text-state-success')}>
                     {isFixtureDemoSales ? 'DEMO' : 'Source-backed'}
@@ -307,7 +307,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
 
         {/* Confidence breakdown */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-surface-700 dark:text-surface-200">Confidence:</span>
+          <span className="text-xs font-semibold text-fg-secondary">Confidence:</span>
           {confidenceBadge ?? <span className="text-xs text-fg-secondary">— insufficient data</span>}
           <span className="text-[11px] text-fg-secondary">Method: {avmResult.valuationMethod} · Generated {new Date(avmResult.valuationTimestamp).toLocaleString()}</span>
         </div>
@@ -321,9 +321,9 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
       </section>
 
       {/* Engine 2: CoCT statutory rates */}
-      <section aria-label="CoCT statutory rates engine" className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900">
+      <section aria-label="CoCT statutory rates engine" className="rounded-xl border border-border-default bg-elevated p-4">
         <div className="flex items-center justify-between gap-2">
-          <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-200">
+          <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-fg-secondary">
             <Banknote className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden />
             CoCT Statutory Rates — FY{coctMatrix.band.id.slice(0, 4)} · {coctMatrix.band.tier}
           </h4>
@@ -337,14 +337,14 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           <code className="font-mono text-xs font-semibold leading-relaxed text-primary-800 dark:text-primary-200">
             monthlyPropertyRatesZar = (taxableValuation × rateFactor) / 12
           </code>
-          <button type="button" onClick={handleCopyFormula} aria-label="Copy CoCT formula" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary-500/20 bg-surface-50 text-primary-700 hover:bg-muted dark:bg-surface-800 dark:text-primary-300">
+          <button type="button" onClick={handleCopyFormula} aria-label="Copy CoCT formula" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary-500/20 bg-elevated text-primary-700 hover:bg-surface-100 dark:text-primary-300">
             {copiedFormula ? <Check className="h-3.5 w-3.5 text-state-success" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
           </button>
         </div>
         <p className="mt-1.5 text-[11px] font-mono leading-relaxed text-fg-secondary">
-          where <span className="font-semibold text-surface-700 dark:text-surface-300">taxableValuation = max(0, valuationZar − exemptValueZar)</span>
-          {' '}and <span className="font-semibold text-surface-700 dark:text-surface-300">exemptValueZar = R300,000</span> for residential (R0 for commercial), then{' '}
-          <span className="font-semibold text-surface-700 dark:text-surface-300">band rebate {coctMatrix.band.rebatePercent}%</span> applied as{' '}
+          where <span className="font-semibold text-fg-secondary">taxableValuation = max(0, valuationZar − exemptValueZar)</span>
+          {' '}and <span className="font-semibold text-fg-secondary">exemptValueZar = R300,000</span> for residential (R0 for commercial), then{' '}
+          <span className="font-semibold text-fg-secondary">band rebate {coctMatrix.band.rebatePercent}%</span> applied as{' '}
           <span className="font-mono">monthly × (1 − rebate/100)</span>.
         </p>
 
@@ -362,18 +362,18 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           <TariffTile label="Electricity base" value={`R ${coctMatrix.monthlyElectricityBaseZar}`} />
           <TariffTile label="Refuse base" value={`R ${coctMatrix.monthlyRefuseBaseZar}`} />
         </div>
-        <div className="mt-3 flex items-center justify-between rounded-lg border border-surface-200 bg-surface-100 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800">
-          <span className="text-xs font-bold uppercase tracking-widest text-surface-600 dark:text-surface-300">Total monthly utility estimate</span>
-          <span className="font-mono text-sm font-bold text-surface-900 dark:text-surface-50">R {coctMatrix.totalMonthlyUtilityEstimateZar.toLocaleString()} / mo</span>
+        <div className="mt-3 flex items-center justify-between rounded-lg border border-border-default bg-muted px-3 py-2.5">
+          <span className="text-xs font-bold uppercase tracking-widest text-fg-secondary">Total monthly utility estimate</span>
+          <span className="font-mono text-sm font-bold text-fg-primary">R {coctMatrix.totalMonthlyUtilityEstimateZar.toLocaleString()} / mo</span>
         </div>
 
-        <details className="mt-3 rounded-lg border border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900">
-          <summary className="cursor-pointer list-none px-3 py-2 text-xs font-semibold text-surface-700 hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-100">
+        <details className="mt-3 rounded-lg border border-border-default bg-elevated">
+          <summary className="cursor-pointer list-none px-3 py-2 text-xs font-semibold text-fg-secondary hover:text-fg-primary">
             Band provenance & fiscal year
           </summary>
-          <div className="border-t border-surface-200 px-3 py-2.5 dark:border-surface-800">
-            <p className="text-xs leading-relaxed text-surface-600 dark:text-surface-400">
-              <span className="font-semibold text-surface-700 dark:text-surface-200">{coctMatrix.band.name}</span> — {coctMatrix.band.description}
+          <div className="border-t border-border-default px-3 py-2.5">
+            <p className="text-xs leading-relaxed text-fg-secondary">
+              <span className="font-semibold text-fg-secondary">{coctMatrix.band.name}</span> — {coctMatrix.band.description}
             </p>
             <p className="mt-1 font-mono text-[11px] text-fg-secondary">
               FY{coctMatrix.band.id.slice(0, 4)} · min R{coctMatrix.band.minValZar.toLocaleString()} · max {coctMatrix.band.maxValZar === Infinity ? '∞' : `R${coctMatrix.band.maxValZar.toLocaleString()}`} · residential {coctMatrix.band.residentialRateFactor} · commercial {coctMatrix.band.commercialRateFactor}
@@ -384,7 +384,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
       </section>
 
       {/* Footnote */}
-      <p className="flex gap-1.5 rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-[11px] leading-relaxed text-surface-500 dark:border-surface-800 dark:bg-surface-900/50 dark:text-surface-400">
+      <p className="flex gap-1.5 rounded-lg border border-border-default bg-elevated/50 px-3 py-2 text-[11px] leading-relaxed text-fg-secondary">
         <Info className="h-3.5 w-3.5 shrink-0 text-fg-secondary" aria-hidden />
         <span>AVM is indicative, not an official valuation. CoCT rates are statutory estimates per the band in force; confirm against the GV2025 roll and municipal notice.</span>
       </p>
@@ -394,9 +394,9 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
 
 function Fact({ label, value, hint, mono }: { label: string; value: string; hint?: string; mono?: boolean }) {
   return (
-    <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-800 dark:bg-surface-800/50">
+    <div className="rounded-lg border border-border-default bg-elevated/50 px-3 py-2.5">
       <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
-      <p className={cn('mt-0.5 truncate text-sm font-bold text-surface-900 dark:text-surface-50', mono && 'font-mono')}>{value}</p>
+      <p className={cn('mt-0.5 truncate text-sm font-bold text-fg-primary', mono && 'font-mono')}>{value}</p>
       {hint && <p className="truncate font-mono text-[11px] text-fg-secondary">{hint}</p>}
     </div>
   );
@@ -404,9 +404,9 @@ function Fact({ label, value, hint, mono }: { label: string; value: string; hint
 
 function AvmInput({ label, value, hint, strong }: { label: string; value: string; hint?: string; strong?: boolean }) {
   return (
-    <div className="rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 dark:border-surface-800 dark:bg-surface-800/40">
+    <div className="rounded-lg border border-border-default bg-elevated/40 px-2.5 py-2">
       <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
-      <p className={cn('mt-0.5 font-mono text-xs text-surface-900 dark:text-surface-100', strong && 'text-sm font-bold')}>{value}</p>
+      <p className={cn('mt-0.5 font-mono text-xs text-fg-primary', strong && 'text-sm font-bold')}>{value}</p>
       {hint && <p className="truncate text-[11px] text-fg-secondary">{hint}</p>}
     </div>
   );
@@ -414,9 +414,9 @@ function AvmInput({ label, value, hint, strong }: { label: string; value: string
 
 function CoctInput({ label, value, hint, strong, mono }: { label: string; value: string; hint?: string; strong?: boolean; mono?: boolean }) {
   return (
-    <div className="rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 dark:border-surface-800 dark:bg-surface-800/40">
+    <div className="rounded-lg border border-border-default bg-elevated/40 px-2.5 py-2">
       <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
-      <p className={cn('mt-0.5 text-xs text-surface-900 dark:text-surface-100', mono ? 'font-mono font-semibold' : 'font-mono', strong && 'text-sm font-bold')}>{value}</p>
+      <p className={cn('mt-0.5 text-xs text-fg-primary', mono ? 'font-mono font-semibold' : 'font-mono', strong && 'text-sm font-bold')}>{value}</p>
       {hint && <p className="truncate text-[11px] text-fg-secondary">{hint}</p>}
     </div>
   );
@@ -424,9 +424,9 @@ function CoctInput({ label, value, hint, strong, mono }: { label: string; value:
 
 function ScoreTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 dark:border-surface-700 dark:bg-surface-800/40">
+    <div className="rounded-lg border border-border-default bg-elevated/40 px-2.5 py-2">
       <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
-      <p className="mt-0.5 font-mono text-xs font-bold text-surface-900 dark:text-surface-100">{value}</p>
+      <p className="mt-0.5 font-mono text-xs font-bold text-fg-primary">{value}</p>
       {hint && <p className="text-[10px] leading-tight text-fg-secondary">{hint}</p>}
     </div>
   );
@@ -434,9 +434,9 @@ function ScoreTile({ label, value, hint }: { label: string; value: string; hint?
 
 function TariffTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-center dark:border-surface-700 dark:bg-surface-800/40">
+    <div className="rounded-lg border border-border-default bg-elevated/40 px-3 py-2 text-center">
       <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
-      <p className="mt-1 font-mono text-xs font-bold text-surface-900 dark:text-surface-100">{value}</p>
+      <p className="mt-1 font-mono text-xs font-bold text-fg-primary">{value}</p>
     </div>
   );
 }

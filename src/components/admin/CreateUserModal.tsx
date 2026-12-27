@@ -119,9 +119,9 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
       <DialogContent
         size="md"
         hideCloseButton
-        className="bg-elevated rounded-2xl shadow-xl border-border-default overflow-hidden font-sans p-0 gap-0"
+        className="bg-canvas rounded-2xl shadow-xl border-border-default overflow-hidden font-sans p-0 gap-0"
       >
-        <div className="flex justify-between items-center px-5 py-4 border-b border-border-default">
+        <div className="flex justify-between items-center px-5 py-4 border-b border-surface-200">
           <div className="flex items-center gap-2">
             <UserPlus className="w-5 h-5 text-state-success" />
             <DialogTitle className="text-lg font-bold text-fg-primary">Create New Workspace User</DialogTitle>
@@ -129,7 +129,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               Create a new user account and assign a workspace role.
             </DialogDescription>
           </div>
-          <button onClick={onClose} aria-label="Close dialog" className="text-fg-secondary hover:text-surface-600">
+          <button onClick={onClose} aria-label="Close dialog" className="inline-flex min-h-6 min-w-6 items-center justify-center target-min-24 text-fg-secondary hover:text-surface-600">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -218,7 +218,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             </select>
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 border-t border-border-default mt-2">
+          <div className="flex justify-end gap-2 pt-4 border-t border-surface-200 mt-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={loading} className="gap-2">
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

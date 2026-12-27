@@ -7,8 +7,8 @@
  *   checkboxes below 24px and hand-rolled switch pill buttons.
  *
  * RESPONSIBILITIES:
- *   - Flag raw `<input type="checkbox">` with author-sized Tailwind
- *     dimensions below 24px unless wrapped in a >=24px padded/sized <label>
+ *   - Flag raw `<input type="checkbox">` elements (bare, un-dimensioned, or
+ *     author-sized below 24px) unless wrapped in a >=24px padded/sized <label>
  *     or carrying explicit >=24px min-w/min-h classes.
  *   - Flag hand-rolled `<button role="switch">` (outside shared UI primitives)
  *     and pill-shaped toggle `<button>` elements with sub-24px heights
@@ -36,9 +36,9 @@ const LABEL_PROVIDES_24PX_RE =
   /(?:^|\s)(?:min-h-(?:6|7|8|9|10|11|12|\[(?:2[4-9]|[3-9]\d|\d{3,})px\])|h-(?:6|7|8|9|10|11|12|\[(?:2[4-9]|[3-9]\d|\d{3,})px\])|p-(?:2|2\.5|3|3\.5|4|5|6)|py-(?:1\.5|2|2\.5|3|3\.5|4|5|6))(?=\s|$)/;
 
 const SELF_MIN_24_W_RE =
-  /(?:^|\s)min-w-(?:6|7|8|9|10|11|12|\[(?:2[4-9]|[3-9]\d|\d{3,})px\])(?=\s|$)/;
+  /(?:^|\s)(?:min-w|w|size)-(?:6|7|8|9|10|11|12|\[(?:2[4-9]|[3-9]\d|\d{3,})px\])(?=\s|$)/;
 const SELF_MIN_24_H_RE =
-  /(?:^|\s)min-h-(?:6|7|8|9|10|11|12|\[(?:2[4-9]|[3-9]\d|\d{3,})px\])(?=\s|$)/;
+  /(?:^|\s)(?:min-h|h|size)-(?:6|7|8|9|10|11|12|\[(?:2[4-9]|[3-9]\d|\d{3,})px\])(?=\s|$)/;
 
 function getAttr(attributes, attrName) {
   return attributes.find(
@@ -98,9 +98,14 @@ function extractStaticStrings(expr) {
   return [];
 }
 
+function hasSelf24MinSize(classStr) {
+  if (!classStr) return false;
+  return SELF_MIN_24_W_RE.test(classStr) && SELF_MIN_24_H_RE.test(classStr);
+}
+
 function hasSub24Dimension(classStr) {
   if (!classStr) return false;
-  if (SELF_MIN_24_W_RE.test(classStr) && SELF_MIN_24_H_RE.test(classStr)) {
+  if (hasSelf24MinSize(classStr)) {
     return false;
   }
   if (SUB_24_TAILWIND_DIM_RE.test(classStr)) {
@@ -160,7 +165,7 @@ module.exports = {
     },
     messages: {
       undersizedRawCheckbox:
-        'Raw <input type="checkbox"> with sub-24px author sizing violates WCAG 2.2 SC 2.5.8. Use the shared Checkbox primitive from @/components/ui/Checkbox (24x24px) or wrap inside a >=24px <label>.',
+        'Raw <input type="checkbox"> without a >=24px wrapping <label> or explicit >=24px min-w-6 min-h-6 sizing risks violating WCAG 2.2 SC 2.5.8. Use the shared Checkbox primitive from @/components/ui/Checkbox (24x24px) or wrap inside a >=24px <label>.',
       handRolledSwitchPill:
         'Hand-rolled switch pill <button> bypasses the shared Switch primitive and risks WCAG 2.2 SC 2.5.8 / ARIA switch regressions. Use Switch from @/components/ui/Switch (44x24px).',
     },
@@ -180,7 +185,7 @@ module.exports = {
 
           const classAttr = getAttr(node.attributes, 'className');
           const classStr = getStringAttrValue(classAttr);
-          if (!hasSub24Dimension(classStr)) return;
+          if (hasSelf24MinSize(classStr) && !hasSub24Dimension(classStr)) return;
           if (hasSufficientWrappingLabel(node)) return;
 
           context.report({

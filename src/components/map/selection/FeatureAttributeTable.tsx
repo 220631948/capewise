@@ -98,13 +98,13 @@ const HeaderCell: React.FC<{
     <div
       role="columnheader"
       aria-sort={isSorted ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className="relative flex shrink-0 items-center border-b border-r border-surface-200 bg-surface-100 dark:border-surface-700 dark:bg-surface-800 pr-2"
+      className="relative flex shrink-0 items-center border-b border-r border-border-default bg-muted pr-2"
       style={{ width }}
     >
       <button
         type="button"
         onClick={() => onSort(column.name)}
-        className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1 px-2 text-left text-[11px] font-semibold uppercase tracking-wide text-surface-600 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:text-surface-100"
+        className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1 px-2 text-left text-[11px] font-semibold uppercase tracking-wide text-fg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         title={`Sort by ${column.name}`}
       >
         <span className="truncate">{column.name}</span>
@@ -126,7 +126,7 @@ const HeaderCell: React.FC<{
           { label: 'Wide (260px)', value: 260 },
         ]}
         onResize={(nextWidth) => onResize(column.name, nextWidth)}
-        className="mr-1 text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100"
+        className="mr-1 text-fg-secondary hover:text-fg-primary"
       />
       <AccessibleResizeHandle
         label={`Resize ${column.name} column`}
@@ -243,14 +243,14 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
       data-testid="feature-attribute-table"
       aria-label="Feature attribute table"
       className={cn(
-        'pointer-events-auto flex h-[52vh] min-h-[280px] flex-col overflow-hidden rounded-xl border border-surface-200/80 bg-surface-50/97 shadow-2xl backdrop-blur-md dark:border-surface-700/70 dark:bg-surface-900/97',
+        'pointer-events-auto flex h-[52vh] min-h-[280px] flex-col overflow-hidden rounded-xl border border-border-default/80 bg-elevated/97 shadow-2xl backdrop-blur-md',
         className
       )}
     >
-      <header className="flex flex-wrap items-center gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-700">
+      <header className="flex flex-wrap items-center gap-2 border-b border-border-default px-3 py-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Attribute table</h2>
-          <span className="rounded-full bg-surface-200 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-surface-700 dark:bg-surface-700 dark:text-surface-200">
+          <h2 className="text-sm font-semibold text-fg-primary">Attribute table</h2>
+          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold tabular-nums text-fg-secondary">
             {sorted.length} of {features?.length ?? 0}
           </span>
           {!isCitywide && (
@@ -270,14 +270,14 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search attributes"
-              className="min-h-[34px] w-40 rounded-md border border-surface-200 bg-surface-50 pl-7 pr-2 text-xs text-surface-900 placeholder:text-fg-secondary dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100 sm:w-56"
+              className="min-h-[34px] w-40 rounded-md border border-border-default bg-elevated pl-7 pr-2 text-xs text-fg-primary placeholder:text-surface-400 sm:w-56"
             />
           </div>
           <button
             type="button"
             onClick={refresh}
             aria-label="Reload features"
-            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800 dark:hover:text-surface-100"
+            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <RefreshCw className="h-4 w-4" />
           </button>
@@ -285,14 +285,14 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
             type="button"
             onClick={handleExport}
             disabled={sorted.length === 0}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-surface-200 px-2 text-xs font-semibold text-surface-700 hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-700 dark:text-surface-200 dark:hover:bg-surface-800"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-border-default px-2 text-xs font-semibold text-fg-secondary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Download className="h-3.5 w-3.5" /> CSV
           </button>
           <button
             type="button"
             onClick={onClearSelection}
-            className="inline-flex min-h-[34px] items-center rounded-md px-2 text-xs font-semibold text-surface-600 hover:bg-surface-100 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
+            className="inline-flex min-h-[34px] items-center rounded-md px-2 text-xs font-semibold text-fg-secondary hover:bg-muted hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             Clear
           </button>
@@ -300,7 +300,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close attribute table"
-            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800 dark:hover:text-surface-100"
+            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <X className="h-4 w-4" />
           </button>
@@ -352,10 +352,10 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
                       }
                     }}
                     className={cn(
-                      'absolute left-0 top-0 flex w-full cursor-pointer border-b border-surface-100 text-xs dark:border-surface-800',
+                      'absolute left-0 top-0 flex w-full cursor-pointer border-b border-border-default text-xs',
                       isSelected
-                        ? 'bg-primary-500/15 text-surface-900 dark:text-surface-100'
-                        : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                        ? 'bg-primary-500/15 text-fg-primary'
+                        : 'text-fg-secondary hover:bg-muted'
                     )}
                     style={{ transform: `translateY(${row.start}px)`, height: `${row.size}px` }}
                   >
@@ -363,7 +363,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
                       <div
                         key={column.name}
                         role="gridcell"
-                        className="shrink-0 truncate border-r border-surface-100 px-2 py-1.5 dark:border-surface-800"
+                        className="shrink-0 truncate border-r border-border-default px-2 py-1.5"
                         style={{ width: columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH }}
                         title={props[column.name] === null || props[column.name] === undefined ? '' : String(props[column.name])}
                       >

@@ -247,7 +247,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               key={yr}
               onClick={() => setSelectedYear(yr)}
               className={cn(
-                "flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
+                "flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer target-min-24",
                 selectedYear === yr
                   ? "bg-primary-500 text-fg-primary font-bold shadow-sm"
                   : "text-fg-secondary hover:text-surface-200 hover:bg-surface-800/40"

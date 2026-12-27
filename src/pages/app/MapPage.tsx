@@ -5197,7 +5197,7 @@ export const MapPage = () => {
           <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <button
               onClick={() => navigate('/app/admin-dashboard')}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-muted hover:bg-muted text-fg-primary text-xs font-semibold tracking-wide transition-colors cursor-pointer"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-muted hover:bg-surface-50 text-fg-primary text-xs font-semibold tracking-wide transition-colors cursor-pointer"
             >
               Go to SuperAdmin Dashboard
             </button>
@@ -5346,7 +5346,7 @@ export const MapPage = () => {
                 Non-interactive, so it needs no touch target. */}
               <div
                 className={cn(
-                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-center gap-2 rounded-lg border border-border-default/70 bg-elevated/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] transition-[left] duration-300",
+                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-center gap-2 rounded-lg border border-border-default/70 bg-canvas/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] transition-[left] duration-300",
                   !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
                 )}
               >
@@ -5435,7 +5435,7 @@ export const MapPage = () => {
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
-                    <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-inverse overflow-hidden mb-6">
+                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-inverse overflow-hidden mb-6">
                       <svg
                         className="w-full h-full"
                         viewBox="0 0 400 240"
@@ -5501,7 +5501,7 @@ export const MapPage = () => {
                       <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                     </div>
                   ) : mapViewportLoadError ? (
-                    <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-700">
+                    <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-muted p-6 text-center">
                       <p className="text-sm text-fg-primary">The interactive map could not load. Check your connection and try again.</p>
                       <button
                         type="button"
@@ -5746,7 +5746,7 @@ export const MapPage = () => {
           {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
             <div
               role="status"
-              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-surface-900 dark:text-surface-100 text-xs font-semibold shadow-sm backdrop-blur-sm"
+              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-fg-primary text-xs font-semibold shadow-sm backdrop-blur-sm"
             >
               Simulated Fixture Geometry — Not Official Deeds/CMA Sales
             </div>
@@ -5793,7 +5793,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-elevated/95 text-surface-900 dark:text-surface-100 border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              className="bg-elevated/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium min-h-6 px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
               <span>ERF {m.erfNo}</span>
@@ -6927,7 +6927,7 @@ export const MapPage = () => {
                   {/* Vertical line */}
                   <div className="absolute h-8 w-0.5 bg-state-error shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
                   {/* Center circle */}
-                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-state-error bg-elevated/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
+                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-state-error bg-canvas/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
                   
                   {/* Coordinate Display Badge */}
                   <div className={cn(
@@ -7358,7 +7358,7 @@ export const MapPage = () => {
                 initial={{ y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -20, opacity: 0 }}
-                className="bg-elevated/95 backdrop-blur-md border border-border-default shadow-lg rounded-full px-5 py-2 text-xs font-bold text-fg-primary shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
+                className="bg-canvas/95 backdrop-blur-md border border-border-default shadow-lg rounded-full px-5 py-2 text-xs font-bold text-fg-primary shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
@@ -7437,10 +7437,10 @@ export const MapPage = () => {
           )}
 
           {baseMap === 'satellite' && (
-            <div className="bg-elevated/90 backdrop-blur border border-border-default shadow-sm rounded-md px-3 py-2 text-[10px] text-fg-primary shadow-md max-w-[280px] text-center pointer-events-auto">
+            <div className="bg-canvas/90 backdrop-blur border border-border-default shadow-sm rounded-md px-3 py-2 text-[10px] text-fg-primary shadow-md max-w-[280px] text-center pointer-events-auto">
                <strong className="block text-fg-primary mb-1">Satellite Imagery (Google Maps Platform)</strong>
                <p className="mb-1 leading-tight">Map Data &copy; Google</p>
-               <p className="text-state-warning font-medium leading-tight border-t border-border-default pt-1 mt-1">
+               <p className="text-state-warning font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
                  Imagery is contextual and does not replace official cadastral or planning records.
                </p>
             </div>
@@ -7608,7 +7608,7 @@ export const MapPage = () => {
 
 
       {showCollaborationPanel && (
-        <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-border-default">
+        <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
           <Suspense fallback={null}>
             <CollaborationPanel
               onClose={() => setShowCollaborationPanel(false)}
@@ -7628,7 +7628,7 @@ export const MapPage = () => {
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.12 }}
-            className="absolute rounded-xl bg-elevated border border-border-default/80 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-fg-primary"
+            className="absolute rounded-xl bg-elevated border border-border-default shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-fg-primary"
             style={{ top: contextMenu.y, left: contextMenu.x }}
           >
             <div className="px-2 py-1.5 border-b border-border-default mb-1 text-[11px] font-mono text-fg-secondary uppercase tracking-widest flex items-center justify-between">
@@ -7640,7 +7640,7 @@ export const MapPage = () => {
               onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
-              <Compass className="h-4 w-4 text-primary-400" />
+              <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Center Here</span>
             </button>
 
@@ -7656,7 +7656,7 @@ export const MapPage = () => {
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
-              <FileText className="h-4 w-4 text-primary-400" />
+              <FileText className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Create New Annotation</span>
             </button>
 
@@ -7677,7 +7677,7 @@ export const MapPage = () => {
                 setContextMenu(null);
                 setToastMsg("Center set — adjust distance in Buffer Tools.");
               }}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-fg-inverse flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
               <Disc3 className="h-4 w-4 text-state-error animate-spin" />
               <span>Start Radius Search</span>
@@ -7733,7 +7733,7 @@ export const MapPage = () => {
             <button
               type="button"
               onClick={() => setCctServerOffline(false)}
-              className="p-1 text-fg-secondary hover:text-white rounded-lg cursor-pointer"
+              className="inline-flex min-h-6 min-w-6 items-center justify-center p-1 text-fg-secondary hover:text-white rounded-lg cursor-pointer"
               aria-label="Dismiss offline warning"
             >
               <X className="w-3.5 h-3.5" />

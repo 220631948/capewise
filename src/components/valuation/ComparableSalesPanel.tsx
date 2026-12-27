@@ -251,23 +251,23 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   return (
     <div
       className={cn(
-        'p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-4',
+        'p-4 rounded-xl bg-elevated border border-border-default space-y-4',
         className
       )}
       role="region"
       aria-label="Comparable Market Analysis Studio"
     >
       {/* Header */}
-      <div className="flex items-center justify-between pb-2 border-b border-surface-200 dark:border-surface-800 gap-2 flex-wrap">
+      <div className="flex items-center justify-between pb-2 border-b border-border-default gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400">
             <TrendingUp className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+            <h3 className="text-sm font-semibold text-fg-primary">
               Comparable Market Analysis (CMA)
             </h3>
-            <p className="text-xs text-surface-500 dark:text-surface-400">
+            <p className="text-xs text-fg-secondary">
               Cadastre-backed nearby parcel benchmark &amp; CoCT FY2025 roll variance
             </p>
           </div>
@@ -282,7 +282,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                   ? 'bg-state-success/10 text-state-success border border-state-success/20'
                   : summary.confidenceCategory === 'Moderate'
                     ? 'bg-state-warning/10 text-state-warning border border-state-warning/20'
-                    : 'bg-surface-200 text-surface-700 dark:bg-surface-800 dark:text-surface-300'
+                    : 'bg-muted text-fg-secondary'
               )}
             >
               {summary.confidenceCategory} ({summary.confidenceScore}%)
@@ -293,7 +293,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1 rounded-lg text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="p-1 rounded-lg text-fg-secondary hover:text-fg-primary transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close comparable sales panel"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -303,8 +303,8 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
       </div>
 
       {/* Interactive Filter Bar */}
-      <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/60 space-y-3 text-xs">
-        <div className="flex items-center justify-between text-surface-700 dark:text-surface-300 font-medium">
+      <div className="p-3 rounded-lg bg-muted/60 space-y-3 text-xs">
+        <div className="flex items-center justify-between text-fg-secondary font-medium">
           <span className="flex items-center gap-1">
             <Filter className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" /> Filter Criteria
           </span>
@@ -316,9 +316,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {/* Radius Selector */}
           <div className="min-w-0">
-            <label htmlFor="comp-panel-radius" className="block text-surface-500 dark:text-surface-400 mb-1">
+            <label htmlFor="comp-panel-radius" className="block text-fg-secondary mb-1">
               Radius:{' '}
-              <span className="font-semibold font-mono tabular-nums text-surface-800 dark:text-surface-200">
+              <span className="font-semibold font-mono tabular-nums text-fg-primary">
                 {radiusMeters >= 1000 ? `${(radiusMeters / 1000).toFixed(1)} km` : `${radiusMeters} m`}
               </span>
             </label>
@@ -337,7 +337,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
           {/* Recency Selector */}
           <div className="min-w-0">
-            <label htmlFor="comp-panel-recency" className="block text-surface-500 dark:text-surface-400 mb-1">
+            <label htmlFor="comp-panel-recency" className="block text-fg-secondary mb-1">
               Max Recency
             </label>
             <select
@@ -351,7 +351,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                   : 'Date filtering disabled: verified Deeds Office transfer dates are not yet available'
               }
               className={cn(
-                'w-full px-2.5 py-1.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-800 dark:text-surface-200 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                'w-full px-2.5 py-1.5 rounded-lg bg-elevated border border-border-default text-fg-primary min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 hasVerifiedTransferDates ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
               )}
               aria-label="Transaction recency filter"
@@ -371,8 +371,8 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               className={cn(
                 'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 sameZoningOnly
-                  ? 'bg-primary-600 text-surface-50 border-primary-700'
-                  : 'bg-surface-50 dark:bg-surface-900 border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800'
+                  ? 'bg-primary-600 text-fg-inverse border-primary-700'
+                  : 'bg-elevated border-border-default text-fg-secondary hover:bg-muted'
               )}
               aria-pressed={sameZoningOnly}
             >
@@ -387,8 +387,8 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
-          <div className="text-xs text-surface-500 dark:text-surface-400 font-medium">
+        <div className="p-3 rounded-lg bg-muted/70 border border-border-default">
+          <div className="text-xs text-fg-secondary font-medium">
             Peer Roll Benchmark
           </div>
           <div className="text-base font-bold font-mono tabular-nums text-primary-600 dark:text-primary-400 mt-0.5">
@@ -399,11 +399,11 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           </div>
         </div>
 
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
-          <div className="text-xs text-surface-500 dark:text-surface-400 font-medium">
+        <div className="p-3 rounded-lg bg-muted/70 border border-border-default">
+          <div className="text-xs text-fg-secondary font-medium">
             CoCT Statutory Roll (GV2025)
           </div>
-          <div className="text-base font-bold font-mono tabular-nums text-surface-900 dark:text-surface-100 mt-0.5">
+          <div className="text-base font-bold font-mono tabular-nums text-fg-primary mt-0.5">
             {formatCurrency(summary.municipalValuationZar, salesFallbackOptions)}
           </div>
           <div className="text-[11px] text-fg-secondary mt-0.5">
@@ -411,8 +411,8 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           </div>
         </div>
 
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700">
-          <div className="text-xs text-surface-500 dark:text-surface-400 font-medium">
+        <div className="p-3 rounded-lg bg-muted/70 border border-border-default">
+          <div className="text-xs text-fg-secondary font-medium">
             Roll Variance
           </div>
           <div className="flex items-center gap-1.5 mt-0.5">
@@ -440,7 +440,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
       {/* Comparable Parcels List */}
       <div>
-        <h4 className="text-xs font-semibold text-surface-700 dark:text-surface-300 mb-2 flex items-center justify-between">
+        <h4 className="text-xs font-semibold text-fg-secondary mb-2 flex items-center justify-between">
           <span>Ranked Comparable Parcels ({summary.comparableCount})</span>
           <span className="text-[11px] font-normal text-fg-secondary">
             {isHydratingRemote ? 'Hydrating CoCT neighbors...' : 'Sorted by similarity score'}
@@ -448,12 +448,12 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         </h4>
 
         {!hasValidLocation ? (
-          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-800/60 text-fg-secondary text-xs flex flex-col items-center gap-1.5">
+          <div className="p-4 text-center rounded-lg bg-muted/60 text-fg-secondary text-xs flex flex-col items-center gap-1.5">
             <AlertCircle className="w-4 h-4 text-state-warning" aria-hidden="true" />
             <span>Valid Cape Town parcel coordinates are required to run comparable analysis.</span>
           </div>
         ) : comparables.length === 0 ? (
-          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-800/60 text-fg-secondary text-xs flex flex-col items-center gap-2">
+          <div className="p-4 text-center rounded-lg bg-muted/60 text-fg-secondary text-xs flex flex-col items-center gap-2">
             <AlertCircle className="w-4 h-4 text-state-warning" aria-hidden="true" />
             <span>
               {isLoadingOffline || isHydratingRemote
@@ -478,20 +478,20 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                 type="button"
                 role="listitem"
                 onClick={() => handleSelectComparable(comp)}
-                className="w-full p-3 rounded-lg bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700 flex flex-col gap-2 text-left text-xs hover:border-primary-500/50 hover:bg-surface-200/40 dark:hover:bg-surface-800 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full p-3 rounded-lg bg-muted/70 border border-border-default flex flex-col gap-2 text-left text-xs hover:border-primary-500/50 hover:bg-muted/40 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <div className="flex items-start justify-between gap-2 w-full">
                   <div className="space-y-0.5 min-w-0 flex-1">
-                    <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 flex-wrap">
+                    <div className="font-semibold text-fg-primary flex items-center gap-1.5 flex-wrap">
                       <span className="truncate">{comp.displayLabel}</span>
-                      <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-200">
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-muted text-fg-secondary">
                         {comp.zoningCode || comp.zoning}
                       </span>
                       <span className="text-[10px] font-mono text-primary-700 dark:text-primary-300 font-semibold">
                         {comp.score}% match
                       </span>
                     </div>
-                    <div className="flex items-center gap-3 text-[11px] text-surface-500 dark:text-surface-400 flex-wrap font-mono tabular-nums">
+                    <div className="flex items-center gap-3 text-[11px] text-fg-secondary flex-wrap font-mono tabular-nums">
                       <span>ERF {comp.erfNumber}</span>
                       <span className="flex items-center gap-0.5">
                         <MapPin className="w-3 h-3 text-primary-500" aria-hidden="true" />
@@ -508,7 +508,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
                   <div className="text-right shrink-0 space-y-0.5">
                     <div className="flex items-center justify-end gap-1">
-                      <span className="font-bold font-mono tabular-nums text-surface-900 dark:text-surface-100 whitespace-nowrap">
+                      <span className="font-bold font-mono tabular-nums text-fg-primary whitespace-nowrap">
                         {formatCurrency(comp.valuationZar, salesFallbackOptions)}
                       </span>
                       <ConfidenceBadge
@@ -523,7 +523,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-surface-200/70 dark:border-surface-700/70 text-[10px] text-surface-500 dark:text-surface-400 w-full">
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-border-default/70 text-[10px] text-fg-secondary w-full">
                   <span className="inline-flex items-center gap-1">
                     <span>Deeds Sale Price:</span>
                     <ConfidenceBadge

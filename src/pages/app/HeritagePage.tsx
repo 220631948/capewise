@@ -356,15 +356,15 @@ export const HeritagePage: React.FC = () => {
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
       {/* Page Title */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-800 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border-default pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Landmark className="w-6 h-6 text-primary-600" aria-hidden="true" />
-            <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-100 font-display">
+            <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
               Heritage Overlay &amp; NHRA Compliance Screener
             </h1>
           </div>
-          <p className="text-sm text-surface-600 dark:text-surface-400">
+          <p className="text-sm text-fg-secondary">
             Live CoCT HPOZ spatial screening (ODP_SPLIT_3), NHRA Section 34/38 triggers, and project-linked due-diligence persistence.
           </p>
         </div>
@@ -382,7 +382,7 @@ export const HeritagePage: React.FC = () => {
                 setSelectedProjectId(e.target.value);
                 setSavedDossierId(null);
               }}
-              className="rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2.5 py-2 text-xs text-surface-800 dark:text-surface-200 min-h-[44px]"
+              className="rounded-lg border border-border-default bg-elevated px-2.5 py-2 text-xs text-fg-primary min-h-[44px]"
             >
               {projects.length === 0 && (
                 <option value={selectedProjectId}>Default Workspace</option>
@@ -419,7 +419,7 @@ export const HeritagePage: React.FC = () => {
       {/* Erf Search Form */}
       <form onSubmit={handleScreenErf} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
         <div className="md:col-span-6 space-y-1">
-          <label htmlFor={erfInputId} className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+          <label htmlFor={erfInputId} className="text-xs font-semibold text-fg-secondary">
             Erf Number (Live Cadastre or Demo Fixture)
           </label>
           <div className="relative">
@@ -430,13 +430,13 @@ export const HeritagePage: React.FC = () => {
               value={erfInput}
               onChange={(e) => setErfInput(e.target.value)}
               placeholder="Enter Erf number (e.g. 1423, 2045)..."
-              className="w-full pl-9 pr-4 py-2.5 text-sm rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
+              className="w-full pl-9 pr-4 py-2.5 text-sm rounded-xl border border-border-default bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
             />
           </div>
         </div>
 
         <div className="md:col-span-4 space-y-1">
-          <label htmlFor={yearBuiltInputId} className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+          <label htmlFor={yearBuiltInputId} className="text-xs font-semibold text-fg-secondary">
             Structure Construction Year (Optional, NHRA §34)
           </label>
           <input
@@ -447,7 +447,7 @@ export const HeritagePage: React.FC = () => {
             value={yearBuiltInput}
             onChange={(e) => setYearBuiltInput(e.target.value)}
             placeholder="e.g. 1954 (leave blank if unknown)"
-            className="w-full px-3 py-2.5 text-sm rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
+            className="w-full px-3 py-2.5 text-sm rounded-xl border border-border-default bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
           />
         </div>
 
@@ -486,10 +486,10 @@ export const HeritagePage: React.FC = () => {
           >
             Parcel Source: {result.parcelProvenance}
           </span>
-          <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300">
+          <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-muted text-fg-secondary">
             HPOZ Source: {result.assessment.dataSource || 'cct-hpoz-static-seed'}
           </span>
-          <span className="inline-flex items-center rounded-full px-2.5 py-1 font-mono bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400">
+          <span className="inline-flex items-center rounded-full px-2.5 py-1 font-mono bg-muted text-fg-secondary">
             EPSG:4326 [{result.coordinates[0].toFixed(5)}, {result.coordinates[1].toFixed(5)}]
           </span>
           {savedDossierId && (
@@ -534,7 +534,7 @@ export const HeritagePage: React.FC = () => {
                         ? 'Heritage Coverage Unknown — Coordinate Verification Required'
                         : 'Outside Mapped HPOZ Extent (Not Heritage-Clear)'}
                 </h2>
-                <span className="rounded bg-surface-100/80 dark:bg-surface-900/60 px-2 py-0.5 font-mono text-[11px]">
+                <span className="rounded bg-muted/80 px-2 py-0.5 font-mono text-[11px]">
                   {result.assessment.verdict}
                 </span>
               </div>
@@ -544,11 +544,11 @@ export const HeritagePage: React.FC = () => {
 
           {/* Screening Breakdown Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
+            <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
               <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">
                 HPOZ Grading &amp; Tier
               </span>
-              <span className="text-xl font-bold text-surface-900 dark:text-surface-100 block">
+              <span className="text-xl font-bold text-fg-primary block">
                 {result.assessment.grade || 'Unlisted in Mapped HPOZ'}
               </span>
               <p className="text-xs text-fg-secondary">
@@ -558,7 +558,7 @@ export const HeritagePage: React.FC = () => {
               </p>
             </div>
 
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
+            <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
               <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">
                 NHRA Section 34 (60-Year Rule)
               </span>
@@ -572,7 +572,7 @@ export const HeritagePage: React.FC = () => {
                     <Info className="w-4 h-4" aria-hidden="true" /> Structure Age Unverified
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-surface-800 dark:text-surface-200 font-bold text-sm">
+                  <span className="inline-flex items-center gap-1 text-fg-primary font-bold text-sm">
                     <Info className="w-4 h-4" aria-hidden="true" /> Below 60-Year Threshold ({result.assessment.section34.ageYears} yrs)
                   </span>
                 )}
@@ -582,7 +582,7 @@ export const HeritagePage: React.FC = () => {
               </p>
             </div>
 
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
+            <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
               <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider block">
                 NHRA Section 38 (NID)
               </span>
@@ -592,7 +592,7 @@ export const HeritagePage: React.FC = () => {
                     <AlertTriangle className="w-4 h-4" aria-hidden="true" /> NID Threshold Exceeded (&gt;5,000 m²)
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-surface-800 dark:text-surface-200 font-bold text-sm">
+                  <span className="inline-flex items-center gap-1 text-fg-primary font-bold text-sm">
                     <Info className="w-4 h-4" aria-hidden="true" />
                     {result.extentM2 !== null
                       ? `Extent ${result.extentM2.toLocaleString()} m² (<=5,000 m²)`
@@ -608,14 +608,14 @@ export const HeritagePage: React.FC = () => {
 
           {/* Required Approvals & Verified Provenance */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3">
+            <div className="p-5 rounded-xl border border-border-default bg-elevated space-y-3">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-primary-600" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                <h3 className="text-sm font-bold text-fg-primary">
                   Required Statutory Actions &amp; Approvals
                 </h3>
               </div>
-              <ul className="space-y-2 text-xs text-surface-700 dark:text-surface-300">
+              <ul className="space-y-2 text-xs text-fg-secondary">
                 {result.requiredApprovals.map((app, i) => (
                   <li key={i} className="flex items-start gap-2">
                     <span className="w-1.5 h-1.5 rounded-full bg-primary-600 mt-1.5 shrink-0" />
@@ -625,14 +625,14 @@ export const HeritagePage: React.FC = () => {
               </ul>
             </div>
 
-            <div className="p-5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3">
+            <div className="p-5 rounded-xl border border-border-default bg-elevated space-y-3">
               <div className="flex items-center gap-2">
                 <Info className="w-4 h-4 text-primary-600" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                <h3 className="text-sm font-bold text-fg-primary">
                   Verified Source Provenance
                 </h3>
               </div>
-              <div className="space-y-1.5 text-xs text-surface-600 dark:text-surface-400">
+              <div className="space-y-1.5 text-xs text-fg-secondary">
                 <p><strong>Erf / Suburb:</strong> Erf {result.erfNumber}, {result.suburb}</p>
                 <p><strong>Parcel Source:</strong> <span className="font-mono">{result.parcelProvenance}</span></p>
                 <p><strong>HPOZ Data Source:</strong> <span className="font-mono">{result.assessment.dataSource || 'cct-hpoz-static-seed'}</span></p>
@@ -652,8 +652,8 @@ export const HeritagePage: React.FC = () => {
           </div>
 
           {/* Statutory Disclaimer */}
-          <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/60 dark:bg-surface-800/40 text-xs text-surface-600 dark:text-surface-400 space-y-1">
-            <span className="font-bold text-surface-800 dark:text-surface-200 block">
+          <div className="p-4 rounded-xl border border-border-default bg-muted/60 text-xs text-fg-secondary space-y-1">
+            <span className="font-bold text-fg-primary block">
               Statutory Heritage Notice
             </span>
             <p>{HERITAGE_STATUTORY_DISCLAIMER}</p>

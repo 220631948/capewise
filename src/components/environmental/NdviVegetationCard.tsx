@@ -55,9 +55,9 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
 }) => {
   if (isLoading) {
     return (
-      <div className={cn("p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 animate-pulse space-y-3", className)}>
-        <div className="h-5 w-48 bg-surface-200 dark:bg-surface-700 rounded-md" />
-        <div className="h-12 w-full bg-surface-100 dark:bg-surface-800 rounded-lg" />
+      <div className={cn("p-4 rounded-xl border border-border-default bg-elevated animate-pulse space-y-3", className)}>
+        <div className="h-5 w-48 bg-muted rounded-md" />
+        <div className="h-12 w-full bg-muted rounded-lg" />
       </div>
     );
   }
@@ -68,7 +68,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     if (val >= 0.6) return { label: 'Dense Canopy / Lush Garden', color: 'text-state-success', bg: 'bg-state-success/10 border-state-success/20' };
     if (val >= 0.3) return { label: 'Moderate Greenery / Lawn', color: 'text-layer-landuse', bg: 'bg-layer-landuse/10 border-layer-landuse/20' };
     if (val >= 0.1) return { label: 'Sparse Fynbos / Shrubland', color: 'text-state-warning', bg: 'bg-state-warning/10 border-state-warning/20' };
-    return { label: 'Built Surface / Bare Ground', color: 'text-surface-600 dark:text-surface-400', bg: 'bg-muted/10 border-surface-500/20' };
+    return { label: 'Built Surface / Bare Ground', color: 'text-fg-secondary', bg: 'bg-surface-500/10 border-surface-500/20' };
   };
 
   const vegInfo = getVegetationClass(score);
@@ -77,7 +77,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     <div
       data-testid="ndvi-vegetation-card"
       className={cn(
-        "p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3.5 transition-colors",
+        "p-4 rounded-xl border border-border-default bg-elevated space-y-3.5 transition-colors",
         className
       )}
     >
@@ -88,10 +88,10 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <Trees className="h-4.5 w-4.5" />
           </div>
           <div>
-            <h5 className="text-sm font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+            <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
               Sentinel-2 NDVI Vegetation Health
             </h5>
-            <p className="text-[11px] text-surface-500 dark:text-surface-400">
+            <p className="text-[11px] text-fg-secondary">
               Copernicus 10m multispectral Earth observation
             </p>
           </div>
@@ -105,7 +105,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       {/* Primary Metric Banner */}
       <div className={cn("p-3 rounded-xl border flex items-center justify-between", vegInfo.bg)}>
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 flex items-center justify-center shrink-0">
+          <div className="h-10 w-10 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
             <Satellite className="h-5 w-5 text-state-success" />
           </div>
           <div>
@@ -126,20 +126,20 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
 
       {/* Scene Metadata Grid */}
       <div className="grid grid-cols-2 gap-2 text-xs">
-        <div className="p-2.5 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
+        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+          <span className="flex items-center gap-1.5 text-fg-secondary">
             <Sun className="h-3.5 w-3.5 text-fg-secondary" />
             Acquisition Date
           </span>
-          <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{sceneDate}</span>
+          <span className="font-mono font-bold text-fg-primary">{sceneDate}</span>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
+        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+          <span className="flex items-center gap-1.5 text-fg-secondary">
             <Cloud className="h-3.5 w-3.5 text-fg-secondary" />
             Cloud Cover
           </span>
-          <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{cloudCoverPct}%</span>
+          <span className="font-mono font-bold text-fg-primary">{cloudCoverPct}%</span>
         </div>
       </div>
 
@@ -166,12 +166,12 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       )}
 
       {/* Fallback & Licensing Notice */}
-      <div className="p-2.5 rounded-lg bg-surface-100/40 dark:bg-surface-800/30 border border-surface-200/40 dark:border-surface-700/40 text-[11px] text-surface-600 dark:text-surface-300 space-y-1">
-        <div className="flex items-center gap-1.5 font-medium text-surface-700 dark:text-surface-200">
+      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
+        <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
           <AlertCircle className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
           <span>TiTiler Dynamic Raster Proxy (PBI-054)</span>
         </div>
-        <p className="leading-relaxed text-[10px] text-surface-500 dark:text-surface-400">
+        <p className="leading-relaxed text-[10px] text-fg-secondary">
           Band math is computed on-the-fly via Planetary Computer STAC COG assets. When remote TiTiler workers are offline, cached scene metadata and estimated canopy indices are rendered gracefully.
         </p>
       </div>

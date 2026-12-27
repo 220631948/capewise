@@ -104,7 +104,7 @@ function toRow(feature: unknown): IntersectionRow {
 function GeometryBadge({ type }: { type?: string }) {
   const label = type === 'Point' ? 'Point' : type === 'LineString' || type === 'MultiLineString' ? 'Line' : type === 'Polygon' || type === 'MultiPolygon' ? 'Polygon' : type ?? 'Feature';
   return (
-    <span className="inline-flex items-center rounded-full border border-surface-200 bg-surface-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300">
+    <span className="inline-flex items-center rounded-full border border-border-default bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-fg-secondary">
       {label}
     </span>
   );
@@ -142,17 +142,17 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
       role="region"
       aria-label="Spatial intersection results"
       className={cn(
-        'flex w-[380px] max-w-[92vw] flex-col rounded-2xl border border-surface-200 bg-surface-50 shadow-xl dark:border-surface-800 dark:bg-surface-900',
+        'flex w-[380px] max-w-[92vw] flex-col rounded-2xl border border-border-default bg-elevated shadow-xl',
         className
       )}
     >
-      <div className="flex items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-800">
+      <div className="flex items-center justify-between border-b border-border-default px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary-500/10 text-primary-600 dark:text-primary-400">
             <Layers className="h-4 w-4" aria-hidden />
           </span>
           <div>
-            <h3 className="text-sm font-bold leading-none text-surface-900 dark:text-surface-50">Intersection Results</h3>
+            <h3 className="text-sm font-bold leading-none text-fg-primary">Intersection Results</h3>
             <p className="mt-0.5 text-[11px] font-medium text-fg-secondary">Turf booleanIntersects • centroid fallback</p>
             {typeof overlapPercent === 'number' && Number.isFinite(overlapPercent) && (
               <p
@@ -172,7 +172,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
             type="button"
             onClick={onClear}
             aria-label="Clear intersection results"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-fg-secondary hover:bg-surface-100 hover:text-fg-primary dark:hover:bg-surface-800"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-fg-secondary hover:bg-muted hover:text-surface-700"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -182,8 +182,8 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
       <div className="max-h-[50vh] flex-1 overflow-y-auto p-4">
         {isAnalyzing && (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-            <span className="h-8 w-8 animate-spin rounded-full border-2 border-border-default border-t-primary-500" aria-hidden />
-            <p className="text-sm font-medium text-surface-700 dark:text-surface-200">Analyzing spatial intersection…</p>
+            <span className="h-8 w-8 animate-spin rounded-full border-2 border-surface-200 border-t-primary-500" aria-hidden />
+            <p className="text-sm font-medium text-fg-secondary">Analyzing spatial intersection…</p>
             <p className="max-w-[260px] text-xs leading-relaxed text-fg-secondary">Checking point vs polygon vs line geometries with true predicates.</p>
           </div>
         )}
@@ -193,7 +193,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
             <AlertTriangle className="h-5 w-5 shrink-0 text-state-error" aria-hidden />
             <div className="min-w-0">
               <p className="text-sm font-semibold leading-tight text-state-error">Intersection failed</p>
-              <p className="mt-1 text-xs leading-relaxed text-surface-700 dark:text-surface-300">{error}</p>
+              <p className="mt-1 text-xs leading-relaxed text-fg-secondary">{error}</p>
               {!bufferPresent && <p className="mt-1 text-xs text-fg-secondary">Generate a buffer or draw a lasso polygon first.</p>}
             </div>
           </div>
@@ -201,10 +201,10 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
 
         {!isAnalyzing && !error && !bufferPresent && total === 0 && (
           <div className="flex flex-col items-center gap-3 py-10 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-surface-300 bg-surface-100 dark:border-surface-700 dark:bg-surface-800">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-border-default bg-muted">
               <Search className="h-6 w-6 text-fg-secondary" aria-hidden />
             </div>
-            <p className="text-sm font-semibold text-surface-900 dark:text-surface-100">No geometry to intersect</p>
+            <p className="text-sm font-semibold text-fg-primary">No geometry to intersect</p>
             <p className="max-w-[280px] text-xs leading-relaxed text-fg-secondary">
               Generate a parametric buffer or draw a lasso/box selection. Intersecting parcels, points, and lines will appear here and in the attribute table.
             </p>
@@ -213,10 +213,10 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
 
         {!isAnalyzing && !error && bufferPresent && total === 0 && (
           <div className="flex flex-col items-center gap-3 py-8 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-100 dark:bg-surface-800">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
               <Info className="h-6 w-6 text-fg-secondary" aria-hidden />
             </div>
-            <p className="text-sm font-semibold text-surface-900 dark:text-surface-100">No intersecting features</p>
+            <p className="text-sm font-semibold text-fg-primary">No intersecting features</p>
             <p className="max-w-[280px] text-xs leading-relaxed text-fg-secondary">
               No parcels or infrastructure intersect the current buffer/geometry. Try a larger radius or a different location. Handling covers Point, LineString, and Polygon — centroid fallback applied where needed.
             </p>
@@ -230,13 +230,13 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
                 <p className="text-[10px] font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400">Total</p>
                 <p className="mt-0.5 font-mono text-xl font-bold leading-none text-primary-700 dark:text-primary-300">{total}</p>
               </div>
-              <div className="rounded-xl border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-800 dark:bg-surface-800/50">
+              <div className="rounded-xl border border-border-default bg-elevated/50 px-3 py-2.5">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">Categories</p>
-                <p className="mt-0.5 font-mono text-xl font-bold leading-none text-surface-700 dark:text-surface-200">{grouped.length}</p>
+                <p className="mt-0.5 font-mono text-xl font-bold leading-none text-fg-secondary">{grouped.length}</p>
               </div>
-              <div className="rounded-xl border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-800 dark:bg-surface-800/50">
+              <div className="rounded-xl border border-border-default bg-elevated/50 px-3 py-2.5">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">Types</p>
-                <p className="mt-0.5 font-mono text-xs font-bold leading-tight text-surface-700 dark:text-surface-200">
+                <p className="mt-0.5 font-mono text-xs font-bold leading-tight text-fg-secondary">
                   {typeCounts.polygons ? `${typeCounts.polygons} poly` : ''}
                   {typeCounts.polygons && (typeCounts.points || typeCounts.lines) ? ' · ' : ''}
                   {typeCounts.points ? `${typeCounts.points} pt` : ''}
@@ -252,7 +252,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
                 {grouped.map((g) => (
                   <span
                     key={g.category}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-surface-200 bg-surface-100 px-2.5 py-1 text-xs font-semibold text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-300"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border-default bg-muted px-2.5 py-1 text-xs font-semibold text-fg-secondary"
                   >
                     <span className="h-1.5 w-1.5 rounded-full bg-primary-500" aria-hidden />
                     {g.category.replace(/layer-|wcgp-|-vector/g, '').replace(/-/g, ' ')} • {g.count}
@@ -275,17 +275,17 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
                         onRowClick?.(row.feature);
                       }
                     }}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-50 px-3 py-2.5 text-left transition-colors hover:border-primary-500/30 hover:bg-primary-500/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-800 dark:bg-surface-800/60 dark:hover:border-primary-500/30"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-border-default bg-elevated/60 px-3 py-2.5 text-left transition-colors hover:border-primary-500/30 hover:bg-primary-500/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:border-primary-500/30"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <MapPin className="h-3.5 w-3.5 shrink-0 text-fg-secondary" aria-hidden />
-                        <span className="truncate font-mono text-xs font-bold text-surface-900 dark:text-surface-100">
+                        <span className="truncate font-mono text-xs font-bold text-fg-primary">
                           ERF {row.erfNo}
                         </span>
                         <GeometryBadge type={row.geometryType} />
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-surface-600 dark:text-surface-400">
+                      <p className="mt-0.5 truncate text-xs text-fg-secondary">
                         {[row.suburb, row.zoning].filter(Boolean).join(' • ') || row.category}
                       </p>
                     </div>

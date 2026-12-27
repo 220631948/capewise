@@ -84,14 +84,14 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
   return (
     <div className={`space-y-4 ${className}`}>
       {/* Category Proximity Grid */}
-      <div className="bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+      <div className="bg-elevated/60 p-4 rounded-xl border border-border-default">
         <div className="flex items-center gap-2 mb-3">
           <ShieldAlert className="w-4 h-4 text-primary-500" />
-          <h5 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">
+          <h5 className="text-xs font-bold text-fg-primary uppercase tracking-widest leading-none">
             Proximity & Accessibility Indicators
           </h5>
         </div>
-        <p className="text-xs text-surface-500 dark:text-surface-400 mb-3 leading-relaxed">
+        <p className="text-xs text-fg-secondary mb-3 leading-relaxed">
           Straight-line geodesic distance computed via Turf.js on WGS84 coordinates. No weighted composite score is computed in v1 to ensure transparent, audit-ready indicators.
         </p>
 
@@ -101,21 +101,21 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
             return (
               <div
                 key={ind.category}
-                className="flex items-center justify-between p-2.5 rounded-lg bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/50 dark:border-surface-700/50"
+                className="flex items-center justify-between p-2.5 rounded-lg bg-muted/70 border border-border-default/50"
               >
                 <div className="flex items-center gap-2 min-w-0 pr-2">
                   <Icon className="w-3.5 h-3.5 text-primary-500 shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-[11px] font-semibold text-surface-800 dark:text-surface-200 truncate">
+                    <p className="text-[11px] font-semibold text-fg-primary truncate">
                       {ind.label}
                     </p>
-                    <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
+                    <p className="text-[10px] text-fg-secondary truncate">
                       {ind.nearestPlaceName || 'None within buffer'}
                     </p>
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <span className="text-[11px] font-mono font-medium text-surface-900 dark:text-surface-100">
+                  <span className="text-[11px] font-mono font-medium text-fg-primary">
                     {ind.straightLineDistanceMeters !== null
                       ? `${ind.straightLineDistanceMeters}m`
                       : '—'}
@@ -128,12 +128,12 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
       </div>
 
       {/* Routes API Notice */}
-      <div className="flex items-start gap-2.5 p-3 rounded-lg bg-surface-100 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300">
+      <div className="flex items-start gap-2.5 p-3 rounded-lg bg-muted/40 border border-border-default text-fg-secondary">
         <Route className="w-4 h-4 text-fg-secondary shrink-0 mt-0.5" />
         <div className="text-xs leading-relaxed">
-          <span className="font-semibold text-surface-800 dark:text-surface-200">Route Distance:</span>{' '}
+          <span className="font-semibold text-fg-primary">Route Distance:</span>{' '}
           Turn-by-turn route calculations are currently unconfigured on this environment (
-          <code className="px-1 py-0.5 bg-surface-200 dark:bg-surface-700 rounded text-[10px]">
+          <code className="px-1 py-0.5 bg-muted rounded text-[10px]">
             routes_api_unconfigured
           </code>
           ). Distances represent exact straight-line geodesic measurements.

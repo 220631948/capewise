@@ -40,9 +40,9 @@
  *     Visual attribution tags and layer management events
  *
  * CHANGE NOTES:
- *   - 2026-12-27: Migrated attribution bar chrome and drawer to semantic role tokens
- *     (bg-elevated/95, bg-canvas/60, bg-muted, text-fg-primary, text-fg-secondary,
- *     border-border-default), fixing 1.05:1 light-mode contrast mismatch.
+ *   - 2026-12-27: Migrated container, header, chips, provenance button, and metadata drawer
+ *     to semantic tokens (bg-elevated/95, bg-muted, text-fg-primary, text-fg-secondary,
+ *     border-border-default), fixing 1.05:1 light-mode contrast on header/drawer copy.
  *    - 2026-11-29 (unslop pass 8): the header status dot is no longer an animate-ping
  *     ring - the bar reports loaded layers, not live telemetry, so the ping stayed
  *     on permanently (M12). Outer and chip transitions name the property they
@@ -160,7 +160,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setShowProvenanceModal(true)}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted hover:bg-muted/80 text-[10px] text-fg-primary transition-colors border border-border-default"
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted hover:bg-muted/80 text-[10px] text-fg-primary transition-colors border border-border-default target-min-24"
               title="View statutory data provenance and legal licenses"
             >
               <ShieldCheck className="w-3 h-3 text-state-success" />
@@ -193,7 +193,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   'flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-colors',
                   isSelected
                     ? 'bg-muted border-primary-500/60 text-fg-primary'
-                    : 'bg-muted/60 border-border-default text-fg-secondary hover:text-fg-primary'
+                    : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40'
                 )}
               >
                 <button
@@ -203,7 +203,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     setSelectedLayerId(layer.id);
                     if (!isExpanded) setIsExpanded(true);
                   }}
-                  className="flex items-center gap-1.5 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="flex items-center gap-1.5 cursor-pointer rounded-full target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
@@ -246,7 +246,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.15 }}
-              className="border-t border-border-default p-3 bg-canvas/60 space-y-2.5"
+              className="border-t border-border-default p-3 bg-canvas/80 space-y-2.5"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>

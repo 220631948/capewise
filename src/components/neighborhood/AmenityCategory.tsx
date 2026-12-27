@@ -82,24 +82,24 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
   const Icon = CATEGORY_ICONS[summary.category] || Info;
 
   return (
-    <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/60 overflow-hidden transition-all">
+    <div className="rounded-xl border border-border-default bg-elevated/60 overflow-hidden transition-all">
       {/* Category Header */}
       <button
         type="button"
         onClick={() => setIsExpanded(!isExpanded)}
         aria-expanded={isExpanded}
         aria-controls={`amenity-category-places-${summary.category}`}
-        className="w-full flex items-center justify-between p-3.5 text-left hover:bg-surface-100/50 dark:hover:bg-surface-800/50 transition-colors"
+        className="w-full flex items-center justify-between p-3.5 text-left hover:bg-muted/50 transition-colors"
       >
         <div className="flex items-center gap-2.5 min-w-0 pr-2">
           <div className="p-1.5 rounded-lg bg-primary-500/10 text-primary-500 shrink-0">
             <Icon className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate">
+            <h4 className="text-xs font-semibold text-fg-primary truncate">
               {summary.label}
             </h4>
-            <p className="text-[11px] text-surface-500 dark:text-surface-400 truncate">
+            <p className="text-[11px] text-fg-secondary truncate">
               {summary.nearestPlace
                 ? `Nearest: ${summary.nearestPlace.name} (${summary.nearestStraightLineDistanceMeters}m)`
                 : 'No amenities within radius'}
@@ -108,7 +108,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300">
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-fg-secondary">
             {summary.count}
           </span>
           {isExpanded ? (
@@ -121,11 +121,11 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
 
       {/* Expanded Place List */}
       {isExpanded && summary.places.length > 0 && (
-        <div id={`amenity-category-places-${summary.category}`} className="border-t border-surface-200 dark:border-surface-800 p-2.5 space-y-1.5 bg-surface-100/40 dark:bg-surface-900/40">
+        <div id={`amenity-category-places-${summary.category}`} className="border-t border-border-default p-2.5 space-y-1.5 bg-muted/40">
           {summary.places.map(place => (
             <div
               key={place.id}
-              className="group p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-800/80 bg-surface-50 dark:bg-surface-900 hover:border-primary-500/40 transition-all"
+              className="group p-2.5 rounded-lg border border-border-default/60 bg-elevated hover:border-primary-500/40 transition-all"
             >
               <button
                 type="button"
@@ -133,11 +133,11 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                 className="flex w-full items-start justify-between gap-2 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-surface-900 dark:text-surface-100 group-hover:text-primary-500 transition-colors truncate">
+                  <p className="text-xs font-medium text-fg-primary group-hover:text-primary-500 transition-colors truncate">
                     {place.name}
                   </p>
                   {place.formattedAddress && (
-                    <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate mt-0.5 flex items-center gap-1">
+                    <p className="text-[10px] text-fg-secondary truncate mt-0.5 flex items-center gap-1">
                       <MapPin className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                       {place.formattedAddress}
                     </p>
@@ -145,7 +145,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                 </div>
 
                 <div className="text-right shrink-0">
-                  <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-surface-200/70 dark:bg-surface-800 text-surface-800 dark:text-surface-200">
+                  <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-muted/70 text-fg-primary">
                     {place.straightLineDistanceMeters}m
                   </span>
                   {place.rating !== undefined && (
@@ -158,7 +158,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
               </button>
 
               {place.websiteUri && (
-                <div className="mt-2 pt-1.5 border-t border-surface-200/40 dark:border-surface-800/40 flex items-center justify-between text-[10px]">
+                <div className="mt-2 pt-1.5 border-t border-border-default/40 flex items-center justify-between text-[10px]">
                   <a
                     href={place.websiteUri}
                     target="_blank"

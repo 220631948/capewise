@@ -57,11 +57,11 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 }) => {
   if (isLoading) {
     return (
-      <div className={cn("p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 animate-pulse space-y-3", className)}>
-        <div className="h-5 w-44 bg-surface-200 dark:bg-surface-700 rounded-md" />
+      <div className={cn("p-4 rounded-xl border border-border-default bg-elevated animate-pulse space-y-3", className)}>
+        <div className="h-5 w-44 bg-muted rounded-md" />
         <div className="grid grid-cols-2 gap-2">
-          <div className="h-14 bg-surface-100 dark:bg-surface-800 rounded-lg" />
-          <div className="h-14 bg-surface-100 dark:bg-surface-800 rounded-lg" />
+          <div className="h-14 bg-muted rounded-lg" />
+          <div className="h-14 bg-muted rounded-lg" />
         </div>
       </div>
     );
@@ -88,7 +88,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
     <div
       data-testid="accessibility-scorecard-card"
       className={cn(
-        "p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3.5 transition-colors",
+        "p-4 rounded-xl border border-border-default bg-elevated space-y-3.5 transition-colors",
         className
       )}
     >
@@ -99,10 +99,10 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             <Compass className="h-4.5 w-4.5" />
           </div>
           <div>
-            <h5 className="text-sm font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+            <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
               15-Minute City & Transit Scorecard
             </h5>
-            <p className="text-[11px] text-surface-500 dark:text-surface-400">
+            <p className="text-[11px] text-fg-secondary">
               Amenity density & multi-modal catchment
             </p>
           </div>
@@ -116,7 +116,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
       {/* Scores Grid */}
       <div className="grid grid-cols-2 gap-2.5">
         <div className={cn("p-3 rounded-xl border flex items-center gap-3", getScoreColor(walkScore))}>
-          <div className="h-9 w-9 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 flex items-center justify-center shrink-0">
+          <div className="h-9 w-9 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
             <Footprints className="h-5 w-5" />
           </div>
           <div>
@@ -130,7 +130,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
         </div>
 
         <div className={cn("p-3 rounded-xl border flex items-center gap-3", getScoreColor(transitScore))}>
-          <div className="h-9 w-9 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 flex items-center justify-center shrink-0">
+          <div className="h-9 w-9 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
             <Bus className="h-5 w-5" />
           </div>
           <div>
@@ -146,67 +146,67 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
       {/* Amenity Breakdown List */}
       <div className="space-y-1.5 pt-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400 font-mono">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary font-mono">
           Accessible Within 15 Min (~1.2 km)
         </span>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-          <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
+          <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-fg-secondary">
               <GraduationCap className="h-3.5 w-3.5 text-fg-secondary" />
               Schools
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.schools}</span>
+            <span className="font-mono font-bold text-fg-primary">{amenities.schools}</span>
           </div>
 
-          <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
+          <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-fg-secondary">
               <Hospital className="h-3.5 w-3.5 text-fg-secondary" />
               Clinics
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.healthcare}</span>
+            <span className="font-mono font-bold text-fg-primary">{amenities.healthcare}</span>
           </div>
 
-          <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
+          <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-fg-secondary">
               <ShoppingBag className="h-3.5 w-3.5 text-fg-secondary" />
               Retail
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.groceryRetail}</span>
+            <span className="font-mono font-bold text-fg-primary">{amenities.groceryRetail}</span>
           </div>
 
-          <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
+          <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-fg-secondary">
               <Trees className="h-3.5 w-3.5 text-fg-secondary" />
               Parks
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.publicParks}</span>
+            <span className="font-mono font-bold text-fg-primary">{amenities.publicParks}</span>
           </div>
 
-          <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
+          <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-fg-secondary">
               <Bus className="h-3.5 w-3.5 text-fg-secondary" />
               MyCiTi Stops
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.mycitiBusStops}</span>
+            <span className="font-mono font-bold text-fg-primary">{amenities.mycitiBusStops}</span>
           </div>
 
-          <div className="p-2 rounded-lg bg-surface-100/60 dark:bg-surface-800/50 border border-surface-200/50 dark:border-surface-700/50 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-surface-700 dark:text-surface-300">
+          <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-fg-secondary">
               <Train className="h-3.5 w-3.5 text-fg-secondary" />
               Rail Stations
             </span>
-            <span className="font-mono font-bold text-surface-900 dark:text-surface-100">{amenities.railStations}</span>
+            <span className="font-mono font-bold text-fg-primary">{amenities.railStations}</span>
           </div>
         </div>
       </div>
 
       {/* Mandatory Statutory & Methodological Disclaimer */}
-      <div className="p-2.5 rounded-lg bg-surface-100/40 dark:bg-surface-800/30 border border-surface-200/40 dark:border-surface-700/40 text-[11px] text-surface-600 dark:text-surface-300 space-y-1">
-        <div className="flex items-center gap-1.5 font-medium text-surface-700 dark:text-surface-200">
+      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
+        <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
           <AlertCircle className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
           <span>Straight-Line Estimate Notice (SPEC-UPDATE-087)</span>
         </div>
-        <p className="leading-relaxed text-[10px] text-surface-500 dark:text-surface-400">
+        <p className="leading-relaxed text-[10px] text-fg-secondary">
           Isochrone radii represent straight-line geodesic distance estimates (~5/10/15 min walking; unrouted). Terrain slope, perimeter walls, and pedestrian access gates may alter actual walking duration.
         </p>
       </div>

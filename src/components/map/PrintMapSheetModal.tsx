@@ -263,13 +263,13 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-surface-100">
+      <DialogContent className="sm:max-w-xl bg-elevated border border-border-default text-fg-primary">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base font-bold text-surface-900 dark:text-surface-100">
+          <DialogTitle className="flex items-center gap-2 text-base font-bold text-fg-primary">
             <Printer className="h-4 w-4 text-primary-500 shrink-0" aria-hidden="true" />
             <span>Print Map Sheet (PDF)</span>
           </DialogTitle>
-          <DialogDescription className="text-xs text-surface-600 dark:text-surface-400">
+          <DialogDescription className="text-xs text-fg-secondary">
             Compose a submission-ready A4 or A3 cartographic PDF with title block, active-layer legend, north arrow, geodesic scale bar, and coordinate reference stamp.
           </DialogDescription>
         </DialogHeader>
@@ -294,7 +294,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
           {/* Paper Size & Orientation */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <fieldset className="space-y-1.5">
-              <legend className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <legend className="text-xs font-semibold text-fg-secondary">
                 Paper Size
               </legend>
               <div className="grid grid-cols-2 gap-2">
@@ -310,7 +310,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                         'min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         active
                           ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                          : 'border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:bg-surface-200/70 dark:hover:bg-surface-700/70'
+                          : 'border-border-default bg-muted text-fg-secondary hover:bg-muted/70'
                       )}
                     >
                       {size}
@@ -324,7 +324,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
             </fieldset>
 
             <fieldset className="space-y-1.5">
-              <legend className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+              <legend className="text-xs font-semibold text-fg-secondary">
                 Orientation
               </legend>
               <div className="grid grid-cols-2 gap-2">
@@ -340,7 +340,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                         'min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         active
                           ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
-                          : 'border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 hover:bg-surface-200/70 dark:hover:bg-surface-700/70'
+                          : 'border-border-default bg-muted text-fg-secondary hover:bg-muted/70'
                       )}
                     >
                       {orient}
@@ -359,7 +359,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
             <div className="space-y-1">
               <label
                 htmlFor="print-sheet-title"
-                className="block text-xs font-semibold text-surface-700 dark:text-surface-300"
+                className="block text-xs font-semibold text-fg-secondary"
               >
                 Map Sheet Title
               </label>
@@ -370,14 +370,14 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={120}
                 placeholder={DEFAULT_MAP_TITLE}
-                className="w-full min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-900 dark:text-surface-100 placeholder:text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-default bg-muted px-3 py-2 text-xs text-fg-primary placeholder:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
             <div className="space-y-1">
               <label
                 htmlFor="print-sheet-subtitle"
-                className="block text-xs font-semibold text-surface-700 dark:text-surface-300"
+                className="block text-xs font-semibold text-fg-secondary"
               >
                 Subtitle or Notes <span className="font-normal text-fg-secondary">(optional)</span>
               </label>
@@ -388,27 +388,27 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 onChange={(e) => setSubtitle(e.target.value)}
                 maxLength={180}
                 placeholder="e.g. Client brief — zoning and heritage overlay annexure"
-                className="w-full min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-900 dark:text-surface-100 placeholder:text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-default bg-muted px-3 py-2 text-xs text-fg-primary placeholder:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
 
           {/* Cartographic Chrome Toggles */}
           <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+            <legend className="text-xs font-semibold text-fg-secondary">
               Cartographic Elements
             </legend>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label
                 htmlFor="print-toggle-legend"
-                className="flex items-center gap-2.5 min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-800 dark:text-surface-200 cursor-pointer"
+                className="flex items-center gap-2.5 min-h-[44px] rounded-xl border border-border-default bg-muted px-3 py-2 text-xs text-fg-primary cursor-pointer"
               >
                 <input
                   id="print-toggle-legend"
                   type="checkbox"
                   checked={showLegend}
                   onChange={(e) => setShowLegend(e.target.checked)}
-                  className="h-4 w-4 rounded border-border-default text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <Layers className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">Active-layer legend</span>
@@ -416,14 +416,14 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
 
               <label
                 htmlFor="print-toggle-scale"
-                className="flex items-center gap-2.5 min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-800 dark:text-surface-200 cursor-pointer"
+                className="flex items-center gap-2.5 min-h-[44px] rounded-xl border border-border-default bg-muted px-3 py-2 text-xs text-fg-primary cursor-pointer"
               >
                 <input
                   id="print-toggle-scale"
                   type="checkbox"
                   checked={showScaleBar}
                   onChange={(e) => setShowScaleBar(e.target.checked)}
-                  className="h-4 w-4 rounded border-border-default text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <Ruler className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">Geodesic scale bar</span>
@@ -431,14 +431,14 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
 
               <label
                 htmlFor="print-toggle-north"
-                className="flex items-center gap-2.5 min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-800 dark:text-surface-200 cursor-pointer"
+                className="flex items-center gap-2.5 min-h-[44px] rounded-xl border border-border-default bg-muted px-3 py-2 text-xs text-fg-primary cursor-pointer"
               >
                 <input
                   id="print-toggle-north"
                   type="checkbox"
                   checked={showNorthArrow}
                   onChange={(e) => setShowNorthArrow(e.target.checked)}
-                  className="h-4 w-4 rounded border-border-default text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <Compass className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">North arrow ({Math.round(metrics.bearing)}°)</span>
@@ -446,14 +446,14 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
 
               <label
                 htmlFor="print-toggle-coords"
-                className="flex items-center gap-2.5 min-h-[44px] rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-3 py-2 text-xs text-surface-800 dark:text-surface-200 cursor-pointer"
+                className="flex items-center gap-2.5 min-h-[44px] rounded-xl border border-border-default bg-muted px-3 py-2 text-xs text-fg-primary cursor-pointer"
               >
                 <input
                   id="print-toggle-coords"
                   type="checkbox"
                   checked={showCoordinateStamp}
                   onChange={(e) => setShowCoordinateStamp(e.target.checked)}
-                  className="h-4 w-4 rounded border-border-default text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <MapPin className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">EPSG:4326 &amp; Lo19 stamp</span>
@@ -462,17 +462,17 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
           </fieldset>
 
           {/* Sheet Summary Strip */}
-          <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/80 dark:bg-surface-800/60 p-3 text-xs space-y-1.5">
+          <div className="rounded-xl border border-border-default bg-muted/80 p-3 text-xs space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-surface-800 dark:text-surface-200 flex items-center gap-1.5">
+              <span className="font-semibold text-fg-primary flex items-center gap-1.5">
                 <FileText className="h-3.5 w-3.5 text-primary-500" aria-hidden="true" />
                 {paperSize} {orientation} ({sheetDims.widthMm} x {sheetDims.heightMm} mm)
               </span>
-              <span className="font-mono text-[11px] text-surface-600 dark:text-surface-400">
+              <span className="font-mono text-[11px] text-fg-secondary">
                 Branding: {branding.displayName}
               </span>
             </div>
-            <div className="text-[11px] font-mono text-surface-600 dark:text-surface-400">
+            <div className="text-[11px] font-mono text-fg-secondary">
               {coordinatePreview ? (
                 <>
                   <div>{coordinatePreview.wgs84Label}</div>

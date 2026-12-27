@@ -390,7 +390,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     <div
       data-overlay-id="map-legend"
       className={cn(
-        "bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl shadow-xl transition-[width,max-height] duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
+        "bg-elevated/85 backdrop-blur-md border border-border-default/70 rounded-xl shadow-xl transition-[width,max-height] duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
         isOpen ? "w-[270px] max-h-[420px]" : "w-[130px] max-h-[44px]",
         className
       )}
@@ -400,17 +400,17 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
         <button 
           onClick={() => setPersistedOpen(true)}
           aria-label="Expand map legend panel"
-          className="px-4 py-3 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-800/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
+          className="px-4 py-3 border-b border-border-default/70 flex items-center justify-between w-full hover:bg-muted/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
         >
-          <h2 className="text-[11px] font-bold tracking-normal text-surface-700 dark:text-surface-200 font-mono flex items-center gap-1.5 m-0 p-0">
+          <h2 className="text-[11px] font-bold tracking-normal text-fg-secondary font-mono flex items-center gap-1.5 m-0 p-0">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
           <ChevronUp className="h-3.5 w-3.5 text-fg-secondary" />
         </button>
       ) : (
-        <div className="px-3 py-1.5 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between w-full min-h-[44px]">
-          <h2 className="text-[11px] font-bold tracking-normal text-surface-700 dark:text-surface-200 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
+        <div className="px-3 py-1.5 border-b border-border-default/70 flex items-center justify-between w-full min-h-[44px]">
+          <h2 className="text-[11px] font-bold tracking-normal text-fg-secondary font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
@@ -419,7 +419,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               onClick={() => setPersistedOpen(false)}
               aria-label="Minimize Map Legend"
               title="Minimize Map Legend"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
@@ -438,14 +438,14 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       {isOpen && (
         <>
           {/* Tabs */}
-          <div className="flex p-1 bg-surface-100/60 dark:bg-surface-800/60 border-b border-surface-200/70 dark:border-surface-700/60 shrink-0">
+          <div className="flex p-1 bg-muted/60 border-b border-border-default/70 shrink-0">
             <button
               onClick={() => setLegendTab('active')}
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'active'
-                  ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 font-bold shadow-xs"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
+                  ? "bg-elevated text-primary-600 dark:text-primary-400 font-bold shadow-xs"
+                  : "text-fg-secondary hover:text-fg-primary"
               )}
             >
               Active ({activeLegendItems.length})
@@ -455,8 +455,8 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'reference'
-                  ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-xs"
-                  : "text-surface-500 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
+                  ? "bg-elevated text-primary-600 dark:text-primary-400 shadow-xs"
+                  : "text-fg-secondary hover:text-fg-primary"
               )}
             >
               Reference Guide
@@ -464,7 +464,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
           </div>
 
           {/* Legend Entries */}
-          <div className="p-4 overflow-y-auto space-y-4 custom-scrollbar max-h-[320px] bg-surface-50/85 dark:bg-surface-900/85">
+          <div className="p-4 overflow-y-auto space-y-4 custom-scrollbar max-h-[320px] bg-elevated/85">
             {/* User-configured symbology: derived from the config the renderer
                 consumes, so these swatches cannot disagree with the paint. */}
             <SymbologyLegend activeLayers={activeLayers} layerLabels={layerLabels} />
@@ -487,7 +487,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                     "space-y-2 transition-opacity",
                     legendTab === 'reference' && !isItemActive && "opacity-60"
                   )}>
-                    <h3 className="text-[11px] font-bold tracking-normal text-surface-700 dark:text-surface-200 flex items-center justify-between gap-2">
+                    <h3 className="text-[11px] font-bold tracking-normal text-fg-secondary flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Icon className="h-3 w-3 text-fg-secondary shrink-0" />
                         <span className="truncate">{item.name}</span>
@@ -503,9 +503,9 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                         </span>
                       )}
                     </h3>
-                    <div className="space-y-1.5 pl-4 bg-surface-100/50 dark:bg-surface-800/40 p-1.5 rounded-lg border border-surface-200/60 dark:border-surface-700/50">
+                    <div className="space-y-1.5 pl-4 bg-muted/50 p-1.5 rounded-lg border border-border-default/60">
                       {item.colors.length === 0 && (
-                        <p className="text-[11px] text-surface-500 dark:text-surface-400">
+                        <p className="text-[11px] text-fg-secondary">
                           No legend symbology published for this layer.
                         </p>
                       )}
@@ -515,7 +515,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                         const isHexBg = typeof bg === 'string' && bg.startsWith('#');
                         const outlineOnly = (c as LegendSwatch).outline === true && isHex;
                         return (
-                          <div key={i} className="flex items-center gap-2 text-[11px] text-surface-600 dark:text-surface-400">
+                          <div key={i} className="flex items-center gap-2 text-[11px] text-fg-secondary">
                             <div
                               className={cn(
                                 "w-3 h-3 shrink-0 border border-surface-900/10 dark:border-surface-700/15 rounded-sm",
@@ -540,7 +540,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                       </p>
                     )}
                     {item.detail && (
-                      <p className="text-[11px] leading-relaxed text-surface-500 dark:text-surface-400 pl-4">
+                      <p className="text-[11px] leading-relaxed text-fg-secondary pl-4">
                         {item.detail}
                       </p>
                     )}
@@ -549,8 +549,8 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               })
             )}
             {legendTab === 'active' && unmatchedActiveLayers.length > 0 && (
-              <div className="rounded-lg border border-surface-200/60 dark:border-surface-700/50 bg-surface-100/50 dark:bg-surface-800/40 p-2">
-                <p className="text-[11px] leading-relaxed text-surface-500 dark:text-surface-400">
+              <div className="rounded-lg border border-border-default/60 bg-muted/50 p-2">
+                <p className="text-[11px] leading-relaxed text-fg-secondary">
                   Active on canvas · no legend symbology: {unmatchedActiveLayers.map((l) => layerLabels[l] ?? l).join(', ')}
                 </p>
               </div>

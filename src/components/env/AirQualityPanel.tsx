@@ -84,7 +84,7 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
 
   if (loading) {
     return (
-      <Card className="p-4 bg-elevated border border-border-default shadow-none animate-pulse">
+      <Card className="p-4 bg-canvas border border-border-default shadow-none animate-pulse">
         <div className="h-4 w-36 bg-muted rounded mb-4" />
         <div className="h-10 w-full bg-muted rounded" />
       </Card>
@@ -92,13 +92,13 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
   }
   if (error) {
     return (
-      <Card className="p-4 bg-elevated border border-border-default shadow-none">
+      <Card className="p-4 bg-canvas border border-border-default shadow-none">
         <div className="flex items-center gap-2 text-fg-secondary mb-1">
           <Wind className="h-4 w-4" />
-          <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Air Quality</h4>
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Air Quality</h4>
           <span className="text-[9px] uppercase font-bold text-fg-secondary bg-muted/60 px-1.5 py-0.5 rounded border border-border-default">Tier-1 · unavailable</span>
         </div>
-        <p className="text-xs text-surface-600 dark:text-surface-400 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{error}</p>
+        <p className="text-xs text-fg-secondary flex items-center gap-1"><AlertCircle className="h-3 w-3" />{error}</p>
         <p className="mt-1 text-[10px] text-fg-secondary">Source: Open-Meteo air-quality via server proxy. No values invented.</p>
       </Card>
     );
@@ -110,23 +110,23 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
     ['O3', c.o3], ['SO2', c.so2], ['CO', c.co],
   ] as Array<[string, number | null]>;
   return (
-    <Card className="p-4 bg-elevated border border-border-default shadow-none">
+    <Card className="p-4 bg-canvas border border-border-default shadow-none">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2 text-fg-secondary">
           <Wind className="h-4 w-4" />
-          <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Air Quality</h4>
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Air Quality</h4>
         </div>
         <span className="text-[9px] uppercase font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded border border-state-info/20">Tier-1 · open-data</span>
       </div>
       <div className="flex items-baseline gap-2 mb-2">
-        <span className="text-2xl font-bold text-surface-900 dark:text-surface-100 font-mono">{c.usAqi ?? '—'}</span>
+        <span className="text-2xl font-bold text-fg-primary font-mono">{c.usAqi ?? '—'}</span>
         <span className="text-[10px] uppercase text-fg-secondary">US AQI · {c.dominantPollutant ?? 'unknown dominant'}</span>
       </div>
       <div className="grid grid-cols-3 gap-2 mb-2">
         {gases.map(([k, v]) => (
-          <div key={k} className="bg-surface-100 dark:bg-surface-800 p-2 rounded-lg border border-surface-200 dark:border-surface-800 text-center">
+          <div key={k} className="bg-muted p-2 rounded-lg border border-border-default text-center">
             <div className="text-[9px] uppercase font-bold text-fg-secondary">{k}</div>
-            <div className="text-xs font-bold text-surface-900 dark:text-surface-100 font-mono">{v ?? '—'}</div>
+            <div className="text-xs font-bold text-fg-primary font-mono">{v ?? '—'}</div>
           </div>
         ))}
       </div>

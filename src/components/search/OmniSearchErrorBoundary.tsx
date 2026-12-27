@@ -73,7 +73,7 @@ export class OmniSearchErrorBoundary extends Component<
           role="alert"
           aria-live="assertive"
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md rounded-2xl border border-state-error/30 bg-elevated p-6 text-fg-primary shadow-2xl space-y-4"
+          className="w-full max-w-md rounded-2xl border border-state-error/30 bg-canvas p-6 text-fg-primary shadow-2xl space-y-4"
         >
           <div className="space-y-1.5">
             <p className="text-xs font-mono font-bold uppercase tracking-wider text-state-error">
@@ -90,7 +90,7 @@ export class OmniSearchErrorBoundary extends Component<
             <button
               type="button"
               onClick={this.handleRetry}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-600 px-4 py-2 text-xs font-semibold text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-fg-on-primary dark:hover:bg-primary-400 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill px-4 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
             >
               Retry
             </button>

@@ -157,7 +157,7 @@ export const TenantUserRolePage: React.FC = () => {
       <div>
         <button 
           onClick={() => navigate('/app/team')}
-          className="flex items-center text-sm text-fg-secondary hover:text-fg-primary transition-colors mb-4"
+          className="flex min-h-6 items-center text-sm text-fg-secondary hover:text-surface-900 transition-colors mb-4"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Team
@@ -181,8 +181,8 @@ export const TenantUserRolePage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-1 space-y-6">
-          <div className="bg-elevated rounded-2xl border border-border-default overflow-hidden shadow-sm">
-            <div className="bg-elevated px-6 py-4 border-b border-border-default">
+          <div className="bg-canvas rounded-2xl border border-border-default overflow-hidden shadow-sm">
+            <div className="bg-canvas px-6 py-4 border-b border-border-default">
               <h2 className="font-bold text-fg-primary text-sm">Assign Role</h2>
               <p className="text-xs text-fg-secondary mt-1">Select the user's primary role</p>
             </div>
@@ -195,7 +195,7 @@ export const TenantUserRolePage: React.FC = () => {
                     w-full text-left p-3 rounded-lg border transition-all
                     ${selectedRole === role.id
                       ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-600' 
-                      : 'border-border-default hover:bg-muted hover:border-surface-300'}
+                      : 'border-surface-200 hover:bg-surface-50 hover:border-surface-300'}
                   `}
                 >
                   <div className="flex justify-between items-center">
@@ -210,8 +210,8 @@ export const TenantUserRolePage: React.FC = () => {
         </div>
 
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-elevated rounded-2xl border border-border-default overflow-hidden shadow-sm">
-            <div className="px-6 py-4 border-b border-border-default flex justify-between items-center bg-elevated">
+          <div className="bg-canvas rounded-2xl border border-border-default overflow-hidden shadow-sm">
+            <div className="px-6 py-4 border-b border-border-default flex justify-between items-center bg-canvas">
               <div>
                 <h2 className="font-bold text-fg-primary text-sm flex items-center gap-2">
                   <Shield className="w-4 h-4 text-primary-600" />
@@ -234,7 +234,7 @@ export const TenantUserRolePage: React.FC = () => {
                   This role has no explicit permissions assigned.
                 </div>
               ) : (
-                <div className="divide-y divide-border-default">
+                <div className="divide-y divide-surface-100">
                   {activeRoleConfig.permissions.map(perm => (
                     <div key={perm} className="p-4 px-6 flex items-center gap-3">
                       <div className="w-6 h-6 rounded-full bg-state-success-bg text-state-success flex items-center justify-center shrink-0">
@@ -251,8 +251,8 @@ export const TenantUserRolePage: React.FC = () => {
           </div>
 
           {/* Granular CRUD Overrides Matrix */}
-          <div className="bg-elevated rounded-2xl border border-border-default overflow-hidden shadow-sm">
-            <div className="px-6 py-4 border-b border-border-default flex justify-between items-center bg-elevated">
+          <div className="bg-canvas rounded-2xl border border-border-default overflow-hidden shadow-sm">
+            <div className="px-6 py-4 border-b border-border-default flex justify-between items-center bg-canvas">
               <div>
                 <h2 id="crud-overrides-matrix-heading" className="font-bold text-fg-primary text-sm flex items-center gap-2">
                   <Shield className="w-4 h-4 text-primary-600 text-primary-600" />
@@ -275,7 +275,7 @@ export const TenantUserRolePage: React.FC = () => {
                     <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-state-error">Delete</TableHead>
                   </tr>
                 </thead>
-                  <tbody className="divide-y divide-border-default">
+                  <tbody className="divide-y divide-surface-100">
                     {[
                       { id: 'parcels', label: 'Land Parcels Registry' },
                       { id: 'val_bands', label: 'Valuation Tariff Bands' },
@@ -283,7 +283,7 @@ export const TenantUserRolePage: React.FC = () => {
                       { id: 'leads', label: 'Commercial Real-Estate Leads' }
                     ].map((dataset) => {
                       return (
-                        <tr key={dataset.id} className="hover:bg-muted hover:bg-muted/50">
+                        <tr key={dataset.id} className="hover:bg-surface-50 hover:bg-surface-50/50">
                           <td className="py-3.5 px-4 text-xs font-semibold text-fg-primary">
                             {dataset.label}
                             <code className="text-[9px] font-mono text-fg-secondary block mt-0.5 font-normal">
@@ -321,7 +321,7 @@ export const TenantUserRolePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-elevated rounded-2xl border border-border-default overflow-hidden shadow-sm p-6 flex justify-between items-center">
+          <div className="bg-canvas rounded-2xl border border-border-default overflow-hidden shadow-sm p-6 flex justify-between items-center">
             <div>
               <p className="text-sm font-bold text-fg-primary">Save changes</p>
               <p className="text-xs text-fg-secondary mt-1">Changes are applied immediately.</p>

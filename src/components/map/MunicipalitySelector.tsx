@@ -82,7 +82,7 @@ export const MunicipalitySelector: React.FC = () => {
     <div className="relative w-full text-sm" ref={containerRef}>
       <div
         className={cn(
-          "flex items-center justify-between w-full bg-elevated border rounded-md hover:bg-muted transition-colors shadow-sm",
+          "flex items-center justify-between gap-1 w-full bg-canvas border rounded-md hover:bg-surface-50 transition-colors shadow-sm",
           isOpen ? "border-state-error ring-2 ring-state-error" : "border-border-default"
         )}
       >
@@ -113,7 +113,7 @@ export const MunicipalitySelector: React.FC = () => {
             onClick={() => {
               clearMunicipality();
             }}
-            className="mr-2 p-1 hover:bg-muted rounded-full transition-colors text-fg-secondary hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="mr-2 inline-flex min-h-6 min-w-6 items-center justify-center p-1 hover:bg-muted rounded-full transition-colors text-fg-secondary hover:text-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             title="Clear Filter"
             aria-label="Clear municipality filter"
           >
@@ -123,8 +123,8 @@ export const MunicipalitySelector: React.FC = () => {
       </div>
 
       {isOpen && (
-        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-elevated border border-border-default shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
-          <div className="flex items-center px-2 border-b border-border-default bg-elevated focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
+        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-canvas border border-border-default shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+          <div className="flex items-center px-2 border-b border-border-default bg-canvas focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
             <Search className="w-4 h-4 text-fg-secondary mr-2 shrink-0" />
             <label htmlFor="municipality-search-input" className="sr-only">Search municipality</label>
             <input

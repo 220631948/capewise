@@ -140,7 +140,7 @@ const ParcelPrintReportController = lazy(() =>
 );
 
 const TabPanelSkeleton: React.FC<{ heightClass?: string }> = ({ heightClass = 'h-64' }) => (
-  <div className="bg-elevated rounded-lg border border-border-default p-6 space-y-4 shadow-sm">
+  <div className="bg-canvas rounded-lg border border-border-default p-6 space-y-4 shadow-sm">
     <Skeleton className="h-5 w-1/3" />
     <Skeleton className={cn('w-full', heightClass)} />
   </div>
@@ -516,7 +516,7 @@ export const ParcelDetailPage = ({
       case 'Low': return 'bg-state-success-bg text-state-success border-state-success-border';
       case 'Moderate': return 'bg-state-warning-bg text-state-warning border-state-warning-border';
       case 'High': return 'bg-state-error-bg text-state-error border-state-error-border';
-      default: return 'bg-elevated text-fg-primary border-border-default';
+      default: return 'bg-surface-50 text-surface-700 border-surface-200';
     }
   };
 
@@ -528,12 +528,12 @@ export const ParcelDetailPage = ({
       className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-canvas"
     >
       {/* Header */}
-      <header className="bg-elevated border-b border-border-default shrink-0">
+      <header className="bg-canvas border-b border-border-default shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="flex items-center text-sm text-fg-secondary mb-1">
-                <Link to="/app/map" className="hover:text-fg-primary transition-colors">Map</Link>
+                <Link to="/app/map" className="hover:text-surface-900 transition-colors">Map</Link>
                 <ChevronRight className="w-4 h-4 mx-1" />
                 <Link
                   to={
@@ -541,7 +541,7 @@ export const ParcelDetailPage = ({
                       ? `/app/suburbs?search=${encodeURIComponent(parcelData.allotmentArea)}`
                       : '/app/suburbs'
                   }
-                  className="hover:text-fg-primary transition-colors"
+                  className="hover:text-surface-900 transition-colors"
                 >
                   {parcelData?.allotmentArea || 'Suburbs'}
                 </Link>
@@ -622,7 +622,7 @@ export const ParcelDetailPage = ({
           <TabsList
             variant="underline"
             aria-label="Parcel detail sections"
-            className="gap-6 border-b-0 border-t border-border-default mt-4"
+            className="gap-6 border-b-0 border-t border-surface-200 mt-4"
           >
             {tabs.map(tab => (
               <TabsTrigger
@@ -661,7 +661,7 @@ export const ParcelDetailPage = ({
           )}
 
           {isLoading ? (
-            <TabsContent value={activeTab} className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
+            <TabsContent value={activeTab} className="mt-0 bg-canvas rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
                 <Skeleton className="h-6 w-1/4 mb-4" />
                 <Skeleton className="h-4 w-full mb-2" />
                 <Skeleton className="h-4 w-full mb-2" />
@@ -686,8 +686,8 @@ export const ParcelDetailPage = ({
                     riskAssessment={propertyRisk}
                   />
                   {propertyRisk && (
-                    <div className="bg-elevated rounded-lg border border-border-default overflow-hidden shadow-sm flex flex-col">
-                       <div className="p-3 border-b border-border-default bg-elevated flex items-center gap-2 text-xs font-semibold text-state-warning uppercase tracking-widest">
+                    <div className="bg-canvas rounded-lg border border-border-default overflow-hidden shadow-sm flex flex-col">
+                       <div className="p-3 border-b border-border-default bg-canvas flex items-center gap-2 text-xs font-semibold text-state-warning uppercase tracking-widest">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Risk Assessment Summary
                        </div>
@@ -700,7 +700,7 @@ export const ParcelDetailPage = ({
               )}
               
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                 <div className="md:col-span-2 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
+                 <div className="md:col-span-2 bg-canvas rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
                 <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                   <Info className="w-5 h-5 text-fg-secondary" />
                   Parcel Summary
@@ -735,7 +735,7 @@ export const ParcelDetailPage = ({
               
               {/* Quick stats / Actions sidebar */}
               <div className="space-y-6">
-                <div className="bg-elevated rounded-lg border border-border-default p-5 shadow-sm">
+                <div className="bg-canvas rounded-lg border border-border-default p-5 shadow-sm">
                   <h3 className="text-xs font-bold text-fg-secondary uppercase tracking-wider mb-4 flex items-center gap-2">
                     <FolderPlus className="w-3.5 h-3.5" />
                     Quick Actions
@@ -743,7 +743,7 @@ export const ParcelDetailPage = ({
                   <div className="space-y-3">
                     <Button
                       variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-border-default hover:bg-muted"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
                       onClick={() => openLinkDialog('create', true)}
                       disabled={isParcelActionDisabled}
                     >
@@ -752,7 +752,7 @@ export const ParcelDetailPage = ({
                     </Button>
                     <Button
                       variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-border-default hover:bg-muted"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
                       onClick={handleRequestValuationAudit}
                       disabled={isParcelActionDisabled}
                     >
@@ -761,7 +761,7 @@ export const ParcelDetailPage = ({
                     </Button>
                     <Button
                       variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-border-default hover:bg-muted"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
                       onClick={() => {
                         const erf = String(parcelData?.erfNumber || parcelId || '').trim();
                         if (erf) navigate(`/app/heritage?erf=${encodeURIComponent(erf)}`);
@@ -773,7 +773,7 @@ export const ParcelDetailPage = ({
                     </Button>
                     <Button
                       variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-border-default hover:bg-muted"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
                       onClick={() => {
                         const erf = String(parcelData?.erfNumber || parcelId || '').trim();
                         if (erf) navigate(`/app/planning/wizard?erf=${encodeURIComponent(erf)}`);
@@ -785,7 +785,7 @@ export const ParcelDetailPage = ({
                     </Button>
                     <Button
                       variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-border-default hover:bg-muted"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
                       onClick={() => { void handleDownloadFeasibilityDossier(); }}
                       disabled={isParcelActionDisabled || isDownloadingDossier}
                     >
@@ -799,7 +799,7 @@ export const ParcelDetailPage = ({
                   </div>
                 </div>
 
-                <div className="bg-elevated rounded-lg border border-border-default p-5 shadow-sm space-y-4">
+                <div className="bg-canvas rounded-lg border border-border-default p-5 shadow-sm space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-bold text-fg-secondary uppercase tracking-wider flex items-center gap-2">
                       <FolderKanban className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
@@ -836,7 +836,7 @@ export const ParcelDetailPage = ({
             </div>
           </TabsContent>
           <TabsContent value="zoning" className="mt-0 space-y-6">
-            <div className="bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
+            <div className="bg-canvas rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
               <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 flex gap-3 text-state-success text-sm">
                 <ShieldCheck className="w-5 h-5 shrink-0 text-state-success" />
                 <div>
@@ -900,8 +900,8 @@ export const ParcelDetailPage = ({
 
                  {/* Detailed Breakdown Panel */}
                  <div className="md:col-span-2 space-y-6">
-                    <div className="bg-elevated rounded-lg border border-border-default p-6 shadow-sm h-full">
-                      <div className="flex items-center justify-between border-b border-border-default pb-4 mb-6">
+                    <div className="bg-canvas rounded-lg border border-border-default p-6 shadow-sm h-full">
+                      <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
                         <h3 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                           <AlertTriangle className="w-5 h-5 text-state-warning" />
                           Risk Assessment Breakdown
@@ -917,7 +917,7 @@ export const ParcelDetailPage = ({
                         {propertyRisk?.subScores.map((sub, i) => {
                           const display = formatRiskSubScoreDisplay(sub);
                           return (
-                            <div key={i} className="flex gap-4 p-4 rounded-lg bg-elevated border border-border-default group transition-all hover:bg-muted hover:border-surface-200 hover:shadow-sm">
+                            <div key={i} className="flex gap-4 p-4 rounded-lg bg-canvas border border-border-default group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm">
                               <div className={cn("w-1 h-auto rounded-full", display.barClass)} />
                               <div className="flex-1">
                                 <div className="flex justify-between items-center mb-2 gap-2">
@@ -954,8 +954,8 @@ export const ParcelDetailPage = ({
                  </div>
               </div>
           </TabsContent>
-          <TabsContent value="market" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
-              <div className="flex items-center justify-between border-b border-border-default pb-4">
+          <TabsContent value="market" className="mt-0 bg-canvas rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
+              <div className="flex items-center justify-between border-b border-surface-100 pb-4">
                  <h3 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                     <Home className="w-5 h-5 text-state-success" />
                     Valuation & Market Data
@@ -985,9 +985,9 @@ export const ParcelDetailPage = ({
                   </div>
               </div>
 
-              <div className="pt-6 border-t border-border-default">
+              <div className="pt-6 border-t border-surface-100">
                 <h4 className="text-sm font-bold text-fg-primary uppercase mb-4">Value Trajectory & Forecast</h4>
-                <div className="bg-elevated p-6 rounded-lg border border-border-default">
+                <div className="bg-canvas p-6 rounded-lg border border-border-default">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <PriceForecastChart 
                       currentValue={valuation?.estimatedValue || 0} 
@@ -1001,7 +1001,7 @@ export const ParcelDetailPage = ({
               </div>
 
               {/* Municipal Service Charges & Rates Assessment */}
-              <div className="pt-6 border-t border-border-default space-y-4">
+              <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-fg-primary uppercase">CoCT Rates & Basic Service Charges</h4>
                 <div className="p-6 rounded-xl bg-inverse text-fg-inverse border border-surface-900 shadow-xl">
                   <Suspense fallback={<Skeleton className="h-48 w-full" />}>
@@ -1011,9 +1011,9 @@ export const ParcelDetailPage = ({
               </div>
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
-              <div className="pt-6 border-t border-border-default space-y-4">
+              <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-fg-primary uppercase">Geospatial Radial Comparable Analysis</h4>
-                <div className="p-1 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm">
+                <div className="p-1 rounded-xl bg-elevated border border-border-default shadow-sm">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <ComparableSalesPanel
                       parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
@@ -1046,7 +1046,7 @@ export const ParcelDetailPage = ({
               </div>
 
               {/* Machine Learning Future Valuation Engine Panel */}
-              <div className="pt-6 border-t border-border-default space-y-4">
+              <div className="pt-6 border-t border-surface-100 space-y-4">
                 <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
                   <FutureValuationMLPanel
                     parcelData={parcelData}
@@ -1069,7 +1069,7 @@ export const ParcelDetailPage = ({
                 />
               </Suspense>
           </TabsContent>
-          <TabsContent value="context" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-8 shadow-sm">
+          <TabsContent value="context" className="mt-0 bg-canvas rounded-lg border border-border-default p-6 space-y-8 shadow-sm">
                 <div>
                   <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2 mb-6">
                     <MapIcon className="w-5 h-5 text-fg-secondary" />
@@ -1127,14 +1127,14 @@ export const ParcelDetailPage = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-border-default">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-surface-200">
                   <div>
                     <h3 className="text-sm font-bold text-fg-primary uppercase mb-4 flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-primary-500" />
                       Authoritative Proximity
                     </h3>
                     <div className="mt-1 text-sm text-fg-primary space-y-3">
-                       <div className="p-2 rounded bg-elevated border border-border-default flex items-center justify-between gap-2">
+                       <div className="p-2 rounded bg-canvas border border-border-default flex items-center justify-between gap-2">
                           <span className="text-xs text-fg-secondary shrink-0">Transit Access</span>
                           <span className="text-xs font-bold text-fg-primary text-right">
                             {isLoadingProximity
@@ -1144,7 +1144,7 @@ export const ParcelDetailPage = ({
                                 : 'Not available from source'}
                           </span>
                        </div>
-                       <div className="p-2 rounded bg-elevated border border-border-default flex items-center justify-between gap-2">
+                       <div className="p-2 rounded bg-canvas border border-border-default flex items-center justify-between gap-2">
                           <span className="text-xs text-fg-secondary shrink-0">Safety Services</span>
                           <span className="text-xs font-bold text-fg-primary text-right">
                             {isLoadingProximity
@@ -1187,7 +1187,7 @@ export const ParcelDetailPage = ({
                 }}
               />
           </TabsContent>
-          <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800 p-6 shadow-sm">
+          <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
               <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
                 <UdzTaxSimulatorStudio
                   feature={parcelData}
@@ -1202,7 +1202,7 @@ export const ParcelDetailPage = ({
                 />
               </Suspense>
           </TabsContent>
-          <TabsContent value="workspace" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+          <TabsContent value="workspace" className="mt-0 space-y-6 bg-canvas rounded-lg border border-border-default p-6 shadow-sm">
               <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
                 <PropertyWorkspacePanel 
                   parcel={parcelData} 

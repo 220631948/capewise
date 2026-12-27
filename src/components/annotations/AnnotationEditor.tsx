@@ -143,15 +143,15 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
   };
 
   return (
-    <Card className="w-80 shadow-2xl border-border-default">
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 border-b border-border-default bg-elevated">
+    <Card className="w-80 shadow-2xl border-surface-200">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 border-b border-border-default bg-canvas">
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-state-error" />
           <CardTitle className="text-sm font-semibold">
             {initialTitle ? 'Edit Annotation' : 'New Annotation'}
           </CardTitle>
         </div>
-        <button onClick={onClose} aria-label="Close annotation editor" className="text-fg-secondary hover:text-fg-primary transition-colors">
+        <button onClick={onClose} aria-label="Close annotation editor" className="inline-flex min-h-6 min-w-6 items-center justify-center target-min-24 text-fg-secondary hover:text-surface-900 transition-colors">
           <X className="h-4 w-4" />
         </button>
       </CardHeader>
@@ -196,7 +196,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             />
           </div>
 
-          <div className="space-y-1.5 border-t border-border-default pt-3">
+          <div className="space-y-1.5 border-t border-surface-100 pt-3">
             <label htmlFor="annotation-image-url-input" className="text-[10px] font-bold uppercase tracking-wider text-fg-primary flex items-center justify-between">
               <span className="flex items-center gap-1"><ImageIcon className="w-3 h-3" /> Image Attachment</span>
             </label>
@@ -239,12 +239,12 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
               </Button>
             </div>
             {imageUrl && (
-               <div className="w-full h-24 rounded-md border border-border-default overflow-hidden mt-2 relative group bg-elevated">
+               <div className="w-full h-24 rounded-md border border-border-default overflow-hidden mt-2 relative group bg-canvas">
                  <img src={imageUrl} alt="preview" className="w-full h-full object-cover" onError={() => setImageUrl('')}/>
                  <button
                    type="button"
                    onClick={() => setImageUrl('')}
-                   className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                   className="absolute top-1 right-1 inline-flex min-h-6 min-w-6 items-center justify-center p-1 bg-black/50 text-white rounded reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                    aria-label="Remove image"
                  >
                    <X className="w-3 h-3" aria-hidden="true" />
@@ -263,7 +263,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               aria-label="Link Project"
-              className="w-full h-8 px-2 bg-elevated border border-border-default rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
+              className="w-full h-8 px-2 bg-canvas border border-border-default rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
             >
               <option value="">None</option>
               {projects.map(p => (
@@ -272,7 +272,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             </select>
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-border-default">
+          <div className="space-y-2 pt-2 border-t border-surface-100">
             <label className="text-[10px] font-bold uppercase tracking-wider text-fg-primary">Display Style</label>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">

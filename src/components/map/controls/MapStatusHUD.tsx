@@ -98,27 +98,27 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.95 }}
             transition={{ duration: 0.15 }}
-            className="rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 p-3 shadow-xl backdrop-blur-md max-w-xs"
+            className="rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md max-w-xs"
           >
             <span className="text-[11px] font-bold tracking-normal text-fg-secondary block mb-2 font-display">
               Active layer symbology
             </span>
             <div className="space-y-1.5 text-xs">
               <div className="flex items-center gap-2">
-                <div className="w-3.5 h-3.5 rounded border border-surface-400 bg-surface-200/40 dark:bg-surface-800/40" />
-                <span className="text-surface-700 dark:text-surface-300">CoCT Land Cadastre</span>
+                <div className="w-3.5 h-3.5 rounded border border-surface-400 bg-muted/40" />
+                <span className="text-fg-secondary">CoCT Land Cadastre</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-3.5 h-3.5 rounded border border-primary-500 bg-primary-500/20" />
-                <span className="text-surface-700 dark:text-surface-300">Selected Parcel</span>
+                <span className="text-fg-secondary">Selected Parcel</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-3.5 h-3.5 rounded border border-primary-600 bg-primary-600/20" />
-                <span className="text-surface-700 dark:text-surface-300">Parametric Turf Buffer (64-step)</span>
+                <span className="text-fg-secondary">Parametric Turf Buffer (64-step)</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-3.5 h-3.5 rounded border border-state-warning bg-state-warning/20" />
-                <span className="text-surface-700 dark:text-surface-300">Hover Parcel Inspection</span>
+                <span className="text-fg-secondary">Hover Parcel Inspection</span>
               </div>
             </div>
           </motion.div>
@@ -126,10 +126,10 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
       </AnimatePresence>
 
       {/* Telemetry Strip */}
-      <div className="flex items-center gap-2 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3 py-1.5 shadow-xl backdrop-blur-md text-xs font-mono tabular-nums text-surface-600 dark:text-surface-400">
+      <div className="flex items-center gap-2 rounded-xl border border-border-default/70 bg-elevated/85 px-3 py-1.5 shadow-xl backdrop-blur-md text-xs font-mono tabular-nums text-fg-secondary">
         <div className="flex items-center gap-1.5" title="Spatial Reference System">
           <Globe className="w-3.5 h-3.5 text-primary-500" />
-          <span className="font-bold text-surface-900 dark:text-surface-100" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
+          <span className="font-bold text-fg-primary" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
         </div>
 
         <span className="text-surface-300 dark:text-surface-700">|</span>
@@ -150,7 +150,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
         <button
           type="button"
           onClick={() => setLegendOpen(!legendOpen)}
-          className="min-h-[44px] px-2 inline-flex items-center gap-1 text-surface-700 hover:text-primary-600 dark:text-surface-300 dark:hover:text-primary-400 cursor-pointer font-sans font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-lg"
+          className="min-h-[44px] px-2 inline-flex items-center gap-1 text-fg-secondary hover:text-primary-600 dark:hover:text-primary-400 cursor-pointer font-sans font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-lg"
           title="Toggle active layer legend"
         >
           <span>Legend</span>

@@ -124,7 +124,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         onClick={() => setIsOpen(true)}
         style={style}
         className={cn(
-          "flex min-h-[44px] min-w-[44px] items-center gap-1.5 px-3 py-1 rounded-lg bg-elevated/90 hover:bg-surface-50 dark:hover:bg-surface-800 border border-border-default/80 text-xs font-semibold text-fg-secondary hover:text-fg-primary shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
+          "flex min-h-[44px] min-w-[44px] items-center gap-1.5 px-3 py-1 rounded-lg bg-elevated/90 hover:bg-muted border border-border-default/80 text-xs font-semibold text-fg-secondary hover:text-surface-900 shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
           className ? className : "absolute bottom-1 left-44 z-[var(--z-dock,40)]"
         )}
         title="View Recent Map Interaction History"
@@ -165,7 +165,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
           <button
             onClick={() => setIsOpen(false)}
             aria-label="Close recent activity"
-            className="text-fg-secondary hover:text-white cursor-pointer p-1 rounded hover:bg-surface-900"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center text-fg-secondary hover:text-white cursor-pointer p-1 rounded hover:bg-surface-900"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
