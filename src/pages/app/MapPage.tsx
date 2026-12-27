@@ -157,6 +157,10 @@
  *   - 2026-09-21 (Task 2): Relocated similarParcelsState HUD and context toast from
  *     top-center to bottom-center to free map canvas center from occlusion.
  *   - 2026-11-29 (symbology loop + furniture): passes each active layer's symbologyConfig into ActiveVectorLayer, which is what finally lets a configured renderer reach the paint. Added a visible map title badge (the sr-only h1 was the only title), a working locate-me control that populates the previously-dead userLocation source, and a single SpatialDiagnosticsOverlay mount with responsive positioning.
+ *   - 2026-12-26: Wired multi-parcel RightDetailDrawer bulk actions: added
+ *     handleBulkAddDeal (via executeIntersectDeal), handleLaunchMultiParcelAssembly
+ *     (polygon-filtered deduplicated handoff to SiteAssemblyStudio), and
+ *     handleSetRightDrawerOpen (clearing multi-parcel selection and overlay state on close).
  *   - 2026-11-30 (PBI-015 sectional title units): enriches the selected parcel with its tenant-seeded sectional scheme (sectionalSchemeRecord) and passes it as drawerFeature so the RightDetailDrawer 'Scheme Units' tab mounts; mounts SectionalUnitsLayer (clustered unit markers, Pro-gated via sectionalRosterPro) with marker clicks opening the drawer's unit detail; 'scheme-units' added to deep-link validTabs. Scheme discovery stays free — only the roster and markers are gated.
 
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
@@ -5066,6 +5070,154 @@ export const MapPage = () => {
     setShowExportDialog(true);
   }, [setShowExportDialog]);
 
+  const handleBulkAddDeal = useCallback(() => {
+    if (selectedParcelsList.length === 0) return;
+    const first = selectedParcelsList[0];
+    const primarySuburb = first.suburb || 'Cape Town';
+    const erfList = selectedParcelsList.map((p) => `Erf ${p.erfNumber}`).join(', ');
+    const totalValuation = selectedParcelsList.reduce(
+      (sum, p) => sum + (Number(p.valuationZar) || 0),
+      0,
+    );
+    const totalExtentSqm = selectedParcelsList.reduce(
+      (sum, p) => sum + (Number(p.extentSqm) || 0),
+      0,
+    );
+    const zoningCodes = Array.from(
+      new Set(
+        selectedParcelsList
+          .map((p) => p.zoningCode || p.zoning || 'Unzoned')
+          .filter(Boolean),
+      ),
+    );
+    const dealPayload: IntersectDealPayload = {
+      parcelId: String(first.id || first.erfNumber || ''),
+      projectName:
+        selectedParcelsList.length === 1
+          ? `Erf ${first.erfNumber} Acquisition`
+          : `${primarySuburb} Portfolio Deal (${selectedParcelsList.length} Erven)`,
+      address:
+        selectedParcelsList.length === 1
+          ? `Erf ${first.erfNumber}, ${primarySuburb}`
+          : `${primarySuburb} Portfolio (${erfList})`,
+      value: totalValuation,
+      notes: `Multi-parcel portfolio (${selectedParcelsList.length} erven: ${erfList}) • Zoning: ${zoningCodes.join(', ') || 'Unzoned'} • Total Area: ${Math.round(totalExtentSqm).toLocaleString()} m²`,
+    };
+    void executeIntersectDeal(dealPayload);
+  }, [executeIntersectDeal, selectedParcelsList]);
+
+  const handleLaunchMultiParcelAssembly = useCallback(() => {
+    if (spatialSelectedFeatures.length === 0) return;
+
+    const validPairs: Array<{
+      feature: (typeof spatialSelectedFeatures)[number];
+      parcel: AssembledParcel;
+    }> = [];
+
+    for (const f of spatialSelectedFeatures) {
+      const geom = f.geometry ?? f.feature?.geometry;
+      if (!geom || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) {
+        continue;
+      }
+      const props = (f.properties || {}) as Record<string, unknown>;
+      const parcelId = String(f.id);
+      let computedArea = Number(
+        props.EXTENT ?? props.extentSqm ?? props.areaSqm ?? props['SHAPE.STArea()'] ?? 0,
+      );
+      if (!computedArea) {
+        try {
+          computedArea = Math.round(turf.area(geom as any)) || 0;
+        } catch {
+          computedArea = 0;
+        }
+      }
+      validPairs.push({
+        feature: f,
+        parcel: {
+          id: parcelId,
+          erfNumber: String(props.ERF_NO || props.erfNumber || f.id || 'N/A'),
+          suburb: String(props.SUBURB || props.suburb || props.allotmentArea || 'Cape Town'),
+          municipality: String(props.MUNICIPALITY || props.municipality || 'City of Cape Town'),
+          areaSqm: computedArea,
+          currentZoning: String(props.ZONING_CODE || props.ZONING || props.zoning || 'SR1'),
+          currentValuationZar: Number(
+            props.VALUATION ?? props.valuationZar ?? props.lastValuation ?? props.landValue ?? 0,
+          ),
+          geometry: turf.feature(geom as any) as any,
+        },
+      });
+    }
+
+    if (validPairs.length === 0) {
+      toast({
+        title: 'No Polygon Geometry Available',
+        description: 'Selected parcels do not include polygon boundaries required for Site Assembly.',
+        variant: 'warning',
+      });
+      return;
+    }
+
+    setAssembledParcels((prev) => {
+      const seen = new Set(prev.map((p) => p.id));
+      const additions: AssembledParcel[] = [];
+      for (const { parcel } of validPairs) {
+        if (!seen.has(parcel.id)) {
+          seen.add(parcel.id);
+          additions.push(parcel);
+        }
+      }
+      return additions.length > 0 ? [...prev, ...additions] : prev;
+    });
+
+    const firstValid = validPairs[0];
+    const matchedSummary =
+      selectedParcelsList.find((p) => String(p.id) === firstValid.parcel.id) ||
+      selectedParcelsList[0];
+    const firstParcel: ParcelRecord = {
+      ...(matchedSummary || {}),
+      id: firstValid.parcel.id,
+      erfNumber: firstValid.parcel.erfNumber,
+      suburb: firstValid.parcel.suburb,
+      municipality: firstValid.parcel.municipality,
+      zoning: firstValid.parcel.currentZoning,
+      areaSqm: firstValid.parcel.areaSqm,
+      extentSqm: firstValid.parcel.areaSqm,
+      valuationZar: firstValid.parcel.currentValuationZar,
+      geometry: (firstValid.feature.geometry ?? firstValid.feature.feature?.geometry) as any,
+    } as unknown as ParcelRecord;
+
+    setSelectedErf(firstParcel);
+    clearSpatialSelection();
+    setDrawerOpen(true);
+    setActiveMajorOverlay('right-drawer');
+    setRightDrawerTab('assembly');
+  }, [
+    clearSpatialSelection,
+    selectedParcelsList,
+    setActiveMajorOverlay,
+    setAssembledParcels,
+    setDrawerOpen,
+    setRightDrawerTab,
+    setSelectedErf,
+    spatialSelectedFeatures,
+    toast,
+  ]);
+
+  const handleSetRightDrawerOpen = useCallback((open: boolean) => {
+    if (!open) {
+      setDrawerOpen(false);
+      if (selectedParcelsList.length > 1) {
+        clearSpatialSelection();
+      }
+      if (useOverlayRegistry.getState().activeMajorOverlay === 'right-drawer') {
+        setActiveMajorOverlay('none');
+      }
+    } else {
+      setDrawerOpen(true);
+      setActiveMajorOverlay('right-drawer');
+    }
+  }, [clearSpatialSelection, selectedParcelsList.length, setActiveMajorOverlay, setDrawerOpen]);
+
   if (isSuperAdmin && browseMode === 'admin' && !isImpersonating) {
     return (
       <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto">
@@ -7362,13 +7514,14 @@ export const MapPage = () => {
             ) : activeMajorOverlay === 'right-drawer' ? (
               <RightDetailDrawer
                 isOpen={drawerOpen || selectedParcelsList.length > 1}
-                setIsOpen={setDrawerOpen}
+                setIsOpen={handleSetRightDrawerOpen}
                 feature={drawerFeature}
                 selectedParcels={selectedParcelsList}
                 onClearSelection={handleClearSpatialSelection}
                 onSelectSingleParcel={handleSelectSingleParcel}
                 onRemoveParcel={handleRemoveSelectedParcel}
                 onBulkExport={handleBulkExport}
+                onBulkAddDeal={handleBulkAddDeal}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 bufferResults={bufferResults}
@@ -7380,6 +7533,7 @@ export const MapPage = () => {
                 onRemoveAssembledParcel={handleRemoveAssembledParcel}
                 onClearAssembly={handleClearAssembly}
                 onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
+                onLaunchSiteAssembly={handleLaunchMultiParcelAssembly}
                 onToggle3dEnvelope={handleToggle3dEnvelope}
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}
