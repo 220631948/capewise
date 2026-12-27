@@ -34,6 +34,9 @@
  *   Output: DOM assertions on rendered tab panels, WildfireRiskCard, and AbortSignals
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Added multi-parcel RightDetailDrawer behavioral tests (Create
+ *     Portfolio Deal, Site Assembly handoff, close button) and MapPage wiring
+ *     contract assertions.
  *   - 2026-12-25: Created lifecycle unit test suite.
  * ============================================================
  */
@@ -51,6 +54,9 @@ import { DrawerShell } from '../DrawerShell';
 import { CANONICAL_DRAWER_TABS } from '../DrawerTabBar';
 import { resolveValidDrawerTab, type CanonicalDrawerTab, type DrawerTab } from '../types';
 import { EnvironmentTab } from '../EnvironmentTab';
+import { RightDetailDrawer } from '../../RightDetailDrawer';
+import { CompareProvider } from '@/contexts/CompareContext';
+import type { ParcelRecord } from '@/types/domain';
 
 function setupDom() {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>');
@@ -371,5 +377,142 @@ test('RightDetailDrawer mounts RightDetailDrawerContent with key={singleParcelKe
   assert.ok(
     source.includes('useParcelAsyncFetch<number>'),
     'RightDetailDrawerContent must use shared useParcelAsyncFetch for elevation',
+  );
+  assert.ok(
+    source.includes('resolvedActiveTab === candidateActiveTab'),
+    'RightDetailDrawerContent must preserve valid subtab identifiers (e.g. assembly) in tabContext',
+  );
+});
+
+test('RightDetailDrawer multi-parcel mode wires Create Portfolio Deal, Site Assembly, and Close actions', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  const selectedParcels: ParcelRecord[] = [
+    {
+      id: 'parcel-1',
+      erfNumber: '1001',
+      suburb: 'Sea Point',
+      zoningCode: 'GR4',
+      zoning: 'GR4',
+      extentSqm: 500,
+      valuationZar: 4500000,
+    } as unknown as ParcelRecord,
+    {
+      id: 'parcel-2',
+      erfNumber: '1002',
+      suburb: 'Sea Point',
+      zoningCode: 'GR4',
+      zoning: 'GR4',
+      extentSqm: 650,
+      valuationZar: 5200000,
+    } as unknown as ParcelRecord,
+  ];
+
+  let bulkDealClicks = 0;
+  let launchAssemblyClicks = 0;
+  let addSingleFeatureClicks = 0;
+  const openChanges: boolean[] = [];
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          CompareProvider,
+          null,
+          React.createElement(RightDetailDrawer, {
+            isOpen: true,
+            setIsOpen: (open: boolean) => {
+              openChanges.push(open);
+            },
+            selectedParcels,
+            onBulkAddDeal: () => {
+              bulkDealClicks += 1;
+            },
+            onLaunchSiteAssembly: () => {
+              launchAssemblyClicks += 1;
+            },
+            onAddCurrentFeatureToAssembly: () => {
+              addSingleFeatureClicks += 1;
+            },
+          }),
+        ),
+      );
+    });
+
+    // Wait for lazy MultiParcelPortfolioSummary Suspense boundary to resolve
+    for (let i = 0; i < 10; i += 1) {
+      if (container.textContent?.includes('Create Portfolio Deal')) break;
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+    }
+
+    const buttons = Array.from(container.querySelectorAll('button')) as HTMLButtonElement[];
+    const createDealBtn = buttons.find((btn) => btn.textContent?.includes('Create Portfolio Deal'));
+    const siteAssemblyBtn = buttons.find((btn) => btn.textContent?.includes('Site Assembly'));
+    const closeBtn = container.querySelector('button[aria-label="Close portfolio summary"]');
+
+    assert.ok(createDealBtn, 'Create Portfolio Deal button must render when onBulkAddDeal is provided');
+    assert.ok(siteAssemblyBtn, 'Site Assembly button must render when onLaunchSiteAssembly is provided');
+    assert.ok(closeBtn, 'Close portfolio summary button must render in multi-parcel header');
+
+    await act(async () => {
+      createDealBtn.click();
+      siteAssemblyBtn.click();
+      (closeBtn as HTMLButtonElement).click();
+    });
+
+    assert.equal(bulkDealClicks, 1, 'Clicking Create Portfolio Deal must invoke onBulkAddDeal');
+    assert.equal(launchAssemblyClicks, 1, 'Clicking Site Assembly must invoke onLaunchSiteAssembly');
+    assert.equal(
+      addSingleFeatureClicks,
+      0,
+      'Multi-parcel Site Assembly must NOT invoke single-parcel onAddCurrentFeatureToAssembly',
+    );
+    assert.deepEqual(openChanges, [false], 'Clicking close must invoke setIsOpen(false)');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('MapPage wires multi-parcel bulk deal, polygon-filtered assembly handoff, and drawer close cleanup', () => {
+  const mapPagePath = path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx');
+  const source = fs.readFileSync(mapPagePath, 'utf8');
+
+  assert.ok(
+    source.includes('onBulkAddDeal={handleBulkAddDeal}'),
+    'MapPage must pass handleBulkAddDeal to RightDetailDrawer',
+  );
+  assert.ok(
+    source.includes('onLaunchSiteAssembly={handleLaunchMultiParcelAssembly}'),
+    'MapPage must pass handleLaunchMultiParcelAssembly to RightDetailDrawer',
+  );
+  assert.ok(
+    source.includes('onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}'),
+    'MapPage must preserve handleAddCurrentFeatureToAssembly for single-parcel DealsTab',
+  );
+  assert.ok(
+    source.includes('setIsOpen={handleSetRightDrawerOpen}'),
+    'MapPage must bind RightDetailDrawer setIsOpen to handleSetRightDrawerOpen',
+  );
+  assert.ok(
+    source.includes("geom.type !== 'Polygon' && geom.type !== 'MultiPolygon'"),
+    'handleLaunchMultiParcelAssembly must skip features lacking polygon geometry',
+  );
+  assert.ok(
+    source.includes("setRightDrawerTab('assembly')"),
+    'handleLaunchMultiParcelAssembly must switch RightDetailDrawer to the assembly tab',
+  );
+  assert.ok(
+    source.includes('if (selectedParcelsList.length > 1)') && source.includes('clearSpatialSelection()'),
+    'handleSetRightDrawerOpen must clear multi-parcel selection when closing',
+  );
+  assert.ok(
+    source.includes("useOverlayRegistry.getState().activeMajorOverlay === 'right-drawer'"),
+    'handleSetRightDrawerOpen must reset activeMajorOverlay only when right-drawer owns the slot',
   );
 });
