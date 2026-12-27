@@ -54,6 +54,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import {
   ArrowLeft,
   Trash2,
@@ -491,12 +492,14 @@ export const ComparePage = () => {
             />
 
             {hasBookmarks && (
-              <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
-                <h3 className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</h3>
-                <p className="text-sm text-state-success">
-                  Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.
-                </p>
-              </div>
+              <HeadingSection>
+                <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
+                  <SectionHeading className="text-sm font-semibold text-state-success mb-1">Authoritative Data Linkage</SectionHeading>
+                  <p className="text-sm text-state-success">
+                    Property details in your comparison view are synchronized with authoritative municipal records. Stale mocks have been purged in favor of live source verification.
+                  </p>
+                </div>
+              </HeadingSection>
             )}
           </div>
 
@@ -514,15 +517,16 @@ export const ComparePage = () => {
               <AIComparisonSummary items={compareItems} dossier={dossier} />
 
               {compareItems.length >= 2 ? (
-                <section
-                  aria-label="Scenario weighting"
-                  className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                        Scenario weighting
-                      </h2>
+                <HeadingSection>
+                  <section
+                    aria-label="Scenario weighting"
+                    className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <SectionHeading className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                          Scenario weighting
+                        </SectionHeading>
                       <p className="text-xs text-surface-500">
                         Deterministic ranking from observed dossier fields only. Missing fields show as insufficient data.
                       </p>
@@ -615,6 +619,7 @@ export const ComparePage = () => {
                     </InlineAlert>
                   )}
                 </section>
+                </HeadingSection>
               ) : (
                 <p
                   role="status"
