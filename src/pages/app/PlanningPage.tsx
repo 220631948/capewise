@@ -593,6 +593,7 @@ export const PlanningPage: React.FC = () => {
                       max="10"
                       value={weight}
                       aria-label={`${key} weight, ${weight} of 10`}
+                      aria-valuetext={`${weight} out of 10`}
                       onChange={(e) => handleWeightChange(key as keyof HousingSuitabilityWeights, Number(e.target.value))}
                       className="w-full accent-primary-500 h-1.5 cursor-pointer"
                     />

@@ -1905,6 +1905,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         value={bufferRadius}
                         onChange={(e) => setBufferRadius(Number(e.target.value))}
                         aria-label="Buffer Distance in meters"
+                        aria-valuetext={`${bufferRadius} metres`}
                         className="w-full accent-primary-600 cursor-pointer"
                       />
                     </div>

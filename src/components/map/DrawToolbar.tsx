@@ -309,6 +309,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                       id="draw-toolbar-layer-opacity"
                       type="range"
                       aria-label="Layer Opacity"
+                      aria-valuetext={`${Math.round((layerOpacity ?? 1) * 100)}%`}
                       min="0"
                       max="1"
                       step="0.05"

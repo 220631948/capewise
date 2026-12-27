@@ -921,6 +921,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     step={25000}
                     value={effectiveProposedValue}
                     onChange={(e) => setProposedValuation(Number(e.target.value))}
+                    aria-valuetext={`R ${effectiveProposedValue.toLocaleString('en-ZA')}`}
                     className="mt-2 w-full accent-primary-500"
                   />
                   <div className="mt-1 flex justify-between text-[10px] text-surface-600 font-mono">

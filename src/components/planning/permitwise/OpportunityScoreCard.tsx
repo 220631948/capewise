@@ -501,18 +501,20 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             {/* Existing Built GFA slider */}
             <div>
               <div className="flex justify-between text-xs font-medium text-surface-700 dark:text-surface-300 mb-1.5">
-                <span>Existing Built Floor Space</span>
+                <label htmlFor="opportunity-existing-gfa">Existing Built Floor Space</label>
                 <span className="font-bold text-primary-600 dark:text-primary-400">
                   {existingBuiltGfaSqm} m²
                 </span>
               </div>
               <input
+                id="opportunity-existing-gfa"
                 type="range"
                 min="0"
                 max={Math.max(500, evaluation.envelope.maxPermissibleGfaSqm * 1.2)}
                 step="25"
                 value={existingBuiltGfaSqm}
                 onChange={(e) => setExistingBuiltGfaSqm(Number(e.target.value))}
+                aria-valuetext={`${existingBuiltGfaSqm} square metres`}
                 className="w-full accent-primary-500"
               />
             </div>

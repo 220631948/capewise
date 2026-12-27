@@ -486,8 +486,11 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   {/* Transit Proximity */}
                   <div className="p-2.5 rounded-lg border border-surface-200 bg-surface-50">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
-                      <span className="text-surface-700 flex items-center gap-1.5">
-                        <Bus className="w-3.5 h-3.5 text-primary-500" />
+                      <span
+                        id="suitability-weight-transit-label"
+                        className="text-surface-700 flex items-center gap-1.5"
+                      >
+                        <Bus className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                         Transit Proximity
                       </span>
                       <span className="font-bold font-mono text-primary-600 dark:text-primary-400">
@@ -500,6 +503,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       max="10"
                       value={weights.transportProximity}
                       onChange={(e) => handleWeightChange('transportProximity', Number(e.target.value))}
+                      aria-labelledby="suitability-weight-transit-label"
+                      aria-valuetext={`${weights.transportProximity} out of 10`}
                       className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     />
                   </div>
@@ -507,8 +512,11 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   {/* Zoning Compatibility */}
                   <div className="p-2.5 rounded-lg border border-surface-200 bg-surface-50">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
-                      <span className="text-surface-700 flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-primary-500" />
+                      <span
+                        id="suitability-weight-zoning-label"
+                        className="text-surface-700 flex items-center gap-1.5"
+                      >
+                        <Building2 className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                         Zoning Compatibility
                       </span>
                       <span className="font-bold font-mono text-primary-600 dark:text-primary-400">
@@ -521,6 +529,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       max="10"
                       value={weights.zoningCompatibility}
                       onChange={(e) => handleWeightChange('zoningCompatibility', Number(e.target.value))}
+                      aria-labelledby="suitability-weight-zoning-label"
+                      aria-valuetext={`${weights.zoningCompatibility} out of 10`}
                       className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     />
                   </div>
@@ -528,8 +538,11 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   {/* Environmental & Slope */}
                   <div className="p-2.5 rounded-lg border border-surface-200 bg-surface-50">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
-                      <span className="text-surface-700 flex items-center gap-1.5">
-                        <TreePine className="w-3.5 h-3.5 text-primary-500" />
+                      <span
+                        id="suitability-weight-slope-label"
+                        className="text-surface-700 flex items-center gap-1.5"
+                      >
+                        <TreePine className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                         Slope & Topography
                       </span>
                       <span className="font-bold font-mono text-primary-600 dark:text-primary-400">
@@ -542,6 +555,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       max="10"
                       value={weights.environmentalSlopeSafety}
                       onChange={(e) => handleWeightChange('environmentalSlopeSafety', Number(e.target.value))}
+                      aria-labelledby="suitability-weight-slope-label"
+                      aria-valuetext={`${weights.environmentalSlopeSafety} out of 10`}
                       className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     />
                   </div>
@@ -549,8 +564,11 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   {/* Climate Hazard Risk */}
                   <div className="p-2.5 rounded-lg border border-surface-200 bg-surface-50">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
-                      <span className="text-surface-700 flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-primary-500" />
+                      <span
+                        id="suitability-weight-climate-label"
+                        className="text-surface-700 flex items-center gap-1.5"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                         Climate Risk Buffer
                       </span>
                       <span className="font-bold font-mono text-primary-600 dark:text-primary-400">
@@ -563,6 +581,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       max="10"
                       value={weights.climateRiskBuffer}
                       onChange={(e) => handleWeightChange('climateRiskBuffer', Number(e.target.value))}
+                      aria-labelledby="suitability-weight-climate-label"
+                      aria-valuetext={`${weights.climateRiskBuffer} out of 10`}
                       className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     />
                   </div>

@@ -476,9 +476,12 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   {/* Proposed Market Value Adjustment Slider */}
                   <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/50 dark:bg-surface-800/40">
                     <div className="flex justify-between items-center mb-1">
-                      <span className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+                      <label
+                        htmlFor="appeal-proposed-market-value"
+                        className="text-xs font-semibold text-surface-900 dark:text-surface-100"
+                      >
                         Proposed Fair Market Value
-                      </span>
+                      </label>
                       <span className="text-xs font-bold text-primary-600 dark:text-primary-400 font-mono">
                         R {(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}
                       </span>
@@ -488,12 +491,14 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </p>
 
                     <input
+                      id="appeal-proposed-market-value"
                       type="range"
                       min={Math.round(analysis.previousRoll.marketValueZar * 0.9)}
                       max={analysis.currentRoll.marketValueZar}
                       step={50000}
                       value={proposedValueInput || analysis.fairMarketEstimateZar}
                       onChange={(e) => setProposedValueInput(Number(e.target.value))}
+                      aria-valuetext={`R ${(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}`}
                       className="w-full accent-primary-500 cursor-pointer"
                     />
 

@@ -431,6 +431,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   <input
                     type="range"
                     aria-label="Floor Factor (FAR)"
+                    aria-valuetext={`${proposedScenario.far.toFixed(1)} FAR`}
                     min="0.5"
                     max="6.0"
                     step="0.1"
@@ -448,6 +449,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   <input
                     type="range"
                     aria-label="Max Height Envelope"
+                    aria-valuetext={`${proposedScenario.maxHeightMeters} metres (${proposedScenario.estimatedStoreys} storeys)`}
                     min="8"
                     max="45"
                     step="1"
@@ -465,6 +467,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   <input
                     type="range"
                     aria-label="Ground Coverage"
+                    aria-valuetext={`${proposedScenario.maxCoveragePercent}%`}
                     min="30"
                     max="100"
                     step="5"

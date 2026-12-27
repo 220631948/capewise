@@ -259,6 +259,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             <input
               type="range"
               aria-label="Buffer distance slider"
+              aria-valuetext={`${Math.min(distance, sliderMax).toLocaleString()} ${unit}`}
               min={0}
               max={sliderMax}
               step={unit === 'meters' ? 10 : unit === 'kilometers' ? 0.1 : unit === 'feet' ? 25 : 0.1}

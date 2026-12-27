@@ -352,6 +352,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               step="0.5"
               value={proposedHeightM}
               onChange={(e) => setProposedHeightM(parseFloat(e.target.value))}
+              aria-valuetext={`${proposedHeightM.toFixed(1)} metres`}
               className="w-full accent-primary-500 cursor-pointer"
             />
           </div>
@@ -385,6 +386,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               step="0.1"
               value={proposedFloorFactor}
               onChange={(e) => setProposedFloorFactor(parseFloat(e.target.value))}
+              aria-valuetext={`${proposedFloorFactor.toFixed(2)} FAR`}
               className="w-full accent-primary-500 cursor-pointer"
             />
           </div>
@@ -418,6 +420,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               step="1"
               value={proposedCoveragePct}
               onChange={(e) => setProposedCoveragePct(parseInt(e.target.value, 10))}
+              aria-valuetext={`${proposedCoveragePct}%`}
               className="w-full accent-primary-500 cursor-pointer"
             />
           </div>
@@ -451,6 +454,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               step="0.5"
               value={proposedStreetSetbackM}
               onChange={(e) => setProposedStreetSetbackM(parseFloat(e.target.value))}
+              aria-valuetext={`${proposedStreetSetbackM.toFixed(1)} metres`}
               className="w-full accent-primary-500 cursor-pointer"
             />
           </div>
@@ -484,6 +488,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               step="0.5"
               value={proposedCommonSetbackM}
               onChange={(e) => setProposedCommonSetbackM(parseFloat(e.target.value))}
+              aria-valuetext={`${proposedCommonSetbackM.toFixed(1)} metres`}
               className="w-full accent-primary-500 cursor-pointer"
             />
           </div>
@@ -514,6 +519,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               step="1"
               value={proposedParkingBays}
               onChange={(e) => setProposedParkingBays(parseInt(e.target.value, 10))}
+              aria-valuetext={`${proposedParkingBays} ${proposedParkingBays === 1 ? 'bay' : 'bays'}`}
               className="w-full accent-primary-500 cursor-pointer"
             />
           </div>

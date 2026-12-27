@@ -229,6 +229,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
         title="Adjust opacity"
         aria-label={`Adjust opacity for ${name}`}
+        aria-valuetext={`${Math.round((layerOpacities[id] ?? 1) * 100)}%`}
       />
       </span>
       {id !== 'user_drawings' && (
@@ -758,6 +759,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
                       title="Adjust opacity"
                       aria-label={`Adjust opacity for ${layer.id}`}
+                      aria-valuetext={`${Math.round((layerOpacities[layer.id] ?? 1) * 100)}%`}
                     />
                     </span>
                   </>
@@ -1133,6 +1135,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                           id="historical-imagery-year"
                           type="range" 
                           aria-label="Historical imagery year"
+                          aria-valuetext={`Year ${historicalYear}`}
                           min="1984" 
                           max="2023"
                           step="1" 

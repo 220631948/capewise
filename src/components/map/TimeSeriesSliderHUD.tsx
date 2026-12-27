@@ -417,6 +417,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   value={activeYear}
                   onChange={(e) => onYearChange(parseInt(e.target.value, 10))}
                   aria-label={`Timeline year ${activeYear}`}
+                  aria-valuetext={`Year ${activeYear}`}
                   className="w-full h-2 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
 

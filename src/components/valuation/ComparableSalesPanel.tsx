@@ -332,6 +332,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               onChange={(e) => setRadiusMeters(Number(e.target.value))}
               className="w-full min-h-[44px] accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Search radius in meters"
+              aria-valuetext={radiusMeters >= 1000 ? `${(radiusMeters / 1000).toFixed(1)} kilometres` : `${radiusMeters} metres`}
             />
           </div>
 

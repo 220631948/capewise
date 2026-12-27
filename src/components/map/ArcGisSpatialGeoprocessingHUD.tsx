@@ -650,6 +650,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                       value={bufferRadiusMeters}
                       onChange={(e) => setBufferRadiusMeters(Number(e.target.value))}
                       aria-label="Geodesic Buffer Radius Slider"
+                      aria-valuetext={bufferRadiusMeters >= 1000 ? `${(bufferRadiusMeters / 1000).toFixed(1)} kilometres` : `${bufferRadiusMeters} metres`}
                       className="w-full h-2 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
                     <div className="flex justify-between text-[10px] tabular-nums font-mono text-surface-500 mt-1">

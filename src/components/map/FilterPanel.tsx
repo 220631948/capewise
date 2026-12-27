@@ -573,6 +573,11 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             <input
               type="range"
               aria-label="Maximum site area in square meters"
+              aria-valuetext={
+                filters.areaMax !== null
+                  ? `Up to ${filters.areaMax.toLocaleString()} square metres`
+                  : 'Any size'
+              }
               min={500}
               max={MAX_AREA_SLIDER_M2}
               step={500}
@@ -647,6 +652,11 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             <input
               type="range"
               aria-label="Maximum valuation in South African Rand"
+              aria-valuetext={
+                filters.priceMax !== null
+                  ? `Up to ${formatZarCompact(filters.priceMax)}`
+                  : 'Any value'
+              }
               min={500000}
               max={MAX_VALUATION_SLIDER_ZAR}
               step={500000}

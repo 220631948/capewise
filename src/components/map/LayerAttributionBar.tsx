@@ -296,6 +296,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     onChange={e => onUpdateOpacity(selectedLayer.id, parseFloat(e.target.value))}
                     className="w-32 h-6 py-2.5 bg-transparent cursor-pointer accent-primary-500"
                     aria-label={`Adjust opacity for ${selectedLayer.title}`}
+                    aria-valuetext={`${Math.round((selectedLayer.opacity ?? 0.35) * 100)}%`}
                   />
                   <span className="text-[10px] text-surface-300 font-mono w-8 text-right">
                     {Math.round((selectedLayer.opacity ?? 0.35) * 100)}%

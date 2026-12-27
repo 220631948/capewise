@@ -208,6 +208,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
             onChange={(e) => setSimHeight(Number(e.target.value))}
             className="w-full accent-primary-600 cursor-pointer min-h-[44px]"
             aria-label="Simulate building height in metres"
+            aria-valuetext={`${simHeight} metres (${Math.floor(simHeight / 3)} storeys)`}
           />
         </div>
 
@@ -225,6 +226,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
             onChange={(e) => setSimCoverage(Number(e.target.value))}
             className="w-full accent-primary-600 cursor-pointer min-h-[44px]"
             aria-label="Simulate site coverage percentage"
+            aria-valuetext={`${simCoverage}%`}
           />
         </div>
 
@@ -250,6 +252,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
                 onChange={(e) => setSolarHour(Number(e.target.value))}
                 className="w-full accent-state-warning cursor-pointer min-h-[44px]"
                 aria-label="Simulate solar time of day"
+                aria-valuetext={`${solarHour}:00`}
               />
             </div>
             <div>
@@ -263,6 +266,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
                 onChange={(e) => setSolarMonth(Number(e.target.value))}
                 className="w-full accent-state-warning cursor-pointer min-h-[44px]"
                 aria-label="Simulate season month"
+                aria-valuetext={solarMonth === 6 ? 'Winter Solstice' : solarMonth === 12 ? 'Summer Solstice' : `Month ${solarMonth}`}
               />
             </div>
           </div>

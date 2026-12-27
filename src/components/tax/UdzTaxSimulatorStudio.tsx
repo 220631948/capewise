@@ -652,6 +652,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               value={taxRatePercent}
               aria-label="Investor marginal tax rate percentage"
               aria-valuenow={taxRatePercent}
+              aria-valuetext={`${taxRatePercent}%`}
               aria-valuemin={0}
               aria-valuemax={45}
               onChange={(e) => setTaxRatePercent(Number(e.target.value))}
@@ -678,6 +679,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             value={discountRatePercent}
             aria-label="Discount rate percentage for Net Present Value"
             aria-valuenow={discountRatePercent}
+            aria-valuetext={`${discountRatePercent}%`}
             aria-valuemin={0}
             aria-valuemax={20}
             onChange={(e) => setDiscountRatePercent(Number(e.target.value))}

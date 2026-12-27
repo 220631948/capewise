@@ -555,6 +555,7 @@ export const ComparePage = () => {
                           value={weights[k]}
                           onChange={(e) => setWeights({ ...weights, [k]: Number(e.target.value) })}
                           aria-label={`${k} weight 0 to 5`}
+                          aria-valuetext={`${weights[k]} out of 5`}
                           className="mt-2 w-full"
                         />
                       </label>
