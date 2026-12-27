@@ -44,6 +44,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
+import { DealMemoPDFReport } from '../dossier/DealMemoPDFReport';
 import { runDirectStageUpdate } from '../dealStageMutation';
 import { useToast } from '@/components/ui/useToast';
 import { DealMutationError } from '@/hooks/useDeals';
@@ -324,6 +325,86 @@ test('DealDossierDrawer + DealsPage stage handler emits only destructive Update 
     assert.equal(latestToasts.length, 1);
     assert.equal(latestToasts[0].title, 'Update Failed');
     assert.equal(latestToasts[0].variant, 'destructive');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealDossierDrawer renders explicit Unverified zoning state without GR4 fallback when zoningEnvelope is absent', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  const unverifiedDeal: DealRecord = {
+    ...SAMPLE_DEAL,
+    id: 'deal-unverified-501',
+    notes: 'municipal multi agent garage',
+  };
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(DealDossierDrawer, {
+            deal: unverifiedDeal,
+            isOpen: true,
+            onClose: () => {},
+          }),
+        ),
+      );
+    });
+
+    const zoningTab = (Array.from(dom.window.document.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+      /Zoning & Rights/i.test(b.textContent ?? ''),
+    );
+    assert.ok(zoningTab, 'Zoning & Rights tab should render');
+    await act(async () => {
+      zoningTab.click();
+    });
+
+    const text = dom.window.document.body.textContent ?? '';
+    assert.match(text, /Zoning Envelope: Unverified/i, 'drawer must display explicit Unverified zoning state');
+    assert.doesNotMatch(text, /General Residential 4/i, 'drawer must never fabricate General Residential 4');
+    assert.doesNotMatch(text, /15m/, 'drawer must never fabricate 15m height envelope');
+    assert.doesNotMatch(text, /60%/, 'drawer must never fabricate 60% coverage envelope');
+    assert.doesNotMatch(text, /Boarding House/i, 'drawer must never fabricate GR4 permitted uses');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealMemoPDFReport renders explicit Unverified zoning state without GR4 fallback when zoningEnvelope is absent', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  const unverifiedDeal: DealRecord = {
+    ...SAMPLE_DEAL,
+    id: 'deal-unverified-502',
+    notes: 'commercial multi garage',
+  };
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(DealMemoPDFReport, {
+          deal: unverifiedDeal,
+        }),
+      );
+    });
+
+    const text = dom.window.document.body.textContent ?? '';
+    assert.match(text, /UNVERIFIED/i, 'memo report must display UNVERIFIED badge/state');
+    assert.doesNotMatch(text, /General Residential 4/i, 'memo report must never fabricate General Residential 4');
+    assert.doesNotMatch(text, /15m/, 'memo report must never fabricate 15m height envelope');
+    assert.doesNotMatch(text, /60%/, 'memo report must never fabricate 60% coverage envelope');
+    assert.doesNotMatch(text, /Boarding House/i, 'memo report must never fabricate GR4 permitted uses');
   } finally {
     await act(async () => {
       root.unmount();

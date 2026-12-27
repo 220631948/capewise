@@ -196,6 +196,7 @@ test('AddDealDialog keeps dialog open with preserved form state and inline error
               successIds.push(id);
             },
             onCreateDeal,
+            lookupParcelOverride: async () => null,
           }),
         ),
       );
@@ -312,6 +313,7 @@ test('AddDealDialog blocks rapid double-click submissions and prevents closing w
               parcelId: 'Erf 8810',
             },
             onCreateDeal,
+            lookupParcelOverride: async () => null,
           }),
         ),
       );
@@ -352,6 +354,202 @@ test('AddDealDialog blocks rapid double-click submissions and prevents closing w
     });
 
     assert.equal(closeCalls, 1, 'modal closes once write resolves');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('AddDealDialog hydrates ZoningEnvelopeSnapshot from parcel lookup and never infers zoning from free-text notes', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(container);
+
+  const capturedPayloads: Array<Record<string, unknown>> = [];
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          TestProviders,
+          null,
+          React.createElement(AddDealDialog, {
+            isOpen: true,
+            onClose: () => {},
+            lookupParcelOverride: async (erfNumber: string) => ({
+              parcelId: `parcel-${erfNumber}`,
+              erfNumber,
+              sg26Code: 'C01600070000123400000',
+              suburb: 'Woodstock',
+              municipality: 'City of Cape Town',
+              address: '45 Albert Rd, Woodstock',
+              zoningCode: 'MU2',
+              zoningDescription: 'Mixed Use 2',
+              extentM2: 1450,
+              municipalValuationZar: 12000000,
+              coordinates: [18.4485, -33.9275] as [number, number],
+              center: { lng: 18.4485, lat: -33.9275 },
+              provenance: 'live-cadastre' as const,
+              isDemoFixture: false,
+              sourceLabel: 'City of Cape Town Open Data Portal',
+            }),
+            onCreateDeal: async (payload) => {
+              capturedPayloads.push(payload as unknown as Record<string, unknown>);
+              return 'deal-mu2-1';
+            },
+          }),
+        ),
+      );
+    });
+
+    const doc = dom.window.document;
+    const projectInput = doc.getElementById('modal-deal-projectName') as HTMLInputElement;
+    const parcelInput = doc.getElementById('modal-deal-parcelId') as HTMLInputElement;
+    const valueInput = doc.getElementById('modal-deal-value') as HTMLInputElement;
+    const notesInput = doc.getElementById('modal-deal-notes') as HTMLTextAreaElement;
+    const lookupBtn = doc.querySelector(
+      'button[aria-label="Look up parcel zoning"]',
+    ) as HTMLButtonElement | null;
+
+    assert.ok(lookupBtn, 'Lookup button must be rendered');
+
+    await act(async () => {
+      setNativeValue(projectInput, 'Woodstock Mixed-Use');
+      setNativeValue(parcelInput, 'Erf 1234');
+      setNativeValue(valueInput, '12000000');
+      // Free-text notes containing misleading keywords that must NOT alter zoning
+      setNativeValue(notesInput, 'municipal agent multi garage commercial note');
+    });
+
+    await act(async () => {
+      lookupBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const zoningSelect = doc.getElementById('modal-deal-zoningCode') as HTMLSelectElement;
+    assert.equal(zoningSelect.value, 'MU2', 'parcel lookup should hydrate zoning selector to MU2');
+    const previewToggle = (Array.from(doc.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+      /Preview Evidence/i.test(b.textContent ?? ''),
+    );
+    assert.ok(previewToggle, 'Preview Evidence toggle should render');
+    await act(async () => {
+      previewToggle.click();
+    });
+    assert.match(doc.body.textContent ?? '', /MU2 · FAR 2\.5/i, 'evidence preview should show hydrated MU2 FAR');
+
+    const form = doc.querySelector('form') as HTMLFormElement;
+    await act(async () => {
+      form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(capturedPayloads.length, 1);
+    const saved = capturedPayloads[0] as {
+      zoningCode?: string;
+      coordinates?: [number, number];
+      evidenceDossier?: {
+        zoningEnvelope?: {
+          zoningCode: string;
+          floorFactor: number;
+          maxHeightMeters: number;
+          maxCoveragePercent: number;
+          primaryPermittedUses: string[];
+        };
+      };
+    };
+    assert.equal(saved.zoningCode, 'MU2');
+    assert.deepEqual(saved.coordinates, [18.4485, -33.9275]);
+    assert.ok(saved.evidenceDossier?.zoningEnvelope, 'hydrated parcel must populate evidenceDossier.zoningEnvelope');
+    assert.equal(saved.evidenceDossier.zoningEnvelope.zoningCode, 'MU2');
+    assert.equal(saved.evidenceDossier.zoningEnvelope.floorFactor, 2.5);
+    assert.equal(saved.evidenceDossier.zoningEnvelope.maxHeightMeters, 25);
+    assert.equal(saved.evidenceDossier.zoningEnvelope.maxCoveragePercent, 75);
+    assert.ok(saved.evidenceDossier.zoningEnvelope.primaryPermittedUses.length > 0);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('AddDealDialog keeps zoning UNVERIFIED when parcel lookup misses and ignores free-text notes for CoCT underwriting', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(container);
+
+  const capturedPayloads: Array<Record<string, unknown>> = [];
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          TestProviders,
+          null,
+          React.createElement(AddDealDialog, {
+            isOpen: true,
+            onClose: () => {},
+            lookupParcelOverride: async () => null,
+            onCreateDeal: async (payload) => {
+              capturedPayloads.push(payload as unknown as Record<string, unknown>);
+              return 'deal-unverified-1';
+            },
+          }),
+        ),
+      );
+    });
+
+    const doc = dom.window.document;
+    const projectInput = doc.getElementById('modal-deal-projectName') as HTMLInputElement;
+    const parcelInput = doc.getElementById('modal-deal-parcelId') as HTMLInputElement;
+    const valueInput = doc.getElementById('modal-deal-value') as HTMLInputElement;
+    const notesInput = doc.getElementById('modal-deal-notes') as HTMLTextAreaElement;
+
+    await act(async () => {
+      setNativeValue(projectInput, 'Unverified Site');
+      setNativeValue(parcelInput, 'Erf 999999');
+      setNativeValue(valueInput, '5000000');
+      setNativeValue(notesInput, 'commercial municipal garage multi agent industrial');
+    });
+
+    const previewToggle = (Array.from(doc.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+      /Preview Evidence/i.test(b.textContent ?? ''),
+    );
+    assert.ok(previewToggle, 'Preview Evidence toggle should render');
+    await act(async () => {
+      previewToggle.click();
+    });
+
+    // Evidence preview must show Unverified and NEVER fabricate GR4 / FAR 1.5
+    const bodyBefore = doc.body.textContent ?? '';
+    assert.match(bodyBefore, /Unverified/i);
+    assert.doesNotMatch(bodyBefore, /GR4 · FAR 1\.5/i);
+    // CoCT underwriting must stay on Residential (no commercial/industrial inference from notes)
+    assert.match(bodyBefore, /Residential SR\/GR/i);
+    assert.doesNotMatch(bodyBefore, /Zoning Tariff Scheme:\s*Commercial/i);
+
+    const form = doc.querySelector('form') as HTMLFormElement;
+    await act(async () => {
+      form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(capturedPayloads.length, 1);
+    const saved = capturedPayloads[0] as {
+      zoningCode?: string;
+      evidenceDossier?: { zoningEnvelope?: unknown };
+    };
+    assert.equal(saved.zoningCode, 'UNVERIFIED', 'UNVERIFIED selection must store explicit UNVERIFIED sentinel');
+    assert.equal(
+      saved.evidenceDossier?.zoningEnvelope,
+      undefined,
+      'unmatched parcel with UNVERIFIED selection must leave zoningEnvelope undefined',
+    );
   } finally {
     await act(async () => {
       root.unmount();

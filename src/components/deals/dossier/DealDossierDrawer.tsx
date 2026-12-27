@@ -97,7 +97,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 export interface DealDossierDrawerProps {
   deal: (DealRecord & {
     zoning?: string;
-    floorFactor?: number;
+    floorFactor?: number | null;
     capRate?: number;
     monthlyRatesZar?: number;
     netAnnualYield?: number;
@@ -164,7 +164,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       };
     }
 
-    const matrix = coctFY2025(deal.value || 0, deal.zoning || 'Single Residential 1');
+    const structuredZoning =
+      dossier?.zoningEnvelope?.zoningCode ||
+      (deal.zoningCode && deal.zoningCode !== 'UNVERIFIED' ? deal.zoningCode : undefined) ||
+      (deal.zoning && deal.zoning !== 'UNVERIFIED' ? deal.zoning : '');
+    const matrix = coctFY2025(deal.value || 0, structuredZoning);
     const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
 
     return {
@@ -184,23 +188,24 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   const zoningInfo = useMemo(() => {
     if (!deal) return null;
-    if (dossier?.zoningEnvelope) {
+    const env = dossier?.zoningEnvelope;
+    if (env && env.zoningCode && env.zoningCode.toUpperCase() !== 'UNVERIFIED') {
       return {
-        ...dossier.zoningEnvelope,
-        primaryPermittedUses: dossier.zoningEnvelope.primaryPermittedUses ?? ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+        ...env,
+        primaryPermittedUses: env.primaryPermittedUses ?? [],
       };
     }
-    return {
-      zoningCode: deal.zoning || 'GR4',
-      category: 'General Residential 4',
-      floorFactor: deal.floorFactor ?? 1.5,
-      maxHeightMeters: 15,
-      maxCoveragePercent: 60,
-      primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
-    };
+    return null;
   }, [dossier, deal]);
 
-  if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
+  const declaredZoningCode = useMemo(() => {
+    if (!deal) return null;
+    const raw = (deal.zoningCode ?? deal.zoning ?? '').trim();
+    if (!raw || raw.toUpperCase() === 'UNVERIFIED') return null;
+    return raw.toUpperCase();
+  }, [deal]);
+
+  if (!isOpen || !deal || !ratesData) return null;
 
   const spatialFindings = dossier?.spatialFindings ?? [];
   const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
@@ -518,44 +523,95 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
           {/* TAB 2: ZONING & RIGHTS */}
           <TabsContent value="zoning" className="mt-0">
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
-                  <span className="text-base font-bold text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
-                </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.floorFactor}</span>
-                </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxHeightMeters}m</span>
-                </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxCoveragePercent}%</span>
-                </div>
-              </div>
-
-              <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
-                <span className="text-xs font-semibold text-surface-200 block">Zoning Scheme Category</span>
-                <p className="text-xs text-surface-300 font-sans">{zoningInfo.category}</p>
-              </div>
-
-              {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
-                <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
-                  <span className="text-xs font-semibold text-surface-200 block">Primary Permissible Uses (DMS 2015)</span>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {zoningInfo.primaryPermittedUses.map((use, idx) => (
-                      <span key={idx} className="bg-surface-800 border border-surface-700 px-2.5 py-1 rounded-md text-xs text-surface-200 font-mono">
-                        {use}
-                      </span>
-                    ))}
+            {zoningInfo ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
+                    <span className="text-base font-bold text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
+                    <span className="text-base font-bold text-surface-100 font-mono">
+                      {zoningInfo.floorFactor != null ? zoningInfo.floorFactor : '—'}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
+                    <span className="text-base font-bold text-surface-100 font-mono">
+                      {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : '—'}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
+                    <span className="text-base font-bold text-surface-100 font-mono">
+                      {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : '—'}
+                    </span>
                   </div>
                 </div>
-              )}
-            </div>
+
+                {(zoningInfo.category || zoningInfo.description) && (
+                  <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
+                    <span className="text-xs font-semibold text-surface-200 block">Zoning Scheme Category</span>
+                    <p className="text-xs text-surface-300 font-sans">
+                      {zoningInfo.description || zoningInfo.category}
+                    </p>
+                  </div>
+                )}
+
+                {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
+                  <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
+                    <span className="text-xs font-semibold text-surface-200 block">Primary Permissible Uses (DMS 2015)</span>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {zoningInfo.primaryPermittedUses.map((use, idx) => (
+                        <span key={idx} className="bg-surface-800 border border-surface-700 px-2.5 py-1 rounded-md text-xs text-surface-200 font-mono">
+                          {use}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div
+                  role="status"
+                  className="p-4 rounded-xl bg-state-warning/10 border border-state-warning/30 text-state-warning flex items-start gap-3"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <div className="text-xs font-bold uppercase tracking-wide font-mono">
+                      Zoning Envelope Unverified
+                    </div>
+                    <p className="text-xs text-surface-300 font-sans leading-relaxed">
+                      No verified DMS 2015 cadastral zoning envelope is attached to this deal snapshot.
+                      Statutory height, coverage, floor factor, and permissible uses are withheld until a matching parcel record or official zoning certificate is verified.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Status</span>
+                    <span className="text-sm font-bold text-state-warning font-mono">
+                      {declaredZoningCode ? `${declaredZoningCode} (Unverified)` : 'UNVERIFIED'}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
+                    <span className="text-base font-bold text-surface-500 font-mono">—</span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
+                    <span className="text-base font-bold text-surface-500 font-mono">—</span>
+                  </div>
+                  <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+                    <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
+                    <span className="text-base font-bold text-surface-500 font-mono">—</span>
+                  </div>
+                </div>
+              </div>
+            )}
           </TabsContent>
 
           {/* TAB 3: SPATIAL EVIDENCE */}

@@ -475,6 +475,7 @@ export interface DealRecord {
   id: string;
   parcelId: ParcelId;
   erfNumber?: string;
+  zoningCode?: string;
   projectName?: string;
   address?: string;
   coordinates?: LngLatTuple;

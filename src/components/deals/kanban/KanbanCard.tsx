@@ -70,7 +70,7 @@ import type { PipelineStageConfig } from '@/pages/app/DealsPage';
 import { formatZar } from '@/utils/formatters';
 
 interface KanbanCardProps {
-  deal: DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
+  deal: DealRecord & { zoning: string; floorFactor: number | null; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
   stageConfig: PipelineStageConfig;
   isUnsynced?: boolean;
   isSyncing?: boolean;
@@ -182,9 +182,15 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           </div>
           <div>
             <span className="text-surface-500 block">FAR / Zoning:</span>
-            <span className="text-primary-300 font-semibold">
-              {deal.floorFactor} FAR ({deal.zoning})
-            </span>
+            {deal.zoning === 'UNVERIFIED' || deal.floorFactor == null ? (
+              <span className="text-state-warning font-semibold">
+                {deal.zoning === 'UNVERIFIED' ? 'Unverified' : `${deal.zoning} (Unverified)`}
+              </span>
+            ) : (
+              <span className="text-primary-300 font-semibold">
+                {deal.floorFactor} FAR ({deal.zoning})
+              </span>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-surface-400 mb-2">

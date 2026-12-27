@@ -165,6 +165,8 @@ import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
 import { KanbanBoard } from '@/components/deals/kanban/KanbanBoard';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { buildDealBatchMapHandoff } from '@/utils/dealMapHandoff';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface PipelineStageConfig {
@@ -193,16 +195,34 @@ export const PIPELINE_STAGES: PipelineStageConfig[] = [
 const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   // P0 TRUST: deterministic DEMO fixtures — never present as production.
   // IDs preserved (deal-1029 etc.); UI must badge DEMO and suffix totals DEMO.
-  { id: 'deal-1029', parcelId: 'wcgp-1029', projectName: '5 Retreat Road Acquisition', address: '5 Retreat Road, Cafda Village, Retreat', stage: 'valuation' as DealStage, priority: 'Medium' as DealPriority, value: 1450000, notes: 'Zoning: SR1 • Extent: 492m² • Est. Rates: R 499/mo (GV2025 Roll) • Floor Factor: 1.0', expectedCloseDate: '2026-10-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-4410', parcelId: 'wcgp-4410', projectName: '14 Kloof Street Boutique Mixed-Use', address: '14 Kloof Street, Gardens, Cape Town', stage: 'site_analysis' as DealStage, priority: 'High' as DealPriority, value: 14800000, notes: 'Zoning: MU2 • Extent: 850m² • Floor Factor: 2.5 • High-density bulk potential • 38 proximate POIs', expectedCloseDate: '2026-11-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-6721', parcelId: 'wcgp-6721', projectName: '80 Buitengracht Commercial Hub', address: '80 Buitengracht Street, Cape Town CBD', stage: 'offer' as DealStage, priority: 'High' as DealPriority, value: 8500000, notes: 'Zoning: GB5 • Extent: 620m² • Floor Factor: 4.0 • Prime CBD arterial frontage • SHA-256 sealed due diligence', expectedCloseDate: '2026-09-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-1928', parcelId: 'wcgp-1928', projectName: '88 Victoria Road Luxury Site', address: '88 Victoria Road, Camps Bay', stage: 'closed' as DealStage, priority: 'High' as DealPriority, value: 28500000, notes: 'Zoning: GR4 • Extent: 1,200m² • Floor Factor: 1.5 • Coastal prime asset • Transfer registered', expectedCloseDate: '2026-08-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-3104', parcelId: 'wcgp-3104', projectName: 'Durbanville Mixed-Use Redevelopment', address: '12 Wellington Road, Durbanville', stage: 'due_diligence' as DealStage, priority: 'Medium' as DealPriority, value: 6200000, notes: 'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared', expectedCloseDate: '2026-12-01', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
-  { id: 'deal-5509', parcelId: 'wcgp-5509', projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-1029', parcelId: 'wcgp-1029', erfNumber: '1029', zoningCode: 'SR1', coordinates: [18.4745, -34.0631], projectName: '5 Retreat Road Acquisition', address: '5 Retreat Road, Cafda Village, Retreat', stage: 'valuation' as DealStage, priority: 'Medium' as DealPriority, value: 1450000, notes: 'Zoning: SR1 • Extent: 492m² • Est. Rates: R 499/mo (GV2025 Roll) • Floor Factor: 1.0', expectedCloseDate: '2026-10-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-4410', parcelId: 'wcgp-4410', erfNumber: '4410', zoningCode: 'MU2', coordinates: [18.4092, -33.9308], projectName: '14 Kloof Street Boutique Mixed-Use', address: '14 Kloof Street, Gardens, Cape Town', stage: 'site_analysis' as DealStage, priority: 'High' as DealPriority, value: 14800000, notes: 'Zoning: MU2 • Extent: 850m² • Floor Factor: 2.5 • High-density bulk potential • 38 proximate POIs', expectedCloseDate: '2026-11-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-6721', parcelId: 'wcgp-6721', erfNumber: '6721', zoningCode: 'GB5', coordinates: [18.4184, -33.9225], projectName: '80 Buitengracht Commercial Hub', address: '80 Buitengracht Street, Cape Town CBD', stage: 'offer' as DealStage, priority: 'High' as DealPriority, value: 8500000, notes: 'Zoning: GB5 • Extent: 620m² • Floor Factor: 4.0 • Prime CBD arterial frontage • SHA-256 sealed due diligence', expectedCloseDate: '2026-09-30', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-1928', parcelId: 'wcgp-1928', erfNumber: '1928', zoningCode: 'GR4', coordinates: [18.3782, -33.9511], projectName: '88 Victoria Road Luxury Site', address: '88 Victoria Road, Camps Bay', stage: 'closed' as DealStage, priority: 'High' as DealPriority, value: 28500000, notes: 'Zoning: GR4 • Extent: 1,200m² • Floor Factor: 1.5 • Coastal prime asset • Transfer registered', expectedCloseDate: '2026-08-15', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-3104', parcelId: 'wcgp-3104', erfNumber: '3104', zoningCode: 'GB1', coordinates: [18.6478, -33.8316], projectName: 'Durbanville Mixed-Use Redevelopment', address: '12 Wellington Road, Durbanville', stage: 'due_diligence' as DealStage, priority: 'Medium' as DealPriority, value: 6200000, notes: 'Zoning: GB1 • Extent: 980m² • Secondary dwelling rights confirmed • Water services cleared', expectedCloseDate: '2026-12-01', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
+  { id: 'deal-5509', parcelId: 'wcgp-5509', erfNumber: '5509', zoningCode: 'AG', coordinates: [18.8875, -33.9204], projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
 ];
 
-function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }> }) {
-  const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0) || 1;
+function capRateForStructuredZoning(zoningCode: string): number {
+  const upper = zoningCode.toUpperCase();
+  if (upper.startsWith('MU')) return 10.4;
+  if (upper.startsWith('GB') || upper.startsWith('GI') || upper.startsWith('CO')) return 9.8;
+  if (upper.startsWith('GR')) return 8.8;
+  if (upper.startsWith('AG') || upper.startsWith('RU')) return 6.5;
+  return 8.2;
+}
+
+function PipelineFunnel({
+  stages,
+  enrichedDeals,
+  isUsingFixtures = false,
+}: {
+  stages: PipelineStageConfig[];
+  enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }>;
+  isUsingFixtures?: boolean;
+}) {
+  const rawTotal = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0);
+  const total = rawTotal || 1;
   const stageStats = stages.map(stg => {
     const items = enrichedDeals.filter(d => d.stage === stg.id);
     const val = items.reduce((s, d) => s + (d.value || 0), 0);
@@ -212,9 +232,21 @@ function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig
   const maxVal = Math.max(...stageStats.map(s => s.value), 1);
   return (
     <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 backdrop-blur-xl">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2"><FolderKanban className="h-4 w-4 text-primary-400" aria-hidden /> Pipeline Funnel</h2>
-        <span className="text-[11px] font-mono text-surface-500">{enrichedDeals.length} deals · {formatZar(total)} total</span>
+      <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
+        <h2 className="text-xs font-bold uppercase tracking-widest text-surface-700 flex items-center gap-2">
+          <FolderKanban className="h-4 w-4 text-primary-400" aria-hidden />
+          Pipeline Funnel
+          {isUsingFixtures && (
+            <span className="inline-flex items-center rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-state-warning">
+              DEMO
+            </span>
+          )}
+        </h2>
+        <span className="text-[11px] font-mono text-surface-500">
+          {isUsingFixtures
+            ? `${enrichedDeals.length} demo deals · ${formatZar(rawTotal)} DEMO total`
+            : `${enrichedDeals.length} deals · ${formatZar(rawTotal)} total`}
+        </span>
       </div>
       <div className="flex gap-1.5 items-end h-20 sm:h-24 overflow-x-auto pb-1">
         {stageStats.map(({ stg, count, value, pct }) => (
@@ -282,7 +314,8 @@ export default function DealsPage() {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [activeDossierDeal, setActiveDossierDeal] = useState<(DealRecord & {
     zoning: string;
-    floorFactor: number;
+    isZoningVerified?: boolean;
+    floorFactor: number | null;
     capRate: number;
     monthlyRatesZar: number;
     netAnnualYield: number;
@@ -336,21 +369,48 @@ export default function DealsPage() {
 
   const enrichedDeals = useMemo(() => {
     return baseDeals.map(deal => {
-      const notesLower = (deal.notes || '').toLowerCase();
-      let zoning = 'SR1';
-      let floorFactor = 1.0;
-      let capRate = 8.2;
-      if (notesLower.includes('mu2') || notesLower.includes('mixed-use') || notesLower.includes('mu')) { zoning = 'MU2'; floorFactor = 2.5; capRate = 10.4; }
-      else if (notesLower.includes('gb5') || notesLower.includes('commercial') || notesLower.includes('gb1')) { zoning = 'GB5'; floorFactor = 4.0; capRate = 9.8; }
-      else if (notesLower.includes('gr4') || notesLower.includes('general residential')) { zoning = 'GR4'; floorFactor = 1.5; capRate = 8.8; }
-      else if (notesLower.includes('ag') || notesLower.includes('agriculture')) { zoning = 'AG'; floorFactor = 0.2; capRate = 6.5; }
-      // P0 TRUST: single CoCT source — SpatialComputationService.computeValuationMatrix FY2025.
-      // No hardcoded 0.0063/0.0126 here; formula (taxable*rateFactor)/12 lives in service.
-      const coct = SpatialComputationService.computeValuationMatrix(deal.value || 0, zoning, '2025');
+      const envelope = deal.evidenceDossier?.zoningEnvelope;
+      const envelopeCode = envelope?.zoningCode?.trim();
+      const structuredCode = (
+        (envelopeCode && envelopeCode.toUpperCase() !== 'UNVERIFIED' ? envelopeCode : undefined) ??
+        (deal.zoningCode && deal.zoningCode.trim().toUpperCase() !== 'UNVERIFIED'
+          ? deal.zoningCode.trim()
+          : undefined)
+      )?.toUpperCase();
+
+      const isZoningVerified = Boolean(
+        envelopeCode && envelopeCode.toUpperCase() !== 'UNVERIFIED',
+      );
+      const zoning = structuredCode || 'UNVERIFIED';
+      const dmsParams = structuredCode ? getDmsZoningParams(structuredCode) : null;
+      const floorFactor =
+        envelope?.floorFactor != null
+          ? envelope.floorFactor
+          : dmsParams
+            ? dmsParams.floorFactor
+            : null;
+      const capRate = structuredCode ? capRateForStructuredZoning(structuredCode) : 8.2;
+
+      // Single CoCT source — SpatialComputationService.computeValuationMatrix FY2025.
+      // Never infer zoning from free-text deal.notes.
+      const coct = SpatialComputationService.computeValuationMatrix(
+        deal.value || 0,
+        structuredCode ?? '',
+        '2025',
+      );
       const monthlyRatesZar = coct.monthlyPropertyRatesZar;
       const estimatedGrossAnnualRent = Math.round((deal.value || 0) * (capRate / 100));
       const netAnnualYield = (deal.value || 0) > 0 ? (((estimatedGrossAnnualRent - (monthlyRatesZar * 12)) / deal.value) * 100) : 0;
-      return { ...deal, zoning, floorFactor, capRate, monthlyRatesZar, priority: (deal as unknown as { priority?: DealPriority }).priority || 'Medium' as DealPriority, netAnnualYield: parseFloat(Number(netAnnualYield).toFixed(1)) };
+      return {
+        ...deal,
+        zoning,
+        isZoningVerified,
+        floorFactor,
+        capRate,
+        monthlyRatesZar,
+        priority: (deal as unknown as { priority?: DealPriority }).priority || 'Medium' as DealPriority,
+        netAnnualYield: parseFloat(Number(netAnnualYield).toFixed(1)),
+      };
     });
   }, [baseDeals]);
 
@@ -657,12 +717,36 @@ export default function DealsPage() {
   );
 
   const handleBatchLocate = () => {
-    const firstSelected = enrichedDeals.find(d => selectedDealIds.has(d.id));
-    if (!firstSelected) return;
-    handleLocateOnMap(firstSelected);
+    const selectedDeals = enrichedDeals.filter(d => selectedDealIds.has(d.id));
+    if (selectedDeals.length === 0) return;
+
+    if (selectedDeals.length === 1) {
+      handleLocateOnMap(selectedDeals[0]);
+      toast({
+        title: 'Locating Deal on Map',
+        description: `Opening ${selectedDeals[0].projectName || selectedDeals[0].parcelId} on the interactive map.`,
+      });
+      return;
+    }
+
+    const handoff = buildDealBatchMapHandoff(selectedDeals, CADASTRE_PARCELS_STORE);
+    if (handoff.validCount === 0 || !handoff.bounds) {
+      toast({
+        title: 'No Coordinates Available',
+        description: `None of the ${selectedDeals.length} selected deals have valid WGS84 map coordinates.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    navigate('/app/map', { state: { focusDeals: handoff } });
     toast({
-      title: 'Locating Deals on Map',
-      description: `Centered map on ${firstSelected.projectName} (${selectedDealIds.size} deals selected in pipeline).`
+      title: `Locating ${handoff.validCount} Deal${handoff.validCount === 1 ? '' : 's'} on Map`,
+      description:
+        handoff.missingCoordinatesCount > 0
+          ? `Fitting map to ${handoff.validCount} selected site${handoff.validCount === 1 ? '' : 's'}. ${handoff.missingCoordinatesCount} selected deal${handoff.missingCoordinatesCount === 1 ? ' lacks' : 's lack'} valid coordinates.`
+          : `Fitting map viewport to all ${handoff.validCount} selected deals.`,
+      variant: handoff.missingCoordinatesCount > 0 ? 'warning' : 'default',
     });
   };
 
@@ -707,12 +791,12 @@ export default function DealsPage() {
       }
       else if (format === 'json') filename = exportDealsJson(rows as unknown as never, mode);
       else if (format === 'pdf') {
-        // Deals has no GIS PDF; fallback to JSON for pdf request
-        filename = exportDealsJson(rows as unknown as never, mode);
-        toast({ title: 'PDF not applicable to deals', description: `Exported ${filename} as JSON — deals are tabular.`, variant: 'default' });
-        setIsExportBusy(false);
-        setIsExportOpen(false);
-        return;
+        const { exportDealsPdf } = await import('@/services/dealPipelinePdfService');
+        filename = await exportDealsPdf(rows, {
+          mode,
+          tenantId,
+          isUsingFixtures,
+        });
       }
       toast({ title: `${format.toUpperCase()} exported`, description: `${filename} — ${rows.length} deals · ${mode}.` });
       setIsExportOpen(false);
@@ -795,7 +879,11 @@ export default function DealsPage() {
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Projected Yield</span><Percent className="h-4 w-4 text-state-warning" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{avgYield}% <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span></div><div className="text-[11px] text-state-warning mt-1 font-mono">Net of CoCT Rates & Services</div></div>
         </section>
 
-        <PipelineFunnel stages={PIPELINE_STAGES} enrichedDeals={enrichedDeals as unknown as Array<DealRecord & { monthlyRatesZar: number; value: number }>} />
+        <PipelineFunnel
+          stages={PIPELINE_STAGES}
+          enrichedDeals={enrichedDeals as unknown as Array<DealRecord & { monthlyRatesZar: number; value: number }>}
+          isUsingFixtures={isUsingFixtures}
+        />
 
         <div id="deals-main" tabIndex={-1} className="flex flex-col gap-3 bg-surface-100 p-3 rounded-2xl border border-surface-200">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 flex-1 w-full min-w-0">
@@ -857,8 +945,8 @@ export default function DealsPage() {
         {viewMode === 'kanban' && (
           <KanbanBoard
             stages={PIPELINE_STAGES}
-            deals={enrichedDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
-            filteredDeals={filteredDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            deals={enrichedDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number | null; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            filteredDeals={filteredDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number | null; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
             pendingDealIds={pendingDealIds}
             isSyncingPending={isSyncingPending}
             onRetrySync={(dealId) => handleRetrySync(dealId)}

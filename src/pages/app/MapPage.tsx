@@ -600,6 +600,11 @@ import { MapSearchZone } from './map/MapSearchZone';
 import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
 import { MapStatusZone } from './map/MapStatusZone';
+import {
+  buildDealBatchSelectionFeatures,
+  computeViewportFromBounds,
+  type DealBatchMapHandoff,
+} from '@/utils/dealMapHandoff';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -2719,7 +2724,7 @@ export const MapPage = () => {
       mapInitRef.current = true;
       // Only apply defaults if location.state or shared URL params didn't override bounds
       const state = location.state as any;
-      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation) {
+      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation && !state?.targetCoordinates && !state?.queryErfNumber && !state?.focusDeals) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -3426,10 +3431,14 @@ export const MapPage = () => {
     [annotations, deferDelete, deleteAnnotation],
   );
 
+  // Pending multi-parcel bounds to fit once MapLibre finishes loading
+  const pendingFocusBoundsRef = useRef<[[number, number], [number, number]] | null>(null);
+
   // Focus ERF / camera / saved map handoff handling from cross-page callers
   useEffect(() => {
     const stateA = location.state as {
       focusErf?: ParcelRecord | string;
+      focusDeals?: DealBatchMapHandoff;
       focusDrawing?: Drawing;
       focusAnnotation?: Annotation;
       savedMapId?: string;
@@ -3508,7 +3517,44 @@ export const MapPage = () => {
       stateA?.queryErfNumber ||
       (focusResolution?.kind === 'queryErfNumber' ? focusResolution.erfNumber : undefined);
 
-    if (effectiveQueryErfNumber) {
+    if (stateA?.focusDeals && Array.isArray(stateA.focusDeals.items) && stateA.focusDeals.items.length > 0) {
+      const handoff = stateA.focusDeals;
+      const features = buildDealBatchSelectionFeatures(handoff);
+      if (features.length > 0) {
+        spatialSelection.replaceWithMany(features);
+      }
+
+      if (handoff.bounds) {
+        const [[minLng, minLat], [maxLng, maxLat]] = handoff.bounds;
+        const isSinglePoint = minLng === maxLng && minLat === maxLat;
+        if (isSinglePoint) {
+          moveCamera([minLng, minLat], 17);
+        } else if (mapRef.current) {
+          mapRef.current.fitBounds(handoff.bounds, {
+            padding: 64,
+            duration: 1200,
+            maxZoom: 17,
+          });
+        } else {
+          pendingFocusBoundsRef.current = handoff.bounds;
+          const fallbackVp = computeViewportFromBounds(handoff.bounds);
+          setViewState((prev) => ({
+            ...prev,
+            longitude: fallbackVp.longitude,
+            latitude: fallbackVp.latitude,
+            zoom: fallbackVp.zoom,
+          }));
+        }
+      }
+
+      if (handoff.missingCoordinatesCount > 0) {
+        toast({
+          title: `Highlighted ${handoff.validCount} of ${handoff.totalSelected} Selected Deals`,
+          description: `${handoff.missingCoordinatesCount} selected deal${handoff.missingCoordinatesCount === 1 ? ' lacks' : 's lack'} valid WGS84 coordinates and could not be plotted.`,
+          variant: 'warning',
+        });
+      }
+    } else if (effectiveQueryErfNumber) {
       // Find the ERF by erfNumber
       const fetchErfByNumber = async () => {
         try {
@@ -3685,7 +3731,7 @@ export const MapPage = () => {
       }
     }
     return () => { cancelled = true; };
-  }, [location.state, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setSelectedErf, setShowBuffer, setViewState, toast]);
+  }, [location.state, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setSelectedErf, setShowBuffer, setViewState, spatialSelection, toast]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
@@ -3902,7 +3948,19 @@ export const MapPage = () => {
     }
     useMapHoverStore.getState().clearHover();
   }, []);
-  const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, [setIsMapLoading, setIsMapReady]);
+  const handleViewportLoad = useCallback(() => {
+    setIsMapLoading(false);
+    setIsMapReady(true);
+    if (pendingFocusBoundsRef.current && mapRef.current) {
+      const bounds = pendingFocusBoundsRef.current;
+      pendingFocusBoundsRef.current = null;
+      mapRef.current.fitBounds(bounds, {
+        padding: 64,
+        duration: 1000,
+        maxZoom: 17,
+      });
+    }
+  }, [setIsMapLoading, setIsMapReady]);
   const handleViewportIdle = useCallback(() => setIsMapLoading(false), [setIsMapLoading]);
   const handleViewportMouseOut = useCallback(() => { if (mousePosRef.current) setMousePos(null); }, [setMousePos]);
   const handleViewportContextMenu = useCallback((evt: any) => {

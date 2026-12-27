@@ -57,11 +57,17 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
+import {
+  resolveParcelByErf,
+  type ResolvedStatutoryParcel,
+} from '@/source_connectors/cctOpenDataClient';
 import { formatDealErrorMessage } from './dealErrorUtils';
 import type { 
   DealRecord, 
@@ -99,7 +105,10 @@ import {
   ChevronDown,
   ChevronUp,
   AlertCircle,
-  FileCheck
+  FileCheck,
+  Search,
+  Loader2,
+  CheckCircle2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -124,6 +133,32 @@ export interface AddDealDialogProps {
   createDealOverride?: (
     deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
   ) => Promise<DealMutationResult>;
+  /** Optional parcel lookup override for tests or offline environments; defaults to resolveParcelByErf */
+  lookupParcelOverride?: (erfQuery: string) => Promise<ResolvedStatutoryParcel | null>;
+}
+
+const UNVERIFIED_ZONING_CODE = 'UNVERIFIED';
+
+function buildZoningEnvelopeFromResolvedParcel(
+  resolved: ResolvedStatutoryParcel,
+): ZoningEnvelopeSnapshot | undefined {
+  const rawCode = String(resolved.zoningCode || '').trim();
+  if (!rawCode || rawCode.toUpperCase() === UNVERIFIED_ZONING_CODE) {
+    return undefined;
+  }
+  const params = getDmsZoningParams(rawCode);
+  return {
+    zoningCode: params.code,
+    description: resolved.zoningDescription || params.name,
+    category: params.category,
+    floorFactor: params.floorFactor,
+    maxHeightMeters: params.maxPermissibleHeightMeters,
+    maxCoveragePercent: params.maxCoveragePercent,
+    primaryPermittedUses: [...params.primaryUses],
+    riskTier: resolved.isDemoFixture
+      ? DataConfidenceTier.ESTIMATED
+      : DataConfidenceTier.VERIFIED,
+  };
 }
 
 export const AddDealDialog: React.FC<AddDealDialogProps> = (props) => {
@@ -151,6 +186,7 @@ const AddDealDialogInner: React.FC<
   initialData,
   onSuccess,
   createDeal,
+  lookupParcelOverride,
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -158,12 +194,19 @@ const AddDealDialogInner: React.FC<
   const [projectName, setProjectName] = useState('');
   const [parcelId, setParcelId] = useState('');
   const [address, setAddress] = useState('');
+  const [zoningCode, setZoningCode] = useState<string>(UNVERIFIED_ZONING_CODE);
+  const [hydratedParcel, setHydratedParcel] = useState<ResolvedStatutoryParcel | null>(null);
+  const [hydratedZoningEnvelope, setHydratedZoningEnvelope] = useState<ZoningEnvelopeSnapshot | undefined>(undefined);
+  const [parcelLookupStatus, setParcelLookupStatus] = useState<'idle' | 'loading' | 'matched' | 'not_found' | 'error'>('idle');
+  const [parcelLookupMessage, setParcelLookupMessage] = useState<string | null>(null);
   const [stage, setStage] = useState<DealStage>('lead');
   const [priority, setPriority] = useState<DealPriority>('Medium');
   const [value, setValue] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [notes, setNotes] = useState('');
   const [failedResultError, setFailedResultError] = useState<string | null>(null);
+  const lookupRequestIdRef = useRef(0);
+  const lastLookedUpParcelRef = useRef<string>('');
 
   const {
     execute: executeCreateDeal,
@@ -236,6 +279,21 @@ const AddDealDialogInner: React.FC<
       setProjectName(initialData.projectName || (initialData.parcelId ? `Acquisition: ${initialData.parcelId}` : ''));
       setParcelId(initialData.parcelId || '');
       setAddress(initialData.address || '');
+      const initialZoning =
+        initialData.zoningEnvelope?.zoningCode ||
+        (initialData.zoningCode && initialData.zoningCode !== UNVERIFIED_ZONING_CODE
+          ? initialData.zoningCode
+          : UNVERIFIED_ZONING_CODE);
+      setZoningCode(initialZoning);
+      setHydratedParcel(null);
+      setHydratedZoningEnvelope(initialData.zoningEnvelope);
+      setParcelLookupStatus(initialData.zoningEnvelope ? 'matched' : 'idle');
+      setParcelLookupMessage(
+        initialData.zoningEnvelope
+          ? `Hydrated from map parcel (${initialData.zoningEnvelope.zoningCode})`
+          : null,
+      );
+      lastLookedUpParcelRef.current = (initialData.parcelId || '').trim();
       setStage(initialData.stage || 'lead');
       setPriority(initialData.priority || 'Medium');
       setValue(initialData.value ? String(initialData.value) : '');
@@ -244,9 +302,16 @@ const AddDealDialogInner: React.FC<
       setFailedResultError(null);
       resetSubmitError();
     } else if (!isOpen) {
+      lookupRequestIdRef.current += 1;
+      lastLookedUpParcelRef.current = '';
       setProjectName('');
       setParcelId('');
       setAddress('');
+      setZoningCode(UNVERIFIED_ZONING_CODE);
+      setHydratedParcel(null);
+      setHydratedZoningEnvelope(undefined);
+      setParcelLookupStatus('idle');
+      setParcelLookupMessage(null);
       setStage('lead');
       setPriority('Medium');
       setValue('');
@@ -257,10 +322,99 @@ const AddDealDialogInner: React.FC<
     }
   }, [initialData, isOpen, resetSubmitError]);
 
-  // Real-time statutory CoCT rates calculation via canonical coctFY2025() (AGENTS.md §5)
+  const runParcelLookup = useCallback(
+    async (rawQuery: string) => {
+      const trimmed = rawQuery.trim();
+      if (!trimmed) {
+        setHydratedParcel(null);
+        setHydratedZoningEnvelope(undefined);
+        setParcelLookupStatus('idle');
+        setParcelLookupMessage(null);
+        return;
+      }
+
+      const requestId = ++lookupRequestIdRef.current;
+      lastLookedUpParcelRef.current = trimmed;
+      setParcelLookupStatus('loading');
+      setParcelLookupMessage('Looking up City of Cape Town cadastral parcel…');
+
+      try {
+        const lookupFn = lookupParcelOverride ?? ((q: string) => resolveParcelByErf(q));
+        const resolved = await lookupFn(trimmed);
+        if (requestId !== lookupRequestIdRef.current) return;
+
+        if (!resolved) {
+          setHydratedParcel(null);
+          setHydratedZoningEnvelope(undefined);
+          setParcelLookupStatus('not_found');
+          setParcelLookupMessage(
+            'No matching cadastral parcel found. Select a DMS 2015 zoning code manually or leave Unverified.',
+          );
+          return;
+        }
+
+        const envelope = buildZoningEnvelopeFromResolvedParcel(resolved);
+        setHydratedParcel(resolved);
+        setHydratedZoningEnvelope(envelope);
+        if (envelope?.zoningCode) {
+          setZoningCode(envelope.zoningCode);
+        }
+        setAddress((prev) => (prev.trim() ? prev : resolved.address || resolved.suburb || ''));
+        if (resolved.municipalValuationZar != null && resolved.municipalValuationZar > 0) {
+          setValue((prev) => (prev.trim() ? prev : String(resolved.municipalValuationZar)));
+        }
+        setParcelLookupStatus('matched');
+        setParcelLookupMessage(
+          envelope
+            ? `Verified ${envelope.zoningCode}${resolved.extentM2 ? ` · ${resolved.extentM2.toLocaleString()} m²` : ''}${resolved.suburb ? ` · ${resolved.suburb}` : ''}`
+            : `Matched Erf ${resolved.erfNumber}${resolved.extentM2 ? ` · ${resolved.extentM2.toLocaleString()} m²` : ''} (zoning unverified)`,
+        );
+      } catch {
+        if (requestId !== lookupRequestIdRef.current) return;
+        setHydratedParcel(null);
+        setHydratedZoningEnvelope(undefined);
+        setParcelLookupStatus('error');
+        setParcelLookupMessage(
+          'Parcel lookup unavailable offline. Select a DMS 2015 zoning code manually or leave Unverified.',
+        );
+      }
+    },
+    [lookupParcelOverride],
+  );
+
+  // Debounced (>=350ms) parcel lookup when user edits Parcel ID manually
+  useEffect(() => {
+    if (!isOpen) return;
+    const trimmed = parcelId.trim();
+    if (!trimmed) {
+      setHydratedParcel(null);
+      setHydratedZoningEnvelope(undefined);
+      setParcelLookupStatus('idle');
+      setParcelLookupMessage(null);
+      return;
+    }
+    if (trimmed === lastLookedUpParcelRef.current) return;
+
+    // Clear stale hydrated envelope immediately when parcel identifier changes
+    setHydratedParcel(null);
+    setHydratedZoningEnvelope(undefined);
+
+    const timer = setTimeout(() => {
+      void runParcelLookup(trimmed);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [isOpen, parcelId, runParcelLookup]);
+
+  const activeZoningEnvelope = hydratedZoningEnvelope ?? initialData?.zoningEnvelope;
+  const activeZoningCode =
+    activeZoningEnvelope?.zoningCode ||
+    (zoningCode && zoningCode !== UNVERIFIED_ZONING_CODE ? zoningCode : UNVERIFIED_ZONING_CODE);
+
+  // Real-time statutory CoCT rates calculation via canonical coctFY2025()
+  // Never infer zoning from free-text notes.
   const liveUnderwriting = React.useMemo(() => {
     const numVal = parseFloat(value) || 0;
-    const zoningHint = initialData?.zoningEnvelope?.zoningCode || notes || 'Single Residential 1';
+    const zoningHint = activeZoningCode === UNVERIFIED_ZONING_CODE ? '' : activeZoningCode;
     const matrix = coctFY2025(numVal, zoningHint);
     const rateFactor = matrix.isCommercial 
       ? matrix.band.commercialRateFactor 
@@ -278,7 +432,7 @@ const AddDealDialogInner: React.FC<
       electricityCharge: matrix.monthlyElectricityBaseZar,
       totalMonthlyUtilityEstimateZar: matrix.totalMonthlyUtilityEstimateZar,
     };
-  }, [value, notes, initialData?.zoningEnvelope?.zoningCode]);
+  }, [value, activeZoningCode]);
 
   const [isEvidenceExpanded, setIsEvidenceExpanded] = useState(false);
 
@@ -297,10 +451,16 @@ const AddDealDialogInner: React.FC<
 
     const numVal = parseFloat(value) || 0;
     const valTier = initialData?.valuationTier ?? (numVal > 0 ? DataConfidenceTier.VERIFIED : DataConfidenceTier.UNAVAILABLE);
-    const areaSqm = initialData?.areaSqm;
-    const areaTier = initialData?.areaTier ?? (areaSqm ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE);
+    const areaSqm = initialData?.areaSqm ?? hydratedParcel?.extentM2 ?? undefined;
+    const areaTier =
+      initialData?.areaTier ??
+      (areaSqm
+        ? hydratedParcel?.isDemoFixture
+          ? DataConfidenceTier.ESTIMATED
+          : DataConfidenceTier.VERIFIED
+        : DataConfidenceTier.UNAVAILABLE);
 
-    // Automated Due Diligence Gap Checklist compilation per SDD Decision D-2026-09-25-2
+    // Automated Due Diligence Gap Checklist compilation
     const dueDiligenceChecklist: UnderwritingChecklistItem[] = [
       {
         id: `dd-title-${Date.now()}-1`,
@@ -311,6 +471,20 @@ const AddDealDialogInner: React.FC<
         requiredForStage: 'due_diligence',
       }
     ];
+
+    if (!activeZoningEnvelope) {
+      dueDiligenceChecklist.push({
+        id: `dd-zoning-${Date.now()}-z`,
+        title: 'DMS 2015 Zoning Certificate Verification',
+        category: 'statutory',
+        status: 'pending',
+        notes:
+          activeZoningCode === UNVERIFIED_ZONING_CODE
+            ? 'Parcel zoning is currently unverified. Obtain an official City of Cape Town DMS 2015 zoning certificate.'
+            : `Zoning code ${activeZoningCode} was selected manually without a matched cadastral record. Confirm against an official DMS 2015 zoning certificate.`,
+        requiredForStage: 'site_analysis',
+      });
+    }
 
     if (valTier === DataConfidenceTier.UNAVAILABLE || numVal <= 0) {
       dueDiligenceChecklist.push({
@@ -365,22 +539,34 @@ const AddDealDialogInner: React.FC<
       fiscalYear: 'FY2025',
     };
 
-    const coordinates = (initialData?.coordinates && isValidLngLat(initialData.coordinates))
-      ? initialData.coordinates
-      : undefined;
+    const hydratedCoords: LngLatTuple | undefined =
+      hydratedParcel?.center &&
+      isValidLngLat([hydratedParcel.center.lng, hydratedParcel.center.lat])
+        ? [hydratedParcel.center.lng, hydratedParcel.center.lat]
+        : undefined;
+
+    const coordinates =
+      initialData?.coordinates && isValidLngLat(initialData.coordinates)
+        ? initialData.coordinates
+        : hydratedCoords;
+
+    const resolvedErfNumber =
+      initialData?.erfNumber ||
+      hydratedParcel?.erfNumber ||
+      parcelId.replace(/^[a-z]+-/i, '');
 
     const evidenceDossier: DealEvidenceDossier = {
       snapshotVersion: '1.0',
       capturedAt: new Date().toISOString(),
       capturedByUid: 'analyst',
       coordinates,
-      erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
+      erfNumber: resolvedErfNumber,
       parcelId: parcelId.trim(),
       address: address.trim(),
       areaSqm,
       areaTier,
       statutoryUnderwriting,
-      zoningEnvelope: initialData?.zoningEnvelope,
+      zoningEnvelope: activeZoningEnvelope,
       spatialFindings: initialData?.spatialFindings ?? [],
       dueDiligenceChecklist,
     };
@@ -388,7 +574,8 @@ const AddDealDialogInner: React.FC<
     const dealPayload: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'> = {
       projectName: projectName.trim(),
       parcelId: parcelId.trim(),
-      erfNumber: initialData?.erfNumber || (parcelId.replace(/^[a-z]+-/, '')),
+      erfNumber: resolvedErfNumber,
+      zoningCode: activeZoningCode,
       address: address.trim(),
       coordinates,
       stage,
@@ -470,17 +657,52 @@ const AddDealDialogInner: React.FC<
               <label htmlFor="modal-deal-parcelId" className="text-[11px] font-semibold text-surface-300 block mb-1">
                 Parcel ID / Erf Number *
               </label>
-              <div className="relative">
-                <MapPin className="w-3.5 h-3.5 text-surface-500 absolute left-2.5 top-2.5" />
-                <Input
-                  id="modal-deal-parcelId"
-                  required
-                  value={parcelId}
-                  onChange={(e) => setParcelId(e.target.value)}
-                  placeholder="e.g. Erf 1029"
-                  className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
-                />
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1">
+                  <MapPin className="w-3.5 h-3.5 text-surface-500 absolute left-2.5 top-2.5" />
+                  <Input
+                    id="modal-deal-parcelId"
+                    required
+                    value={parcelId}
+                    onChange={(e) => setParcelId(e.target.value)}
+                    placeholder="e.g. Erf 1029"
+                    className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!parcelId.trim() || parcelLookupStatus === 'loading'}
+                  onClick={() => void runParcelLookup(parcelId)}
+                  aria-label="Look up parcel zoning"
+                  className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 h-9 px-2.5 text-xs shrink-0"
+                >
+                  {parcelLookupStatus === 'loading' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                </Button>
               </div>
+              {parcelLookupMessage && (
+                <p
+                  role="status"
+                  className={cn(
+                    'mt-1 text-[10px] font-mono flex items-center gap-1',
+                    parcelLookupStatus === 'matched'
+                      ? 'text-state-success'
+                      : parcelLookupStatus === 'loading'
+                        ? 'text-primary-400'
+                        : 'text-state-warning',
+                  )}
+                >
+                  {parcelLookupStatus === 'matched' && (
+                    <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{parcelLookupMessage}</span>
+                </p>
+              )}
             </div>
 
             <div>
@@ -495,6 +717,50 @@ const AddDealDialogInner: React.FC<
                 className="bg-surface-900 border-surface-700 text-surface-100 text-xs h-9"
               />
             </div>
+          </div>
+
+          {/* Structured DMS 2015 Zoning Selector */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="modal-deal-zoningCode" className="text-[11px] font-semibold text-surface-300 block">
+                DMS 2015 Zoning Classification
+              </label>
+              <span
+                className={cn(
+                  'text-[10px] font-mono px-1.5 py-0.5 rounded border',
+                  activeZoningEnvelope
+                    ? 'bg-state-success/10 text-state-success border-state-success/30'
+                    : 'bg-state-warning/10 text-state-warning border-state-warning/30',
+                )}
+              >
+                {activeZoningEnvelope ? `Verified (${activeZoningEnvelope.zoningCode})` : 'Unverified'}
+              </span>
+            </div>
+            <select
+              id="modal-deal-zoningCode"
+              value={zoningCode}
+              onChange={(e) => {
+                const nextCode = e.target.value;
+                setZoningCode(nextCode);
+                if (hydratedZoningEnvelope && nextCode !== hydratedZoningEnvelope.zoningCode) {
+                  setHydratedZoningEnvelope(undefined);
+                }
+              }}
+              className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            >
+              <option value={UNVERIFIED_ZONING_CODE}>Unverified (No DMS 2015 zoning confirmed)</option>
+              {zoningCode !== UNVERIFIED_ZONING_CODE &&
+                !COCT_DMS_ZONING_OPTIONS.some((opt) => opt.code === zoningCode) && (
+                  <option value={zoningCode}>
+                    {zoningCode} — {activeZoningEnvelope?.description ?? 'City of Cape Town DMS 2015 Zone'}
+                  </option>
+                )}
+              {COCT_DMS_ZONING_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.code} — {opt.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Stage & Priority Row */}
@@ -633,7 +899,9 @@ const AddDealDialogInner: React.FC<
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Cadastral Area Extent:</span>
                     <span className="font-semibold text-surface-800 dark:text-surface-200">
-                      {initialData?.areaSqm ? `${initialData.areaSqm.toLocaleString()} m²` : 'Not available'}
+                      {(initialData?.areaSqm ?? hydratedParcel?.extentM2)
+                        ? `${(initialData?.areaSqm ?? hydratedParcel?.extentM2)!.toLocaleString()} m²`
+                        : 'Not available'}
                     </span>
                     {initialData?.areaTier && (
                       <span className="ml-1 inline-block">
@@ -643,8 +911,19 @@ const AddDealDialogInner: React.FC<
                   </div>
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Zoning Code & FAR:</span>
-                    <span className="font-semibold text-primary-600 dark:text-primary-300">
-                      {initialData?.zoningEnvelope?.zoningCode || 'GR4'} · FAR {initialData?.zoningEnvelope?.floorFactor ?? 1.5}
+                    <span
+                      className={cn(
+                        'font-semibold',
+                        activeZoningEnvelope
+                          ? 'text-primary-600 dark:text-primary-300'
+                          : 'text-state-warning',
+                      )}
+                    >
+                      {activeZoningEnvelope
+                        ? `${activeZoningEnvelope.zoningCode} · FAR ${activeZoningEnvelope.floorFactor ?? '—'}`
+                        : activeZoningCode !== UNVERIFIED_ZONING_CODE
+                          ? `${activeZoningCode} (Unverified)`
+                          : 'Unverified'}
                     </span>
                   </div>
                 </div>

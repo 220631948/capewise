@@ -76,7 +76,7 @@ import { formatZar } from '@/utils/formatters';
 
 type EnrichedDeal = DealRecord & {
   zoning: string;
-  floorFactor: number;
+  floorFactor: number | null;
   capRate: number;
   monthlyRatesZar: number;
   netAnnualYield: number;
