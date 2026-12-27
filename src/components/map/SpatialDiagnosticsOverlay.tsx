@@ -506,7 +506,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                           {Math.round(log.latency)}ms
                         </span>
                         <span className={`px-1 rounded-xs text-[8px] font-bold ${
-                          isError ? 'bg-state-error/10 text-state-error border border-state-error/20' : 'bg-state-success/10 text-state-success border border-state-success/20'
+                          isError ? 'bg-state-error-bg text-state-error border border-state-error/20' : 'bg-state-success-bg text-state-success border border-state-success/20'
                         }`}>
                           {log.status === 0 ? 'FAIL' : log.status}
                         </span>
@@ -535,9 +535,9 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                     key={evt.id || `evt-${idx}-${evt.timestamp || Date.now()}`} 
                     className={`p-1.5 rounded-lg text-xs flex items-start gap-1 font-mono border ${
                       evt.type === 'error' 
-                        ? 'bg-state-error/10 border-state-error/30 text-state-error' 
+                        ? 'bg-state-error-bg border-state-error/30 text-state-error' 
                         : evt.type === 'warning'
-                        ? 'bg-state-warning/10 border-state-warning/30 text-state-warning'
+                        ? 'bg-state-warning-bg border-state-warning/30 text-state-warning'
                         : 'bg-surface-100/80 dark:bg-surface-800/80 border-surface-200/80 dark:border-surface-700/60 text-surface-700 dark:text-surface-300'
                     }`}
                   >
@@ -633,15 +633,15 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                     <span className="text-surface-500">RESULT:</span>
                     <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
                       lastFsOp.status === 'success' 
-                        ? 'bg-state-success/10 text-state-success border border-state-success/20' 
-                        : 'bg-state-error/10 text-state-error border border-state-error/20'
+                        ? 'bg-state-success-bg text-state-success border border-state-success/20' 
+                        : 'bg-state-error-bg text-state-error border border-state-error/20'
                     }`}>
                       {lastFsOp.status === 'success' ? 'ALLOWED' : 'DENIED'}
                     </span>
                   </div>
                   
                   {lastFsOp.status !== 'success' && lastFsOp.error && (
-                    <div className="bg-state-error/10 border border-state-error/20 p-2 rounded-lg text-xs text-state-error mt-2 whitespace-pre-wrap font-mono leading-relaxed">
+                    <div className="bg-state-error-bg border border-state-error/20 p-2 rounded-lg text-xs text-state-error mt-2 whitespace-pre-wrap font-mono leading-relaxed">
                       <div className="font-bold flex items-center gap-1 mb-1 text-[10px] uppercase">
                         <Shield className="w-3 h-3 text-state-error" /> REASON FOR ACCESS REJECTION:
                       </div>

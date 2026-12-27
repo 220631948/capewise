@@ -243,7 +243,7 @@ export const LiveMvpGisCard: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 mb-1">
             {/* P0 contrast: label uses surface-50 (14:1 on dark) — state-success #16a34a alone is 3.67:1 at 10px. Green cue kept via dot + tint. */}
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-state-success/20 text-surface-50 border border-state-success/30">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-state-success-bg text-surface-50 border border-state-success/30">
               <span className="w-1.5 h-1.5 rounded-full bg-state-success" aria-hidden="true" /> Interactive demonstration · sample data
             </span>
             <span className="text-surface-400 text-xs font-mono">Cape Town fixtures · no live cadastre feed</span>
@@ -340,7 +340,7 @@ export const LiveMvpGisCard: React.FC = () => {
                 <div className="text-[11px] text-surface-300 font-mono">{current.zoningCode} - fynbos-gold</div>
               </div>
             </div>
-            <div className="mt-3 flex items-center gap-2 rounded-xl bg-state-success/10 border border-state-success/20 px-3 py-2 text-[11px] text-state-success">
+            <div className="mt-3 flex items-center gap-2 rounded-xl bg-state-success-bg border border-state-success/20 px-3 py-2 text-[11px] text-state-success">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               Geodesic maths, computed in the browser · Coordinate bounds validated
             </div>
@@ -667,13 +667,13 @@ export const LiveMvpGisCard: React.FC = () => {
               className="bg-surface-950/90 border border-state-success/30 rounded-2xl p-5 flex flex-col md:flex-row items-center justify-between gap-6"
             >
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-state-success/10 border border-state-success/30 flex items-center justify-center text-state-success shrink-0">
+                <div className="w-12 h-12 rounded-2xl bg-state-success-bg border border-state-success/30 flex items-center justify-center text-state-success shrink-0">
                   <ShieldCheck className="w-7 h-7" />
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     Cryptographic Payload Seal
-                    <span className="text-[10px] bg-state-success/20 text-state-success px-2 py-0.5 rounded font-mono">SHA-256</span>
+                    <span className="text-[10px] bg-state-success-bg text-state-success px-2 py-0.5 rounded font-mono">SHA-256</span>
                   </h3>
                   <p className="text-xs text-surface-300 font-mono mt-1 break-all select-all">{liveDigest}</p>
                   <p className="text-[11px] text-surface-300 mt-1">

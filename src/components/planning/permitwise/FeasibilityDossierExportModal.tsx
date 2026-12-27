@@ -502,7 +502,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <span>Checking 24-hour parcel access status…</span>
                 </div>
               ) : effectiveIsEntitled ? (
-                <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                <div className="p-3 rounded-xl bg-state-success-bg border border-state-success/20 text-state-success flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                     <div>
@@ -542,7 +542,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     </a>
                   </div>
                   {checkoutError && (
-                    <div className="p-2 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">
+                    <div className="p-2 rounded-lg bg-state-error-bg border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>{checkoutError}</span>
                     </div>
@@ -572,7 +572,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     </div>
                   </div>
                   {checkoutError && (
-                    <div className="p-2 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">
+                    <div className="p-2 rounded-lg bg-state-error-bg border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>{checkoutError}</span>
                     </div>
@@ -611,7 +611,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       </>
                     ) : (
                       <>
-                        <span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-state-success-bg text-state-success border border-state-success/20">
                           Tier 1 (R199)
                         </span>
                         <span className="text-[10px] text-surface-500 block mt-1">
@@ -739,7 +739,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   </div>
                 </div>
 
-                <div className="p-2 rounded-lg bg-state-warning/10 border border-state-warning/20 text-[10px] text-state-warning flex items-start gap-1.5">
+                <div className="p-2 rounded-lg bg-state-warning-bg border border-state-warning/20 text-[10px] text-state-warning flex items-start gap-1.5">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   <p className="leading-tight">{dossier.municipalRates.judicialNotice}</p>
                 </div>
@@ -768,10 +768,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       className={cn(
                         'px-2 py-0.5 rounded text-[10px] font-bold',
                         dossier.departures.hardBlockersDetected
-                          ? 'bg-state-error/10 text-state-error border border-state-error/20'
+                          ? 'bg-state-error-bg text-state-error border border-state-error/20'
                           : dossier.departures.hasDepartures
-                          ? 'bg-state-warning/10 text-state-warning border border-state-warning/20'
-                          : 'bg-state-success/10 text-state-success border border-state-success/20'
+                          ? 'bg-state-warning-bg text-state-warning border border-state-warning/20'
+                          : 'bg-state-success-bg text-state-success border border-state-success/20'
                       )}
                     >
                       {dossier.departures.hardBlockersDetected
@@ -808,7 +808,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 {/* Ledger Registration Surface */}
                 <div className="pt-1 border-t border-surface-200 dark:border-surface-800 space-y-1.5">
                   {sealState === 'registered' && sealInfo ? (
-                    <div className="flex items-center justify-between bg-state-success/10 border border-state-success/20 px-2.5 py-1.5 rounded-lg">
+                    <div className="flex items-center justify-between bg-state-success-bg border border-state-success/20 px-2.5 py-1.5 rounded-lg">
                       <p className="text-[10px] text-state-success font-mono">
                         Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
                       </p>

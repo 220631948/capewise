@@ -57,6 +57,7 @@ import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
@@ -67,7 +68,7 @@ import { AnimatePresence, motion } from 'motion/react';
 const WebGLBackground = lazy(() =>
   import('@/components/ui/WebGLBackground').then((m) => ({ default: m.WebGLBackground }))
 );
-import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
+import { ShieldCheck, MapPin, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   isInviteJoinReturnDestination,
@@ -235,15 +236,12 @@ export const SignInPage = () => {
           <CardContent className="p-8 space-y-8">
             <form onSubmit={handleEmailSignIn} className="space-y-6">
               {isCredentialAlert ? (
-                <div 
-                  role="alert"
+                <InlineAlert
+                  variant="error"
                   aria-live="assertive"
-                  className="mb-4 p-4 rounded-xl bg-state-error/15 border border-state-error/40 text-state-error text-xs space-y-2.5 animate-fade-in shadow-xl leading-relaxed"
+                  title={<span className="font-bold uppercase tracking-wider">{AUTH_COPY.credentialAlertTitle}</span>}
+                  className="mb-4 p-4 rounded-xl space-y-2.5 animate-fade-in shadow-xl leading-relaxed"
                 >
-                  <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-state-error">
-                    <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-state-error" />
-                    <span>{AUTH_COPY.credentialAlertTitle}</span>
-                  </div>
                   <p className="font-sans text-xs opacity-100">
                     {AUTH_COPY.credentialAlertBody}
                   </p>
@@ -262,16 +260,15 @@ export const SignInPage = () => {
                       {AUTH_COPY.credentialAlertResetLink} &rarr;
                     </button>
                   </div>
-                </div>
+                </InlineAlert>
               ) : error ? (
-                <div 
-                  role="alert"
+                <InlineAlert
+                  variant="error"
                   aria-live="assertive"
-                  className="mb-4 p-3 rounded-lg bg-state-error/15 border border-state-error/30 text-state-error text-xs flex items-center gap-2"
+                  className="mb-4 items-center"
                 >
-                  <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
                   <span>{error}</span>
-                </div>
+                </InlineAlert>
               ) : null}
               <div className="space-y-5">
                 <div className="space-y-2">
@@ -337,32 +334,34 @@ export const SignInPage = () => {
                        </motion.div>
                      )}
                      {forgotStatus === 'success' && (
-                       <motion.div 
-                         role="status"
-                         aria-live="polite"
-                         initial={{ opacity: 0, y: -5 }} 
-                         animate={{ opacity: 1, y: 0 }} 
-                         exit={{ opacity: 0 }} 
-                         className="p-3.5 bg-state-success/15 border border-state-success/30 rounded-xl text-xs text-state-success flex items-center gap-3"
+                       <motion.div
+                         initial={{ opacity: 0, y: -5 }}
+                         animate={{ opacity: 1, y: 0 }}
+                         exit={{ opacity: 0 }}
                        >
-                         <CheckCircle aria-hidden="true" className="h-4.5 w-4.5 text-state-success shrink-0" />
-                         <div className="flex flex-col gap-0.5">
-                           <span className="font-bold tracking-wide text-surface-50">{AUTH_COPY.forgotPasswordSuccessTitle}</span>
-                           <span className="text-state-success/80 text-xs">{AUTH_COPY.forgotPasswordSuccessBody}</span>
-                         </div>
+                         <InlineAlert
+                           variant="success"
+                           aria-live="polite"
+                           title={AUTH_COPY.forgotPasswordSuccessTitle}
+                           className="p-3.5 rounded-xl items-center gap-3"
+                         >
+                           <span className="text-xs">{AUTH_COPY.forgotPasswordSuccessBody}</span>
+                         </InlineAlert>
                        </motion.div>
                      )}
                      {forgotStatus === 'error' && (
-                       <motion.div 
-                         role="alert"
-                         aria-live="assertive"
-                         initial={{ opacity: 0, y: -5 }} 
-                         animate={{ opacity: 1, y: 0 }} 
-                         exit={{ opacity: 0 }} 
-                         className="p-3.5 bg-state-error/15 border border-state-error/30 rounded-xl text-xs text-state-error flex items-center gap-3"
+                       <motion.div
+                         initial={{ opacity: 0, y: -5 }}
+                         animate={{ opacity: 1, y: 0 }}
+                         exit={{ opacity: 0 }}
                        >
-                         <AlertCircle aria-hidden="true" className="h-4.5 w-4.5 text-state-error shrink-0" />
-                         <span className="font-semibold tracking-wide">{AUTH_COPY.forgotPasswordError}</span>
+                         <InlineAlert
+                           variant="error"
+                           aria-live="assertive"
+                           className="p-3.5 rounded-xl items-center gap-3"
+                         >
+                           <span className="font-semibold tracking-wide">{AUTH_COPY.forgotPasswordError}</span>
+                         </InlineAlert>
                        </motion.div>
                      )}
                    </AnimatePresence>

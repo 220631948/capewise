@@ -318,8 +318,8 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
 
           <div className={`p-3.5 rounded-lg border flex items-center justify-between ${
             report.summary.usr3ErrorDetected 
-              ? 'bg-state-error/10 border-state-error/25 text-state-error' 
-              : 'bg-state-success/10 border-state-success/25 text-state-success'
+              ? 'bg-state-error-bg border-state-error/25 text-state-error' 
+              : 'bg-state-success-bg border-state-success/25 text-state-success'
           }`}>
             <div>
               <span className="text-[10px] font-mono uppercase font-bold block opacity-80">usr-3 Impersonation Blocker</span>
@@ -334,18 +334,18 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
 
       {/* 'usr-3' Specific Diagnostic Banner */}
       {report?.summary.usr3ErrorDetected && (
-        <div className="p-4 rounded-xl bg-state-warning/10 border border-state-warning/25 text-state-warning space-y-2">
+        <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning/25 text-state-warning space-y-2">
           <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-wide text-state-warning">
             <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
             <span>Root Cause Analysis — 'usr-3' Impersonation Failure</span>
           </div>
           <p className="text-xs leading-relaxed">
-            The database or user profile registry references the legacy identifier <code className="px-1.5 py-0.5 bg-state-warning/15 rounded font-mono font-bold">usr-3</code>. When SuperAdmins click <span className="font-semibold">"Impersonate"</span>, the backend attempts to generate a custom token via Firebase Auth using UID <code className="font-mono font-bold">usr-3</code>. Because Firebase Auth uses hash UIDs (e.g., <code className="font-mono text-[10px]">eKcr8xAB...</code>), Firebase Auth rejects the request with <code className="font-mono text-[10px] text-state-error">auth/user-not-found</code>.
+            The database or user profile registry references the legacy identifier <code className="px-1.5 py-0.5 bg-state-warning-bg rounded font-mono font-bold">usr-3</code>. When SuperAdmins click <span className="font-semibold">"Impersonate"</span>, the backend attempts to generate a custom token via Firebase Auth using UID <code className="font-mono font-bold">usr-3</code>. Because Firebase Auth uses hash UIDs (e.g., <code className="font-mono text-[10px]">eKcr8xAB...</code>), Firebase Auth rejects the request with <code className="font-mono text-[10px] text-state-error">auth/user-not-found</code>.
           </p>
           <div className="flex items-center gap-2 pt-1">
             <button
               onClick={handleFixMismatches}
-              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning-bg border border-state-warning-border hover:bg-state-warning/20 text-state-warning text-xs font-bold rounded cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning-bg border border-state-warning-border hover:bg-state-warning-bg text-state-warning text-xs font-bold rounded cursor-pointer transition-colors"
             >
               <Wrench className="w-3.5 h-3.5" />
               <span>Auto-Fix 'usr-3' Mapping Now</span>
@@ -402,10 +402,10 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
                         <div className="flex flex-col gap-1">
                           <span className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold uppercase inline-block w-max border ${
                             item.severity === 'CRITICAL' 
-                              ? 'bg-state-error/10 text-state-error border-state-error/25'
+                              ? 'bg-state-error-bg text-state-error border-state-error/25'
                               : item.severity === 'HIGH'
-                              ? 'bg-state-warning/10 text-state-warning border-state-warning/25'
-                              : 'bg-state-info/10 text-state-info border-state-info/25'
+                              ? 'bg-state-warning-bg text-state-warning border-state-warning/25'
+                              : 'bg-state-info-bg text-state-info border-state-info/25'
                           }`}>
                             {item.severity}
                           </span>
@@ -416,7 +416,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
                       </td>
 
                       <td className="py-3 px-3 font-mono font-bold text-[11px] text-surface-900 dark:text-white">
-                        <span className={`px-1.5 py-0.5 rounded ${item.targetUidOrId === 'usr-3' ? 'bg-state-error/15 text-state-error' : ''}`}>
+                        <span className={`px-1.5 py-0.5 rounded ${item.targetUidOrId === 'usr-3' ? 'bg-state-error-bg text-state-error' : ''}`}>
                           {item.targetUidOrId}
                         </span>
                       </td>

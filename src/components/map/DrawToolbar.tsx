@@ -269,7 +269,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             <ToolbarButton 
               icon={Trash2} 
               label="Delete" 
-              className="text-state-error hover:text-state-error hover:bg-state-error/15 border border-transparent hover:border-state-error-border"
+              className="text-state-error hover:text-state-error hover:bg-state-error-bg border border-transparent hover:border-state-error-border"
               onClick={onDelete} 
             />
           </div>

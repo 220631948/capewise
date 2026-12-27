@@ -205,8 +205,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
   return (
     <div className="bg-surface-50 rounded-2xl border border-surface-200/80 shadow-sm overflow-hidden space-y-6 p-6">
       {!hasLiveBaseline && (
-        <div role="status" aria-label="Insufficient baseline" className="flex items-start gap-2 rounded-xl border border-state-warning/30 bg-state-warning/10 p-3 text-xs leading-relaxed text-state-warning">
-          <span className="inline-flex shrink-0 items-center rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest">Demo</span>
+        <div role="status" aria-label="Insufficient baseline" className="flex items-start gap-2 rounded-xl border border-state-warning/30 bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning">
+          <span className="inline-flex shrink-0 items-center rounded-full border border-state-warning/30 bg-state-warning-bg px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest">Demo</span>
           <p>Insufficient Data — no live valuation baseline. Forecast uses illustrative R3,850,000 DEMO baseline; heuristic only, not a valuation.</p>
         </div>
       )}

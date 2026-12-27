@@ -117,7 +117,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
                 <span className="text-surface-700 dark:text-surface-300">Parametric Turf Buffer (64-step)</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-3.5 h-3.5 rounded border border-state-warning bg-state-warning/20" />
+                <div className="w-3.5 h-3.5 rounded border border-state-warning bg-state-warning-bg" />
                 <span className="text-surface-700 dark:text-surface-300">Hover Parcel Inspection</span>
               </div>
             </div>

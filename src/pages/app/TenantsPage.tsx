@@ -322,7 +322,7 @@ export const TenantsPage: React.FC = () => {
                     <td className="py-4 px-4">
                       <span className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
                         tenant.tier === 'enterprise'
-                          ? "bg-state-success-bg dark:bg-state-success/10 text-state-success border-state-success-border dark:border-state-success/20"
+                          ? "bg-state-success-bg text-state-success border-state-success-border dark:border-state-success/20"
                           : "bg-primary-50 dark:bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-100 dark:border-primary-500/20"
                       }`}>
                         {tenant.tier?.toUpperCase()}
@@ -345,7 +345,7 @@ export const TenantsPage: React.FC = () => {
                         <button
                           onClick={() => handleDeleteTenant(tenant)}
                           aria-labelledby={deleteAction.labelledBy}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-state-error-bg hover:bg-state-error/15 dark:hover:bg-state-error-bg text-[10px] font-semibold text-state-error border border-state-error-border cursor-pointer transition-colors"
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-state-error-bg hover:opacity-90 dark:hover:bg-state-error-bg text-[10px] font-semibold text-state-error border border-state-error-border cursor-pointer transition-colors"
                         >
                           <Trash2 className="w-3 h-3" aria-hidden="true" />
                           <span id={deleteAction.labelId}>Delete</span>

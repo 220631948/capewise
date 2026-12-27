@@ -123,16 +123,16 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
     switch (verdict) {
       case 'AUTHORITATIVE_FATAL_BLOCKER':
         return {
-          container: 'border-state-error/50 bg-state-error/10 dark:bg-state-error-bg text-state-error',
-          badgeBg: 'bg-state-error-solid text-white dark:bg-state-error-solid',
+          container: 'border-state-error-border bg-state-error-bg text-state-error',
+          badgeBg: 'bg-state-error-bg text-state-error border border-state-error-border',
           badgeText: 'Authoritative Fatal Statutory Blocker',
           icon: <ShieldAlert className="w-4 h-4 text-state-error shrink-0" />,
           summaryText: `Fatal statutory blocker identified from authoritative municipal records. Development is prohibited; score deterministically capped at ${scoreCap ?? 25}/100.`,
         };
       case 'PROVISIONAL_SCENARIO_CAP':
         return {
-          container: 'border-state-warning/50 bg-state-warning/10 dark:bg-state-warning-bg text-state-warning',
-          badgeBg: 'bg-state-warning-solid text-white dark:bg-state-warning-solid',
+          container: 'border-state-warning-border bg-state-warning-bg text-state-warning',
+          badgeBg: 'bg-state-warning-bg text-state-warning border border-state-warning-border',
           badgeText: 'Provisional Scenario Constraint',
           icon: <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />,
           summaryText: `Possible fatal constraint indicated by scenario or unverified fixture. Score provisionally capped at ${scoreCap ?? 25}/100 pending cadastral verification.`,
@@ -213,7 +213,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
 
       {/* Warning on Missing Core GIS Evidence */}
       {hasUnverifiedCoreLayers && verdict !== 'INSUFFICIENT_EVIDENCE' && (
-        <div className="p-2 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[11px] text-state-warning flex items-start gap-1.5">
+        <div className="p-2 rounded-lg bg-state-warning-bg border border-state-warning/30 text-[11px] text-state-warning flex items-start gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" />
           <span>
             <strong>Data Gap Warning:</strong> One or more core GIS screening layers were unverified. Findings reflect partial screening only.
@@ -248,7 +248,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
                       <span
                         className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
                           finding.severity === 'FATAL_BLOCKER'
-                            ? 'bg-state-error/20 text-state-error'
+                            ? 'bg-state-error-bg text-state-error'
                             : 'bg-primary-500/20 text-primary-700 dark:text-primary-300'
                         }`}
                       >

@@ -704,7 +704,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                         {step.rationale}
                       </p>
                       {step.error && (
-                        <p className="text-[10px] text-state-error mt-1 bg-state-error/10 p-1.5 rounded">
+                        <p className="text-[10px] text-state-error mt-1 bg-state-error-bg p-1.5 rounded">
                           {step.error}
                         </p>
                       )}

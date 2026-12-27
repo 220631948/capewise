@@ -182,7 +182,7 @@ export const SuperAdminAuditDashboard = () => {
         <Card className="bg-surface-50 border-surface-200 shadow-sm flex flex-col">
            <CardHeader className="border-b border-surface-200 bg-surface-50 px-6 py-4">
               <div className="flex items-center gap-3">
-                 <div className="w-10 h-10 rounded-xl bg-state-error/10 border border-state-error/20 flex items-center justify-center">
+                 <div className="w-10 h-10 rounded-xl bg-state-error-bg border border-state-error/20 flex items-center justify-center">
                     <ServerCrash className="w-5 h-5 text-state-error" />
                  </div>
                  <div>
@@ -242,7 +242,7 @@ export const SuperAdminAuditDashboard = () => {
                   {/* Left block */}
                   <div className="flex flex-col gap-1.5 flex-1 min-w-0">
                      <div className="flex items-center gap-2">
-                       <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-state-error/10 border-state-error/20 text-state-error' : 'bg-primary-500/10 border-primary-500/20 text-primary-500'}`}>
+                       <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-state-error-bg border-state-error/20 text-state-error' : 'bg-primary-500/10 border-primary-500/20 text-primary-500'}`}>
                           {log.action}
                        </span>
                        <span className="text-[10px] text-surface-600 flex items-center gap-1 font-mono">

@@ -31,7 +31,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Made onRetry required on ErrorStateProps so dead-end error views fail typecheck.
- *   - Migrated from raw red-50/100/600/700/900 to semantic state-error tokens (bg-state-error/10 etc)
+ *   - Migrated from raw red-50/100/600/700/900 to semantic state-error tokens (bg-state-error-bg etc)
  *   - Now uses surface-agnostic state-error with dark-aware opacity for 100% token compliance
  *
  * AI AGENT NOTES:
@@ -67,12 +67,12 @@ export function ErrorState({
       role="alert"
       aria-live="assertive"
       className={cn(
-        "flex flex-col items-center justify-center p-6 sm:p-8 text-center rounded-xl bg-state-error/10 border border-state-error/20",
+        "flex flex-col items-center justify-center p-6 sm:p-8 text-center rounded-xl bg-state-error-bg border border-state-error/20",
         className
       )}
       {...props}
     >
-      <div className="h-10 w-10 rounded-full bg-state-error/15 flex items-center justify-center mb-3">
+      <div className="h-10 w-10 rounded-full bg-state-error-bg flex items-center justify-center mb-3">
         <AlertCircle className="h-5 w-5 text-state-error" />
       </div>
       <h3 className="text-base font-semibold text-state-error mb-1">{title}</h3>

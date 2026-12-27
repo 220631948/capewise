@@ -66,7 +66,7 @@ export class MapErrorBoundary extends React.Component<Props, State> {
           className="flex h-full min-h-[400px] items-center justify-center bg-surface-100 p-6"
         >
           <div className="w-full max-w-md rounded-2xl border border-surface-200 bg-surface-50 p-6 text-center shadow-md space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-state-error/30 bg-state-error/10 text-state-error">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-state-error/30 bg-state-error-bg text-state-error">
               <AlertTriangle className="h-6 w-6" aria-hidden="true" />
             </div>
             <div className="space-y-1.5">

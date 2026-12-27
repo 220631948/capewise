@@ -37,4 +37,25 @@ describe('Badge primitive', () => {
       assert.ok(html.includes(variant));
     }
   });
+
+  test('supports compact xs and sm sizes plus uppercase and mono styling while preserving md default', () => {
+    const defaultHtml = renderToStaticMarkup(React.createElement(Badge, { variant: 'info' }, 'Default'));
+    assert.ok(defaultHtml.includes('rounded-full'), `Expected default md badge to use rounded-full, got: ${defaultHtml}`);
+    assert.ok(defaultHtml.includes('text-xs'), `Expected default md badge to use text-xs, got: ${defaultHtml}`);
+
+    const smHtml = renderToStaticMarkup(
+      React.createElement(Badge, { variant: 'success', size: 'sm', uppercase: true }, 'Public Auth')
+    );
+    assert.ok(smHtml.includes('text-[10px]'), `Expected size="sm" to include text-[10px], got: ${smHtml}`);
+    assert.ok(smHtml.includes('uppercase'), `Expected uppercase prop to include uppercase, got: ${smHtml}`);
+    assert.ok(smHtml.includes('bg-state-success-bg'), `Expected canonical state token, got: ${smHtml}`);
+
+    const xsHtml = renderToStaticMarkup(
+      React.createElement(Badge, { variant: 'warning', size: 'xs', uppercase: true, mono: true }, 'ESTIMATED')
+    );
+    assert.ok(xsHtml.includes('text-[9px]'), `Expected size="xs" to include text-[9px], got: ${xsHtml}`);
+    assert.ok(xsHtml.includes('uppercase'), `Expected uppercase prop to include uppercase, got: ${xsHtml}`);
+    assert.ok(xsHtml.includes('font-mono'), `Expected mono prop to include font-mono, got: ${xsHtml}`);
+    assert.ok(xsHtml.includes('bg-state-warning-bg'), `Expected canonical state token, got: ${xsHtml}`);
+  });
 });

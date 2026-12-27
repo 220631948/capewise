@@ -92,7 +92,7 @@ export const ApiErrorBanner: React.FC = () => {
               dismiss();
               window.location.href = '/sign-in';
             }}
-            className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
+            className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error-bg"
           >
             Sign in
           </Button>
@@ -162,7 +162,7 @@ export const ApiErrorBanner: React.FC = () => {
           size="sm"
           variant="outline"
           onClick={handleRetry}
-          className="min-h-[44px] text-xs text-state-warning border-state-warning/40 hover:bg-state-warning/10"
+          className="min-h-[44px] text-xs text-state-warning border-state-warning/40 hover:bg-state-warning-bg"
         >
           Retry
         </Button>

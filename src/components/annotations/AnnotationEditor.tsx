@@ -333,7 +333,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             <Button 
               variant="outline" 
               size="sm" 
-              className="w-full h-8 text-[10px] font-bold uppercase border-state-error-border text-state-error hover:bg-state-error/15"
+              className="w-full h-8 text-[10px] font-bold uppercase border-state-error-border text-state-error hover:bg-state-error-bg"
               onClick={() => {
                 if (window.location.pathname !== '/app/map') {
                   navigate('/app/map', { 

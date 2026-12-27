@@ -117,13 +117,13 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
   const getTierColor = (tier: string) => {
     switch (tier) {
       case 'Critical':
-        return 'bg-state-error/15 text-state-error border-state-error/30';
+        return 'bg-state-error-bg text-state-error border-state-error/30';
       case 'High':
-        return 'bg-state-error/10 text-state-error border-state-error/25';
+        return 'bg-state-error-bg text-state-error border-state-error/25';
       case 'Moderate':
-        return 'bg-state-warning/15 text-state-warning border-state-warning/30';
+        return 'bg-state-warning-bg text-state-warning border-state-warning/30';
       default:
-        return 'bg-state-success/15 text-state-success border-state-success/30';
+        return 'bg-state-success-bg text-state-success border-state-success/30';
     }
   };
 
@@ -139,7 +139,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       {/* Header with Title and Tier Badge */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-lg bg-state-info/15 text-state-info shrink-0">
+          <div className="p-2 rounded-lg bg-state-info-bg text-state-info shrink-0">
             <Waves className="w-4 h-4" />
           </div>
           <div>
@@ -221,7 +221,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
 
       {/* Statutory Warning Banner */}
       {risk.hasStatutoryWarning && risk.statutoryWarning && (
-        <div className="bg-state-error/10 border border-state-error/30 rounded-xl p-3 flex items-start gap-2.5">
+        <div className="bg-state-error-bg border border-state-error/30 rounded-xl p-3 flex items-start gap-2.5">
           <ShieldAlert className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
           <div className="space-y-0.5">
             <span className="text-[10px] font-bold text-state-error uppercase tracking-wider block">
@@ -236,7 +236,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
 
       {/* Shallow Groundwater Alert */}
       {risk.hasWaterTableAlert && risk.waterTableAlert && (
-        <div className="bg-state-info/10 border border-state-info/30 rounded-xl p-3 flex items-start gap-2.5">
+        <div className="bg-state-info-bg border border-state-info/30 rounded-xl p-3 flex items-start gap-2.5">
           <Droplets className="w-4 h-4 text-state-info shrink-0 mt-0.5" />
           <div className="space-y-0.5">
             <span className="text-[10px] font-bold text-state-info uppercase tracking-wider block">

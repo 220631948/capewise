@@ -140,10 +140,10 @@ export const SuperAdminDashboard: React.FC = () => {
       {/* Stats Grid — TRACK R10: headline stats are DEMO placeholders; diagnostics log table below is live Firestore. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Registered Tenants', value: stats.totalTenants, icon: Building2, desc: 'Enterprise organizations', color: 'text-state-success bg-state-success-bg dark:bg-state-success/10 border-state-success-border dark:border-state-success/20' },
+          { label: 'Registered Tenants', value: stats.totalTenants, icon: Building2, desc: 'Enterprise organizations', color: 'text-state-success bg-state-success-bg border-state-success-border dark:border-state-success/20' },
           { label: 'Active Users', value: stats.totalUsers, icon: Users, desc: 'Across all workspaces', color: 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-500/10 border-primary-100 dark:border-primary-500/20' },
-          { label: 'Indexed Parcels', value: stats.activeMeters, icon: Database, desc: 'Live GIS coordinate buffers', color: 'text-state-warning bg-state-warning-bg dark:bg-state-warning/10 border-state-warning-border dark:border-state-warning/20' },
-          { label: 'System Uptime Status', value: stats.syncHealth, icon: Activity, desc: 'Zero-fault connection index', color: 'text-state-error bg-state-error-bg dark:bg-state-error/10 border-state-error-border dark:border-state-error/20' },
+          { label: 'Indexed Parcels', value: stats.activeMeters, icon: Database, desc: 'Live GIS coordinate buffers', color: 'text-state-warning bg-state-warning-bg border-state-warning-border dark:border-state-warning/20' },
+          { label: 'System Uptime Status', value: stats.syncHealth, icon: Activity, desc: 'Zero-fault connection index', color: 'text-state-error bg-state-error-bg border-state-error-border dark:border-state-error/20' },
         ].map((item, index) => (
           <motion.div
             key={item.label}
@@ -232,8 +232,8 @@ export const SuperAdminDashboard: React.FC = () => {
                           <td className="py-3 px-3">
                             <span className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
                               isErr 
-                                ? "bg-state-error/10 text-state-error border border-state-error/20" 
-                                : "bg-state-success/10 text-state-success border border-state-success/20"
+                                ? "bg-state-error-bg text-state-error border border-state-error/20" 
+                                : "bg-state-success-bg text-state-success border border-state-success/20"
                             }`}>
                               {log.status === 0 ? 'FAIL' : log.status}
                             </span>

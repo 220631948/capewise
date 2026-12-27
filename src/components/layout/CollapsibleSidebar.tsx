@@ -219,7 +219,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   "px-1.5 py-0.5 rounded text-[8px] tracking-wide font-semibold",
                   browseMode === 'admin' 
                     ? "bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/25" 
-                    : "bg-state-info/10 text-state-info border border-state-info/25"
+                    : "bg-state-info-bg text-state-info border border-state-info/25"
                 )}>
                   {browseMode === 'admin' ? 'ADMIN PANEL' : 'MAP & GIS'}
                 </span>
@@ -357,7 +357,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                 )}
                               </AnimatePresence>
                               {!isCollapsed && item.badge && (
-                                <span className="z-[var(--z-status,10)] ml-auto shrink-0 rounded-full border border-state-warning/30 bg-state-warning/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-state-warning">
+                                <span className="z-[var(--z-status,10)] ml-auto shrink-0 rounded-full border border-state-warning/30 bg-state-warning-bg px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-state-warning">
                                   {item.badge}
                                 </span>
                               )}

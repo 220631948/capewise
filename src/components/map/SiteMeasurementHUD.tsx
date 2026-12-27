@@ -163,13 +163,13 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       {/* HUD Header */}
       <div className="flex items-center justify-between border-b border-surface-200/70 dark:border-surface-700/60 pb-3 mb-3">
         <div className="flex items-center gap-2">
-          <div className="p-2 bg-state-success/10 border border-state-success/30 rounded-xl">
+          <div className="p-2 bg-state-success-bg border border-state-success/30 rounded-xl">
             <Ruler className="w-4 h-4 text-state-success" />
           </div>
           <div>
             <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 leading-tight">
               Site Dimension Calculator
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-medium bg-state-success/20 text-state-success border border-state-success/30">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-medium bg-state-success-bg text-state-success border border-state-success/30">
                 LIVE GIS
               </span>
             </h4>
@@ -336,7 +336,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           onClick={onClear}
           disabled={!measurement}
           aria-label="Clear active site drawing"
-          className="min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-state-error/10 hover:bg-state-error/20 text-state-error disabled:opacity-40 text-xs font-semibold rounded-xl border border-state-error/30 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-state-error-bg hover:bg-state-error-bg text-state-error disabled:opacity-40 text-xs font-semibold rounded-xl border border-state-error/30 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           title="Clear current active drawing"
         >
           <Trash2 className="w-3.5 h-3.5" />

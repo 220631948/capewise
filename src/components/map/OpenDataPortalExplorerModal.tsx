@@ -405,7 +405,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                 <DialogTitle id="open-data-modal-title" className="text-lg sm:text-xl font-bold text-surface-900 font-display">
                   CapeWise Open Geospatial Hub
                 </DialogTitle>
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success-bg text-state-success border border-state-success/20">
                   EPSG:4326 Boundary
                 </span>
               </div>

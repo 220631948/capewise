@@ -232,7 +232,7 @@ export const TenantUsersPage: React.FC = () => {
             <span className="font-mono bg-surface-50 px-1.5 py-0.5 rounded border border-surface-300 font-bold uppercase text-[10px] text-primary-700">
               {profile?.role || 'user'}
             </span>
-            {isSuperAdmin && <span className="text-[10px] bg-state-error/10 text-state-error px-1 border border-state-error/20 rounded uppercase font-extrabold ml-1">Admin Override</span>}
+            {isSuperAdmin && <span className="text-[10px] bg-state-error-bg text-state-error px-1 border border-state-error/20 rounded uppercase font-extrabold ml-1">Admin Override</span>}
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -411,7 +411,7 @@ export const TenantUsersPage: React.FC = () => {
                                   onClick={() => handleImpersonateClick(u.uid)}
                                   disabled={impersonatingUid === u.uid}
                                   aria-labelledby={loginAsAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning-bg hover:bg-state-warning-bg text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
                                   title="Gain safe administrative viewport bypass"
                                 >
                                   <Key className="h-3 w-3" aria-hidden="true" />
@@ -434,7 +434,7 @@ export const TenantUsersPage: React.FC = () => {
                                 <button 
                                   onClick={() => handleRemoveUser(u)}
                                   aria-labelledby={deleteAction.labelledBy}
-                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:opacity-90 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span id={deleteAction.labelId}>Delete</span>

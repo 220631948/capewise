@@ -172,7 +172,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1.5">
               <Building2 className="h-3 w-3" /> Ownership Details
             </span>
-            <span className="text-[11px] uppercase font-bold text-state-success bg-state-success/10 px-1.5 py-0.5 border border-state-success/20 rounded">
+            <span className="text-[11px] uppercase font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 border border-state-success/20 rounded">
               POPIA Compliant
             </span>
           </div>
@@ -312,8 +312,8 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             <span className={cn(
               "font-bold uppercase text-[11px] px-1.5 py-0.5 rounded",
               feature.provenance?.verificationStatus === 'verified-source-record'
-                ? "bg-state-success/15 text-state-success border border-state-success/30"
-                : "bg-state-warning/15 text-state-warning border border-state-warning/30"
+                ? "bg-state-success-bg text-state-success border border-state-success/30"
+                : "bg-state-warning-bg text-state-warning border border-state-warning/30"
             )}>
               {feature.provenance?.verificationStatus === 'verified-source-record' ? 'VERIFIED SOURCE' : 'OFFICIAL CADASTRE'}
             </span>

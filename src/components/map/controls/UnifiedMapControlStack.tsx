@@ -387,7 +387,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                           className={cn(
                             'min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-medium border text-center truncate cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                             activeHeatmap === mode
-                              ? 'border-state-warning bg-state-warning/15 text-state-warning font-bold'
+                              ? 'border-state-warning bg-state-warning-bg text-state-warning font-bold'
                               : 'border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-600 dark:text-surface-400'
                           )}
                         >
@@ -458,9 +458,9 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           className={cn(
             'flex min-h-[44px] items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-mono tabular-nums border backdrop-blur-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isExceeded
-              ? 'border-state-error/40 bg-state-error/10 text-state-error font-semibold'
+              ? 'border-state-error/40 bg-state-error-bg text-state-error font-semibold'
               : isNearingLimit
-                ? 'border-state-warning/40 bg-state-warning/10 text-state-warning'
+                ? 'border-state-warning/40 bg-state-warning-bg text-state-warning'
                 : 'border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-200 font-medium'
           )}
           aria-label={`${apiCallsCount}/${quotaLimit} API requests used. ${quotaExpanded ? 'Hide' : 'Show'} quota details`}

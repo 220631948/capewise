@@ -215,7 +215,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
       {(bookmarksError || savedMapsError) && (
         <div
           role="alert"
-          className="rounded-lg border border-state-error/30 bg-state-error/10 p-3 space-y-2 text-xs text-surface-900"
+          className="rounded-lg border border-state-error/30 bg-state-error-bg p-3 space-y-2 text-xs text-surface-900"
         >
           <p className="font-semibold text-state-error">
             {bookmarksError || savedMapsError}
@@ -370,7 +370,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                         disabled={isBusy}
                         aria-label={`Delete bookmark ${bookmark.label}`}
                         title="Delete bookmark"
-                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-surface-600 hover:text-state-error hover:bg-state-error/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-surface-600 hover:text-state-error hover:bg-state-error-bg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -500,7 +500,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                         disabled={isBusy}
                         aria-label={`Delete saved map ${savedMap.title}`}
                         title="Delete saved map"
-                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-surface-600 hover:text-state-error hover:bg-state-error/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-surface-600 hover:text-state-error hover:bg-state-error-bg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>

@@ -279,9 +279,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               className={cn(
                 'px-2.5 py-0.5 text-xs font-medium rounded-full tabular-nums',
                 summary.confidenceCategory === 'High'
-                  ? 'bg-state-success/10 text-state-success border border-state-success/20'
+                  ? 'bg-state-success-bg text-state-success border border-state-success/20'
                   : summary.confidenceCategory === 'Moderate'
-                    ? 'bg-state-warning/10 text-state-warning border border-state-warning/20'
+                    ? 'bg-state-warning-bg text-state-warning border border-state-warning/20'
                     : 'bg-surface-200 text-surface-700 dark:bg-surface-800 dark:text-surface-300'
               )}
             >

@@ -103,15 +103,15 @@ const PROVENANCE_LABELS: Record<ProvenanceType, { label: string; badgeClass: str
   },
   cached_layer: {
     label: 'CACHED (TIER 1)',
-    badgeClass: 'bg-state-success/10 text-state-success border-state-success/30'
+    badgeClass: 'bg-state-success-bg text-state-success border-state-success/30'
   },
   persisted_import: {
     label: 'IMPORTED FEED',
-    badgeClass: 'bg-state-info/10 text-primary-700 dark:text-primary-400 border-state-info/30'
+    badgeClass: 'bg-state-info-bg text-primary-700 dark:text-primary-400 border-state-info/30'
   },
   derived_layer: {
     label: 'AI / SPATIAL DERIVED',
-    badgeClass: 'bg-state-warning/10 text-state-warning border-state-warning/30'
+    badgeClass: 'bg-state-warning-bg text-state-warning border-state-warning/30'
   }
 };
 
@@ -259,7 +259,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-6 px-2 text-[10px] text-state-error hover:text-state-error hover:bg-state-error/10"
+                    className="h-6 px-2 text-[10px] text-state-error hover:text-state-error hover:bg-state-error-bg"
                     onClick={() => onRemoveLayer(selectedLayer.id)}
                   >
                     Remove Layer

@@ -339,7 +339,7 @@ export const WorkspaceOnboardingModal: React.FC = () => {
               id={errorId}
               role="alert"
               aria-live="assertive"
-              className="flex items-start gap-2.5 rounded-xl border border-state-error/30 bg-state-error/10 p-3 text-xs font-medium text-state-error"
+              className="flex items-start gap-2.5 rounded-xl border border-state-error/30 bg-state-error-bg p-3 text-xs font-medium text-state-error"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>

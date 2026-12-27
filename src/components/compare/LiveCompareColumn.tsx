@@ -139,7 +139,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
       {/* Column Header */}
       <div
         className={`bg-surface-50 border text-center border-surface-200 rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${
-          isHydratedLive ? 'border-state-success-border bg-state-success/10' : ''
+          isHydratedLive ? 'border-state-success-border bg-state-success-bg' : ''
         }`}
       >
         <button

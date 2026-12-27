@@ -198,7 +198,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              <Button 
                variant="ghost" 
                size="icon" 
-               className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15"
+               className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error-bg"
                onClick={() => onDelete(drawing.id)}
                aria-label={`Delete ${drawing.title || 'drawing'}`}
                title="Delete drawing"

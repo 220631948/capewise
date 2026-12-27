@@ -91,7 +91,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
 
       fs.writeFileSync(
         path.join(srcDir, 'SemanticCard.tsx'),
-        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25 text-state-success bg-state-warning/10">Ok</div>;\n`
+        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25 text-state-success bg-state-warning-bg">Ok</div>;\n`
       );
 
       const res = runGate(srcDir);
@@ -116,7 +116,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
-  test('verifies .public-editorial and .dark status contrast pairs and blocks text-bearing solid or high-opacity bg-state-* surfaces', () => {
+  test('verifies .public-editorial and .dark (elevated + muted) status contrast pairs and blocks text-bearing solid or translucent (>= /10) bg-state-* surfaces in JSX and object maps', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
       fs.mkdirSync(srcDir, { recursive: true });
@@ -124,25 +124,32 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       fs.writeFileSync(
         path.join(srcDir, 'BadBadge.tsx'),
         [
+          'const BAD_STYLE_MAP = { high: "bg-state-error/15 text-state-error", med: "bg-state-warning/10 text-state-warning" };',
+          'const BAD_SPLIT_MAP = { bg: "bg-state-success/20", text: "text-state-success" };',
           'export const BadHighOpacity = () => <span className="bg-state-success/60 border border-state-success/80 text-state-success">Verified</span>;',
           'export const BadOverlay = () => <div className="bg-state-error/95 text-state-error">Alert</div>;',
           'export const BadSolid = () => <span className="bg-state-success-solid text-surface-50">Eligible</span>;',
           'export const BadSolidInherited = () => <button className="bg-state-error-solid hover:bg-state-error-solid/90">Save</button>;',
           'export const BadBare = () => <button className="bg-state-warning text-surface-900">Pause</button>;',
           'export const BadHover25 = () => <button className="hover:bg-state-warning/25 text-state-warning">Retry</button>;',
+          'export const BadTranslucent15 = () => <span className="bg-state-warning/15 text-state-warning">Pending</span>;',
+          'export const BadTranslucent10 = () => <span className="bg-state-success/10 text-state-success">Active</span>;',
+          'export const UseMaps = () => <div className={`${BAD_STYLE_MAP.high} ${BAD_SPLIT_MAP.bg}`}>Mapped</div>;',
         ].join('\n')
       );
 
       const failRes = runGate(srcDir);
-      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for solid/bare/high-opacity bg-state-* on text-bearing elements');
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for solid/bare/translucent (>= /10) bg-state-* on text-bearing elements and style maps');
       assert.match(failRes.stdout, /PASS Public Editorial: Success text on subtle bg/);
-      assert.match(failRes.stdout, /Solid or high-opacity bg-state-\* on text-bearing element .*:\s*6/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Error text on subtle bg \(state-error on state-error-bg over bg-muted\)/);
+      assert.match(failRes.stdout, /Solid or high-opacity bg-state-\* on text-bearing element .*:\s*11/);
 
       fs.writeFileSync(
         path.join(srcDir, 'BadBadge.tsx'),
         [
-          'export const GoodBadge = () => <span className="bg-state-success-bg border border-state-success-border text-state-success">Verified</span>;',
-          'export const GoodLowOpacity = () => <span className="bg-state-warning/20 text-state-warning">Pending</span>;',
+          'const GOOD_THEME = { badgeBg: "bg-state-error-bg text-state-error border-state-error-border", barBg: "bg-state-error" };',
+          'export const GoodBadge = () => <span className={GOOD_THEME.badgeBg}>Verified</span>;',
+          'export const GoodSubtle = () => <span className="bg-state-warning-bg border border-state-warning-border text-state-warning">Pending</span>;',
           'export const GoodSelection = () => <div className="bg-surface-950 text-surface-50 selection:bg-state-error/30">Copy</div>;',
           'export const GoodDot = () => <span className="w-2 h-2 rounded-full bg-state-success" aria-hidden="true" />;',
         ].join('\n')

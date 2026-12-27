@@ -47,19 +47,39 @@ import { cn } from '@/lib/utils';
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   key?: React.Key;
   variant?: 'default' | 'secondary' | 'outline' | 'destructive' | 'success' | 'warning' | 'info';
+  size?: 'xs' | 'sm' | 'md';
+  uppercase?: boolean;
+  mono?: boolean;
   className?: string;
   children?: React.ReactNode;
 }
 
-export function Badge({ className, variant = 'default', children, ...props }: BadgeProps) {
+const SIZE_CLASSES: Record<NonNullable<BadgeProps['size']>, string> = {
+  xs: 'gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider',
+  sm: 'gap-1 rounded px-2 py-0.5 text-[10px] font-bold tracking-wider',
+  md: 'rounded-full px-2.5 py-0.5 text-xs font-medium',
+};
+
+export function Badge({
+  className,
+  variant = 'default',
+  size = 'md',
+  uppercase = false,
+  mono = false,
+  children,
+  ...props
+}: BadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+        "inline-flex items-center border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+        SIZE_CLASSES[size],
+        uppercase && 'uppercase',
+        mono && 'font-mono',
         {
           "border-transparent bg-surface-900 dark:bg-surface-800 text-surface-50 hover:bg-surface-900/80 dark:hover:bg-surface-700": variant === 'default',
           "border-transparent bg-surface-200/90 dark:bg-surface-800 text-surface-900 dark:text-surface-100 font-semibold hover:bg-surface-200": variant === 'secondary',
-          "border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 font-medium": variant === 'outline',
+          "border-surface-300 text-surface-900 font-medium": variant === 'outline',
           "border-state-error-border bg-state-error-bg text-state-error": variant === 'destructive',
           "border-state-success-border bg-state-success-bg text-state-success": variant === 'success',
           "border-state-warning-border bg-state-warning-bg text-state-warning": variant === 'warning',

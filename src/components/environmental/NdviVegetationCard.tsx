@@ -65,9 +65,9 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
   const score = ndviScore ?? 0.38;
 
   const getVegetationClass = (val: number) => {
-    if (val >= 0.6) return { label: 'Dense Canopy / Lush Garden', color: 'text-state-success', bg: 'bg-state-success/10 border-state-success/20' };
+    if (val >= 0.6) return { label: 'Dense Canopy / Lush Garden', color: 'text-state-success', bg: 'bg-state-success-bg border-state-success/20' };
     if (val >= 0.3) return { label: 'Moderate Greenery / Lawn', color: 'text-layer-landuse', bg: 'bg-layer-landuse/10 border-layer-landuse/20' };
-    if (val >= 0.1) return { label: 'Sparse Fynbos / Shrubland', color: 'text-state-warning', bg: 'bg-state-warning/10 border-state-warning/20' };
+    if (val >= 0.1) return { label: 'Sparse Fynbos / Shrubland', color: 'text-state-warning', bg: 'bg-state-warning-bg border-state-warning/20' };
     return { label: 'Built Surface / Bare Ground', color: 'text-surface-600 dark:text-surface-400', bg: 'bg-surface-500/10 border-surface-500/20' };
   };
 
@@ -84,7 +84,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg bg-state-success/10 text-state-success flex items-center justify-center shrink-0">
+          <div className="h-8 w-8 rounded-lg bg-state-success-bg text-state-success flex items-center justify-center shrink-0">
             <Trees className="h-4.5 w-4.5" />
           </div>
           <div>
@@ -97,7 +97,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
           </div>
         </div>
 
-        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20 shrink-0">
+        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-state-success-bg text-state-success border border-state-success/20 shrink-0">
           STAC L2A
         </span>
       </div>
@@ -148,7 +148,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
         <Button
           variant={isLayerActive ? "secondary" : "outline"}
           size="sm"
-          className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-state-success/30 text-state-success hover:bg-state-success/10"
+          className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-state-success/30 text-state-success hover:bg-state-success-bg"
           onClick={onToggleLayer}
         >
           {isLayerActive ? (

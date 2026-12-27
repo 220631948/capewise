@@ -175,7 +175,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
            <Button 
              variant="ghost" 
              size="icon" 
-             className="h-7 w-7 ml-auto text-surface-400 hover:text-state-error hover:bg-state-error/15"
+             className="h-7 w-7 ml-auto text-surface-400 hover:text-state-error hover:bg-state-error-bg"
              onClick={() => onDelete(annotation.id)}
              aria-label={`Delete annotation ${annotation.title}`}
              title="Delete annotation"

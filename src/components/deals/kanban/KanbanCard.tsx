@@ -130,7 +130,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           <div className="flex items-center gap-1 shrink-0">
             {isUnsynced && (
               <span
-                className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border bg-state-warning/20 text-state-warning border-state-warning/40 min-h-[20px]"
+                className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border bg-state-warning-bg text-state-warning border-state-warning/40 min-h-[20px]"
                 title="Saved locally — pending cloud sync"
               >
                 <CloudOff className="h-2.5 w-2.5" aria-hidden="true" />
@@ -141,9 +141,9 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
               className={cn(
                 'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0 uppercase border min-h-[20px] flex items-center',
                 deal.priority === 'High'
-                  ? 'bg-state-error/20 text-state-error border-state-error/30'
+                  ? 'bg-state-error-bg text-state-error border-state-error/30'
                   : deal.priority === 'Medium'
-                    ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
+                    ? 'bg-state-warning-bg text-state-warning border-state-warning/30'
                     : 'bg-surface-700 text-surface-300 border-surface-600'
               )}
             >
@@ -152,13 +152,13 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           </div>
         </div>
         {isUnsynced && onRetrySync && (
-          <div className="flex items-center justify-between gap-2 mb-2 px-2 py-1.5 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[10px] font-mono text-state-warning">
+          <div className="flex items-center justify-between gap-2 mb-2 px-2 py-1.5 rounded-lg bg-state-warning-bg border border-state-warning/30 text-[10px] font-mono text-state-warning">
             <span>Pending cloud sync</span>
             <button
               type="button"
               disabled={isSyncing}
               onClick={onRetrySync}
-              className="inline-flex items-center gap-1 rounded px-2 py-1 font-bold bg-state-warning-bg hover:bg-state-warning/20 text-state-warning cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex items-center gap-1 rounded px-2 py-1 font-bold bg-state-warning-bg hover:opacity-90 text-state-warning cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <RefreshCw className={cn('h-3 w-3', isSyncing && 'animate-spin')} aria-hidden="true" />
               Retry Sync
@@ -172,7 +172,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
         </div>
         <div className="flex items-baseline justify-between mb-2 gap-2">
           <div className="font-mono text-sm font-bold text-state-success">{formatZar(deal.value)}</div>
-          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
+          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning-bg px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
         </div>
         <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-surface-400 bg-surface-900/80 p-2 rounded-lg border border-surface-800 mb-2">
           <div>
@@ -214,8 +214,8 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
               <span className={cn(
                 "px-1.5 py-0.5 rounded-full border text-[9px]",
                 deal.evidenceDossier.dueDiligenceChecklist.filter(i => i.status === 'verified').length === deal.evidenceDossier.dueDiligenceChecklist.length
-                  ? "bg-state-success/10 text-state-success border-state-success/20"
-                  : "bg-state-warning/10 text-state-warning border-state-warning/20"
+                  ? "bg-state-success-bg text-state-success border-state-success/20"
+                  : "bg-state-warning-bg text-state-warning border-state-warning/20"
               )}>
                 DD: {deal.evidenceDossier.dueDiligenceChecklist.filter(i => i.status === 'verified').length}/{deal.evidenceDossier.dueDiligenceChecklist.length}
               </span>

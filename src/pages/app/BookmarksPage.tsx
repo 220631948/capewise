@@ -153,7 +153,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-surface-500 hover:text-state-error hover:bg-state-error/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-7 w-7 text-surface-500 hover:text-state-error hover:bg-state-error-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   onClick={() => onDelete(bookmark.id)}
                   aria-label={`Delete bookmark ${bookmark.label}`}
                   title="Delete bookmark"

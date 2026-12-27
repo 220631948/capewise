@@ -41,6 +41,7 @@ import React from 'react';
 import { Shield, ShieldAlert, Server, AlertCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SourceRecord } from '@/hooks/useSourceCatalog';
+import { Badge, type BadgeProps } from '@/components/ui/Badge';
 
 interface SourceBadgeProps {
   source: SourceRecord;
@@ -50,38 +51,62 @@ interface SourceBadgeProps {
 
 export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, showIcon = true }) => {
   const isPending = source.verificationStatus === 'pending-integration';
-  
+
   if (source.isPublic && !isPending) {
     return (
-      <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-success/15 text-state-success border-state-success/30 shadow-sm", className)} title="Authoritative Public Source">
-        {showIcon && <Shield className="h-3 w-3" />}
+      <Badge
+        variant="success"
+        size="sm"
+        uppercase
+        className={cn('shadow-sm', className)}
+        title="Authoritative Public Source"
+      >
+        {showIcon && <Shield className="h-3 w-3" aria-hidden="true" />}
         Public Auth
-      </span>
+      </Badge>
     );
   }
 
   if (isPending) {
     return (
-      <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning/15 text-state-warning border-state-warning/30", className)} title="Pending System Integration">
-        {showIcon && <ShieldAlert className="h-3 w-3" />}
+      <Badge
+        variant="warning"
+        size="sm"
+        uppercase
+        className={className}
+        title="Pending System Integration"
+      >
+        {showIcon && <ShieldAlert className="h-3 w-3" aria-hidden="true" />}
         Pending
-      </span>
+      </Badge>
     );
   }
 
   return (
-    <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-primary-500/15 text-primary-400 border-primary-500/30", className)} title="Contextual Source">
-      {showIcon && <Server className="h-3 w-3" />}
+    <Badge
+      variant="info"
+      size="sm"
+      uppercase
+      className={className}
+      title="Contextual Source"
+    >
+      {showIcon && <Server className="h-3 w-3" aria-hidden="true" />}
       Contextual
-    </span>
+    </Badge>
   );
 };
 
 export const PlaceholderSourceBadge: React.FC<{ className?: string }> = ({ className }) => (
-  <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning/15 text-state-warning border-state-warning/30", className)} title="Not Live">
-    <ShieldAlert className="h-3 w-3" />
+  <Badge
+    variant="warning"
+    size="sm"
+    uppercase
+    className={className}
+    title="Not Live"
+  >
+    <ShieldAlert className="h-3 w-3" aria-hidden="true" />
     Placeholder
-  </span>
+  </Badge>
 );
 
 export type ProvenanceStatus = 'LIVE' | 'SOURCE-BACKED' | 'ESTIMATED' | 'UNAVAILABLE';
@@ -97,48 +122,57 @@ export const ProvenanceBadge: React.FC<ProvenanceBadgeProps> = ({
   status,
   citation,
   className,
-  showIcon = true
+  showIcon = true,
 }) => {
-  const config = {
+  const config: Record<
+    ProvenanceStatus,
+    {
+      variant: NonNullable<BadgeProps['variant']>;
+      icon: typeof Shield;
+      label: string;
+      title: string;
+    }
+  > = {
     LIVE: {
-      bg: 'bg-state-success/15 text-state-success border-state-success/30',
+      variant: 'success',
       icon: Shield,
       label: 'LIVE',
-      title: citation || 'Live authoritative statutory source'
+      title: citation || 'Live authoritative statutory source',
     },
     'SOURCE-BACKED': {
-      bg: 'bg-primary-500/15 text-primary-600 dark:text-primary-400 border-primary-500/30',
+      variant: 'info',
       icon: Server,
       label: 'SOURCE-BACKED',
-      title: citation || 'Verified open data feed'
+      title: citation || 'Verified open data feed',
     },
     ESTIMATED: {
-      bg: 'bg-state-warning/15 text-state-warning border-state-warning/30',
+      variant: 'warning',
       icon: ShieldAlert,
       label: 'ESTIMATED',
-      title: citation || 'Algorithmic or statistical estimate'
+      title: citation || 'Algorithmic or statistical estimate',
     },
     UNAVAILABLE: {
-      bg: 'bg-surface-500/15 text-surface-600 dark:text-surface-400 border-surface-500/30',
+      variant: 'outline',
       icon: AlertCircle,
       label: 'DATA NOT AVAILABLE',
-      title: citation || 'Statutory feed currently unavailable'
-    }
-  }[status];
+      title: citation || 'Statutory feed currently unavailable',
+    },
+  };
 
-  const Icon = config.icon;
+  const current = config[status];
+  const Icon = current.icon;
 
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 text-[9px] uppercase font-bold font-mono tracking-wider px-2 py-0.5 rounded border shadow-xs transition-colors",
-        config.bg,
-        className
-      )}
-      title={config.title}
+    <Badge
+      variant={current.variant}
+      size="xs"
+      uppercase
+      mono
+      className={cn('px-2 shadow-xs', className)}
+      title={current.title}
     >
-      {showIcon && <Icon className="h-3 w-3 shrink-0" />}
-      {config.label}
-    </span>
+      {showIcon && <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />}
+      {current.label}
+    </Badge>
   );
 };

@@ -207,7 +207,7 @@ export const SavedMapsPage = ({
                         <Button 
                            variant="ghost" 
                            size="sm" 
-                           className="min-h-[44px] text-xs px-2 text-state-error hover:text-state-error hover:bg-state-error/15"
+                           className="min-h-[44px] text-xs px-2 text-state-error hover:text-state-error hover:bg-state-error-bg"
                            onClick={() => handleDeleteSavedMap(map)}
                            aria-label={`Delete saved map ${map.title}`}
                         >

@@ -744,7 +744,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       </div>
 
       {/* Statutory Land Cost Warning Banner (§13quat(1)) */}
-      <div className="p-3.5 rounded-xl bg-state-warning/10 border border-state-warning/20 text-xs flex items-start gap-2.5">
+      <div className="p-3.5 rounded-xl bg-state-warning-bg border border-state-warning/20 text-xs flex items-start gap-2.5">
         <Info className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
         <div className="text-surface-700 dark:text-surface-300 leading-relaxed">
           <strong className="text-state-warning">Statutory Land Cost Exclusion (Section 13quat(1)):</strong>{' '}

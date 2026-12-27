@@ -252,7 +252,7 @@ export const Map3DPage: React.FC = () => {
     return (
       <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto w-full h-full">
         <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
-          <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/20 rounded-full flex items-center justify-center">
+          <div className="mx-auto w-16 h-16 bg-state-warning-bg border border-state-warning/20 rounded-full flex items-center justify-center">
             <ShieldAlert className="w-8 h-8 text-state-warning animate-pulse" />
           </div>
           
@@ -357,7 +357,7 @@ export const Map3DPage: React.FC = () => {
         {!webglAvailable ? (
           <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-0">
              <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/20 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
+                <div className="h-12 w-12 bg-state-warning-bg border border-state-warning/20 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                   <AlertTriangle className="h-5 w-5 animate-pulse" />
                 </div>
                 <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL2 Not Supported</h3>

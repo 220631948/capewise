@@ -951,7 +951,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       <Button
                         variant="outline"
                         size="sm"
-                        className="w-full text-xs min-h-[44px] text-state-error hover:bg-state-error/10 border-state-error/30 cursor-pointer font-mono font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="w-full text-xs min-h-[44px] text-state-error hover:bg-state-error-bg border-state-error/30 cursor-pointer font-mono font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         onClick={() =>
                           window.dispatchEvent(new CustomEvent('drawing:delete', { detail: { id: feature.id } }))
                         }

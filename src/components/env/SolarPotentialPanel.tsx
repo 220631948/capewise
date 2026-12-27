@@ -177,7 +177,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
            <Sun className="h-4 w-4 text-state-warning" />
            <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Solar Potential</h4>
          </div>
-          <span className="text-[9px] uppercase font-bold text-state-warning bg-state-warning/10 px-1.5 py-0.5 rounded border border-state-warning/20">
+          <span className="text-[9px] uppercase font-bold text-state-warning bg-state-warning-bg px-1.5 py-0.5 rounded border border-state-warning/20">
             {solarBadgeLabel('available')}
           </span>
       </div>

@@ -416,10 +416,10 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </div>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                     (scoreData?.compositeScore ?? 0) >= 75
-                      ? 'bg-state-success/15 text-state-success dark:text-state-success border-state-success/30'
+                      ? 'bg-state-success-bg text-state-success dark:text-state-success border-state-success/30'
                       : (scoreData?.compositeScore ?? 0) >= 55
-                      ? 'bg-state-warning/15 text-state-warning dark:text-state-warning border-state-warning/30'
-                      : 'bg-state-error/15 text-state-error dark:text-state-error border-state-error/30'
+                      ? 'bg-state-warning-bg text-state-warning dark:text-state-warning border-state-warning/30'
+                      : 'bg-state-error-bg text-state-error dark:text-state-error border-state-error/30'
                   }`}>
                     {scoreData?.tier ?? 'Calculating'}
                   </span>
@@ -588,10 +588,10 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                             </span>
                             <span className={`text-[10px] px-1.5 py-0.2 rounded font-semibold uppercase ${
                               item.status === 'favourable'
-                                ? 'bg-state-success/15 text-state-success dark:text-state-success'
+                                ? 'bg-state-success-bg text-state-success dark:text-state-success'
                                 : item.status === 'neutral'
                                 ? 'bg-surface-200 text-surface-600'
-                                : 'bg-state-error/15 text-state-error dark:text-state-error'
+                                : 'bg-state-error-bg text-state-error dark:text-state-error'
                             }`}>
                               {item.status}
                             </span>
@@ -643,7 +643,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
               {dossierResponse ? (
                 <>
                   {/* Attestation Certificate Card */}
-                  <div className="p-4 rounded-xl border border-state-success/30 bg-state-success/5 dark:bg-state-success/10 space-y-3">
+                  <div className="p-4 rounded-xl border border-state-success/30 bg-state-success-bg space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <FileCheck2 className="w-5 h-5 text-state-success" />
@@ -651,7 +651,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                           Due Diligence Attestation Certificate
                         </h3>
                       </div>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-state-success/15 text-state-success dark:text-state-success border border-state-success/30">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-state-success-bg text-state-success dark:text-state-success border border-state-success/30">
                         VERIFIED IMMUTABLE
                       </span>
                     </div>
@@ -791,8 +791,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
               {verifyResult && (
                 <div className={`p-4 rounded-xl border ${
                   verifyResult.status === 'valid'
-                    ? 'border-state-success/30 bg-state-success/5 dark:bg-state-success/10'
-                    : 'border-state-error/30 bg-state-error/10 dark:bg-state-error/10'
+                    ? 'border-state-success/30 bg-state-success-bg'
+                    : 'border-state-error/30 bg-state-error-bg'
                 }`}>
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2">
@@ -807,8 +807,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </div>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                       verifyResult.status === 'valid'
-                        ? 'bg-state-success/15 text-state-success dark:text-state-success'
-                        : 'bg-state-error/15 text-state-error dark:text-state-error'
+                        ? 'bg-state-success-bg text-state-success dark:text-state-success'
+                        : 'bg-state-error-bg text-state-error dark:text-state-error'
                     }`}>
                       {verifyResult.status.toUpperCase()}
                     </span>

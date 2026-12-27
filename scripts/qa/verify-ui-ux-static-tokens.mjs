@@ -182,6 +182,10 @@ const pairs = [
   ['Dark Mode: Warning text on subtle bg (state-warning on state-warning-bg over bg-elevated)', darkTokens['state-warning'], darkTokens['state-warning-bg'], 4.5, darkTokens['bg-elevated']],
   ['Dark Mode: Error text on subtle bg (state-error on state-error-bg over bg-elevated)', darkTokens['state-error'], darkTokens['state-error-bg'], 4.5, darkTokens['bg-elevated']],
   ['Dark Mode: Info text on subtle bg (state-info on state-info-bg over bg-elevated)', darkTokens['state-info'], darkTokens['state-info-bg'], 4.5, darkTokens['bg-elevated']],
+  ['Dark Mode: Success text on subtle bg (state-success on state-success-bg over bg-muted)', darkTokens['state-success'], darkTokens['state-success-bg'], 4.5, darkTokens['bg-muted']],
+  ['Dark Mode: Warning text on subtle bg (state-warning on state-warning-bg over bg-muted)', darkTokens['state-warning'], darkTokens['state-warning-bg'], 4.5, darkTokens['bg-muted']],
+  ['Dark Mode: Error text on subtle bg (state-error on state-error-bg over bg-muted)', darkTokens['state-error'], darkTokens['state-error-bg'], 4.5, darkTokens['bg-muted']],
+  ['Dark Mode: Info text on subtle bg (state-info on state-info-bg over bg-muted)', darkTokens['state-info'], darkTokens['state-info-bg'], 4.5, darkTokens['bg-muted']],
   ['Dark Mode: Chart axis tick (chart-axis on surface-100)', darkTokens['chart-axis'], dark['100'], 4.5],
   ['Dark Mode: Chart tooltip text (chart-tooltip-fg on chart-tooltip-bg)', darkTokens['chart-tooltip-fg'], darkTokens['chart-tooltip-bg'], 4.5],
   ['Dark Mode: Chart series 1 (chart-series-1 on surface-100)', darkTokens['chart-series-1'], dark['100'], 3.0],
@@ -295,9 +299,17 @@ function containsJsx(node) {
 }
 
 const STATE_SOLID_OR_HIGH_OPACITY_BG_RE =
-  /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-state-(?:success|warning|error|info)(?:-solid(?:\/\d{1,3})?\b|\/(?:2[5-9]|[3-9]\d|100)\b|(?![a-zA-Z0-9_/-]))/;
+  /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-state-(?:success|warning|error|info)(?:-solid(?:\/\d{1,3})?\b|\/(?:1\d|2\d|[3-9]\d|100)\b|(?![a-zA-Z0-9_/-]))/;
 const TEXT_COLOR_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:[a-z-]+:)*text-(?:state-(?:success|warning|error|info)|surface-\d{2,3}|fg-[a-z-]+|primary-\d{2,3}|accent-[a-z]+-\d{2,3}|white|black|current|inherit|muted)(?:\/\d{1,3})?\b/;
+
+function extractLiteralText(node) {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isTemplateExpression(node)) {
+    return [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join(' ');
+  }
+  return null;
+}
 
 function scanAst(rel, raw, filePath) {
   const sourceFile = ts.createSourceFile(
@@ -307,11 +319,19 @@ function scanAst(rel, raw, filePath) {
     true,
     /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
+  const classNameNodes = new Set();
+  const markClassNameSubtree = (node) => {
+    classNameNodes.add(node);
+    ts.forEachChild(node, markClassNameSubtree);
+  };
+  const reportedStyleNodes = new Set();
+
   const checkClassNameStateOpacity = (openingNode, jsxChildren = []) => {
     const classAttr = openingNode.attributes.properties.find(
       (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
     );
     if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) return;
+    markClassNameSubtree(classAttr.initializer);
     const text = stripComments(classAttr.initializer.getText(sourceFile));
     if (!STATE_SOLID_OR_HIGH_OPACITY_BG_RE.test(text)) return;
     const hasTextClass = TEXT_COLOR_CLASS_RE.test(text);
@@ -338,6 +358,49 @@ function scanAst(rel, raw, filePath) {
       }
     } else if (ts.isJsxSelfClosingElement(node)) {
       checkClassNameStateOpacity(node);
+    } else if (ts.isObjectLiteralExpression(node) && !classNameNodes.has(node)) {
+      // Detect object-literal style maps that split bg-state-* and text-* across sibling properties
+      // (e.g. { bg: 'bg-state-warning/15', text: 'text-state-warning' }).
+      // Skip properties that already pair their own bg-* and text-* (e.g. badgeBg + barBg).
+      let bgProp = null;
+      let bgMatch = null;
+      let fgMatch = null;
+      for (const prop of node.properties) {
+        if (!ts.isPropertyAssignment(prop)) continue;
+        const lit = extractLiteralText(prop.initializer);
+        if (!lit) continue;
+        const hasAnyBg = /(?<![a-zA-Z0-9_:-])(?:[a-z-]+:)*bg-/.test(lit);
+        const hasStateBg = STATE_SOLID_OR_HIGH_OPACITY_BG_RE.test(lit);
+        const hasText = TEXT_COLOR_CLASS_RE.test(lit);
+        if (hasStateBg && hasText) {
+          continue; // handled directly by the literal check below
+        }
+        if (!bgMatch && hasStateBg && !hasText) {
+          bgProp = prop.initializer;
+          bgMatch = lit.match(STATE_SOLID_OR_HIGH_OPACITY_BG_RE)?.[0] ?? 'bg-state-*';
+        }
+        if (!fgMatch && hasText && !hasAnyBg) {
+          fgMatch = lit.match(TEXT_COLOR_CLASS_RE)?.[0] ?? 'text-*';
+        }
+      }
+      if (bgProp && bgMatch && fgMatch && !reportedStyleNodes.has(bgProp)) {
+        reportedStyleNodes.add(bgProp);
+        const line = sourceFile.getLineAndCharacterOfPosition(bgProp.getStart(sourceFile)).line + 1;
+        findings.stateOpacityContrast.push(`${rel}:${line} (${bgMatch} + ${fgMatch})`);
+      }
+    } else if (
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) &&
+      !classNameNodes.has(node) &&
+      !reportedStyleNodes.has(node)
+    ) {
+      const lit = extractLiteralText(node);
+      if (lit && STATE_SOLID_OR_HIGH_OPACITY_BG_RE.test(lit) && TEXT_COLOR_CLASS_RE.test(lit)) {
+        reportedStyleNodes.add(node);
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        const bgMatch = lit.match(STATE_SOLID_OR_HIGH_OPACITY_BG_RE)?.[0] ?? 'bg-state-*';
+        const fgMatch = lit.match(TEXT_COLOR_CLASS_RE)?.[0] ?? 'text-*';
+        findings.stateOpacityContrast.push(`${rel}:${line} (${bgMatch} + ${fgMatch})`);
+      }
     }
     ts.forEachChild(node, visit);
   };

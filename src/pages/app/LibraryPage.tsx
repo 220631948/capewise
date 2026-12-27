@@ -230,7 +230,7 @@ export const LibraryPage: React.FC = () => {
                     activeTab === tab.id
                       ? 'bg-surface-50/20 text-surface-50'
                       : tabErrorMap[tab.id]
-                        ? 'bg-state-error/15 text-state-error'
+                        ? 'bg-state-error-bg text-state-error'
                         : 'bg-surface-100 text-surface-600',
                   )}
                 >

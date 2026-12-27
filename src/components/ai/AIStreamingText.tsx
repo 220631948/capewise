@@ -148,7 +148,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
         <div
           role="alert"
           data-testid="ai-stream-error"
-          className="mt-3 rounded-lg border border-state-error/30 bg-state-error/10 p-3 space-y-2"
+          className="mt-3 rounded-lg border border-state-error/30 bg-state-error-bg p-3 space-y-2"
         >
           <div className="flex items-start gap-2 text-state-error">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -169,7 +169,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
               variant="outline"
               size="sm"
               onClick={onRetry}
-              className="min-h-[44px] text-xs font-semibold border-state-error/40 text-state-error hover:bg-state-error/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] text-xs font-semibold border-state-error/40 text-state-error hover:bg-state-error-bg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
               Retry synthesis

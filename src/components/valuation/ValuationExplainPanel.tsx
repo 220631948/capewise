@@ -175,9 +175,9 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
     const category = avmResult.confidenceCategory;
     if (score == null || !category) return null;
     const styles: Record<string, string> = {
-      High: 'bg-state-success/10 text-state-success border-state-success/20',
-      Moderate: 'bg-state-warning/10 text-state-warning border-state-warning/20',
-      Low: 'bg-state-error/10 text-state-error border-state-error/20',
+      High: 'bg-state-success-bg text-state-success border-state-success/20',
+      Moderate: 'bg-state-warning-bg text-state-warning border-state-warning/20',
+      Low: 'bg-state-error-bg text-state-error border-state-error/20',
     };
     const Icon = category === 'High' ? ShieldCheck : category === 'Moderate' ? Shield : ShieldAlert;
     return (
@@ -227,7 +227,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           </p>
         </div>
         {isDemo && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-1 text-[10px] font-bold uppercase tracking-widest text-state-warning">
+          <span className="inline-flex items-center gap-1 rounded-full border border-state-warning/30 bg-state-warning-bg px-2 py-1 text-[10px] font-bold uppercase tracking-widest text-state-warning">
             <AlertTriangle className="h-3 w-3" aria-hidden />
             Demo fixture
           </span>
@@ -290,7 +290,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
                 <td className="px-3 py-2 text-right font-mono text-surface-600 dark:text-surface-400">{s.distanceMeter}</td>
                 <td className="px-3 py-2 font-mono text-surface-600 dark:text-surface-400">{s.date}</td>
                 <td className="px-3 py-2">
-                  <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold', isFixtureDemoSales ? 'border-state-warning/30 bg-state-warning/10 text-state-warning' : 'border-state-success/20 bg-state-success/10 text-state-success')}>
+                  <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold', isFixtureDemoSales ? 'border-state-warning/30 bg-state-warning-bg text-state-warning' : 'border-state-success/20 bg-state-success-bg text-state-success')}>
                     {isFixtureDemoSales ? 'DEMO' : 'Source-backed'}
                   </span>
                 </td>

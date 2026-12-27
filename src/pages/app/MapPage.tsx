@@ -5171,7 +5171,7 @@ export const MapPage = () => {
     return (
       <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto">
         <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
-          <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/30 rounded-full flex items-center justify-center">
+          <div className="mx-auto w-16 h-16 bg-state-warning-bg border border-state-warning/30 rounded-full flex items-center justify-center">
             <ShieldAlert className="w-8 h-8 text-state-warning" />
           </div>
           
@@ -5425,7 +5425,7 @@ export const MapPage = () => {
               {!webglAvailable ? (
                 <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
                   <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                    <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
+                    <div className="h-12 w-12 bg-state-warning-bg border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                       <AlertTriangle className="h-5 w-5" />
                     </div>
                     <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
@@ -5741,7 +5741,7 @@ export const MapPage = () => {
           {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
             <div
               role="status"
-              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-surface-900 dark:text-surface-100 text-xs font-semibold shadow-sm backdrop-blur-sm"
+              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning-bg border border-state-warning/40 text-surface-900 dark:text-surface-100 text-xs font-semibold shadow-sm backdrop-blur-sm"
             >
               Simulated Fixture Geometry — Not Official Deeds/CMA Sales
             </div>
@@ -7285,7 +7285,7 @@ export const MapPage = () => {
                  <div className="flex gap-2 mt-3">
                    <button 
                      onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                     className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     className="px-2.5 py-1 min-h-[44px] bg-state-error-bg hover:bg-state-error-bg text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                    >
                      Manage Credentials Referrer
                    </button>
@@ -7401,7 +7401,7 @@ export const MapPage = () => {
                       variant="ghost"
                       icon={X}
                       onClick={() => setProximityAlert(null)}
-                      className="text-state-error hover:text-state-error hover:bg-state-error/10"
+                      className="text-state-error hover:text-state-error hover:bg-state-error-bg"
                       label="Dismiss alert"
                     />
                   </div>
@@ -7699,7 +7699,7 @@ export const MapPage = () => {
           aria-live="polite"
           className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-state-warning/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
         >
-          <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
+          <div className="p-1 rounded-lg bg-state-warning-bg text-state-warning dark:text-state-warning shrink-0">
             <AlertTriangle className="w-4 h-4" />
           </div>
           <div className="flex flex-col min-w-0">
@@ -7717,7 +7717,7 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-state-warning-bg hover:bg-state-warning-bg text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
             >
               Retry
             </button>

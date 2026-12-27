@@ -383,7 +383,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportScope === 'drawings'
-                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    ? 'border-state-success bg-state-success-bg text-surface-900 shadow-sm'
                     : 'border-surface-200 hover:border-state-success',
                 )}
               >
@@ -403,7 +403,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportScope === 'selected-parcel'
-                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    ? 'border-state-success bg-state-success-bg text-surface-900 shadow-sm'
                     : 'border-surface-200 hover:border-state-success',
                 )}
               >
@@ -431,7 +431,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportScope === 'active-layers'
-                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    ? 'border-state-success bg-state-success-bg text-surface-900 shadow-sm'
                     : 'border-surface-200 hover:border-state-success',
                 )}
               >
@@ -482,7 +482,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                           isDisabled
                             ? 'border-surface-200 bg-surface-50 opacity-80 cursor-not-allowed'
                             : isChecked
-                              ? 'border-state-success bg-state-success/10 cursor-pointer'
+                              ? 'border-state-success bg-state-success-bg cursor-pointer'
                               : 'border-surface-200 bg-surface-50 hover:border-surface-300 cursor-pointer',
                         )}
                       >
@@ -598,7 +598,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'geojson'
-                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    ? 'border-state-success bg-state-success-bg text-state-success font-bold'
                     : 'border-surface-200 hover:border-state-success text-surface-600',
                 )}
               >
@@ -613,7 +613,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'dxf'
-                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    ? 'border-state-success bg-state-success-bg text-state-success font-bold'
                     : 'border-surface-200 hover:border-state-success text-surface-600',
                 )}
               >
@@ -628,7 +628,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'kml'
-                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    ? 'border-state-success bg-state-success-bg text-state-success font-bold'
                     : 'border-surface-200 hover:border-state-success text-surface-600',
                 )}
               >
@@ -643,7 +643,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'min-h-[44px] flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportFormat === 'csv'
-                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    ? 'border-state-success bg-state-success-bg text-state-success font-bold'
                     : 'border-surface-200 hover:border-state-success text-surface-600',
                 )}
               >

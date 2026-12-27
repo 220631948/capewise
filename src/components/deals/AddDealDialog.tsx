@@ -668,7 +668,7 @@ const AddDealDialogInner: React.FC<
                   </div>
                 )}
 
-                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/20 text-[10px] text-state-warning flex items-start gap-1.5">
+                <div className="p-2 rounded bg-state-warning-bg border border-state-warning/20 text-[10px] text-state-warning flex items-start gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-state-warning" />
                   <span>
                     Saving this deal will freeze these spatial findings, statutory rates, and due-diligence items into an audit-proof investment dossier on the CRM board.

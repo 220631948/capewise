@@ -470,7 +470,7 @@ export const JoinPage: React.FC = () => {
               <div
                 role="status"
                 aria-live="polite"
-                className="rounded-2xl bg-state-success/15 border border-state-success/30 p-5 text-center space-y-3"
+                className="rounded-2xl bg-state-success-bg border border-state-success/30 p-5 text-center space-y-3"
               >
                 <CheckCircle2 aria-hidden="true" className="h-8 w-8 text-state-success mx-auto" />
                 <p className="text-sm font-semibold text-surface-50">{claimSuccess}</p>
@@ -480,7 +480,7 @@ export const JoinPage: React.FC = () => {
                 <div
                   role="alert"
                   aria-live="assertive"
-                  className="rounded-2xl bg-state-error/15 border border-state-error/30 p-5 space-y-3"
+                  className="rounded-2xl bg-state-error-bg border border-state-error/30 p-5 space-y-3"
                 >
                   <div className="flex items-start gap-3">
                     {currentError.code === 'INVITE_EXPIRED' ||
@@ -689,7 +689,7 @@ export const JoinPage: React.FC = () => {
                 ) : showPersonalUpgradeConfirmation ? (
                   /* Explicit Confirmation for Personal Workspace Upgrade */
                   <div className="space-y-4">
-                    <div className="rounded-2xl bg-state-warning/15 border border-state-warning/30 p-4 space-y-2">
+                    <div className="rounded-2xl bg-state-warning-bg border border-state-warning/30 p-4 space-y-2">
                       <p className="text-sm font-semibold text-surface-50">
                         Switch from your personal workspace
                       </p>

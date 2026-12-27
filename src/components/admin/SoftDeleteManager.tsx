@@ -185,7 +185,7 @@ export const SoftDeleteManager = () => {
       <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-state-error/10 border border-state-error/20 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-xl bg-state-error-bg border border-state-error/20 flex items-center justify-center">
               <ShieldAlert className="w-5 h-5 text-state-error" />
             </div>
             <div>
@@ -242,7 +242,7 @@ export const SoftDeleteManager = () => {
                     size="sm" 
                     disabled={actionLoadingId === ent.id}
                     onClick={() => handleRestore(ent)}
-                    className="border-state-warning/30 text-state-warning hover:bg-state-warning/10 hover:border-state-warning/50 gap-1.5"
+                    className="border-state-warning/30 text-state-warning hover:bg-state-warning-bg hover:border-state-warning/50 gap-1.5"
                   >
                     {actionLoadingId === ent.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCcw className="w-3.5 h-3.5" />}
                     Restore
@@ -251,7 +251,7 @@ export const SoftDeleteManager = () => {
                     variant="outline" 
                     size="sm" 
                     onClick={() => handleHardDelete(ent)}
-                    className="border-state-error/30 text-state-error hover:bg-state-error/10 hover:border-state-error/50 gap-1.5"
+                    className="border-state-error/30 text-state-error hover:bg-state-error-bg hover:border-state-error/50 gap-1.5"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Purge

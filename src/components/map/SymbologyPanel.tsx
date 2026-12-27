@@ -1068,8 +1068,8 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
           className={cn(
             'mb-3 flex gap-2.5 rounded-lg border p-3',
             rightsNotice.tone === 'error'
-              ? 'border-state-error/30 bg-state-error/10'
-              : 'border-state-warning/30 bg-state-warning/10'
+              ? 'border-state-error/30 bg-state-error-bg'
+              : 'border-state-warning/30 bg-state-warning-bg'
           )}
         >
           <ShieldAlert

@@ -159,7 +159,7 @@ export const SourcesPage = () => {
           transition={{ duration: 0.5 }}
           className="max-w-7xl mx-auto space-y-8 relative z-10"
         >
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-error/10 border border-state-error/20 text-state-error text-xs font-bold tracking-widest uppercase font-mono shadow-[0_0_15px_-3px_rgba(244,63,94,0.3)]">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-state-error-bg border border-state-error/20 text-state-error text-xs font-bold tracking-widest uppercase font-mono shadow-[0_0_15px_-3px_rgba(244,63,94,0.3)]">
             <Layers className="h-4 w-4 text-state-error" aria-hidden="true" />
             Authoritative Provenance Engine
           </div>

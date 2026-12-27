@@ -68,8 +68,8 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
       <div className={cn(
         'w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border',
         eeHealth?.status === 'ready'
-          ? 'bg-state-success/20 border-state-success/40 text-state-success'
-          : 'bg-state-warning/20 border-state-warning/40 text-state-warning'
+          ? 'bg-state-success-bg border-state-success/40 text-state-success'
+          : 'bg-state-warning-bg border-state-warning/40 text-state-warning'
       )}>
         {eeHealth?.status === 'ready' ? (
           <CheckCircle2 className="w-5 h-5" />
@@ -85,8 +85,8 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
           <span className={cn(
             'text-[10px] font-mono px-2 py-0.5 rounded border uppercase font-bold',
             eeHealth?.status === 'ready'
-              ? 'bg-state-success/10 border-state-success/30 text-state-success'
-              : 'bg-state-warning/10 border-state-warning/30 text-state-warning'
+              ? 'bg-state-success-bg border-state-success/30 text-state-success'
+              : 'bg-state-warning-bg border-state-warning/30 text-state-warning'
           )}>
             {eeHealth?.status === 'ready' ? 'Configured & Active' : 'Service Account Unconfigured'}
           </span>

@@ -360,7 +360,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               ERF {erfNumber}
             </span>
             {isDemoArea && (
-              <span className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning">
+              <span className="rounded-full border border-state-warning/30 bg-state-warning-bg px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning">
                 Demo fixture
               </span>
             )}
@@ -384,7 +384,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             )}
             {heritageStatus && heritageStatus.status === 'inside' && (
               <span
-                className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
+                className="rounded-full border border-state-warning/30 bg-state-warning-bg px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
                 title={`Declared Heritage Protection Overlay Zone: ${heritageStatus.zoneName} (${heritageStatus.grade}). Permit required under NHRA Section 34.`}
               >
                 <span>🏛️ HPOZ: {heritageStatus.zoneName}</span>
@@ -393,7 +393,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             )}
             {heritageStatus && heritageStatus.status === 'buffer_50m' && (
               <span
-                className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
+                className="rounded-full border border-state-warning/30 bg-state-warning-bg px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
                 title={`Within 50m buffer of ${heritageStatus.zoneName}. Heritage visual impact advisory review applies.`}
               >
                 <span>🏛️ Near HPOZ (50m)</span>
@@ -403,7 +403,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             {/* Environmental Flood & Coastal Setback Screener (PBI-016 / QDR-088) */}
             {envHazardStatus && envHazardStatus.verdict === 'HAZARD_INTERSECTS' && (
               <span
-                className="rounded-full border border-state-error/30 bg-state-error/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-error inline-flex items-center gap-1.5"
+                className="rounded-full border border-state-error/30 bg-state-error-bg px-2 py-0.5 text-[10px] font-bold uppercase text-state-error inline-flex items-center gap-1.5"
                 title={`Promulgated Environmental Hazard Intersects: ${envHazardStatus.primaryHazard?.watercourseOrReach ?? 'Hazard Zone'}. ${envHazardStatus.statutoryNotice}`}
               >
                 <span>🌊 Hazard Intersects</span>
@@ -412,7 +412,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             )}
             {envHazardStatus && envHazardStatus.verdict === 'BUFFER_PROXIMITY' && (
               <span
-                className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
+                className="rounded-full border border-state-warning/30 bg-state-warning-bg px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
                 title={`Within 100m metric buffer of ${envHazardStatus.primaryHazard?.watercourseOrReach ?? 'Hazard Zone'} (${envHazardStatus.nearestDistanceMeters}m). ${envHazardStatus.statutoryNotice}`}
               >
                 <span>⚠️ Near Hazard ({envHazardStatus.nearestDistanceMeters}m)</span>

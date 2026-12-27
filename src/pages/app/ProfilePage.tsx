@@ -753,7 +753,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                 onClick={() => setTheme('system')}
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'system' 
-                    ? 'border-state-success bg-state-success/15 text-state-success ring-2 ring-state-success/20 font-bold' 
+                    ? 'border-state-success bg-state-success-bg text-state-success ring-2 ring-state-success/20 font-bold' 
                     : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
                 }`}
               >
@@ -828,7 +828,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
               variant="outline"
               onClick={() => setIsDeleteDialogOpen(true)}
               disabled={isSubmittingDeletion}
-              className="min-h-[44px] flex items-center gap-2 border-state-error/50 text-state-error hover:bg-state-error/10 cursor-pointer"
+              className="min-h-[44px] flex items-center gap-2 border-state-error/50 text-state-error hover:bg-state-error-bg cursor-pointer"
             >
               <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               Request Account Deletion

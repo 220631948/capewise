@@ -126,7 +126,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
 
   if (error) {
     return (
-      <div className="bg-state-error/10 border border-state-error/30 rounded-xl p-6 text-center">
+      <div className="bg-state-error-bg border border-state-error/30 rounded-xl p-6 text-center">
         <p className="text-state-error font-medium">Failed to load suburb data</p>
         <p className="text-sm text-surface-500 mt-1">{error}</p>
         <Button variant="outline" className="mt-4" onClick={() => window.location.reload()}>

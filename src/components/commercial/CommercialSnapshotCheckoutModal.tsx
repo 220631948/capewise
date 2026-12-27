@@ -465,7 +465,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {/* State: Error alert (rendered for any non-null error, including inline validation) */}
           {error && (
             <div
-              className="rounded-lg bg-state-error/10 border border-state-error/30 p-4"
+              className="rounded-lg bg-state-error-bg border border-state-error/30 p-4"
               role="alert"
             >
               <div className="flex items-start space-x-3">
@@ -693,7 +693,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {/* State: Paid (entitlement received) */}
           {state === 'paid' && entitlement && (
             <div className="space-y-4">
-              <div className="flex items-center space-x-3 p-4 bg-state-success/10 border border-state-success/30 rounded-lg">
+              <div className="flex items-center space-x-3 p-4 bg-state-success-bg border border-state-success/30 rounded-lg">
                 <Check className="w-5 h-5 text-state-success shrink-0" />
                 <div>
                   <h3 className="text-sm font-semibold text-state-success">Payment Complete</h3>

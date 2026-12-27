@@ -1966,7 +1966,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     </button>
                     <button
                       onClick={() => handleDownloadNotebook(pythonTemplate)}
-                      className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success-bg hover:bg-state-success/20 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
+                      className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success-bg hover:opacity-90 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
                     >
                       <Download className="w-3.5 h-3.5" /> Notebook (.ipynb)
                     </button>

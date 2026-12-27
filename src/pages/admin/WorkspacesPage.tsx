@@ -185,7 +185,7 @@ export const WorkspacesPage: React.FC = () => {
   if (!canAdminister) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center">
-        <div className="p-4 rounded-full bg-state-warning/10 text-state-warning mb-4">
+        <div className="p-4 rounded-full bg-state-warning-bg text-state-warning mb-4">
           <Lock className="w-10 h-10" />
         </div>
         <h1 className="text-xl font-bold text-surface-900 dark:text-surface-100 mb-2">

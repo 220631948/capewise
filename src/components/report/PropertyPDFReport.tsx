@@ -414,7 +414,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           Illustrative 5-year refurbishment example on a fixed R10m capex — not parcel data, not tax advice.
         </p>
 
-        <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3">
+        <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning-bg px-4 py-3">
           <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-state-warning" />
           <p className="text-xs font-semibold text-surface-800">
             UDZ boundaries in this report are INDICATIVE approximations — verify against
@@ -634,7 +634,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         )}
 
         {/* Advisory Disclaimer Notice */}
-        <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3">
+        <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning-bg px-4 py-3">
           <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-state-warning" />
           <p className="text-xs font-semibold text-surface-800">
             Development rights are governed by the City of Cape Town Development Management Scheme (DMS 2015). Confirm all rights, zoning certificates, and setbacks with the City of Cape Town before submitting building plans or financial commitments.

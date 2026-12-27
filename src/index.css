@@ -687,8 +687,10 @@
 
   /* Semantic status colors (dark mode). #86efac/#fde68a/#fca5a5/#7dd3fc keep
      text-state-* above 4.5:1 on every dark surface including the deepest
-     raised #334155 (7.37/8.31/5.46/6.21); the previous values dropped to 3.74
-     (error) there. focus-ring matches success at 4.5:1 minimum on raised. */
+     raised #334155 (7.37/8.31/5.46/6.21) and when composited under each
+     --state-*-bg over --bg-muted #334155 (5.55/6.13/5.48/4.78); the previous
+     values dropped to 3.74 (error) on raised and 4.38 for --state-error-bg
+     over --bg-muted. focus-ring matches success at 4.5:1 minimum on raised. */
   --state-success: #86efac;
   --state-success-bg: rgba(134, 239, 172, 0.12);
   --state-success-border: rgba(134, 239, 172, 0.28);
@@ -698,7 +700,7 @@
   --state-warning-border: rgba(253, 230, 138, 0.28);
   --state-warning-solid: #9b5e07;
   --state-error: #fca5a5;
-  --state-error-bg: rgba(252, 165, 165, 0.12);
+  --state-error-bg: rgba(185, 28, 28, 0.22);
   --state-error-border: rgba(252, 165, 165, 0.28);
   --state-error-solid: #b91c1c;
   --state-info: #7dd3fc;
