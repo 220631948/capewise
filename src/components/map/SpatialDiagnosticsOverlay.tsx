@@ -56,6 +56,9 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized telemetry trigger button and panel container to neutral-900/95 to prevent dark-mode white inversion.
+ *   - 2026-12-27: Replaced color-only service health dots with compact
+ *     StatusBadge pills pairing distinct icons and visible state labels
+ *     (Healthy, Degraded, Checking, Error) alongside latency.
  *   - 2026-12-11: Subscribed to maps diagnostics via subscribeMapsDiagnostics with unmount-safe guard on exclusive-expand handler.
  *   - 2026-11-07 (Workstream 3): Applied Refined Spatial Studio aesthetic (adaptive glassmorphic shell bg-surface-50/90 dark:bg-surface-900/90, text-[10px] uppercase micro-labels, tabular-nums font-mono text-xs font-semibold spatial metrics, min-44px touch targets with focus-ring, full token safety eliminating raw text-white).
  *
@@ -78,16 +81,32 @@ import {
   X
 } from 'lucide-react';
 import { getHttpLogs, MapsDiagnostics, subscribeMapsDiagnostics, HttpDiagnosticLog, MapsDiagnosticEvent } from '../../utils/mapsDiagnostics';
-import { getStatusIconSpec } from './statusIconMap';
 import { useAuth } from '../../contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { db } from '../../lib/firebase';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { StatusBadge, type StatusBadgeState } from '@/components/ui/StatusBadge';
 import {
   useOverlayRegistry,
   useHudExclusiveExpandSubscription,
 } from '@/store/overlayRegistryStore';
+
+export function resolveServiceHealthBadge(status: string): {
+  state: StatusBadgeState;
+  label: string;
+} {
+  switch (status) {
+    case 'healthy':
+      return { state: 'success', label: 'Healthy' };
+    case 'degraded':
+      return { state: 'warning', label: 'Degraded' };
+    case 'checking':
+      return { state: 'loading', label: 'Checking' };
+    default:
+      return { state: 'destructive', label: 'Error' };
+  }
+}
 
 interface SpatialDiagnosticsOverlayProps {
   className?: string;
@@ -681,29 +700,24 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           <div className="space-y-3">
             {/* 1. Firebase Service */}
             {(() => {
-              const fbSpec = getStatusIconSpec(serviceStatus.firebase.status);
-              const FbStatusIcon = fbSpec.icon;
+              const firebaseBadge = resolveServiceHealthBadge(serviceStatus.firebase.status);
               return (
                 <div className="bg-muted/70 border border-border-default/80 rounded-xl p-2.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Database aria-hidden="true" className={`w-4 h-4 shrink-0 ${fbSpec.colorClass}`} />
-                      <div className="font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Database aria-hidden="true" className={`w-4 h-4 shrink-0 ${serviceStatus.firebase.status === 'healthy' ? 'text-state-success' : serviceStatus.firebase.status === 'degraded' || serviceStatus.firebase.status === 'checking' ? 'text-state-warning' : 'text-state-error'}`} />
+                      <div className="font-mono min-w-0">
                         <p className="text-xs font-bold text-fg-primary">Firebase Connection</p>
                         <p className="text-[10px] text-fg-secondary leading-normal">{serviceStatus.firebase.message}</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
+                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-mono text-xs font-semibold">
                       {serviceStatus.firebase.latency > 0 && (
                         <span className="text-fg-secondary">{serviceStatus.firebase.latency}ms</span>
                       )}
-                      <span className="inline-flex items-center" title={`Status: ${fbSpec.label}`}>
-                        <FbStatusIcon
-                          aria-hidden="true"
-                          className={`w-3.5 h-3.5 shrink-0 ${fbSpec.colorClass} ${fbSpec.animateClass ?? ''}`}
-                        />
-                        <span className="sr-only">{fbSpec.label}</span>
-                      </span>
+                      <StatusBadge state={firebaseBadge.state} size="sm">
+                        {firebaseBadge.label}
+                      </StatusBadge>
                     </div>
                   </div>
                 </div>
@@ -712,29 +726,24 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
             {/* 2. Google Maps Service */}
             {(() => {
-              const mapsSpec = getStatusIconSpec(serviceStatus.maps.status);
-              const MapsStatusIcon = mapsSpec.icon;
+              const mapsBadge = resolveServiceHealthBadge(serviceStatus.maps.status);
               return (
                 <div className="bg-muted/70 border border-border-default/80 rounded-xl p-2.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Activity aria-hidden="true" className={`w-4 h-4 shrink-0 ${mapsSpec.colorClass}`} />
-                      <div className="font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Activity aria-hidden="true" className={`w-4 h-4 shrink-0 ${serviceStatus.maps.status === 'healthy' ? 'text-state-success' : serviceStatus.maps.status === 'checking' || serviceStatus.maps.status === 'degraded' ? 'text-state-warning' : 'text-state-error'}`} />
+                      <div className="font-mono min-w-0">
                         <p className="text-xs font-bold text-fg-primary">Google Maps JS API</p>
                         <p className="text-[10px] text-fg-secondary leading-normal">{serviceStatus.maps.message}</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
+                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-mono text-xs font-semibold">
                       {serviceStatus.maps.latency > 0 && (
                         <span className="text-fg-secondary">{serviceStatus.maps.latency}ms</span>
                       )}
-                      <span className="inline-flex items-center" title={`Status: ${mapsSpec.label}`}>
-                        <MapsStatusIcon
-                          aria-hidden="true"
-                          className={`w-3.5 h-3.5 shrink-0 ${mapsSpec.colorClass} ${mapsSpec.animateClass ?? ''}`}
-                        />
-                        <span className="sr-only">{mapsSpec.label}</span>
-                      </span>
+                      <StatusBadge state={mapsBadge.state} size="sm">
+                        {mapsBadge.label}
+                      </StatusBadge>
                     </div>
                   </div>
                 </div>
@@ -743,29 +752,24 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
             {/* 3. Algolia Search Service */}
             {(() => {
-              const algoliaSpec = getStatusIconSpec(serviceStatus.algolia.status);
-              const AlgoliaStatusIcon = algoliaSpec.icon;
+              const algoliaBadge = resolveServiceHealthBadge(serviceStatus.algolia.status);
               return (
                 <div className="bg-muted/70 border border-border-default/80 rounded-xl p-2.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Terminal aria-hidden="true" className={`w-4 h-4 shrink-0 ${algoliaSpec.colorClass}`} />
-                      <div className="font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Terminal aria-hidden="true" className={`w-4 h-4 shrink-0 ${serviceStatus.algolia.status === 'healthy' ? 'text-state-success' : serviceStatus.algolia.status === 'degraded' || serviceStatus.algolia.status === 'checking' ? 'text-state-warning' : 'text-state-error'}`} />
+                      <div className="font-mono min-w-0">
                         <p className="text-xs font-bold text-fg-primary">Algolia Property Index</p>
                         <p className="text-[10px] text-fg-secondary leading-normal">{serviceStatus.algolia.message}</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
+                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-mono text-xs font-semibold">
                       {serviceStatus.algolia.latency > 0 && (
                         <span className="text-fg-secondary">{serviceStatus.algolia.latency}ms</span>
                       )}
-                      <span className="inline-flex items-center" title={`Status: ${algoliaSpec.label}`}>
-                        <AlgoliaStatusIcon
-                          aria-hidden="true"
-                          className={`w-3.5 h-3.5 shrink-0 ${algoliaSpec.colorClass} ${algoliaSpec.animateClass ?? ''}`}
-                        />
-                        <span className="sr-only">{algoliaSpec.label}</span>
-                      </span>
+                      <StatusBadge state={algoliaBadge.state} size="sm">
+                        {algoliaBadge.label}
+                      </StatusBadge>
                     </div>
                   </div>
                 </div>
@@ -774,7 +778,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           </div>
 
           <div className="text-xs font-mono text-fg-secondary border-t border-border-default/70 pt-2 flex items-start gap-1">
-            <Shield className="w-3.5 h-3.5 shrink-0 mt-0.5 text-fg-secondary" />
+            <Shield aria-hidden="true" className="w-3.5 h-3.5 shrink-0 mt-0.5 text-fg-secondary" />
             <span>
               Real-time telemetry queries check direct API responsiveness and cache sync status. Use these indicators to verify local tenant credentials.
             </span>

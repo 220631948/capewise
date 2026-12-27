@@ -29,6 +29,8 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added --border-control (min 3.0:1) and --fg-placeholder (min 4.5:1)
+ *     contrast checks across :root, .dark, and .public-editorial.
  *   - 2026-12-27: Switched contrast checks to semantic role tokens (fg-primary,
  *     fg-secondary, primary-600/400, state-*) across bg-canvas, bg-elevated, and
  *     bg-muted in both :root and .dark; asserted .dark does not re-invert

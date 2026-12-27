@@ -1287,3 +1287,31 @@ body {
 #seo-identity[hidden] {
   display: none !important;
 }
+
+/* ============================================================
+   WCAG 2.2 SC 1.4.11 & SC 1.4.3 Native Form Control Contrast (2026-12-27)
+   Upgrades raw <input>, <select>, and <textarea> elements carrying
+   low-contrast decorative border classes (border-surface-200,
+   border-surface-300, border-border-default) to --border-control
+   (>= 4.04:1) and --fg-placeholder (>= 4.80:1, opacity: 1 for Firefox).
+   Scoped to preserve :focus/:focus-visible rings/borders, semantic
+   validation borders (aria-invalid="true", border-state-*), borderless
+   inputs (data-borderless, border-0/none/transparent), and Windows
+   High Contrast Mode (forced-colors defaults remain intact).
+   ============================================================ */
+:is(
+  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-borderless]),
+  select:not([data-borderless]),
+  textarea:not([data-borderless])
+):is(.border-surface-200, .border-surface-300, .border-border-default):not(:focus):not(:focus-visible):not([aria-invalid="true"]):not(.border-state-error):not(.border-state-error-border):not(.border-state-success):not(.border-state-success-border):not(.border-state-warning):not(.border-state-warning-border):not(.border-transparent):not(.border-none):not(.border-0) {
+  border-color: var(--border-control);
+}
+
+:is(
+  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-borderless]),
+  select:not([data-borderless]),
+  textarea:not([data-borderless])
+):is(.border-surface-200, .border-surface-300, .border-border-default)::placeholder {
+  color: var(--fg-placeholder);
+  opacity: 1;
+}

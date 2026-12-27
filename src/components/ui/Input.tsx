@@ -29,6 +29,8 @@
  *   - Added focus-visible:ring-2 focus:ring-focus-ring + 44px min-h for WCAG 2.2 AA (2026-09)
  *   - 2026-09-07: Removed conflicting dark: overrides so surface-* automatically
  *     flips correctly between light and dark modes.
+ *   - 2026-12-27: Migrated border to border-border-control and placeholder to
+ *     placeholder:text-fg-placeholder for WCAG 2.2 SC 1.4.11 & SC 1.4.3 AA contrast.
  *
  * AI AGENT NOTES:
  *   - Keep the min-height to preserve 44px touch target size
