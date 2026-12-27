@@ -108,10 +108,18 @@ test('P2-server: buffer rejects invalid radius', () => {
 });
 
 test('P2-server: buffer and jobs/buffer routes enforce step bounds middleware', () => {
-  for (const routePath of ['/api/spatial/buffer', '/api/spatial/jobs/buffer']) {
-    const escapedPath = routePath.replace(/\//g, '\\/');
-    const regex = new RegExp(`app\\.post\\(\\s*['"]${escapedPath}['"]([\\s\\S]*?)(?:=>|function)`);
-    const match = regex.exec(serverContent);
+  const bufferRoutePatterns: ReadonlyArray<{ routePath: string; pattern: RegExp }> = [
+    {
+      routePath: '/api/spatial/buffer',
+      pattern: /app\.post\(\s*['"]\/api\/spatial\/buffer['"]([\s\S]*?)(?:=>|function)/,
+    },
+    {
+      routePath: '/api/spatial/jobs/buffer',
+      pattern: /app\.post\(\s*['"]\/api\/spatial\/jobs\/buffer['"]([\s\S]*?)(?:=>|function)/,
+    },
+  ];
+  for (const { routePath, pattern } of bufferRoutePatterns) {
+    const match = pattern.exec(serverContent);
     assert.ok(match, `${routePath}: route must exist in server.ts`);
     assert.ok(
       match[1].includes('validateSpatialBufferStepsMiddleware'),
