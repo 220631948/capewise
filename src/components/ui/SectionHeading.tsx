@@ -87,9 +87,9 @@ export const HeadingSection = ({ level, children }: HeadingSectionProps) => {
     : clampHeadingLevel(parentLevel + 1);
 
   return (
-    <HeadingLevelContext.Provider value={nextLevel}>
+    <HeadingLevelContext value={nextLevel}>
       {children}
-    </HeadingLevelContext.Provider>
+    </HeadingLevelContext>
   );
 };
 HeadingSection.displayName = 'HeadingSection';

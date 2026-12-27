@@ -52,7 +52,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
-type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext.Provider>['value']>;
+type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext>['value']>;
 
 function makeAuthValue(): AuthContextValue {
   return {
@@ -257,7 +257,7 @@ async function withDomEnv(
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: makeAuthValue() },
           React.createElement(
             MemoryRouter,

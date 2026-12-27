@@ -176,9 +176,9 @@ describe('useTenantFirestoreCollection live-listener lifecycle', () => {
 
         await act(async () => {
           root.render(
-            <AuthContext.Provider value={makeAuthValue({ uid: 'user-1', tenantId: 'tenant-1' })}>
+            <AuthContext value={makeAuthValue({ uid: 'user-1', tenantId: 'tenant-1' })}>
               <Harness />
-            </AuthContext.Provider>,
+            </AuthContext>,
           );
         });
 
@@ -253,9 +253,9 @@ describe('useTenantFirestoreCollection live-listener lifecycle', () => {
 
         await act(async () => {
           root.render(
-            <AuthContext.Provider value={makeAuthValue({ uid: 'user-1', tenantId: 'tenant-1' })}>
+            <AuthContext value={makeAuthValue({ uid: 'user-1', tenantId: 'tenant-1' })}>
               <Harness />
-            </AuthContext.Provider>,
+            </AuthContext>,
           );
         });
 
