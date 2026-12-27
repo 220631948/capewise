@@ -57,6 +57,16 @@ export {
   type LiveAnnouncerContextValue,
   type LiveAnnouncerProviderProps,
 } from './LiveAnnouncer';
+export {
+  HeadingLevelContext,
+  HeadingSection,
+  SectionHeading,
+  useHeadingLevel,
+  clampHeadingLevel,
+  type HeadingLevel,
+  type HeadingSectionProps,
+  type SectionHeadingProps,
+} from './SectionHeading';
 export { CollectionStateView } from './CollectionStateView';
 export { Badge } from './Badge';
 export { Skeleton } from './Skeleton';
