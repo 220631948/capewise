@@ -73,6 +73,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
@@ -291,13 +292,15 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
               </p>
             </div>
           </div>
-          <button
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Close Appeal Studio"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-surface-400 hover:text-fg-secondary hover:bg-muted/50 transition-colors"
-            aria-label="Close Appeal Studio"
-          >
-            <X className="w-5 h-5" />
-          </button>
+            iconClassName="w-5 h-5"
+            className="rounded-lg text-surface-400 hover:text-fg-secondary hover:bg-muted/50"
+          />
         </div>
 
         {/* Tab Navigation & Body */}
