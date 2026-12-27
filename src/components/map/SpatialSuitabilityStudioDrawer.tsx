@@ -83,6 +83,7 @@ import {
   Search
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Slider } from '@/components/ui/Slider';
 import { useToast } from '@/components/ui/useToast';
 import { SuitabilityDossierService } from '@/services/suitabilityDossierService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
@@ -485,85 +486,89 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {/* Transit Proximity */}
                   <div className="p-2.5 rounded-lg border border-surface-200 bg-surface-50">
-                    <div className="flex items-center justify-between text-xs font-medium mb-1.5">
-                      <span className="text-surface-700 flex items-center gap-1.5">
-                        <Bus className="w-3.5 h-3.5 text-primary-500" />
-                        Transit Proximity
-                      </span>
-                      <span className="font-bold font-mono text-primary-600 dark:text-primary-400">
-                        {weights.transportProximity}/10
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="10"
+                    <Slider
+                      label={
+                        <span className="text-surface-700 flex items-center gap-1.5">
+                          <Bus className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                          Transit Proximity
+                        </span>
+                      }
+                      valueDisplay={
+                        <span className="text-xs font-bold font-mono text-primary-600 dark:text-primary-400">
+                          {weights.transportProximity}/10
+                        </span>
+                      }
+                      min={0}
+                      max={10}
                       value={weights.transportProximity}
-                      onChange={(e) => handleWeightChange('transportProximity', Number(e.target.value))}
-                      className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                      onValueChange={(val) => handleWeightChange('transportProximity', val)}
+                      formatValueText={(val) => `${val} out of 10`}
                     />
                   </div>
 
                   {/* Zoning Compatibility */}
                   <div className="p-2.5 rounded-lg border border-surface-200 bg-surface-50">
-                    <div className="flex items-center justify-between text-xs font-medium mb-1.5">
-                      <span className="text-surface-700 flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-primary-500" />
-                        Zoning Compatibility
-                      </span>
-                      <span className="font-bold font-mono text-primary-600 dark:text-primary-400">
-                        {weights.zoningCompatibility}/10
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="10"
+                    <Slider
+                      label={
+                        <span className="text-surface-700 flex items-center gap-1.5">
+                          <Building2 className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                          Zoning Compatibility
+                        </span>
+                      }
+                      valueDisplay={
+                        <span className="text-xs font-bold font-mono text-primary-600 dark:text-primary-400">
+                          {weights.zoningCompatibility}/10
+                        </span>
+                      }
+                      min={0}
+                      max={10}
                       value={weights.zoningCompatibility}
-                      onChange={(e) => handleWeightChange('zoningCompatibility', Number(e.target.value))}
-                      className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                      onValueChange={(val) => handleWeightChange('zoningCompatibility', val)}
+                      formatValueText={(val) => `${val} out of 10`}
                     />
                   </div>
 
                   {/* Environmental & Slope */}
                   <div className="p-2.5 rounded-lg border border-surface-200 bg-surface-50">
-                    <div className="flex items-center justify-between text-xs font-medium mb-1.5">
-                      <span className="text-surface-700 flex items-center gap-1.5">
-                        <TreePine className="w-3.5 h-3.5 text-primary-500" />
-                        Slope & Topography
-                      </span>
-                      <span className="font-bold font-mono text-primary-600 dark:text-primary-400">
-                        {weights.environmentalSlopeSafety}/10
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="10"
+                    <Slider
+                      label={
+                        <span className="text-surface-700 flex items-center gap-1.5">
+                          <TreePine className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                          Slope & Topography
+                        </span>
+                      }
+                      valueDisplay={
+                        <span className="text-xs font-bold font-mono text-primary-600 dark:text-primary-400">
+                          {weights.environmentalSlopeSafety}/10
+                        </span>
+                      }
+                      min={0}
+                      max={10}
                       value={weights.environmentalSlopeSafety}
-                      onChange={(e) => handleWeightChange('environmentalSlopeSafety', Number(e.target.value))}
-                      className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                      onValueChange={(val) => handleWeightChange('environmentalSlopeSafety', val)}
+                      formatValueText={(val) => `${val} out of 10`}
                     />
                   </div>
 
                   {/* Climate Hazard Risk */}
                   <div className="p-2.5 rounded-lg border border-surface-200 bg-surface-50">
-                    <div className="flex items-center justify-between text-xs font-medium mb-1.5">
-                      <span className="text-surface-700 flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-primary-500" />
-                        Climate Risk Buffer
-                      </span>
-                      <span className="font-bold font-mono text-primary-600 dark:text-primary-400">
-                        {weights.climateRiskBuffer}/10
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="10"
+                    <Slider
+                      label={
+                        <span className="text-surface-700 flex items-center gap-1.5">
+                          <ShieldCheck className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                          Climate Risk Buffer
+                        </span>
+                      }
+                      valueDisplay={
+                        <span className="text-xs font-bold font-mono text-primary-600 dark:text-primary-400">
+                          {weights.climateRiskBuffer}/10
+                        </span>
+                      }
+                      min={0}
+                      max={10}
                       value={weights.climateRiskBuffer}
-                      onChange={(e) => handleWeightChange('climateRiskBuffer', Number(e.target.value))}
-                      className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                      onValueChange={(val) => handleWeightChange('climateRiskBuffer', val)}
+                      formatValueText={(val) => `${val} out of 10`}
                     />
                   </div>
                 </div>

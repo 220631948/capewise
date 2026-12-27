@@ -92,6 +92,7 @@ import {
   Lock
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Slider } from '@/components/ui/Slider';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -1895,17 +1896,17 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         <label htmlFor="analytics-buffer-radius-input" className="font-bold text-surface-600 font-sans">Buffer Distance (m)</label>
                         <span className="font-mono font-bold text-primary-600 bg-primary-50 px-1.5 py-0.5 rounded text-[10px]">{bufferRadius} meters</span>
                       </div>
-                      <input
+                      <Slider
                         id="analytics-buffer-radius-input"
                         name="bufferRadius"
-                        type="range"
-                        min="100"
-                        max="2500"
-                        step="50"
+                        min={100}
+                        max={2500}
+                        step={50}
                         value={bufferRadius}
-                        onChange={(e) => setBufferRadius(Number(e.target.value))}
-                        aria-label="Buffer Distance in meters"
-                        className="w-full accent-primary-600 cursor-pointer"
+                        onValueChange={setBufferRadius}
+                        aria-label="Buffer Distance in metres"
+                        formatValueText={(v) => `${v} metres`}
+                        className="accent-primary-600"
                       />
                     </div>
                   )}

@@ -58,7 +58,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useId } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Scale,
@@ -73,6 +73,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Slider } from '@/components/ui/Slider';
 import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
@@ -112,6 +113,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   tenantId = 'capewise-demo-tenant'
 }) => {
   const { toast } = useToast();
+  const proposedValuationSliderId = useId();
 
   const [activeTab, setActiveTab] = useState<'radar' | 'grounds' | 'packet'>('radar');
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
@@ -476,9 +478,13 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   {/* Proposed Market Value Adjustment Slider */}
                   <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-100/50 dark:bg-surface-800/40">
                     <div className="flex justify-between items-center mb-1">
-                      <span className="text-xs font-semibold text-surface-900 dark:text-surface-100">
+                      <label
+                        htmlFor={proposedValuationSliderId}
+                        id={`${proposedValuationSliderId}-label`}
+                        className="text-xs font-semibold text-surface-900 dark:text-surface-100"
+                      >
                         Proposed Fair Market Value
-                      </span>
+                      </label>
                       <span className="text-xs font-bold text-primary-600 dark:text-primary-400 font-mono">
                         R {(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}
                       </span>
@@ -487,14 +493,15 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       Adjust your proposed valuation as of 1 July 2025 to re-simulate rates impact.
                     </p>
 
-                    <input
-                      type="range"
+                    <Slider
+                      id={proposedValuationSliderId}
+                      aria-labelledby={`${proposedValuationSliderId}-label`}
                       min={Math.round(analysis.previousRoll.marketValueZar * 0.9)}
                       max={analysis.currentRoll.marketValueZar}
                       step={50000}
                       value={proposedValueInput || analysis.fairMarketEstimateZar}
-                      onChange={(e) => setProposedValueInput(Number(e.target.value))}
-                      className="w-full accent-primary-500 cursor-pointer"
+                      onValueChange={setProposedValueInput}
+                      formatValueText={(val) => `R ${val.toLocaleString()}`}
                     />
 
                     <div className="flex justify-between text-[10px] text-surface-400 mt-1">

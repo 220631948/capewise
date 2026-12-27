@@ -80,6 +80,7 @@ import {
   type ComparableCandidateInput,
 } from '@/hooks/useCadastreComparables';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import { Slider } from '@/components/ui/Slider';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/utils/formatters';
 
@@ -322,16 +323,15 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                 {radiusMeters >= 1000 ? `${(radiusMeters / 1000).toFixed(1)} km` : `${radiusMeters} m`}
               </span>
             </label>
-            <input
+            <Slider
               id="comp-panel-radius"
-              type="range"
-              min="250"
-              max="5000"
-              step="250"
+              min={250}
+              max={5000}
+              step={250}
               value={radiusMeters}
-              onChange={(e) => setRadiusMeters(Number(e.target.value))}
-              className="w-full min-h-[44px] accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              aria-label="Search radius in meters"
+              onValueChange={setRadiusMeters}
+              aria-label="Search radius in metres"
+              formatValueText={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} km` : `${v} metres`)}
             />
           </div>
 

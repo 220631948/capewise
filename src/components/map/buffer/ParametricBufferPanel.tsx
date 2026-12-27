@@ -59,6 +59,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { Ruler, CircleDashed, MapPin, X, AlertTriangle, Check, Crosshair } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Slider } from '@/components/ui/Slider';
 import type { LngLatTuple } from '@/types/domain';
 import type { BufferUnit } from '@/services/spatialAnalysisBus';
 import type { useParametricBuffer } from '@/hooks/useParametricBuffer';
@@ -255,18 +256,16 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               ))}
             </select>
           </div>
-          <div className="min-h-[44px] flex items-center">
-            <input
-              type="range"
-              aria-label="Buffer distance slider"
-              min={0}
-              max={sliderMax}
-              step={unit === 'meters' ? 10 : unit === 'kilometers' ? 0.1 : unit === 'feet' ? 25 : 0.1}
-              value={Math.min(distance, sliderMax)}
-              onChange={(e) => setDistance(Number(e.target.value))}
-              className="h-2 w-full cursor-pointer appearance-none rounded-full bg-surface-200 dark:bg-surface-700 accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            />
-          </div>
+          <Slider
+            aria-label="Buffer distance"
+            min={0}
+            max={sliderMax}
+            step={unit === 'meters' ? 10 : unit === 'kilometers' ? 0.1 : unit === 'feet' ? 25 : 0.1}
+            value={Math.min(distance, sliderMax)}
+            onValueChange={setDistance}
+            formatValueText={(v) => `${v} ${unit}`}
+            className="h-2 rounded-full"
+          />
           <div className="flex justify-between tabular-nums font-mono text-xs font-semibold text-surface-500">
             <span>0</span>
             <span>{sliderMax.toLocaleString()} {unit}</span>

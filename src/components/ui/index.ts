@@ -72,6 +72,7 @@ export { ConfirmDialog } from './ConfirmDialog';
 export { Label } from './Label';
 export { Separator } from './Separator';
 export { Switch } from './Switch';
+export { Slider, type SliderProps } from './Slider';
 export { Checkbox } from './Checkbox';
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './Tooltip';
 export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuGroup, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuRadioGroup } from './DropdownMenu';

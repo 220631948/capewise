@@ -102,6 +102,7 @@ import { point, polygon } from '@turf/helpers';
 // Aliased: the call site binds a local `const buffer`, which would shadow the import.
 import turfBuffer from '@turf/buffer';
 import { Button } from '@/components/ui/Button';
+import { Slider } from '@/components/ui/Slider';
 import { useToast } from '@/components/ui/useToast';
 import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
@@ -641,16 +642,16 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                   </div>
 
                   {/* Interactive Slider */}
-                  <div className="pt-2 min-h-[44px] flex flex-col justify-center">
-                    <input
-                      type="range"
-                      min="50"
-                      max="3000"
-                      step="25"
+                  <div className="pt-2 flex flex-col justify-center">
+                    <Slider
+                      min={50}
+                      max={3000}
+                      step={25}
                       value={bufferRadiusMeters}
-                      onChange={(e) => setBufferRadiusMeters(Number(e.target.value))}
-                      aria-label="Geodesic Buffer Radius Slider"
-                      className="w-full h-2 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      onValueChange={setBufferRadiusMeters}
+                      aria-label="Geodesic Buffer Radius"
+                      formatValueText={(v) => (v >= 1000 ? `${(v / 1000).toFixed(2)} km` : `${v} metres`)}
+                      className="h-2"
                     />
                     <div className="flex justify-between text-[10px] tabular-nums font-mono text-surface-500 mt-1">
                       <span>50m (Immediate)</span>

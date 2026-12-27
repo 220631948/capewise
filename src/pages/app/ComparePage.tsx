@@ -54,6 +54,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Slider } from '@/components/ui/Slider';
 import {
   ArrowLeft,
   Trash2,
@@ -547,15 +548,15 @@ export const ComparePage = () => {
                           <span>{k}</span>
                           <span className="font-mono">{weights[k]}</span>
                         </span>
-                        <input
-                          type="range"
+                        <Slider
                           min={0}
                           max={5}
                           step={1}
                           value={weights[k]}
-                          onChange={(e) => setWeights({ ...weights, [k]: Number(e.target.value) })}
-                          aria-label={`${k} weight 0 to 5`}
-                          className="mt-2 w-full"
+                          onValueChange={(v) => setWeights({ ...weights, [k]: v })}
+                          aria-label={`${k} weight`}
+                          formatValueText={(v) => `${v} out of 5`}
+                          containerClassName="mt-1"
                         />
                       </label>
                     ))}

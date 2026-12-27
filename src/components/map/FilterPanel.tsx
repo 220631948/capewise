@@ -86,6 +86,7 @@ import {
   DialogClose,
 } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
+import { Slider } from '@/components/ui/Slider';
 
 interface FilterPanelProps {
   onClose?: () => void;
@@ -569,23 +570,23 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               />
             </div>
           </div>
-          <div className="min-h-[44px] flex items-center">
-            <input
-              type="range"
-              aria-label="Maximum site area in square meters"
-              min={500}
-              max={MAX_AREA_SLIDER_M2}
-              step={500}
-              value={Math.min(areaSliderValue, MAX_AREA_SLIDER_M2)}
-              onChange={(e) => {
-                const next = parseInt(e.target.value, 10);
-                setFilters({
-                  areaMax: next >= MAX_AREA_SLIDER_M2 ? null : next,
-                });
-              }}
-              className="w-full h-2 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            />
-          </div>
+          <Slider
+            aria-label="Maximum site area in square metres"
+            min={500}
+            max={MAX_AREA_SLIDER_M2}
+            step={500}
+            value={Math.min(areaSliderValue, MAX_AREA_SLIDER_M2)}
+            onValueChange={(next) => {
+              const rounded = Math.round(next);
+              setFilters({
+                areaMax: rounded >= MAX_AREA_SLIDER_M2 ? null : rounded,
+              });
+            }}
+            formatValueText={(v) =>
+              v >= MAX_AREA_SLIDER_M2 ? 'No upper limit' : `${v.toLocaleString()} square metres`
+            }
+            className="h-2"
+          />
         </div>
 
         {/* Optional Valuation Bounds (ZAR) */}
@@ -643,23 +644,23 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               />
             </div>
           </div>
-          <div className="min-h-[44px] flex items-center">
-            <input
-              type="range"
-              aria-label="Maximum valuation in South African Rand"
-              min={500000}
-              max={MAX_VALUATION_SLIDER_ZAR}
-              step={500000}
-              value={Math.min(valuationSliderValue, MAX_VALUATION_SLIDER_ZAR)}
-              onChange={(e) => {
-                const next = parseInt(e.target.value, 10);
-                setFilters({
-                  priceMax: next >= MAX_VALUATION_SLIDER_ZAR ? null : next,
-                });
-              }}
-              className="w-full h-2 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            />
-          </div>
+          <Slider
+            aria-label="Maximum valuation in South African Rand"
+            min={500000}
+            max={MAX_VALUATION_SLIDER_ZAR}
+            step={500000}
+            value={Math.min(valuationSliderValue, MAX_VALUATION_SLIDER_ZAR)}
+            onValueChange={(next) => {
+              const rounded = Math.round(next);
+              setFilters({
+                priceMax: rounded >= MAX_VALUATION_SLIDER_ZAR ? null : rounded,
+              });
+            }}
+            formatValueText={(v) =>
+              v >= MAX_VALUATION_SLIDER_ZAR ? 'No upper limit' : `R ${v.toLocaleString()}`
+            }
+            className="h-2"
+          />
         </div>
       </div>
 

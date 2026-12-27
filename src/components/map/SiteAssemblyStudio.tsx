@@ -88,6 +88,7 @@ import { downloadBlob } from '@/utils/blobDownload';
 import { exportAssemblyCsv, exportAssemblyPdf } from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { Slider } from '@/components/ui/Slider';
 
 interface SiteAssemblyStudioProps {
   parcels: AssembledParcel[];
@@ -424,53 +425,50 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               {/* Interactive Sliders */}
               <div className="space-y-2.5 pt-2 border-t border-surface-200">
                 <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-surface-500">Floor Factor (FAR)</span>
-                    <span className="font-bold text-primary-500">{proposedScenario.far.toFixed(1)}</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Floor Factor (FAR)"
-                    min="0.5"
-                    max="6.0"
-                    step="0.1"
+                  <Slider
+                    label="Floor Factor (FAR)"
+                    labelClassName="text-surface-500"
+                    valueDisplay={
+                      <span className="text-xs font-bold text-primary-500">{proposedScenario.far.toFixed(1)}</span>
+                    }
+                    min={0.5}
+                    max={6.0}
+                    step={0.1}
                     value={proposedScenario.far}
-                    onChange={(e) => setCustomFar(parseFloat(e.target.value))}
-                    className="w-full accent-primary-500"
+                    onValueChange={setCustomFar}
+                    formatValueText={(v) => `${v.toFixed(1)} FAR`}
                   />
                 </div>
 
                 <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-surface-500">Max Height Envelope</span>
-                    <span className="font-bold text-primary-500">{proposedScenario.maxHeightMeters}m ({proposedScenario.estimatedStoreys} storeys)</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Max Height Envelope"
-                    min="8"
-                    max="45"
-                    step="1"
+                  <Slider
+                    label="Max Height Envelope"
+                    labelClassName="text-surface-500"
+                    valueDisplay={
+                      <span className="text-xs font-bold text-primary-500">{proposedScenario.maxHeightMeters}m ({proposedScenario.estimatedStoreys} storeys)</span>
+                    }
+                    min={8}
+                    max={45}
+                    step={1}
                     value={proposedScenario.maxHeightMeters}
-                    onChange={(e) => setCustomHeight(parseFloat(e.target.value))}
-                    className="w-full accent-primary-500"
+                    onValueChange={setCustomHeight}
+                    aria-valuetext={`${proposedScenario.maxHeightMeters} metres (${proposedScenario.estimatedStoreys} storeys)`}
                   />
                 </div>
 
                 <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-surface-500">Ground Coverage</span>
-                    <span className="font-bold text-primary-500">{proposedScenario.maxCoveragePercent}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Ground Coverage"
-                    min="30"
-                    max="100"
-                    step="5"
+                  <Slider
+                    label="Ground Coverage"
+                    labelClassName="text-surface-500"
+                    valueDisplay={
+                      <span className="text-xs font-bold text-primary-500">{proposedScenario.maxCoveragePercent}%</span>
+                    }
+                    min={30}
+                    max={100}
+                    step={5}
                     value={proposedScenario.maxCoveragePercent}
-                    onChange={(e) => setCustomCoverage(parseFloat(e.target.value))}
-                    className="w-full accent-primary-500"
+                    onValueChange={setCustomCoverage}
+                    formatValueText={(v) => `${v}%`}
                   />
                 </div>
               </div>

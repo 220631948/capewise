@@ -66,6 +66,7 @@
 
 import React, { useState, useId, useMemo, useEffect, useContext } from 'react';
 import { Table, TableHead } from '@/components/ui/Table';
+import { Slider } from '@/components/ui/Slider';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Scale,
@@ -913,15 +914,16 @@ export const ValuationAppealsPage: React.FC = () => {
                       R {effectiveProposedValue.toLocaleString('en-ZA')}
                     </span>
                   </div>
-                  <input
+                  <Slider
                     id={proposedValueInputId}
-                    type="range"
+                    aria-label="Proposed Market Valuation (ZAR)"
                     min={Math.round(analysis.previousRoll.marketValueZar * 0.9)}
                     max={analysis.currentRoll.marketValueZar}
                     step={25000}
                     value={effectiveProposedValue}
-                    onChange={(e) => setProposedValuation(Number(e.target.value))}
-                    className="mt-2 w-full accent-primary-500"
+                    onValueChange={setProposedValuation}
+                    formatValueText={(v) => `R ${v.toLocaleString('en-ZA')}`}
+                    containerClassName="mt-1"
                   />
                   <div className="mt-1 flex justify-between text-[10px] text-surface-600 font-mono">
                     <span>R {(Math.round(analysis.previousRoll.marketValueZar * 0.9)).toLocaleString('en-ZA')}</span>

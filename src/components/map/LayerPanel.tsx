@@ -100,6 +100,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { Switch } from "@/components/ui/Switch";
+import { Slider } from "@/components/ui/Slider";
 import { cn } from "@/lib/utils";
 import { AddLayerDialog } from "./AddLayerDialog";
 import { useToast } from "@/components/ui/useToast";
@@ -216,20 +217,21 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       </button>
       <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
       <span className="flex items-center min-h-[44px] min-w-[48px]" onClick={(e) => e.stopPropagation()}>
-      <input
-        id={`layer-opacity-control-${id}`}
-        name={`layer-opacity-control-${id}`}
-        type="range"
-        min="0"
-        max="1"
-        step="0.05"
-        value={layerOpacities[id] ?? 1}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
-        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
-        title="Adjust opacity"
-        aria-label={`Adjust opacity for ${name}`}
-      />
+        <Slider
+          id={`layer-opacity-control-${id}`}
+          name={`layer-opacity-control-${id}`}
+          min={0}
+          max={1}
+          step={0.05}
+          value={layerOpacities[id] ?? 1}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
+          containerClassName="w-auto"
+          className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
+          title="Adjust opacity"
+          aria-label={`Adjust opacity for ${name}`}
+          formatValueText={(v) => `${Math.round(v * 100)}%`}
+        />
       </span>
       {id !== 'user_drawings' && (
         <button
@@ -730,35 +732,36 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                   <>
                     <label htmlFor={`layer-active-opacity-${layer.id}`} className="sr-only">{`Adjust opacity for ${layer.name || layer.id}`}</label>
                     <span className="flex items-center min-h-[44px]" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      id={`layer-active-opacity-${layer.id}`}
-                      name={`layer-active-opacity-${layer.id}`}
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities[layer.id] ?? 1}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        e.stopPropagation();
-                        pendingOpacityRef.current.set(layer.id, parseFloat(e.target.value));
-                        if (opacityRafRef.current !== null) {
-                          return;
-                        }
-                        opacityRafRef.current = requestAnimationFrame(() => {
-                          opacityRafRef.current = null;
-                          if (pendingOpacityRef.current.size === 0) {
+                      <Slider
+                        id={`layer-active-opacity-${layer.id}`}
+                        name={`layer-active-opacity-${layer.id}`}
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={layerOpacities[layer.id] ?? 1}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          e.stopPropagation();
+                          pendingOpacityRef.current.set(layer.id, parseFloat(e.target.value));
+                          if (opacityRafRef.current !== null) {
                             return;
                           }
-                          const pending = new Map(pendingOpacityRef.current);
-                          pendingOpacityRef.current.clear();
-                          pending.forEach((opacity, layerId) => opacityCallbackRef.current(layerId, opacity));
-                        });
-                      }}
-                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
-                      title="Adjust opacity"
-                      aria-label={`Adjust opacity for ${layer.id}`}
-                    />
+                          opacityRafRef.current = requestAnimationFrame(() => {
+                            opacityRafRef.current = null;
+                            if (pendingOpacityRef.current.size === 0) {
+                              return;
+                            }
+                            const pending = new Map(pendingOpacityRef.current);
+                            pendingOpacityRef.current.clear();
+                            pending.forEach((opacity, layerId) => opacityCallbackRef.current(layerId, opacity));
+                          });
+                        }}
+                        containerClassName="w-auto"
+                        className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
+                        title="Adjust opacity"
+                        aria-label={`Adjust opacity for ${layer.name || layer.id}`}
+                        formatValueText={(v) => `${Math.round(v * 100)}%`}
+                      />
                     </span>
                   </>
                 )}
@@ -1129,16 +1132,15 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                     {historicalYear && (
                       <div className="mt-3 text-xs">
                         <label htmlFor="historical-imagery-year" className="sr-only">Historical imagery year</label>
-                        <input 
+                        <Slider
                           id="historical-imagery-year"
-                          type="range" 
                           aria-label="Historical imagery year"
-                          min="1984" 
-                          max="2023"
-                          step="1" 
+                          min={1984}
+                          max={2023}
+                          step={1}
                           value={historicalYear}
-                          onChange={(e) => setHistoricalYear(parseInt(e.target.value, 10))}
-                          className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                          onValueChange={(v) => setHistoricalYear(Math.round(v))}
+                          formatValueText={(v) => `Year ${v}`}
                         />
                         <div className="flex justify-between mt-1 text-[10px] text-surface-500 font-medium font-mono">
                           <span>1984</span>

@@ -46,6 +46,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
+import { Slider } from '@/components/ui/Slider';
 import { ErfRecord } from '@/types/spatial';
 import {
   DepartureDeltaService,
@@ -344,15 +345,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 </span>
               </div>
             </div>
-            <input
+            <Slider
               id="input-height"
-              type="range"
-              min="3"
-              max="60"
-              step="0.5"
+              aria-label="Building Height Ceiling"
+              min={3}
+              max={60}
+              step={0.5}
               value={proposedHeightM}
-              onChange={(e) => setProposedHeightM(parseFloat(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onValueChange={setProposedHeightM}
+              formatValueText={(v) => `${v.toFixed(1)} metres`}
             />
           </div>
 
@@ -377,15 +378,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 </span>
               </div>
             </div>
-            <input
+            <Slider
               id="input-far"
-              type="range"
-              min="0.2"
-              max="12.0"
-              step="0.1"
+              aria-label="Floor Space Ratio (FAR)"
+              min={0.2}
+              max={12.0}
+              step={0.1}
               value={proposedFloorFactor}
-              onChange={(e) => setProposedFloorFactor(parseFloat(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onValueChange={setProposedFloorFactor}
+              formatValueText={(v) => `${v.toFixed(2)} FAR`}
             />
           </div>
 
@@ -410,15 +411,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 </span>
               </div>
             </div>
-            <input
+            <Slider
               id="input-coverage"
-              type="range"
-              min="10"
-              max="100"
-              step="1"
+              aria-label="Maximum Ground Coverage"
+              min={10}
+              max={100}
+              step={1}
               value={proposedCoveragePct}
-              onChange={(e) => setProposedCoveragePct(parseInt(e.target.value, 10))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onValueChange={(v) => setProposedCoveragePct(Math.round(v))}
+              formatValueText={(v) => `${v}%`}
             />
           </div>
 
@@ -443,15 +444,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 </span>
               </div>
             </div>
-            <input
+            <Slider
               id="input-street-setback"
-              type="range"
-              min="0"
-              max="15"
-              step="0.5"
+              aria-label="Street Boundary Setback"
+              min={0}
+              max={15}
+              step={0.5}
               value={proposedStreetSetbackM}
-              onChange={(e) => setProposedStreetSetbackM(parseFloat(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onValueChange={setProposedStreetSetbackM}
+              formatValueText={(v) => `${v.toFixed(1)} metres`}
             />
           </div>
 
@@ -476,15 +477,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 </span>
               </div>
             </div>
-            <input
+            <Slider
               id="input-common-setback"
-              type="range"
-              min="0"
-              max="15"
-              step="0.5"
+              aria-label="Common Boundary Setback (Side/Rear)"
+              min={0}
+              max={15}
+              step={0.5}
               value={proposedCommonSetbackM}
-              onChange={(e) => setProposedCommonSetbackM(parseFloat(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onValueChange={setProposedCommonSetbackM}
+              formatValueText={(v) => `${v.toFixed(1)} metres`}
             />
           </div>
 
@@ -506,15 +507,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 </span>
               </div>
             </div>
-            <input
+            <Slider
               id="input-parking"
-              type="range"
-              min="0"
-              max="30"
-              step="1"
+              aria-label="On-Site Parking Bays"
+              min={0}
+              max={30}
+              step={1}
               value={proposedParkingBays}
-              onChange={(e) => setProposedParkingBays(parseInt(e.target.value, 10))}
-              className="w-full accent-primary-500 cursor-pointer"
+              onValueChange={(v) => setProposedParkingBays(Math.round(v))}
+              formatValueText={(v) => `${v} ${v === 1 ? 'bay' : 'bays'}`}
             />
           </div>
         </div>

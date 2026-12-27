@@ -66,6 +66,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { IconButton } from '@/components/ui/IconButton';
+import { Slider } from '@/components/ui/Slider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { useMap } from 'react-map-gl/maplibre';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
@@ -305,32 +306,35 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                 <label htmlFor="draw-toolbar-layer-opacity" className="sr-only">Layer Opacity</label>
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <input
-                      id="draw-toolbar-layer-opacity"
-                      type="range"
-                      aria-label="Layer Opacity"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacity ?? 1}
-                      onChange={(e) => {
-                        pendingOpacityRef.current = parseFloat(e.target.value);
-                        if (opacityRafRef.current !== null) {
-                          return;
-                        }
-                        opacityRafRef.current = requestAnimationFrame(() => {
-                          opacityRafRef.current = null;
-                          if (pendingOpacityRef.current === null) {
+                    <span className="inline-flex h-24 w-4 items-center justify-center">
+                      <Slider
+                        id="draw-toolbar-layer-opacity"
+                        aria-label="Layer Opacity"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={layerOpacity ?? 1}
+                        formatValueText={(v) => `${Math.round(v * 100)}%`}
+                        onChange={(e) => {
+                          pendingOpacityRef.current = parseFloat(e.target.value);
+                          if (opacityRafRef.current !== null) {
                             return;
                           }
-                          const next = pendingOpacityRef.current;
-                          pendingOpacityRef.current = null;
-                          opacityCallbackRef.current(next);
-                        });
-                      }}
-                      className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
-                      style={{ width: '6rem' }}
-                    />
+                          opacityRafRef.current = requestAnimationFrame(() => {
+                            opacityRafRef.current = null;
+                            if (pendingOpacityRef.current === null) {
+                              return;
+                            }
+                            const next = pendingOpacityRef.current;
+                            pendingOpacityRef.current = null;
+                            opacityCallbackRef.current(next);
+                          });
+                        }}
+                        containerClassName="w-auto justify-center"
+                        className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto rounded"
+                        style={{ width: '6rem' }}
+                      />
+                    </span>
                   </TooltipTrigger>
                   <TooltipContent side="left" className="font-mono text-[11px]">
                     Map Layer Opacity

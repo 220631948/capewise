@@ -65,6 +65,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
+import { Slider } from '@/components/ui/Slider';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { ErfRecord } from '@/types/spatial';
@@ -586,15 +587,14 @@ export const PlanningPage: React.FC = () => {
                       <label htmlFor={`mcda-${key}`} className="text-surface-500 capitalize">{key.replace(/([A-Z])/g, ' $1')}</label>
                       <span className="font-bold text-primary-600 font-mono">{weight}</span>
                     </div>
-                    <input
+                    <Slider
                       id={`mcda-${key}`}
-                      type="range"
-                      min="1"
-                      max="10"
+                      min={1}
+                      max={10}
                       value={weight}
-                      aria-label={`${key} weight, ${weight} of 10`}
-                      onChange={(e) => handleWeightChange(key as keyof HousingSuitabilityWeights, Number(e.target.value))}
-                      className="w-full accent-primary-500 h-1.5 cursor-pointer"
+                      aria-label={`${key.replace(/([A-Z])/g, ' $1')} weight`}
+                      onValueChange={(v) => handleWeightChange(key as keyof HousingSuitabilityWeights, v)}
+                      formatValueText={(v) => `${v} out of 10`}
                     />
                   </div>
                 ))}

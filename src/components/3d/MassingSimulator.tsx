@@ -27,6 +27,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Sun, Building, RotateCcw, AlertTriangle } from 'lucide-react';
+import { Slider } from '@/components/ui/Slider';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { cn } from '@/lib/utils';
 
@@ -195,36 +196,38 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
       {/* Interactive Sliders */}
       <div className="space-y-3 pt-2 border-t border-surface-200 dark:border-surface-800 text-xs">
         <div>
-          <div className="flex justify-between mb-1">
-            <label className="font-medium">Building Height (m)</label>
-            <span className="font-mono text-primary-600 font-semibold">{simHeight}m ({Math.floor(simHeight / 3)} storeys)</span>
-          </div>
-          <input
-            type="range"
+          <Slider
+            label="Building Height (m)"
+            labelClassName="text-surface-900 dark:text-surface-100"
+            valueDisplay={
+              <span className="font-mono text-primary-600 font-semibold">{simHeight}m ({Math.floor(simHeight / 3)} storeys)</span>
+            }
             min={4}
             max={40}
             step={1}
             value={simHeight}
-            onChange={(e) => setSimHeight(Number(e.target.value))}
-            className="w-full accent-primary-600 cursor-pointer min-h-[44px]"
+            onValueChange={setSimHeight}
+            className="accent-primary-600"
             aria-label="Simulate building height in metres"
+            formatValueText={(v) => `${v} metres (${Math.floor(v / 3)} storeys)`}
           />
         </div>
 
         <div>
-          <div className="flex justify-between mb-1">
-            <label className="font-medium">Site Coverage (%)</label>
-            <span className="font-mono text-primary-600 font-semibold">{simCoverage}%</span>
-          </div>
-          <input
-            type="range"
+          <Slider
+            label="Site Coverage (%)"
+            labelClassName="text-surface-900 dark:text-surface-100"
+            valueDisplay={
+              <span className="font-mono text-primary-600 font-semibold">{simCoverage}%</span>
+            }
             min={20}
             max={100}
             step={5}
             value={simCoverage}
-            onChange={(e) => setSimCoverage(Number(e.target.value))}
-            className="w-full accent-primary-600 cursor-pointer min-h-[44px]"
+            onValueChange={setSimCoverage}
+            className="accent-primary-600"
             aria-label="Simulate site coverage percentage"
+            formatValueText={(v) => `${v}%`}
           />
         </div>
 
@@ -240,29 +243,31 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-surface-500 block mb-1">Time of Day (Hour: {solarHour}:00)</label>
-              <input
-                type="range"
+              <Slider
+                label={`Time of Day (Hour: ${solarHour}:00)`}
+                labelClassName="text-surface-500"
                 min={8}
                 max={17}
                 step={1}
                 value={solarHour}
-                onChange={(e) => setSolarHour(Number(e.target.value))}
-                className="w-full accent-state-warning cursor-pointer min-h-[44px]"
+                onValueChange={setSolarHour}
+                className="accent-state-warning"
                 aria-label="Simulate solar time of day"
+                formatValueText={(v) => `${String(v).padStart(2, '0')}:00`}
               />
             </div>
             <div>
-              <label className="text-surface-500 block mb-1">Season Month ({solarMonth === 6 ? 'Winter Solstice' : solarMonth === 12 ? 'Summer Solstice' : `Month ${solarMonth}`})</label>
-              <input
-                type="range"
+              <Slider
+                label={`Season Month (${solarMonth === 6 ? 'Winter Solstice' : solarMonth === 12 ? 'Summer Solstice' : `Month ${solarMonth}`})`}
+                labelClassName="text-surface-500"
                 min={1}
                 max={12}
                 step={1}
                 value={solarMonth}
-                onChange={(e) => setSolarMonth(Number(e.target.value))}
-                className="w-full accent-state-warning cursor-pointer min-h-[44px]"
+                onValueChange={setSolarMonth}
+                className="accent-state-warning"
                 aria-label="Simulate season month"
+                formatValueText={(v) => (v === 6 ? 'Winter Solstice' : v === 12 ? 'Summer Solstice' : `Month ${v}`)}
               />
             </div>
           </div>

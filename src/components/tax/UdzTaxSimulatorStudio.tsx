@@ -72,6 +72,7 @@ import {
 } from '@/services/proformaExportService';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Slider } from '@/components/ui/Slider';
 import { useToast } from '@/components/ui/useToast';
 import {
   Building,
@@ -644,18 +645,15 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <span>Custom Bracket</span>
               <span className="font-semibold text-surface-900 dark:text-surface-100">{taxRatePercent}%</span>
             </div>
-            <input
+            <Slider
               id="udz-tax-rate"
-              type="range"
               min={0}
               max={45}
               value={taxRatePercent}
               aria-label="Investor marginal tax rate percentage"
-              aria-valuenow={taxRatePercent}
-              aria-valuemin={0}
-              aria-valuemax={45}
-              onChange={(e) => setTaxRatePercent(Number(e.target.value))}
-              className="w-full accent-primary-600 h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg cursor-pointer"
+              onValueChange={setTaxRatePercent}
+              formatValueText={(v) => `${v}%`}
+              className="accent-primary-600"
             />
           </div>
         </div>
@@ -669,19 +667,17 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             <span>Cost of Capital / Hurdle</span>
             <span className="font-bold text-surface-900 dark:text-surface-100">{discountRatePercent}%</span>
           </div>
-          <input
+          <Slider
             id="udz-discount-rate"
-            type="range"
             min={0}
             max={20}
             step={0.5}
             value={discountRatePercent}
             aria-label="Discount rate percentage for Net Present Value"
-            aria-valuenow={discountRatePercent}
-            aria-valuemin={0}
-            aria-valuemax={20}
-            onChange={(e) => setDiscountRatePercent(Number(e.target.value))}
-            className="w-full accent-primary-600 h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg cursor-pointer mt-3"
+            onValueChange={setDiscountRatePercent}
+            formatValueText={(v) => `${v}%`}
+            className="accent-primary-600"
+            containerClassName="mt-1"
           />
         </div>
       </div>

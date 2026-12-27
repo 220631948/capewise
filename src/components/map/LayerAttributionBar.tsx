@@ -74,6 +74,7 @@ import {
 import type { ProvenanceType, GeospatialLayerSource } from '@/types/geospatialProvider';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { Slider } from '@/components/ui/Slider';
 import { cn } from '@/lib/utils';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 
@@ -287,15 +288,16 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     <Sliders className="w-3 h-3 text-surface-300" />
                     Layer Opacity
                   </span>
-                  <input
-                    type="range"
-                    min="0.1"
-                    max="1.0"
-                    step="0.05"
+                  <Slider
+                    min={0.1}
+                    max={1.0}
+                    step={0.05}
                     value={selectedLayer.opacity ?? 0.35}
-                    onChange={e => onUpdateOpacity(selectedLayer.id, parseFloat(e.target.value))}
-                    className="w-32 h-6 py-2.5 bg-transparent cursor-pointer accent-primary-500"
+                    onValueChange={(val) => onUpdateOpacity(selectedLayer.id, val)}
+                    containerClassName="w-32"
+                    className="h-6 py-2.5 bg-transparent"
                     aria-label={`Adjust opacity for ${selectedLayer.title}`}
+                    formatValueText={(v) => `${Math.round(v * 100)}%`}
                   />
                   <span className="text-[10px] text-surface-300 font-mono w-8 text-right">
                     {Math.round((selectedLayer.opacity ?? 0.35) * 100)}%

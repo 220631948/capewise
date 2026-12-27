@@ -80,6 +80,7 @@ import {
   Sliders
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Slider } from '@/components/ui/Slider';
 import {
   useOverlayRegistry,
   useHudExclusiveExpandSubscription,
@@ -408,16 +409,16 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               </div>
 
               {/* Slider Input with Min-44px container */}
-              <div className="relative pt-2 pb-1 min-h-[44px] flex flex-col justify-center">
-                <input
-                  type="range"
+              <div className="relative pt-2 pb-1 flex flex-col justify-center">
+                <Slider
                   min={MIN_YEAR}
                   max={MAX_YEAR}
                   step={1}
                   value={activeYear}
-                  onChange={(e) => onYearChange(parseInt(e.target.value, 10))}
-                  aria-label={`Timeline year ${activeYear}`}
-                  className="w-full h-2 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  onValueChange={(v) => onYearChange(Math.round(v))}
+                  aria-label="Historical timeline year"
+                  formatValueText={(v) => `Year ${v}`}
+                  className="h-2"
                 />
 
                 {/* Ticks for Key Eras */}
