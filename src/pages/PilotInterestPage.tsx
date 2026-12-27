@@ -231,7 +231,7 @@ export const PilotInterestPage: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full min-h-[44px] rounded-md border border-surface-700 bg-surface-900 px-3 text-sm text-surface-50 placeholder:text-surface-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-900 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               />
               {email.length > 0 && !emailValid && (
                 <p className="text-xs text-state-error">
@@ -277,7 +277,7 @@ export const PilotInterestPage: React.FC = () => {
                   value={erfNumber}
                   onChange={(e) => setErfNumber(e.target.value)}
                   placeholder="1042"
-                  className="w-full min-h-[44px] rounded-md border border-surface-700 bg-surface-900 px-3 text-sm text-surface-50 placeholder:text-surface-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-900 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 />
               </div>
               <div className="space-y-2">
@@ -294,7 +294,7 @@ export const PilotInterestPage: React.FC = () => {
                   value={suburb}
                   onChange={(e) => setSuburb(e.target.value)}
                   placeholder="Gardens"
-                  className="w-full min-h-[44px] rounded-md border border-surface-700 bg-surface-900 px-3 text-sm text-surface-50 placeholder:text-surface-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-900 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 />
               </div>
             </div>
@@ -310,7 +310,7 @@ export const PilotInterestPage: React.FC = () => {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Zoning questions, intended use, or timing."
-                className="w-full rounded-md border border-surface-700 bg-surface-900 px-3 py-2 text-sm text-surface-50 placeholder:text-surface-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="w-full rounded-md border border-border-control bg-surface-900 px-3 py-2 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               />
             </div>
 

@@ -227,16 +227,16 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         size="4xl"
         hideCloseButton
         aria-label="Ground-Level Visual Reference"
-        className="bg-surface-50 dark:bg-surface-900 border-surface-200/70 dark:border-surface-700/60 rounded-2xl overflow-hidden shadow-2xl p-2.5 gap-0"
+        className="bg-elevated border-border-default/70 rounded-2xl overflow-hidden shadow-2xl p-2.5 gap-0"
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100">
+        <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-border-default/70 text-fg-primary">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
               <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
             </div>
             <div>
-              <DialogTitle className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
+              <DialogTitle className="text-xs font-bold uppercase tracking-wider text-fg-primary">
                 Ground-Level Visual Reference
               </DialogTitle>
               <DialogDescription className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">
@@ -252,13 +252,13 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
 
 
-            <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100">
+            <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-border-default/70 text-fg-primary">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
                   <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Ground-Level Visual Reference</h3>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-fg-primary">Ground-Level Visual Reference</h3>
                   <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
                 </div>
               </div>
@@ -267,13 +267,13 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                 type="button"
                 aria-label="Close Preview — Street View"
                 onClick={() => setExpanded(false)}
-                className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                className="min-h-[44px] px-4 bg-muted hover:bg-muted text-fg-secondary border border-border-default/70 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" /> Close Preview
           </button>
 
         {/* Img Body */}
-        <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
+        <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-border-default/50">
           {src && (
             <img 
               src={`${src}&size=1024x768`}
@@ -284,7 +284,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         </div>
 
         {/* Footer detail */}
-        <div className="p-3 bg-surface-100/70 dark:bg-surface-900/90 text-center text-[10px] text-surface-500 border-t border-surface-200/70 dark:border-surface-700/60 uppercase tracking-wider font-semibold font-mono">
+        <div className="p-3 bg-muted/70 text-center text-[10px] text-surface-500 border-t border-border-default/70 uppercase tracking-wider font-semibold font-mono">
           Authorized static panoramas proxied securely via CoCT municipal registries
         </div>
       </DialogContent>

@@ -33,11 +33,17 @@
  *     CompareContext value consumed via useCompareState(); persisted to localStorage
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Extended auto-hydration to `type: 'area'` items via
+ *     `hydrateComparisonDossierItem` and optional `suburbFetcher` prop while
+ *     keeping polygon geometry stripped from localStorage persistence.
  *   - Compare list is capped at 4 items.
  *   - Persisted under versioned key `capewise_compare_items_v1` with schema validation
  *     and logout cleanup via `clearPersistedCompareItems()`.
  *   - Keeps geometry-field stripping local (zero non-React imports) so global
  *     mounting never pulls Turf/SpatialComputationService into eager landing chunks.
+ *   - 2026-12-26: Replaced shared auto-hydration AbortController with per-item
+ *     controllers (`controllersRef`), targeted abort on remove/force/clear/logout/unmount,
+ *     and loading-state cleanup on external abort signals.
  *
  * AI AGENT NOTES:
  *   - Storage reads/writes are guarded for SSR, private mode, and quota errors.
@@ -48,6 +54,7 @@ import type {
   ComparisonDossierEntry,
   DossierHydrationStatus,
   LiveErfFetcher,
+  LiveSuburbFetcher,
 } from '@/services/comparisonDossierService';
 
 const BULKY_GEOMETRY_KEYS = new Set([
@@ -314,13 +321,16 @@ export interface CompareProviderProps {
   children?: ReactNode;
   /** Optional custom parcel fetcher (primarily for unit tests). */
   fetcher?: LiveErfFetcher;
-  /** Whether to automatically hydrate parcel stubs via ComparisonDossier pipeline (default true). */
+  /** Optional custom suburb fetcher (primarily for unit tests). */
+  suburbFetcher?: LiveSuburbFetcher;
+  /** Whether to automatically hydrate parcel and area stubs via ComparisonDossier pipeline (default true). */
   autoHydrate?: boolean;
 }
 
 export const CompareProvider: React.FC<CompareProviderProps> = ({
   children,
   fetcher,
+  suburbFetcher,
   autoHydrate = true,
 }) => {
   const [compareItems, setCompareItems] = useState<CompareItem[]>(loadPersistedCompareItems);
@@ -330,17 +340,36 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
   const compareItemsRef = useRef(compareItems);
   const dossierEntriesRef = useRef(dossierEntries);
   const inFlightRef = useRef<Map<string, Promise<ComparisonDossierEntry | null>>>(new Map());
+  const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const mountedRef = useRef(true);
 
   compareItemsRef.current = compareItems;
   dossierEntriesRef.current = dossierEntries;
 
+  const abortItemController = useCallback((id: string) => {
+    const controller = controllersRef.current.get(id);
+    if (controller) {
+      controllersRef.current.delete(id);
+      controller.abort();
+    }
+  }, []);
+
+  const abortAllControllers = useCallback(() => {
+    for (const controller of controllersRef.current.values()) {
+      controller.abort();
+    }
+    controllersRef.current.clear();
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
+    const inFlight = inFlightRef.current;
     return () => {
       mountedRef.current = false;
+      abortAllControllers();
+      inFlight.clear();
     };
-  }, []);
+  }, [abortAllControllers]);
 
   useEffect(() => {
     if (isFirstRender.current) {
@@ -353,16 +382,17 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleClear = () => {
+      abortAllControllers();
+      inFlightRef.current.clear();
       setCompareItems([]);
       setDossierEntries({});
       setHydrationStatus({});
-      inFlightRef.current.clear();
     };
     window.addEventListener(COMPARE_CLEAR_EVENT, handleClear);
     return () => {
       window.removeEventListener(COMPARE_CLEAR_EVENT, handleClear);
     };
-  }, []);
+  }, [abortAllControllers]);
 
   const updateCompareItemData = useCallback(
     (
@@ -413,23 +443,84 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
         return existing;
       }
 
+      if (options?.signal?.aborted) {
+        return null;
+      }
+
       const activePromise = inFlightRef.current.get(id);
       if (activePromise && !options?.force) {
         return activePromise;
       }
 
+      if (options?.force) {
+        abortItemController(id);
+        inFlightRef.current.delete(id);
+      }
+
+      const previousEntry =
+        existing && existing.hydrationStatus !== 'loading' ? existing : undefined;
+      const controller = new AbortController();
+      controllersRef.current.set(id, controller);
+
+      const externalSignal = options?.signal;
+      const handleExternalAbort = () => {
+        controller.abort();
+      };
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort();
+        } else {
+          externalSignal.addEventListener('abort', handleExternalAbort, { once: true });
+        }
+      }
+
+      const resetAbortedLoadingState = () => {
+        if (!mountedRef.current) return;
+        // Only reset if this controller is still the active one for `id`
+        // (i.e. not superseded by a newer `force: true` request).
+        if (controllersRef.current.get(id) !== controller) return;
+        const stillPresent = compareItemsRef.current.some((i) => i.id === id);
+        if (!stillPresent) return;
+
+        setHydrationStatus((prev) => {
+          if (prev[id] !== 'loading') return prev;
+          const next = { ...prev };
+          if (previousEntry) {
+            next[id] = previousEntry.hydrationStatus;
+          } else {
+            delete next[id];
+          }
+          return next;
+        });
+
+        setDossierEntries((prev) => {
+          const current = prev[id];
+          if (!current || current.hydrationStatus !== 'loading') return prev;
+          const next = { ...prev };
+          if (previousEntry) {
+            next[id] = previousEntry;
+          } else {
+            delete next[id];
+          }
+          return next;
+        });
+      };
+
       if (mountedRef.current) {
         setHydrationStatus((prev) => ({ ...prev, [id]: 'loading' }));
       }
 
-      const task = (async () => {
+      const task: Promise<ComparisonDossierEntry | null> = (async () => {
         try {
           const {
             buildSlimStorageData,
             hydrateComparisonDossierItem,
             normalizeParcelToDossierEntry,
           } = await import('@/services/comparisonDossierService');
-          if (!mountedRef.current || options?.signal?.aborted) return null;
+          if (!mountedRef.current || controller.signal.aborted) {
+            resetAbortedLoadingState();
+            return null;
+          }
 
           setDossierEntries((prev) => ({
             ...prev,
@@ -440,11 +531,16 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
 
           const entry = await hydrateComparisonDossierItem(target, {
             fetcher,
-            signal: options?.signal,
+            suburbFetcher,
+            signal: controller.signal,
           });
-          if (!mountedRef.current || options?.signal?.aborted) return null;
+          if (!mountedRef.current || controller.signal.aborted) {
+            resetAbortedLoadingState();
+            return null;
+          }
 
-          // Only apply if the item is still in the compare tray
+          // Only apply if this request is still active and the item is still in the compare tray
+          if (controllersRef.current.get(id) !== controller) return null;
           const stillPresent = compareItemsRef.current.some((i) => i.id === id);
           if (!stillPresent) return null;
 
@@ -465,14 +561,18 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
           );
           return entry;
         } finally {
-          inFlightRef.current.delete(id);
+          externalSignal?.removeEventListener('abort', handleExternalAbort);
+          if (controllersRef.current.get(id) === controller) {
+            controllersRef.current.delete(id);
+            inFlightRef.current.delete(id);
+          }
         }
       })();
 
       inFlightRef.current.set(id, task);
       return task;
     },
-    [fetcher]
+    [abortItemController, fetcher, suburbFetcher]
   );
 
   const hydrateAllItems = useCallback(
@@ -485,24 +585,20 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
     [hydrateItem]
   );
 
-  // Automatically hydrate parcel stubs that lack a hydrated dossier entry
+  // Automatically hydrate parcel and area stubs that lack a hydrated dossier entry.
+  // Per-item controllers are managed in `controllersRef`, so adding a new item
+  // never aborts unrelated in-flight hydrations.
   useEffect(() => {
     if (!autoHydrate) return;
     const unhydrated = compareItems.filter((item) => {
-      if (item.type !== 'parcel') return false;
+      if (item.type !== 'parcel' && item.type !== 'area') return false;
       const existing = dossierEntriesRef.current[item.id];
       const inFlight = inFlightRef.current.has(item.id);
       return !existing && !inFlight;
     });
     if (unhydrated.length === 0) return;
 
-    const controller = new AbortController();
-    void Promise.all(
-      unhydrated.map((item) => hydrateItem(item.id, { signal: controller.signal }))
-    );
-    return () => {
-      controller.abort();
-    };
+    void Promise.all(unhydrated.map((item) => hydrateItem(item.id)));
   }, [compareItems, autoHydrate, hydrateItem]);
 
   const addToCompare = useCallback((item: CompareItem) => {
@@ -520,28 +616,34 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
     });
   }, []);
 
-  const removeFromCompare = useCallback((id: string) => {
-    setCompareItems((prev) => prev.filter((item) => item.id !== id));
-    setDossierEntries((prev) => {
-      if (!(id in prev)) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    setHydrationStatus((prev) => {
-      if (!(id in prev)) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-  }, []);
+  const removeFromCompare = useCallback(
+    (id: string) => {
+      abortItemController(id);
+      inFlightRef.current.delete(id);
+      setCompareItems((prev) => prev.filter((item) => item.id !== id));
+      setDossierEntries((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setHydrationStatus((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    },
+    [abortItemController]
+  );
 
   const clearCompare = useCallback(() => {
+    abortAllControllers();
+    inFlightRef.current.clear();
     setCompareItems([]);
     setDossierEntries({});
     setHydrationStatus({});
-    inFlightRef.current.clear();
-  }, []);
+  }, [abortAllControllers]);
 
   const isComparing = useCallback(
     (id: string) => {
