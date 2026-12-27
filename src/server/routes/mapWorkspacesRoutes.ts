@@ -49,7 +49,7 @@
  */
 
 import crypto from 'node:crypto';
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import type { AuthedRequest, RequesterIdentity } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 
@@ -155,8 +155,39 @@ export interface SpatialComment {
   updatedAt: string;
 }
 
+export interface FirestoreDocSnapshotLike {
+  id: string;
+  exists?: boolean;
+  data: () => Record<string, unknown> | undefined;
+}
+
+export interface FirestoreQuerySnapshotLike {
+  docs: FirestoreDocSnapshotLike[];
+}
+
+export interface FirestoreQueryLike {
+  where: (field: string, op: '==' | 'array-contains', value: unknown) => FirestoreQueryLike;
+  limit: (n: number) => FirestoreQueryLike;
+  get: () => Promise<FirestoreQuerySnapshotLike>;
+}
+
+export interface FirestoreDocRefLike {
+  get: () => Promise<FirestoreDocSnapshotLike>;
+  set: (data: SharedMapWorkspace | SpatialComment) => Promise<unknown>;
+}
+
+export interface FirestoreCollectionLike {
+  doc: (id: string) => FirestoreDocRefLike;
+  where: (field: string, op: '==' | 'array-contains', value: unknown) => FirestoreQueryLike;
+  limit: (n: number) => FirestoreQueryLike;
+}
+
+export interface FirestoreLike {
+  collection: (name: string) => FirestoreCollectionLike;
+}
+
 export interface MapWorkspacesRouteDependencies {
-  getDb: () => any;
+  getDb: () => FirestoreLike | null | undefined;
 }
 
 export function isValidWorkspaceRole(value: unknown): value is WorkspaceRole {
@@ -272,7 +303,7 @@ export function resolveWorkspaceRole(
   return null;
 }
 
-function extractShareToken(req: { query?: Record<string, unknown>; headers?: Record<string, unknown> }): string | null {
+function extractShareToken(req: Pick<Request, 'query' | 'headers'>): string | null {
   const fromQuery = typeof req.query?.shareToken === 'string' ? req.query.shareToken.trim() : '';
   if (fromQuery) return fromQuery;
   const fromHeader = typeof req.headers?.['x-workspace-share-token'] === 'string'
@@ -313,7 +344,7 @@ export interface MapWorkspacesHandlers {
 export function createMapWorkspacesHandlers(
   deps: MapWorkspacesRouteDependencies,
 ): MapWorkspacesHandlers {
-  const loadWorkspace = async (db: any, workspaceId: string): Promise<SharedMapWorkspace | null> => {
+  const loadWorkspace = async (db: FirestoreLike, workspaceId: string): Promise<SharedMapWorkspace | null> => {
     const doc = await db.collection('shared_map_workspaces').doc(workspaceId).get();
     if (!doc.exists) return null;
     const data = doc.data() || {};
@@ -326,10 +357,10 @@ export function createMapWorkspacesHandlers(
       viewport: sanitizeViewport(data.viewport),
       shareToken: typeof data.shareToken === 'string' ? data.shareToken : null,
       shareRole: isValidWorkspaceRole(data.shareRole) ? data.shareRole : 'view',
-      members: data.members && typeof data.members === 'object' ? data.members : {},
-      memberUids: Array.isArray(data.memberUids) ? data.memberUids : [],
-      invites: Array.isArray(data.invites) ? data.invites : [],
-      activity: Array.isArray(data.activity) ? data.activity : [],
+      members: data.members && typeof data.members === 'object' ? (data.members as Record<string, WorkspaceMember>) : {},
+      memberUids: Array.isArray(data.memberUids) ? (data.memberUids as string[]) : [],
+      invites: Array.isArray(data.invites) ? (data.invites as WorkspaceInvite[]) : [],
+      activity: Array.isArray(data.activity) ? (data.activity as WorkspaceActivityItem[]) : [],
       createdAt: String(data.createdAt || new Date().toISOString()),
       updatedAt: String(data.updatedAt || new Date().toISOString()),
     };
@@ -362,10 +393,10 @@ export function createMapWorkspacesHandlers(
             viewport: sanitizeViewport(data.viewport),
             shareToken: typeof data.shareToken === 'string' ? data.shareToken : null,
             shareRole: isValidWorkspaceRole(data.shareRole) ? data.shareRole : 'view',
-            members: data.members && typeof data.members === 'object' ? data.members : {},
-            memberUids: Array.isArray(data.memberUids) ? data.memberUids : [],
-            invites: Array.isArray(data.invites) ? data.invites : [],
-            activity: Array.isArray(data.activity) ? data.activity : [],
+            members: data.members && typeof data.members === 'object' ? (data.members as Record<string, WorkspaceMember>) : {},
+            memberUids: Array.isArray(data.memberUids) ? (data.memberUids as string[]) : [],
+            invites: Array.isArray(data.invites) ? (data.invites as WorkspaceInvite[]) : [],
+            activity: Array.isArray(data.activity) ? (data.activity as WorkspaceActivityItem[]) : [],
             createdAt: String(data.createdAt || ''),
             updatedAt: String(data.updatedAt || ''),
           });
@@ -389,10 +420,10 @@ export function createMapWorkspacesHandlers(
               viewport: sanitizeViewport(data.viewport),
               shareToken: typeof data.shareToken === 'string' ? data.shareToken : null,
               shareRole: isValidWorkspaceRole(data.shareRole) ? data.shareRole : 'view',
-              members: data.members && typeof data.members === 'object' ? data.members : {},
-              memberUids: Array.isArray(data.memberUids) ? data.memberUids : [],
-              invites: Array.isArray(data.invites) ? data.invites : [],
-              activity: Array.isArray(data.activity) ? data.activity : [],
+              members: data.members && typeof data.members === 'object' ? (data.members as Record<string, WorkspaceMember>) : {},
+              memberUids: Array.isArray(data.memberUids) ? (data.memberUids as string[]) : [],
+              invites: Array.isArray(data.invites) ? (data.invites as WorkspaceInvite[]) : [],
+              activity: Array.isArray(data.activity) ? (data.activity as WorkspaceActivityItem[]) : [],
               createdAt: String(data.createdAt || ''),
               updatedAt: String(data.updatedAt || ''),
             });
@@ -487,7 +518,7 @@ export function createMapWorkspacesHandlers(
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
 
     try {
       const workspace = await loadWorkspace(db, workspaceId);
@@ -520,7 +551,7 @@ export function createMapWorkspacesHandlers(
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
     const email = normalizeEmail(decodedToken.email || identity.email || '');
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
 
     try {
@@ -606,7 +637,7 @@ export function createMapWorkspacesHandlers(
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
     const actorEmail = normalizeEmail(decodedToken.email || identity.email || '');
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
 
     const targetEmail = normalizeEmail(body.email);
@@ -738,7 +769,7 @@ export function createMapWorkspacesHandlers(
     const inviteId = String(req.params.inviteId || '').trim();
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
 
     try {
       const workspace = await loadWorkspace(db, workspaceId);
@@ -780,7 +811,7 @@ export function createMapWorkspacesHandlers(
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
     const actorEmail = normalizeEmail(decodedToken.email || identity.email || '');
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
 
     try {
@@ -874,7 +905,7 @@ export function createMapWorkspacesHandlers(
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
     const actorEmail = normalizeEmail(decodedToken.email || identity.email || '');
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
 
     const message = typeof body.message === 'string' ? body.message.trim() : '';
@@ -935,7 +966,7 @@ export function createMapWorkspacesHandlers(
     const workspaceId = String(req.params.workspaceId || '').trim();
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
 
     try {
       const workspace = await loadWorkspace(db, workspaceId);
@@ -957,7 +988,7 @@ export function createMapWorkspacesHandlers(
         .get();
 
       const comments: SpatialComment[] = (snap?.docs || [])
-        .map((doc: any) => {
+        .map((doc: FirestoreDocSnapshotLike): SpatialComment => {
           const data = doc.data() || {};
           return {
             id: doc.id,
@@ -972,7 +1003,7 @@ export function createMapWorkspacesHandlers(
             status: data.status === 'resolved' ? 'resolved' : 'open',
             resolvedByUid: typeof data.resolvedByUid === 'string' ? data.resolvedByUid : null,
             resolvedAt: typeof data.resolvedAt === 'string' ? data.resolvedAt : null,
-            replies: Array.isArray(data.replies) ? data.replies : [],
+            replies: Array.isArray(data.replies) ? (data.replies as SpatialCommentReply[]) : [],
             createdAt: String(data.createdAt || ''),
             updatedAt: String(data.updatedAt || ''),
           };
@@ -997,7 +1028,7 @@ export function createMapWorkspacesHandlers(
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
     const authorEmail = normalizeEmail(decodedToken.email || identity.email || '');
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
 
     const text = typeof body.body === 'string' ? body.body.trim() : '';
@@ -1073,7 +1104,7 @@ export function createMapWorkspacesHandlers(
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
     const authorEmail = normalizeEmail(decodedToken.email || identity.email || '');
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const text = typeof body.body === 'string' ? body.body.trim() : '';
 
@@ -1116,7 +1147,7 @@ export function createMapWorkspacesHandlers(
         createdAt: now,
       };
 
-      const nextReplies = [...(Array.isArray(existing.replies) ? existing.replies : []), reply];
+      const nextReplies = [...(Array.isArray(existing.replies) ? (existing.replies as SpatialCommentReply[]) : []), reply];
       const updatedComment: SpatialComment = {
         id: commentId,
         workspaceId,
@@ -1154,7 +1185,7 @@ export function createMapWorkspacesHandlers(
     const commentId = String(req.params.commentId || '').trim();
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const uid = decodedToken.uid;
-    const shareTokenParam = extractShareToken(req as any);
+    const shareTokenParam = extractShareToken(req);
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const status = body.status;
 
@@ -1202,7 +1233,7 @@ export function createMapWorkspacesHandlers(
         status,
         resolvedByUid: status === 'resolved' ? uid : null,
         resolvedAt: status === 'resolved' ? now : null,
-        replies: Array.isArray(existing.replies) ? existing.replies : [],
+        replies: Array.isArray(existing.replies) ? (existing.replies as SpatialCommentReply[]) : [],
         createdAt: String(existing.createdAt || now),
         updatedAt: now,
       };

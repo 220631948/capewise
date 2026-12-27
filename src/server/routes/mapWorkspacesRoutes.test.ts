@@ -41,6 +41,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
+import type { AuthedRequest } from '../authGuard.ts';
 import {
   createMapWorkspacesHandlers,
   type MapWorkspacesRouteDependencies,
@@ -48,7 +49,7 @@ import {
 
 const realFetch = globalThis.fetch;
 
-type DocStore = Record<string, Record<string, any>>;
+type DocStore = Record<string, Record<string, unknown>>;
 
 function makeInMemoryDb(initial: Partial<Record<string, DocStore>> = {}) {
   const collections: Record<string, DocStore> = {
@@ -100,8 +101,8 @@ function makeInMemoryDb(initial: Partial<Record<string, DocStore>> = {}) {
               if (!record) return { exists: false, id, data: () => undefined };
               return { exists: true, id, data: () => JSON.parse(JSON.stringify(record)) };
             },
-            async set(data: any) {
-              getCol(name)[id] = JSON.parse(JSON.stringify(data));
+            async set(data: unknown) {
+              getCol(name)[id] = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
             },
           };
         },
@@ -132,15 +133,15 @@ async function withServer(
 ) {
   const app = express();
   app.use(express.json());
-  app.use((req: any, res, next) => {
+  app.use((req, res, next) => {
     const key = String(req.headers['x-test-caller'] || '');
     const profile = callers[key];
     if (!profile) {
       res.status(401).json({ error: 'missing test caller' });
       return;
     }
-    req.auth = {
-      decodedToken: { uid: profile.uid, email: profile.email },
+    (req as AuthedRequest).auth = {
+      decodedToken: { uid: profile.uid, email: profile.email } as AuthedRequest['auth']['decodedToken'],
       identity: {
         role: profile.isSuperAdmin ? 'super_admin' : 'standard_user',
         uid: profile.uid,
