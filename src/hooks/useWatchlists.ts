@@ -56,7 +56,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { collection, query, where, doc, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { setDoc, updateDoc } from '../lib/safeFirestore';
-import { useAuth } from '../contexts/AuthContext';
+import { useOptionalAuth } from '../contexts/AuthContext';
 
 export interface WatchlistFilters {
   minPrice?: number;
@@ -90,7 +90,7 @@ export interface MatchLog {
 }
 
 export function useWatchlists() {
-  const { user } = useAuth();
+  const { user = null } = useOptionalAuth() ?? {};
   const [watchlists, setWatchlists] = useState<Watchlist[]>([]);
   const [matchLogs, setMatchLogs] = useState<MatchLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);

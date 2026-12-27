@@ -66,6 +66,7 @@ export const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").the
 export const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
 export const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
 export const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
+export const PrintMapSheetModal = lazy(() => import("@/components/map/PrintMapSheetModal").then(m => ({ default: m.PrintMapSheetModal })));
 export const RatesCalculatorModal = lazy(() => import("@/components/rates/RatesCalculatorModal").then(m => ({ default: m.RatesCalculatorModal })));
 export const CadastreDataTableModal = lazy(() => import("@/components/map/CadastreDataTableModal").then(m => ({ default: m.CadastreDataTableModal })));
 export const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));

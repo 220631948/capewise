@@ -168,6 +168,11 @@ function makeMockProjectsHook(overrides: Partial<ReturnType<typeof useProjects>>
     deleteProject: async () => {},
     linkSavedMap: async () => {},
     unlinkSavedMap: async () => {},
+    linkProjectParcel: async (_projectId, parcel) => ({
+      ...parcel,
+      linkedAt: parcel.linkedAt ?? '2026-12-26T00:00:00.000Z',
+    }),
+    unlinkProjectParcel: async () => {},
     ...overrides,
   });
 }
@@ -179,6 +184,7 @@ function makeMockBookmarksHook(overrides: Partial<ReturnType<typeof useBookmarks
     error: null,
     fetchBookmarks: async () => {},
     createBookmark: async () => 'bm-1',
+    createBookmarksBatch: async () => [],
     updateBookmark: async () => {},
     deleteBookmark: async () => {},
     ...overrides,

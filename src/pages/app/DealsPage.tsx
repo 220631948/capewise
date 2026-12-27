@@ -48,7 +48,7 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useDeals (useDeals) — tenantId persisted via createDeal/updateDealStage
- *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, next/prevDealStage — canonical)
+ *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, nextActionForStage, next/prevDealStage — canonical)
  *   - @/components/deals/kanban/KanbanBoard, KanbanColumn, KanbanCard (@dnd-kit drag + dropdown fallback)
  *   - @/components/deals/AddDealDialog
  *   - @/components/export/ExportChoiceDialog (ExportMode/ExportFormat)
@@ -107,15 +107,18 @@
 import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useDeals } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { downloadBlob } from '@/utils/blobDownload';
 import type { DealRecord, DealStage, DealPriority } from '@/types/domain';
-import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
+import { DEAL_STAGE_LABELS, nextActionForStage, nextDealStage, prevDealStage } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { SortableTableHead } from '@/components/ui/Table';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
 import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
@@ -198,22 +201,6 @@ const FALLBACK_FIXTURE_DEALS: DealRecord[] = [
   { id: 'deal-5509', parcelId: 'wcgp-5509', projectName: 'Stellenbosch Winelands Boutique Reserve', address: 'Helshoogte Pass, Stellenbosch', stage: 'lead' as DealStage, priority: 'Low' as DealPriority, value: 19500000, notes: 'Zoning: AG • Extent: 42,000m² • Agricultural tourism overlay • Heritage survey underway', expectedCloseDate: '2027-02-28', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ownerUid: 'system' },
 ];
 
-function nextActionForStage(stage: DealStage): string {
-  const map: Record<DealStage, string> = {
-    lead: 'Qualify & assign — confirm owner & mandate',
-    qualified: 'Run site & zoning feasibility (DMS 2015)',
-    site_analysis: 'Complete due diligence checklist & OSINT',
-    due_diligence: 'Order valuation & GV2025 rates audit',
-    valuation: 'Prepare offer terms & negotiation deck',
-    negotiation: 'Issue LOI / offer and track acceptance',
-    offer: 'Move to conveyancing — conditions precedent',
-    under_contract: 'Lodge transfer & monitor registration',
-    closed: 'Archive & hand over — no action',
-    lost: 'Post-mortem & archive — no action',
-  };
-  return map[stage] ?? 'Update stage';
-}
-
 function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig[]; enrichedDeals: Array<DealRecord & { monthlyRatesZar: number; value: number }> }) {
   const total = enrichedDeals.reduce((s, d) => s + (d.value || 0), 0) || 1;
   const stageStats = stages.map(stg => {
@@ -274,6 +261,7 @@ export default function DealsPage() {
   const [busyStageDealIds, setBusyStageDealIds] = useState<Set<string>>(new Set());
   const busyStageDealIdsRef = useRef<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
+  const dealIds = useActionLabelIds('deal');
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const tableHeaderRef = useRef<HTMLTableSectionElement | null>(null);
   useScrollPaddingOffset({
@@ -967,15 +955,19 @@ export default function DealsPage() {
                           { key: 'assignee', label: 'Assignee / Owner' },
                           { key: 'targetDate', label: 'Target Date' },
                         ].map(({ key, label }) => (
-                          <label key={key} className="flex items-center gap-2 cursor-pointer text-surface-700 hover:text-surface-900 select-none py-0.5">
-                            <input
-                              type="checkbox"
+                          <div key={key} className="flex items-center gap-2 py-0.5">
+                            <Checkbox
+                              id={`deals-col-${key}`}
                               checked={visibleColumns[key as DealColumnKey]}
-                              onChange={() => toggleColumn(key as DealColumnKey)}
-                              className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5"
+                              onCheckedChange={() => toggleColumn(key as DealColumnKey)}
                             />
-                            <span className="text-xs">{label}</span>
-                          </label>
+                            <label
+                              htmlFor={`deals-col-${key}`}
+                              className="cursor-pointer text-xs text-surface-700 hover:text-surface-900 select-none flex-1"
+                            >
+                              {label}
+                            </label>
+                          </div>
                         ))}
                       </div>
                     </div>
@@ -1042,18 +1034,19 @@ export default function DealsPage() {
                   <thead ref={tableHeaderRef} className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
                     <tr>
                       <th scope="col" className="py-3 px-3 w-12 text-center">
-                        <input
-                          type="checkbox"
-                          checked={selectedDealIds.size === filteredDeals.length && filteredDeals.length > 0}
-                          ref={el => {
-                            if (el) {
-                              el.indeterminate = selectedDealIds.size > 0 && selectedDealIds.size < filteredDeals.length;
+                        <div className="flex items-center justify-center">
+                          <Checkbox
+                            checked={
+                              selectedDealIds.size === filteredDeals.length && filteredDeals.length > 0
+                                ? true
+                                : selectedDealIds.size > 0
+                                  ? 'indeterminate'
+                                  : false
                             }
-                          }}
-                          onChange={handleToggleSelectAll}
-                          aria-label="Select all deals in current view"
-                          className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-4 w-4 cursor-pointer"
-                        />
+                            onCheckedChange={handleToggleSelectAll}
+                            aria-label="Select all deals in current view"
+                          />
+                        </div>
                       </th>
                       <SortableTableHead
                         sortDirection={sortField === 'projectName' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
@@ -1158,6 +1151,11 @@ export default function DealsPage() {
                       const isSelected = selectedDealIds.has(deal.id);
                       const rowPadding = density === 'compact' ? 'py-1.5 px-3' : 'py-3 px-4';
                       const fontSize = density === 'compact' ? 'text-[11px]' : 'text-xs';
+                      const itemIds = dealIds.forItem(deal.id);
+                      const retrySyncAction = itemIds.action('retry-sync');
+                      const mapAction = itemIds.action('map');
+                      const dossierAction = itemIds.action('dossier');
+                      const advanceAction = itemIds.action('advance');
 
                       return (
                         <tr
@@ -1169,12 +1167,10 @@ export default function DealsPage() {
                         >
                           <td className={cn(rowPadding, 'w-12 text-center font-mono text-surface-600 text-[11px]')}>
                             <div className="flex items-center justify-center gap-1">
-                              <input
-                                type="checkbox"
+                              <Checkbox
                                 checked={isSelected}
-                                onChange={() => handleToggleSelectDeal(deal.id)}
+                                onCheckedChange={() => handleToggleSelectDeal(deal.id)}
                                 aria-label={`Select deal ${deal.projectName}`}
-                                className="rounded border-surface-300 bg-surface-100 text-primary-600 focus:ring-primary-500 h-3.5 w-3.5 cursor-pointer"
                               />
                               <span className="text-[10px] text-surface-600 w-4 text-right">{idx + 1}</span>
                             </div>
@@ -1187,7 +1183,7 @@ export default function DealsPage() {
                                 className="flex items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
                                 <GripVertical className="h-3.5 w-3.5 text-surface-600 shrink-0" aria-hidden="true" />
-                                <span>{deal.projectName}</span>
+                                <span id={itemIds.headingId}>{deal.projectName}</span>
                               </button>
                               {pendingDealIds.has(deal.id) && (
                                 <span
@@ -1259,26 +1255,32 @@ export default function DealsPage() {
                                   type="button"
                                   disabled={isSyncingPending}
                                   onClick={() => handleRetrySync(deal.id)}
+                                  aria-labelledby={retrySyncAction.labelledBy}
                                   className="text-[11px] text-state-warning hover:text-state-warning inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1.5 rounded border border-state-warning/30 bg-state-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                   <RefreshCw className={cn('h-3 w-3', isSyncingPending && 'animate-spin')} aria-hidden="true" />
-                                  Retry Sync
+                                  <span id={retrySyncAction.labelId}>Retry Sync</span>
+                                  <ActionItemContext itemName={deal.projectName} />
                                 </button>
                               )}
                               <button
                                 type="button"
                                 onClick={() => handleLocateOnMap(deal)}
+                                aria-labelledby={mapAction.labelledBy}
                                 className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
-                                <MapIcon className="h-3 w-3" aria-hidden /> Map
+                                <MapIcon className="h-3 w-3" aria-hidden="true" /> <span id={mapAction.labelId}>Map</span>
+                                <ActionItemContext itemName={deal.projectName} />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setActiveDossierDeal(deal as any)}
+                                aria-labelledby={dossierAction.labelledBy}
                                 className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                                 title="Open Deal Intelligence Dossier"
                               >
-                                <FileText className="h-3 w-3" aria-hidden /> Dossier
+                                <FileText className="h-3 w-3" aria-hidden="true" /> <span id={dossierAction.labelId}>Dossier</span>
+                                <ActionItemContext itemName={deal.projectName} />
                               </button>
                               {deal.stage !== 'closed' && (
                                 <button
@@ -1286,9 +1288,11 @@ export default function DealsPage() {
                                   disabled={busyStageDealIds.has(deal.id)}
                                   aria-busy={busyStageDealIds.has(deal.id)}
                                   onClick={() => handleUpdateStage(deal.id, deal.stage as DealStage, 'next')}
+                                  aria-labelledby={advanceAction.labelledBy}
                                   className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                  {busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}
+                                  <span id={advanceAction.labelId}>{busyStageDealIds.has(deal.id) ? 'Updating…' : 'Advance →'}</span>
+                                  <ActionItemContext itemName={deal.projectName} />
                                 </button>
                               )}
                             </div>

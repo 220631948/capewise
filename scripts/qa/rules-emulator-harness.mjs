@@ -34,6 +34,11 @@
  *   Input:  firestore.rules + fake principals + REST requests to the emulator
  *   Output: ALLOW|DENY lines with firestore.rules:NNN citations, SUMMARY tail
  * CHANGE NOTES:
+ *   - 2026-12-26: Added SCOPE 10 (superadmin/roles immutability on /users and
+ *     /user_profiles create/update, tenantId immutability and update/delete
+ *     split on /import_jobs and /import_jobs/rows, and ownerUid immutability +
+ *     update/delete splits on /tasks, /watchlists, /match_logs,
+ *     /project_evidence, and /property_attachments).
  *   - 2026-12-24: Added SCOPE 9 (update request tenant validation and tenantId
  *     immutability across saved_projects, drawings, annotations, saved_views,
  *     bookmarks, imported_geojson, imported_geojson/features, jobs,
@@ -162,6 +167,7 @@ async function runInner() {
     SU_B: { label: 'standard_user(tenant-B)', uid: 'u-su-b', token: mint({ sub: 'u-su-b', user_id: 'u-su-b', role: 'standard_user', tenantId: 'tenant-B' }) },
     SU_C: { label: 'standard_user(fresh,no-doc)', uid: 'u-su-c', token: mint({ sub: 'u-su-c', user_id: 'u-su-c', role: 'standard_user', tenantId: 'tenant-A' }) },
     SU_D: { label: 'standard_user(fresh,no-doc)', uid: 'u-su-d', token: mint({ sub: 'u-su-d', user_id: 'u-su-d', role: 'standard_user', tenantId: 'tenant-A' }) },
+    SU_E: { label: 'standard_user(fresh,no-doc-superadmin)', uid: 'u-su-e', token: mint({ sub: 'u-su-e', user_id: 'u-su-e', role: 'standard_user', tenantId: 'tenant-A' }) },
     SOLO: { label: 'solo_user(no-tenant)', uid: 'u-solo', token: mint({ sub: 'u-solo', user_id: 'u-solo', role: 'standard_user' }) },
     ANON: { label: 'anonymous', uid: null, token: null },
   };
@@ -239,6 +245,19 @@ async function runInner() {
       'gis_reports/rep-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Rep A' },
       'gis_reports/rep-solo-empty': { ownerUid: 'u-solo', tenantId: '', title: 'Solo Empty' },
       'gis_reports/rep-solo-null': { ownerUid: 'u-solo', tenantId: null, title: 'Solo Null' },
+      // Scope 10 fixtures: import_jobs, rows, and user-scoped ownerUid collections
+      'import_jobs/ijob-A': { ownerId: 'u-su-a', tenantId: 'tenant-A', status: 'queued' },
+      'import_jobs/ijob-A/rows/chunk-A': { tenantId: 'tenant-A', rowCount: 10 },
+      'import_jobs/ijob-A/rows/chunk-del': { tenantId: 'tenant-A', rowCount: 5 },
+      'tasks/task-A': { ownerUid: 'u-su-a', title: 'Task A' },
+      'tasks/task-del': { ownerUid: 'u-su-a', title: 'Task Delete' },
+      'watchlists/wl-A': { ownerUid: 'u-su-a', name: 'Watchlist A' },
+      'watchlists/wl-del': { ownerUid: 'u-su-a', name: 'Watchlist Delete' },
+      'match_logs/ml-A': { ownerUid: 'u-su-a', note: 'Log A' },
+      'project_evidence/ev-A': { ownerUid: 'u-su-a', title: 'Evidence A' },
+      'project_evidence/ev-del': { ownerUid: 'u-su-a', title: 'Evidence Delete' },
+      'property_attachments/att-A': { ownerUid: 'u-su-a', name: 'Attachment A' },
+      'property_attachments/att-del': { ownerUid: 'u-su-a', name: 'Attachment Delete' },
     };
     for (const [path, data] of Object.entries(seeds)) {
       await db.doc(path).set(data);
@@ -266,6 +285,7 @@ async function runInner() {
     const out = {};
     for (const [k, v] of Object.entries(fields)) {
       if (v === null) out[k] = { nullValue: null };
+      else if (Array.isArray(v)) out[k] = { arrayValue: { values: v.map((item) => ({ stringValue: String(item) })) } };
       else if (typeof v === 'number') out[k] = { integerValue: String(Math.trunc(v)) };
       else if (typeof v === 'boolean') out[k] = { booleanValue: v };
       else out[k] = { stringValue: String(v) };
@@ -634,6 +654,81 @@ async function runInner() {
     WRITE('gis_reports/rep-solo-null', P.SOLO, { ownerUid: 'u-solo', tenantId: 'tenant-B', title: 'Injected' }, 'update'));
   await assert('ALLOW', 'gis_reports/rep-A cross-tenant migration by super_admin', 'firestore.rules:gis_reports',
     WRITE('gis_reports/rep-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Migrated' }, 'update'));
+
+  // ═══ SCOPE 10 — immutable privilege, tenantId (import_jobs), and ownerUid fields ═══
+  // 1. /users/{uid} and /user_profiles/{uid} superadmin & roles pinning
+  await assert('DENY', 'users/u-su-e self-CREATE superadmin=true (isSelfEscalatingCreate)', 'firestore.rules:isSelfEscalatingCreate',
+    WRITE('users/u-su-e', P.SU_E, { uid: 'u-su-e', role: 'standard_user', superadmin: true }, 'create'));
+  await assert('DENY', 'user_profiles/u-su-e self-CREATE superadmin=true (isSelfEscalatingCreate)', 'firestore.rules:isSelfEscalatingCreate',
+    WRITE('user_profiles/u-su-e', P.SU_E, { uid: 'u-su-e', role: 'standard_user', superadmin: true }, 'create'));
+  await assert('DENY', 'users/u-su-a update setting superadmin=true as owner', 'firestore.rules:users',
+    WRITE('users/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'tenant_admin', tenantId: 'tenant-A', superadmin: true }, 'update'));
+  await assert('DENY', 'users/u-su-a update setting roles=[super_admin] as owner', 'firestore.rules:users',
+    WRITE('users/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'tenant_admin', tenantId: 'tenant-A', roles: ['super_admin'] }, 'update'));
+  await assert('DENY', 'user_profiles/u-su-a update setting superadmin=true as owner', 'firestore.rules:user_profiles',
+    WRITE('user_profiles/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A', superadmin: true }, 'update'));
+  await assert('DENY', 'user_profiles/u-su-a update setting roles=[super_admin] as owner', 'firestore.rules:user_profiles',
+    WRITE('user_profiles/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A', roles: ['super_admin'] }, 'update'));
+  await assert('ALLOW', 'users/u-su-a benign displayName update as owner', 'firestore.rules:users',
+    WRITE('users/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'tenant_admin', tenantId: 'tenant-A', displayName: 'Alice Updated' }, 'update'));
+
+  // 2. /import_jobs/{jobId} and /import_jobs/{jobId}/rows/{chunkId}
+  await assert('ALLOW', 'import_jobs/ijob-A same-tenant update by ownerId', 'firestore.rules:import_jobs',
+    WRITE('import_jobs/ijob-A', P.SU_A, { ownerId: 'u-su-a', tenantId: 'tenant-A', status: 'running' }, 'update'));
+  await assert('DENY', 'import_jobs/ijob-A cross-tenant rebinding by ownerId', 'firestore.rules:import_jobs',
+    WRITE('import_jobs/ijob-A', P.SU_A, { ownerId: 'u-su-a', tenantId: 'tenant-B', status: 'injected' }, 'update'));
+  await assert('DENY', 'import_jobs/ijob-A cross-tenant rebinding by tenant_admin', 'firestore.rules:import_jobs',
+    WRITE('import_jobs/ijob-A', P.TA_A, { ownerId: 'u-su-a', tenantId: 'tenant-B', status: 'injected' }, 'update'));
+  await assert('ALLOW', 'import_jobs/ijob-A/rows/chunk-A same-tenant update by tenant_admin', 'firestore.rules:import_jobs/rows',
+    WRITE('import_jobs/ijob-A/rows/chunk-A', P.TA_A, { tenantId: 'tenant-A', rowCount: 20 }, 'update'));
+  await assert('DENY', 'import_jobs/ijob-A/rows/chunk-A cross-tenant rebinding by tenant_admin', 'firestore.rules:import_jobs/rows',
+    WRITE('import_jobs/ijob-A/rows/chunk-A', P.TA_A, { tenantId: 'tenant-B', rowCount: 20 }, 'update'));
+  await assert('ALLOW', 'import_jobs/ijob-A/rows/chunk-del delete by tenant_admin (no request.resource)', 'firestore.rules:import_jobs/rows',
+    DEL('import_jobs/ijob-A/rows/chunk-del', P.TA_A));
+
+  // 3. /tasks/{taskId}
+  await assert('ALLOW', 'tasks/task-A benign update by owner', 'firestore.rules:tasks',
+    WRITE('tasks/task-A', P.SU_A, { ownerUid: 'u-su-a', title: 'Task A Updated' }, 'update'));
+  await assert('DENY', 'tasks/task-A cross-user ownerUid rebinding by owner', 'firestore.rules:tasks',
+    WRITE('tasks/task-A', P.SU_A, { ownerUid: 'u-su-b', title: 'Hijacked' }, 'update'));
+  await assert('ALLOW', 'tasks/task-del delete by owner (no request.resource)', 'firestore.rules:tasks',
+    DEL('tasks/task-del', P.SU_A));
+
+  // 4. /watchlists/{watchlistId}
+  await assert('ALLOW', 'watchlists/wl-A benign update by owner', 'firestore.rules:watchlists',
+    WRITE('watchlists/wl-A', P.SU_A, { ownerUid: 'u-su-a', name: 'Watchlist A Updated' }, 'update'));
+  await assert('DENY', 'watchlists/wl-A cross-user ownerUid rebinding by owner', 'firestore.rules:watchlists',
+    WRITE('watchlists/wl-A', P.SU_A, { ownerUid: 'u-su-b', name: 'Hijacked' }, 'update'));
+  await assert('ALLOW', 'watchlists/wl-del delete by owner (no request.resource)', 'firestore.rules:watchlists',
+    DEL('watchlists/wl-del', P.SU_A));
+
+  // 5. /match_logs/{logId}
+  await assert('ALLOW', 'match_logs/ml-A benign update by owner', 'firestore.rules:match_logs',
+    WRITE('match_logs/ml-A', P.SU_A, { ownerUid: 'u-su-a', note: 'Log A Updated' }, 'update'));
+  await assert('DENY', 'match_logs/ml-A cross-user ownerUid rebinding by owner', 'firestore.rules:match_logs',
+    WRITE('match_logs/ml-A', P.SU_A, { ownerUid: 'u-su-b', note: 'Hijacked' }, 'update'));
+  await assert('DENY', 'match_logs/ml-A delete denied', 'firestore.rules:match_logs',
+    DEL('match_logs/ml-A', P.SU_A));
+
+  // 6. /project_evidence/{evidenceId}
+  await assert('ALLOW', 'project_evidence/ev-A benign update by owner', 'firestore.rules:project_evidence',
+    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-a', title: 'Evidence A Updated' }, 'update'));
+  await assert('DENY', 'project_evidence/ev-A cross-user ownerUid rebinding by owner', 'firestore.rules:project_evidence',
+    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-b', title: 'Hijacked' }, 'update'));
+  await assert('ALLOW', 'project_evidence/ev-A update by super_admin', 'firestore.rules:project_evidence',
+    WRITE('project_evidence/ev-A', P.SUPER, { ownerUid: 'u-su-b', title: 'Reassigned' }, 'update'));
+  await assert('ALLOW', 'project_evidence/ev-del delete by owner (no request.resource)', 'firestore.rules:project_evidence',
+    DEL('project_evidence/ev-del', P.SU_A));
+
+  // 7. /property_attachments/{attachmentId}
+  await assert('ALLOW', 'property_attachments/att-A benign update by owner', 'firestore.rules:property_attachments',
+    WRITE('property_attachments/att-A', P.SU_A, { ownerUid: 'u-su-a', name: 'Attachment A Updated' }, 'update'));
+  await assert('DENY', 'property_attachments/att-A cross-user ownerUid rebinding by owner', 'firestore.rules:property_attachments',
+    WRITE('property_attachments/att-A', P.SU_A, { ownerUid: 'u-su-b', name: 'Hijacked' }, 'update'));
+  await assert('ALLOW', 'property_attachments/att-A update by super_admin', 'firestore.rules:property_attachments',
+    WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
+  await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
+    DEL('property_attachments/att-del', P.SU_A));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));
