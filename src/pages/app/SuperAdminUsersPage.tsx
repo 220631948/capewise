@@ -245,7 +245,7 @@ export const SuperAdminUsersPage: React.FC = () => {
             <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
             <span>{syncMessage}</span>
           </div>
-          <button onClick={() => setSyncMessage(null)} className="text-xs text-state-success hover:underline">Dismiss</button>
+          <button onClick={() => setSyncMessage(null)} className="inline-flex items-center min-h-6 text-xs text-state-success hover:underline">Dismiss</button>
         </div>
       )}
 
@@ -437,7 +437,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                           <button
                             onClick={() => handleSyncUserRole(user.id)}
                             disabled={syncingUid === user.id}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
+                            className={`inline-flex items-center gap-1 min-h-6 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                               hasInconsistency
                                 ? 'bg-state-warning-bg hover:bg-state-warning/20 text-state-warning border-state-warning-border shadow-xs'
                                 : 'bg-elevated hover:bg-muted text-fg-secondary border-border-default'
@@ -456,7 +456,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
                               disabled={impingUid === user.id}
-                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-fg-secondary rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                              className="inline-flex items-center gap-1.5 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-fg-secondary rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                               title={`Impersonate user ${user.email}`}
                               aria-label={impingUid === user.id ? `Loading... impersonate ${user.email}` : `Impersonate user ${user.email}`}
                             >
