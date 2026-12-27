@@ -63,6 +63,7 @@ import {
   Building2
 } from 'lucide-react';
 import { formatFirestoreCardDate } from '@/lib/firestoreDateFormat';
+import { useItemActionIds } from '@/hooks/useActionLabelIds';
 
 interface AnnotationCardProps {
   annotation: Annotation;
@@ -93,6 +94,9 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
   };
 
   const TargetIcon = getTargetIcon();
+  const itemIds = useItemActionIds('annotation');
+  const editAction = itemIds.action('edit');
+  const viewAction = itemIds.action('view-on-map');
 
   return (
     <Card className="hover:border-surface-300 transition-all border-surface-200">
@@ -108,7 +112,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                    {formatFirestoreCardDate(annotation.updatedAt)}
                 </span>
              </div>
-             <HeadingTag className="font-semibold text-surface-900 leading-tight truncate">
+             <HeadingTag id={itemIds.headingId} className="font-semibold text-surface-900 leading-tight truncate">
                {annotation.title}
              </HeadingTag>
           </div>
@@ -151,18 +155,20 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
              size="sm" 
              className="h-7 text-[10px] font-bold uppercase"
              onClick={() => onEdit(annotation)}
+             aria-labelledby={editAction.labelledBy}
              itemContext={annotation.title}
            >
-              Edit
+              <span id={editAction.labelId}>Edit</span>
            </Button>
            <Button 
              variant="outline" 
              size="sm" 
              className="h-7 text-[10px] font-bold uppercase"
              onClick={() => onView(annotation)}
+             aria-labelledby={viewAction.labelledBy}
              itemContext={annotation.title}
            >
-              View on Map
+              <span id={viewAction.labelId}>View on Map</span>
            </Button>
            <Button 
              variant="ghost" 

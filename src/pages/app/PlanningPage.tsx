@@ -140,6 +140,8 @@ import {
 } from '@/lib/mapNavigationState';
 import { type ParcelRecord } from '@/types/domain';
 import { cn } from '@/lib/utils';
+import { downloadBlob } from '@/utils/blobDownload';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -180,6 +182,8 @@ export const PlanningPage: React.FC = () => {
   const [communityPosts, setCommunityPosts] = useState<ParticipatorySubmission[]>([]);
   const [activeReport, setActiveReport] = useState<AutomatedPlanningReport | null>(null);
   const [isGeneratingReport, setIsGeneratingReport] = useState<boolean>(false);
+  const [isExportingReportPdf, setIsExportingReportPdf] = useState<boolean>(false);
+  const [reportPdfError, setReportPdfError] = useState<string | null>(null);
   const [reportProgressPct, setReportProgressPct] = useState<number>(0);
   const [reportError, setReportError] = useState<string | null>(null);
   const reportCancelRef = React.useRef(false);
@@ -1194,11 +1198,67 @@ export const PlanningPage: React.FC = () => {
                     </h3>
                     <p className="text-xs text-surface-400 mt-0.5">Generated: {activeReport.createdAt}</p>
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => window.print()} className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={isExportingReportPdf}
+                    onClick={async () => {
+                      if (!activeReport) return;
+                      setIsExportingReportPdf(true);
+                      setReportPdfError(null);
+                      try {
+                        const [branding, { composePlanningDossierPdf }] = await Promise.all([
+                          fetchActiveTenantBranding(),
+                          import('@/services/cartographicPrintService'),
+                        ]);
+                        const validCenter = extractValidLngLat(activeParcel as unknown as ParcelRecord);
+                        const result = await composePlanningDossierPdf({
+                          report: activeReport,
+                          parcelErf: activeParcel?.erfNumber ? String(activeParcel.erfNumber) : undefined,
+                          parcelSuburb: activeParcel?.suburb || undefined,
+                          parcelZoning:
+                            activeParcel && 'zoningCode' in activeParcel
+                              ? activeParcel.zoningCode || undefined
+                              : activeParcel && 'zoning' in activeParcel
+                                ? activeParcel.zoning || undefined
+                                : undefined,
+                          center: validCenter,
+                          branding,
+                        });
+                        const blob = new Blob([result.bytes.slice().buffer], { type: 'application/pdf' });
+                        downloadBlob(blob, result.filename);
+                        toast({
+                          title: 'Planning dossier exported',
+                          description: `Downloaded ${result.filename}`,
+                          variant: 'success',
+                        });
+                      } catch (err) {
+                        const message =
+                          err instanceof Error && err.message
+                            ? err.message
+                            : 'Could not generate the planning dossier PDF.';
+                        setReportPdfError(message);
+                        toast({
+                          title: 'PDF export failed',
+                          description: message,
+                          variant: 'destructive',
+                        });
+                      } finally {
+                        setIsExportingReportPdf(false);
+                      }
+                    }}
+                    className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
                     <Download className="w-3.5 h-3.5 mr-1.5" aria-hidden />
-                    Print / Export PDF
+                    {isExportingReportPdf ? 'Exporting PDF...' : 'Print / Export PDF'}
                   </Button>
                 </div>
+
+                {reportPdfError && (
+                  <div role="alert" className="rounded-xl border border-state-error/40 bg-state-error-bg px-3.5 py-2.5 text-xs text-state-error">
+                    PDF export failed: {reportPdfError}
+                  </div>
+                )}
 
                 <div className="space-y-3 text-xs leading-relaxed">
                   <h4 className="font-bold text-surface-800 dark:text-surface-200 uppercase tracking-wider text-[11px]">
