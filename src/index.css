@@ -280,7 +280,7 @@
 
   /* Semantic role tokens (preferred standard — defined in :root, .dark, and .public-editorial).
      Generates bg-canvas, bg-elevated, bg-muted, bg-inverse, bg-primary-fill, bg-primary-fill-hover,
-     text-fg-primary, text-fg-secondary, text-fg-placeholder, text-fg-inverse, text-fg-on-primary,
+     text-fg-primary, text-fg-secondary, text-fg-inverse, text-fg-on-primary, text-fg-placeholder,
      border-border-default, border-border-control. */
   --color-canvas: var(--bg-canvas);
   --color-elevated: var(--bg-elevated);
@@ -290,9 +290,9 @@
   --color-primary-fill-hover: var(--bg-primary-hover);
   --color-fg-primary: var(--fg-primary);
   --color-fg-secondary: var(--fg-secondary);
-  --color-fg-placeholder: var(--fg-placeholder);
   --color-fg-inverse: var(--fg-inverse);
   --color-fg-on-primary: var(--fg-on-primary);
+  --color-fg-placeholder: var(--fg-placeholder);
   --color-border-default: var(--border-default);
   --color-border-control: var(--border-control);
 
@@ -451,9 +451,9 @@
   --bg-primary-hover: #0369A1;
   --fg-primary: #0F172A;
   --fg-secondary: #475569;
-  --fg-placeholder: #5A677A;
   --fg-inverse: #F8FAFC;
   --fg-on-primary: #FFFFFF;
+  --fg-placeholder: #5A677A;
   --border-default: #CBD5E1;
   --border-control: #64748B;
 
@@ -647,9 +647,9 @@
   --bg-primary-hover: #38BDF8;
   --fg-primary: #F8FAFC;
   --fg-secondary: #CBD5E1;
-  --fg-placeholder: #A3B2C6;
   --fg-inverse: #F8FAFC;
   --fg-on-primary: #0F172A;
+  --fg-placeholder: #A3B2C6;
   --border-default: #334155;
   --border-control: #94A3B8;
 
@@ -981,9 +981,9 @@ body {
   --bg-primary-hover: #38BDF8;
   --fg-primary: #F8FAFC;
   --fg-secondary: #CBD5E1;
-  --fg-placeholder: #A3B2C6;
   --fg-inverse: #F8FAFC;
   --fg-on-primary: #0F172A;
+  --fg-placeholder: #A3B2C6;
   --border-default: #1E293B;
   --border-control: #94A3B8;
   --color-canvas: #020617;
@@ -994,9 +994,9 @@ body {
   --color-primary-fill-hover: #38BDF8;
   --color-fg-primary: #F8FAFC;
   --color-fg-secondary: #CBD5E1;
-  --color-fg-placeholder: #A3B2C6;
   --color-fg-inverse: #F8FAFC;
   --color-fg-on-primary: #0F172A;
+  --color-fg-placeholder: #A3B2C6;
   --color-border-default: #1E293B;
   --color-border-control: #94A3B8;
   /* Default top HUD inset for public routes (header + mobile nav fallback before ResizeObserver) */
