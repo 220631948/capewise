@@ -57,7 +57,7 @@ export const SkeletonBlock = ({
   const prefersReducedMotion = useReducedMotion();
   
   const baseClasses = cn(
-    "bg-surface-200 dark:bg-surface-800", 
+    "bg-muted", 
     !prefersReducedMotion && "animate-pulse",
     {
       'rounded-sm': rounded === 'sm',
