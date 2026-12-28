@@ -57,9 +57,10 @@
  *   - onPropertyCreated, onPropertyUpdated  (from ./watchlistAlerts)
  *   - gisAgent                              (from ./gisAgent)
  *   - validateInviteCode                    (from ./invite)
+ *   - onUserMembershipUpdated               (from ./userMembershipSync)
  *
  * DEPENDENCIES:
- *   - ./watchlistAlerts, ./gisAgent, ./invite
+ *   - ./watchlistAlerts, ./gisAgent, ./invite, ./userMembershipSync
  *
  * DATA FLOW:
  *   Input:
@@ -69,6 +70,7 @@
  *     (Firestore events, HTTPS, and onCall endpoints).
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Exported onUserMembershipUpdated from ./userMembershipSync.
  *   - Adding a new Cloud Function file requires a new export line here
  *     for it to be deployed.
  *
@@ -80,3 +82,4 @@
 export { onPropertyCreated, onPropertyUpdated } from './watchlistAlerts';
 export { gisAgent } from './gisAgent';
 export { validateInviteCode } from './invite';
+export { onUserMembershipUpdated } from './userMembershipSync';

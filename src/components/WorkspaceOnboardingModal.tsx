@@ -10,7 +10,8 @@
  *   - Offer two setup modes: 1-click Personal Workspace (prefilled from
  *     user displayName or email) and Team Organization (custom name)
  *   - Validate organization names and announce errors assertively
- *   - Call POST /api/register-tenant, exchange customToken via
+ *   - Call POST /api/provision-personal-workspace (personal mode) or
+ *     POST /api/register-tenant (team mode), exchange customToken via
  *     signInWithCustomToken, and refresh custom claims so TenantAuthGuard
  *     unlocks the requested route in place
  *   - Provide a Back to Live Map dismissal path (button, close icon, Escape)
@@ -37,10 +38,15 @@
  *   Input:
  *     Authenticated Firebase user without tenantId; user workspace mode/name
  *   Output:
- *     POST /api/register-tenant -> customToken sign-in -> refreshed claims
- *     (unlocking TenantAuthGuard on current route) or navigation to /app/map
+ *     POST /api/provision-personal-workspace (personal mode) or
+ *     POST /api/register-tenant (team mode) -> customToken sign-in ->
+ *     refreshed claims (unlocking TenantAuthGuard on current route) or
+ *     navigation to /app/map
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Routed personal mode to POST /api/provision-personal-workspace
+ *     so solo workspaces receive deterministic personal_{uid} IDs and qualify
+ *     for B2B invite upgrades via isEligiblePersonalWorkspaceUpgrade.
  *   - 2026-12-21: Created to replace the full-page /register-tenant ejection
  *     in TenantAuthGuard with a WCAG 2.2 AA inline onboarding modal.
  *
@@ -136,13 +142,18 @@ export const WorkspaceOnboardingModal: React.FC = () => {
       }
 
       const idToken = await user.getIdToken();
-      const res = await fetch('/api/register-tenant', {
+      const endpoint =
+        mode === 'personal'
+          ? '/api/provision-personal-workspace'
+          : '/api/register-tenant';
+      const requestBody = mode === 'personal' ? {} : { tenantName: targetName };
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({ tenantName: targetName }),
+        body: JSON.stringify(requestBody),
       });
 
       const data = await res.json().catch(() => ({}));

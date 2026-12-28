@@ -475,3 +475,39 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /users/{uid} permits scoped tenant_admin member role/removal updates while blocking super_admin escalation and cross-tenant rebinding', () => {
+  const targetSuperFn = rulesContent.match(/function\s+isTargetUserSuperAdmin\(\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(targetSuperFn, 'isTargetUserSuperAdmin() helper must exist in firestore.rules');
+  assert.ok(targetSuperFn[1].includes("'super_admin'"), 'isTargetUserSuperAdmin() must check super_admin role');
+  assert.ok(targetSuperFn[1].includes("get('superadmin', false) == true"), 'isTargetUserSuperAdmin() must check superadmin flag');
+
+  const memberUpdateFn = rulesContent.match(/function\s+isTenantAdminMemberUpdate\(\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(memberUpdateFn, 'isTenantAdminMemberUpdate() helper must exist in firestore.rules');
+  const body = memberUpdateFn[1];
+  assert.ok(body.includes('isTenantAdmin(currentTenant)'), 'isTenantAdminMemberUpdate() must require caller to be tenant_admin of target tenant');
+  assert.ok(body.includes('!isTargetUserSuperAdmin()'), 'isTenantAdminMemberUpdate() must protect super_admin users');
+  assert.ok(body.includes("affectedKeys().hasOnly(['role', 'crudPermissions', 'tenantId', 'updatedAt'])"), 'isTenantAdminMemberUpdate() must restrict writable keys');
+  assert.ok(body.includes("!(nextRole in ['super_admin', 'superadmin'])"), 'isTenantAdminMemberUpdate() must block super_admin role assignment');
+  assert.ok(body.includes('nextTenant == currentTenant'), 'isTenantAdminMemberUpdate() must prevent rebinding to a different tenantId');
+  assert.ok(body.includes('nextTenant == null && nextRole == null'), 'isTenantAdminMemberUpdate() must require role=null when removing a member');
+
+  const usersMatch = rulesContent.match(/match\s+\/users\/\{uid\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(usersMatch, 'match /users/{uid} must exist');
+  assert.ok(usersMatch[1].includes('isTenantAdminMemberUpdate()'), '/users/{uid} update must include isTenantAdminMemberUpdate()');
+});
+
+test('Firestore Rules: /tenants/{tenantId} guards currentUsers decrements and blocks maxUsers/ownerId tampering by tenant_admin', () => {
+  const tenantUpdateFn = rulesContent.match(/function\s+isValidTenantAdminTenantUpdate\(tenantId\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(tenantUpdateFn, 'isValidTenantAdminTenantUpdate(tenantId) helper must exist in firestore.rules');
+  const body = tenantUpdateFn[1];
+  assert.ok(body.includes('isTenantAdmin(tenantId)'), 'must require isTenantAdmin(tenantId)');
+  assert.ok(body.includes("'maxUsers'"), 'must protect maxUsers from tenant_admin tampering');
+  assert.ok(body.includes('request.resource.data.currentUsers >= 0'), 'must disallow negative currentUsers');
+  assert.ok(body.includes("resource.data.get('currentUsers', 1) - 1"), 'must restrict currentUsers changes to decrement by 1');
+
+  const tenantsMatch = rulesContent.match(/match\s+\/tenants\/\{tenantId\}\s*\{([\s\S]*?)match\s+\/roles/);
+  assert.ok(tenantsMatch, 'match /tenants/{tenantId} must exist');
+  assert.ok(tenantsMatch[1].includes('isValidTenantAdminTenantUpdate(tenantId)'), '/tenants/{tenantId} update must use isValidTenantAdminTenantUpdate(tenantId)');
+});
+
+

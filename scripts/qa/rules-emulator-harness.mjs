@@ -201,7 +201,7 @@ async function runInner() {
       // the reserved `__platform__` collection id from any write path (Admin SDK or
       // REST), so its get/update assertions cannot be exercised offline. See skips.
       'audit_logs/log-1': { actorUid: 'u-super' },
-      'tenants/tenant-A': { name: 'Tenant A' },
+      'tenants/tenant-A': { name: 'Tenant A', ownerId: 'u-ta-a', workspaceType: 'organization', maxUsers: 5, currentUsers: 3 },
       'tenants/tenant-B': { name: 'Tenant B' },
       'tenants/tenant-A/auditLogs/log-1': { actorUid: 'u-su-a' },
       'tenants/tenant-A/config/cfg-1': { k: 'v' },
@@ -258,6 +258,9 @@ async function runInner() {
       'project_evidence/ev-del': { ownerUid: 'u-su-a', title: 'Evidence Delete' },
       'property_attachments/att-A': { ownerUid: 'u-su-a', name: 'Attachment A' },
       'property_attachments/att-del': { ownerUid: 'u-su-a', name: 'Attachment Delete' },
+      // Scope 11 fixtures: tenant_admin member management & guarded currentUsers decrement
+      'users/u-member-a': { uid: 'u-member-a', role: 'standard_user', tenantId: 'tenant-A', isSuperAdmin: false },
+      'users/u-super-in-a': { uid: 'u-super-in-a', role: 'super_admin', tenantId: 'tenant-A', isSuperAdmin: true, superadmin: true },
     };
     for (const [path, data] of Object.entries(seeds)) {
       await db.doc(path).set(data);
@@ -729,6 +732,24 @@ async function runInner() {
     WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
+
+  // ═══ SCOPE 11 — tenant_admin member management & currentUsers guard ════════
+  await assert('ALLOW', 'users/u-member-a role + crudPermissions update by same-tenant tenant_admin', 'firestore.rules:isTenantAdminMemberUpdate',
+    WRITE('users/u-member-a', P.TA_A, { uid: 'u-member-a', role: 'analyst', crudPermissions: ['read', 'write'], tenantId: 'tenant-A', isSuperAdmin: false }, 'update'));
+  await assert('DENY', 'users/u-member-a escalate role=super_admin by tenant_admin', 'firestore.rules:isTenantAdminMemberUpdate',
+    WRITE('users/u-member-a', P.TA_A, { uid: 'u-member-a', role: 'super_admin', tenantId: 'tenant-A', isSuperAdmin: false }, 'update'));
+  await assert('DENY', 'users/u-member-a rebind to tenant-B by tenant_admin', 'firestore.rules:isTenantAdminMemberUpdate',
+    WRITE('users/u-member-a', P.TA_A, { uid: 'u-member-a', role: 'standard_user', tenantId: 'tenant-B', isSuperAdmin: false }, 'update'));
+  await assert('DENY', 'users/u-super-in-a update by same-tenant tenant_admin (target is super_admin)', 'firestore.rules:isTenantAdminMemberUpdate',
+    WRITE('users/u-super-in-a', P.TA_A, { uid: 'u-super-in-a', role: 'standard_user', tenantId: 'tenant-A', isSuperAdmin: true, superadmin: true }, 'update'));
+  await assert('ALLOW', 'users/u-member-a member removal (tenantId=null, role=null) by same-tenant tenant_admin', 'firestore.rules:isTenantAdminMemberUpdate',
+    WRITE('users/u-member-a', P.TA_A, { uid: 'u-member-a', role: null, tenantId: null, isSuperAdmin: false }, 'update'));
+  await assert('ALLOW', 'tenants/tenant-A decrement currentUsers by 1 as tenant_admin', 'firestore.rules:isValidTenantAdminTenantUpdate',
+    WRITE('tenants/tenant-A', P.TA_A, { name: 'Tenant A', ownerId: 'u-ta-a', workspaceType: 'organization', maxUsers: 5, currentUsers: 2 }, 'update'));
+  await assert('DENY', 'tenants/tenant-A jump currentUsers by -2 as tenant_admin', 'firestore.rules:isValidTenantAdminTenantUpdate',
+    WRITE('tenants/tenant-A', P.TA_A, { name: 'Tenant A', ownerId: 'u-ta-a', workspaceType: 'organization', maxUsers: 5, currentUsers: 0 }, 'update'));
+  await assert('DENY', 'tenants/tenant-A tamper maxUsers as tenant_admin', 'firestore.rules:isValidTenantAdminTenantUpdate',
+    WRITE('tenants/tenant-A', P.TA_A, { name: 'Tenant A', ownerId: 'u-ta-a', workspaceType: 'organization', maxUsers: 99, currentUsers: 2 }, 'update'));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

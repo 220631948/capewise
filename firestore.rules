@@ -32,6 +32,12 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 SECURITY: Added isTargetUserSuperAdmin(), isTenantAdminMemberUpdate(),
+ *     and isValidTenantAdminTenantUpdate() so tenant_admin callers can update member
+ *     role/crudPermissions and remove same-tenant non-super-admin members on
+ *     /users/{uid} (without escalating to super_admin or rebinding to another tenantId)
+ *     and safely decrement /tenants/{tenantId}.currentUsers by 1 (non-negative) without
+ *     altering maxUsers/ownerId/workspaceType.
  *   - 2026-12-26 SECURITY: Pinned superadmin in isSelfEscalatingCreate() and
  *     pinned superadmin + roles on /users/{uid} and /user_profiles/{uid} updates;
  *     enforced isRequestTenantMatch() + isTenantUnchanged() on /import_jobs/{jobId}
@@ -233,6 +239,48 @@ service cloud.firestore {
       return role in ['super_admin', 'superadmin', 'tenant_admin', 'owner'];
     }
 
+    function isTargetUserSuperAdmin() {
+      return resource.data.get('role', '') in ['super_admin', 'superadmin'] ||
+        resource.data.get('isSuperAdmin', false) == true ||
+        resource.data.get('superadmin', false) == true ||
+        resource.data.get('roles', []).hasAny(['super_admin', 'superadmin']);
+    }
+
+    // Allows a tenant_admin to update role/crudPermissions or remove
+    // (tenantId -> null, role -> null) a same-tenant non-super-admin member
+    // on /users/{uid}. Blocks super_admin assignment and cross-tenant rebinding.
+    function isTenantAdminMemberUpdate() {
+      let currentTenant = resource.data.get('tenantId', '');
+      let nextTenant = request.resource.data.get('tenantId', null);
+      let nextRole = request.resource.data.get('role', null);
+      return currentTenant != '' &&
+        isTenantAdmin(currentTenant) &&
+        !isTargetUserSuperAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'crudPermissions', 'tenantId', 'updatedAt']) &&
+        !(nextRole in ['super_admin', 'superadmin']) &&
+        (
+          nextTenant == currentTenant ||
+          (nextTenant == null && nextRole == null)
+        );
+    }
+
+    // Guards tenant_admin updates on /tenants/{tenantId}: forbids mutating
+    // maxUsers/ownerId/ownerUid/workspaceType, and restricts any currentUsers
+    // change to a single non-negative integer decrement by 1.
+    function isValidTenantAdminTenantUpdate(tenantId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return isTenantAdmin(tenantId) &&
+        !changed.hasAny(['maxUsers', 'ownerId', 'ownerUid', 'workspaceType']) &&
+        (
+          !changed.hasAny(['currentUsers']) ||
+          (
+            request.resource.data.currentUsers is int &&
+            request.resource.data.currentUsers >= 0 &&
+            request.resource.data.currentUsers == resource.data.get('currentUsers', 1) - 1
+          )
+        );
+    }
+
     // A client that can write its own /users or /user_profiles document also
     // controls the profile that resolveRequesterIdentity (server.ts) consults
     // when custom claims are unresolved, so an unguarded `create` is a direct
@@ -305,7 +353,7 @@ service cloud.firestore {
         request.resource.data.get('superadmin', false) == resource.data.get('superadmin', false) &&
         request.resource.data.get('roles', []) == resource.data.get('roles', []) &&
         request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')
-      );
+      ) || isTenantAdminMemberUpdate();
       allow delete: if isSuperAdmin();
     }
 
@@ -339,7 +387,7 @@ service cloud.firestore {
     match /tenants/{tenantId} {
       allow read: if isTenantMember(tenantId);
       allow create: if isSuperAdmin();
-      allow update: if isTenantAdmin(tenantId) || isSuperAdmin();
+      allow update: if isSuperAdmin() || isValidTenantAdminTenantUpdate(tenantId);
       allow delete: if isSuperAdmin();
 
       match /roles/{roleId} {
