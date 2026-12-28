@@ -41,8 +41,8 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DocumentReference, Firestore, WriteBatch } from 'firebase/firestore';
 import {
+  commitBatchOperations,
   commitSetBatch,
-  commitWriteBatch,
   FIRESTORE_BATCH_CHUNK_SIZE,
   type BatchSetOperation,
   type BatchWriteOperation,
@@ -244,36 +244,39 @@ describe('commitSetBatch', () => {
   });
 });
 
-function makeMockMixedOps(count: number): BatchWriteOperation[] {
+function makeMixedMockOps(count: number): BatchWriteOperation[] {
   const unsetValue: string | undefined = undefined;
-  return Array.from({ length: count }, (_, idx) =>
-    idx % 2 === 0
-      ? {
-          type: 'set' as const,
-          reference: { path: `deals/deal-${idx + 1}` } as unknown as DocumentReference,
-          data: {
-            id: `deal-${idx + 1}`,
-            stage: 'qualified',
-            notes: unsetValue,
-          },
-        }
-      : {
-          type: 'update' as const,
-          reference: { path: `deals/deal-${idx + 1}` } as unknown as DocumentReference,
-          data: {
-            stage: 'valuation',
-            notes: unsetValue,
-          },
+  return Array.from({ length: count }, (_, idx) => {
+    if (idx % 3 === 0) {
+      return {
+        type: 'set' as const,
+        reference: { path: `deals/deal-${idx + 1}` } as unknown as DocumentReference,
+        data: {
+          id: `deal-${idx + 1}`,
+          stage: 'qualified',
+          notes: unsetValue,
+          nested: { keep: true, dropMe: unsetValue },
         },
-  );
+      };
+    }
+    return {
+      type: 'update' as const,
+      reference: { path: `deals/deal-${idx + 1}` } as unknown as DocumentReference,
+      data: {
+        stage: 'site_analysis',
+        updatedAt: '2026-12-27T12:00:00.000Z',
+        optionalField: unsetValue,
+      },
+    };
+  });
 }
 
-describe('commitWriteBatch', () => {
+describe('commitBatchOperations', () => {
   test('short-circuits on empty operations without awaiting auth or committing', async () => {
     let authCalls = 0;
     let batchCalls = 0;
 
-    const committed = await commitWriteBatch(
+    const committed = await commitBatchOperations(
       {} as Firestore,
       [],
       FIRESTORE_BATCH_CHUNK_SIZE,
@@ -285,8 +288,8 @@ describe('commitWriteBatch', () => {
         createBatch: () => {
           batchCalls += 1;
           const batch: Pick<WriteBatch, 'set' | 'update' | 'commit'> = {
-            set: () => batch as WriteBatch,
-            update: () => batch as WriteBatch,
+            set: () => batch as unknown as WriteBatch,
+            update: () => batch as unknown as WriteBatch,
             commit: async () => {},
           };
           return batch;
@@ -299,94 +302,131 @@ describe('commitWriteBatch', () => {
     assert.equal(batchCalls, 0);
   });
 
-  test('commits mixed set and update operations in chunks up to 450 items per commit', async () => {
-    const chunkStats: Array<{ sets: number; updates: number }> = [];
-    const sanitizedPayloads: Array<{ kind: 'set' | 'update'; data: Record<string, unknown> }> = [];
-    let authCalls = 0;
+  test('chunks mixed set and update operations at 450 items per writeBatch commit', async () => {
+    for (const [count, expectedChunkSizes] of [
+      [450, [450]],
+      [500, [450, 50]],
+      [901, [450, 450, 1]],
+    ] as const) {
+      const committedChunks: Array<{ sets: number; updates: number; total: number }> = [];
+      let authCalls = 0;
 
-    const committed = await commitWriteBatch(
+      const committed = await commitBatchOperations(
+        {} as Firestore,
+        makeMixedMockOps(count),
+        FIRESTORE_BATCH_CHUNK_SIZE,
+        {
+          waitForAuth: async () => {
+            authCalls += 1;
+          },
+          getUser: () => ({ uid: 'user-1', tenantId: 'tenant-1' }),
+          createBatch: () => {
+            let sets = 0;
+            let updates = 0;
+            const batch: Pick<WriteBatch, 'set' | 'update' | 'commit'> = {
+              set: () => {
+                sets += 1;
+                return batch as unknown as WriteBatch;
+              },
+              update: () => {
+                updates += 1;
+                return batch as unknown as WriteBatch;
+              },
+              commit: async () => {
+                committedChunks.push({ sets, updates, total: sets + updates });
+              },
+            };
+            return batch;
+          },
+        },
+      );
+
+      assert.equal(authCalls, 1);
+      assert.equal(committed, expectedChunkSizes.length);
+      assert.deepEqual(
+        committedChunks.map((c) => c.total),
+        [...expectedChunkSizes],
+      );
+      const totalSets = committedChunks.reduce((sum, c) => sum + c.sets, 0);
+      const totalUpdates = committedChunks.reduce((sum, c) => sum + c.updates, 0);
+      assert.equal(totalSets, Math.ceil(count / 3));
+      assert.equal(totalUpdates, count - Math.ceil(count / 3));
+    }
+  });
+
+  test('sanitizes both set and update payloads via sanitizeForFirestore', async () => {
+    const setPayloads: Array<Record<string, unknown>> = [];
+    const updatePayloads: Array<Record<string, unknown>> = [];
+
+    await commitBatchOperations(
       {} as Firestore,
-      makeMockMixedOps(500),
+      makeMixedMockOps(3),
       FIRESTORE_BATCH_CHUNK_SIZE,
       {
-        waitForAuth: async () => {
-          authCalls += 1;
-        },
+        waitForAuth: async () => {},
         getUser: () => ({ uid: 'user-1', tenantId: 'tenant-1' }),
         createBatch: () => {
-          let sets = 0;
-          let updates = 0;
           const batch: Pick<WriteBatch, 'set' | 'update' | 'commit'> = {
             set: (_ref: unknown, data: unknown) => {
-              sets += 1;
-              if (sanitizedPayloads.length < 4) {
-                sanitizedPayloads.push({ kind: 'set', data: data as Record<string, unknown> });
-              }
-              return batch as WriteBatch;
+              setPayloads.push(data as Record<string, unknown>);
+              return batch as unknown as WriteBatch;
             },
             update: (_ref: unknown, data: unknown) => {
-              updates += 1;
-              if (sanitizedPayloads.length < 4) {
-                sanitizedPayloads.push({ kind: 'update', data: data as Record<string, unknown> });
-              }
-              return batch as WriteBatch;
+              updatePayloads.push(data as Record<string, unknown>);
+              return batch as unknown as WriteBatch;
             },
-            commit: async () => {
-              chunkStats.push({ sets, updates });
-            },
+            commit: async () => {},
           };
           return batch;
         },
       },
     );
 
-    assert.equal(authCalls, 1);
-    assert.equal(committed, 2);
-    assert.deepEqual(chunkStats, [
-      { sets: 225, updates: 225 },
-      { sets: 25, updates: 25 },
-    ]);
-    assert.equal(sanitizedPayloads[0].kind, 'set');
-    assert.equal(sanitizedPayloads[0].data.notes, null);
-    assert.equal(sanitizedPayloads[1].kind, 'update');
-    assert.equal(sanitizedPayloads[1].data.notes, null);
+    assert.equal(setPayloads.length, 1);
+    assert.equal(updatePayloads.length, 2);
+    assert.equal(setPayloads[0].notes, null);
+    assert.deepEqual(setPayloads[0].nested, { keep: true, dropMe: null });
+    assert.equal(updatePayloads[0].optionalField, null);
+    assert.equal(updatePayloads[1].stage, 'site_analysis');
   });
 
-  test('rejects unauthenticated mixed batch writes and normalizes commit errors', async () => {
+  test('rejects unauthenticated mixed batch writes and normalizes commit failures', async () => {
     await assert.rejects(
       async () => {
-        await commitWriteBatch({} as Firestore, makeMockMixedOps(2), FIRESTORE_BATCH_CHUNK_SIZE, {
-          waitForAuth: async () => {},
-          getUser: () => null,
-          createBatch: () => {
-            const batch: Pick<WriteBatch, 'set' | 'update' | 'commit'> = {
-              set: () => batch as WriteBatch,
-              update: () => batch as WriteBatch,
-              commit: async () => {},
-            };
-            return batch;
+        await commitBatchOperations(
+          {} as Firestore,
+          makeMixedMockOps(2),
+          FIRESTORE_BATCH_CHUNK_SIZE,
+          {
+            waitForAuth: async () => {},
+            getUser: () => null,
           },
-        });
+        );
       },
       /\[SafeFirestore\] Unauthenticated\. Blocked batch write to deals\/deal-1/,
     );
 
     await assert.rejects(
       async () => {
-        await commitWriteBatch({} as Firestore, makeMockMixedOps(2), FIRESTORE_BATCH_CHUNK_SIZE, {
-          waitForAuth: async () => {},
-          getUser: () => ({ uid: 'user-1', tenantId: 'tenant-1' }),
-          createBatch: () => {
-            const batch: Pick<WriteBatch, 'set' | 'update' | 'commit'> = {
-              set: () => batch as WriteBatch,
-              update: () => batch as WriteBatch,
-              commit: async () => {
-                throw new Error('unavailable: backend unreachable');
-              },
-            };
-            return batch;
+        await commitBatchOperations(
+          {} as Firestore,
+          makeMixedMockOps(2),
+          FIRESTORE_BATCH_CHUNK_SIZE,
+          {
+            waitForAuth: async () => {},
+            getUser: () => ({ uid: 'user-1', tenantId: 'tenant-1' }),
+            createBatch: () => {
+              const batch: Pick<WriteBatch, 'set' | 'update' | 'commit'> = {
+                set: () => batch as unknown as WriteBatch,
+                update: () => batch as unknown as WriteBatch,
+                commit: async () => {
+                  throw new Error('unavailable: backend unreachable');
+                },
+              };
+              return batch;
+            },
           },
-        });
+        );
       },
       /\[SafeFirestore Error\] Operation: write, Path: deals\/deal-1/,
     );

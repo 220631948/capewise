@@ -23,7 +23,7 @@
  * KEY ELEMENTS:
  *   - JSDOM + React 19 createRoot + act hook harness
  *   - firestoreManager.subscribeQuery spy and auth.currentUser stub
- *   - Injected UseDealsDeps spies for getDocs, setDoc, and commitWriteBatch
+ *   - Injected UseDealsDeps spies for getDocs, setDoc, and commitBatchOperations
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path, jsdom
@@ -539,14 +539,14 @@ describe('useDeals live onSnapshot sync & chunked batch writes', () => {
               getDocsCalls += 1;
               return { docs: [] } as unknown as QuerySnapshot<DocumentData>;
             }) as unknown as UseDealsDeps['getDocs'],
-            commitWriteBatch: (async (_db: unknown, ops: ReadonlyArray<BatchWriteOperation>) => {
+            commitBatchOperations: (async (_db: unknown, ops: ReadonlyArray<BatchWriteOperation>) => {
               batchCommitCalls += 1;
               capturedOps = ops;
               if (shouldFailTransient) {
                 throw new Error('unavailable: client is offline');
               }
               return 1;
-            }) as unknown as UseDealsDeps['commitWriteBatch'],
+            }) as unknown as UseDealsDeps['commitBatchOperations'],
           },
         };
 
@@ -589,7 +589,9 @@ describe('useDeals live onSnapshot sync & chunked batch writes', () => {
         assert.equal(capturedOps[0].type, 'set', 'pending create must use batch set');
         assert.equal(capturedOps[1].type, 'update', 'existing doc must use batch update');
         assert.equal(capturedOps[2].type, 'update', 'existing doc must use batch update');
-        assert.deepEqual(batchRes?.persistedIds, ['deal-pending', 'deal-1', 'deal-2']);
+        assert.equal(batchRes?.status, 'persisted');
+        assert.deepEqual(batchRes?.dealIds, ['deal-pending', 'deal-1', 'deal-2']);
+        assert.equal(batchRes?.persistedCount, 3);
         assert.deepEqual(readPendingDealQueue('user-1', 'tenant-1'), []);
 
         // Now verify transient failure stages all items in one batch
@@ -602,8 +604,10 @@ describe('useDeals live onSnapshot sync & chunked batch writes', () => {
           ]);
         });
 
-        assert.deepEqual(transientRes?.stagedIds, ['deal-1', 'deal-2']);
-        assert.deepEqual(transientRes?.failedIds, []);
+        assert.equal(transientRes?.status, 'staged_locally');
+        assert.deepEqual(transientRes?.dealIds, ['deal-1', 'deal-2']);
+        assert.equal(transientRes?.stagedCount, 2);
+        assert.equal(transientRes?.failedCount, 0);
         assert.equal(readPendingDealQueue('user-1', 'tenant-1').length, 2);
 
         await act(async () => {
@@ -641,10 +645,11 @@ describe('useDeals live onSnapshot sync & chunked batch writes', () => {
         assert.equal(busyRef.current.has('deal-2'), true);
         assert.equal(busyRef.current.has('deal-3'), true);
         return {
-          persistedIds: updates.map((u) => u.id),
-          stagedIds: [],
-          failedIds: [],
-          errors: [],
+          status: 'persisted',
+          dealIds: updates.map((u) => u.id),
+          persistedCount: updates.length,
+          stagedCount: 0,
+          failedCount: 0,
         };
       },
       toast: (payload) => {
@@ -661,7 +666,7 @@ describe('useDeals live onSnapshot sync & chunked batch writes', () => {
     assert.equal(setBusyCalls, 2, 'busy state must update only twice (start + finally), not 2N');
     assert.equal(toasts.length, 1, 'Kanban bulk move must emit exactly 1 summary toast');
     assert.equal(toasts[0].title, 'Bulk Move Complete');
-    assert.equal(result.persistedIds.length, 3);
+    assert.equal(result, true);
     assert.equal(busyState.has('deal-1'), false);
     assert.equal(busyState.has('deal-already-busy'), true);
   });
@@ -709,7 +714,9 @@ describe('useDeals live onSnapshot sync & chunked batch writes', () => {
 
         await act(async () => {
           const res = await latest!.updateDealStagesBatch([{ id: 'guest-1', stage: 'qualified' }]);
-          assert.deepEqual(res.stagedIds, ['guest-1']);
+          assert.equal(res.status, 'staged_locally');
+          assert.deepEqual(res.dealIds, ['guest-1']);
+          assert.equal(res.stagedCount, 1);
         });
 
         assert.equal(latest?.deals[0].stage, 'qualified');

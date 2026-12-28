@@ -21,7 +21,7 @@
  *   - classifyDealWriteError
  *   - getPendingDealsStorageKey, readPendingDealQueue, writePendingDealQueue
  *   - enqueuePendingDealCreate, enqueuePendingStageUpdate, enqueuePendingStageUpdatesBatch
- *   - removePendingDealOperation, removePendingDealOperationsBatch
+ *   - removePendingDealOperation, removePendingDealOperations
  *   - mergeDealsWithPendingQueue, replayPendingDealQueue
  *
  * DEPENDENCIES:
@@ -90,12 +90,6 @@ export interface EnqueuePendingResult {
   ok: boolean;
   items: PendingDealOperation[];
   error?: string;
-}
-
-export interface PendingStageUpdateInput {
-  dealId: string;
-  stage: DealStage;
-  updatedAt: string;
 }
 
 export const PENDING_DEALS_STORAGE_PREFIX = 'capewise_pending_deals_';
@@ -420,66 +414,73 @@ export function enqueuePendingStageUpdate(
   return { ok: true, items: next };
 }
 
+export interface PendingStageUpdateEntry {
+  dealId: string;
+  stage: DealStage;
+}
+
 export function enqueuePendingStageUpdatesBatch(
   ownerUid: string,
   tenantId: string,
-  updates: ReadonlyArray<PendingStageUpdateInput>,
+  updates: ReadonlyArray<PendingStageUpdateEntry>,
+  updatedAt: string,
   lastError?: string,
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+  preloadedQueue?: PendingDealOperation[],
 ): EnqueuePendingResult {
-  const current = readPendingDealQueue(ownerUid, tenantId, storage);
+  const current = preloadedQueue ? [...preloadedQueue] : readPendingDealQueue(ownerUid, tenantId, storage);
   if (updates.length === 0) {
     return { ok: true, items: current };
   }
 
-  const queuedAt = new Date().toISOString();
-  const next = [...current];
-  const indexByDealId = new Map<string, number>();
-  for (let idx = 0; idx < next.length; idx += 1) {
-    indexByDealId.set(next[idx].dealId, idx);
+  const normalizedById = new Map<string, DealStage>();
+  for (const entry of updates) {
+    if (!entry.dealId) continue;
+    normalizedById.set(entry.dealId, normalizeDealStage(String(entry.stage)));
   }
 
-  for (const update of updates) {
-    const normalizedStage = normalizeDealStage(String(update.stage));
-    const existingIndex = indexByDealId.get(update.dealId);
+  if (normalizedById.size === 0) {
+    return { ok: true, items: current };
+  }
 
-    if (existingIndex !== undefined) {
-      const existing = next[existingIndex];
-      if (existing.type === 'create') {
-        next[existingIndex] = {
-          ...existing,
-          deal: {
-            ...existing.deal,
-            stage: normalizedStage,
-            updatedAt: update.updatedAt,
-          },
-          ...(lastError ? { lastError } : {}),
-        };
-      } else {
-        next[existingIndex] = {
-          type: 'updateStage',
-          dealId: update.dealId,
-          ownerUid,
-          tenantId,
-          stage: normalizedStage,
-          updatedAt: update.updatedAt,
-          queuedAt,
-          ...(lastError ? { lastError } : {}),
-        };
-      }
-    } else {
-      indexByDealId.set(update.dealId, next.length);
+  const handledCreateIds = new Set<string>();
+  const next: PendingDealOperation[] = [];
+
+  for (const item of current) {
+    const nextStage = normalizedById.get(item.dealId);
+    if (!nextStage) {
+      next.push(item);
+      continue;
+    }
+
+    if (item.type === 'create') {
+      handledCreateIds.add(item.dealId);
       next.push({
-        type: 'updateStage',
-        dealId: update.dealId,
-        ownerUid,
-        tenantId,
-        stage: normalizedStage,
-        updatedAt: update.updatedAt,
-        queuedAt,
+        ...item,
+        deal: {
+          ...item.deal,
+          stage: nextStage,
+          updatedAt,
+        },
         ...(lastError ? { lastError } : {}),
       });
     }
+    // Existing updateStage entries for affected deals are replaced below
+  }
+
+  const queuedAt = new Date().toISOString();
+  for (const [dealId, stage] of normalizedById.entries()) {
+    if (handledCreateIds.has(dealId)) continue;
+    next.push({
+      type: 'updateStage',
+      dealId,
+      ownerUid,
+      tenantId,
+      stage,
+      updatedAt,
+      queuedAt,
+      ...(lastError ? { lastError } : {}),
+    });
   }
 
   const writeResult = writePendingDealQueue(ownerUid, tenantId, next, storage);
@@ -503,23 +504,24 @@ export function removePendingDealOperation(
   return next;
 }
 
-export function removePendingDealOperationsBatch(
+export function removePendingDealOperations(
   ownerUid: string,
   tenantId: string,
   dealIds: ReadonlySet<string> | ReadonlyArray<string>,
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
-): { items: PendingDealOperation[]; removedCount: number } {
-  const current = readPendingDealQueue(ownerUid, tenantId, storage);
+  preloadedQueue?: PendingDealOperation[],
+): { items: PendingDealOperation[]; changed: boolean } {
+  const current = preloadedQueue ? [...preloadedQueue] : readPendingDealQueue(ownerUid, tenantId, storage);
   const idSet = dealIds instanceof Set ? dealIds : new Set(dealIds);
-  if (idSet.size === 0 || current.length === 0) {
-    return { items: current, removedCount: 0 };
+  if (idSet.size === 0) {
+    return { items: current, changed: false };
   }
   const next = current.filter((item) => !idSet.has(item.dealId));
-  const removedCount = current.length - next.length;
-  if (removedCount > 0) {
+  const changed = next.length !== current.length;
+  if (changed) {
     writePendingDealQueue(ownerUid, tenantId, next, storage);
   }
-  return { items: next, removedCount };
+  return { items: next, changed };
 }
 
 /**

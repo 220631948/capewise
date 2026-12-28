@@ -48,7 +48,7 @@ import {
   getPendingDealsStorageKey,
   mergeDealsWithPendingQueue,
   readPendingDealQueue,
-  removePendingDealOperationsBatch,
+  removePendingDealOperations,
   replayPendingDealQueue,
 } from '../dealSyncQueue';
 
@@ -260,30 +260,30 @@ test('mergeDealsWithPendingQueue preserves unsynced drafts and prunes confirmed 
   assert.equal(mergedDeals.find((d) => d.id === 'deal-synced')?.stage, 'valuation');
 });
 
-test('enqueuePendingStageUpdatesBatch and removePendingDealOperationsBatch perform single-pass storage I/O', () => {
-  const baseStorage = createMemoryStorage();
-  let getCalls = 0;
+test('enqueuePendingStageUpdatesBatch and removePendingDealOperations persist in a single storage write', () => {
   let setCalls = 0;
   let removeCalls = 0;
-  const instrumentedStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {
-    getItem(key: string) {
-      getCalls += 1;
-      return baseStorage.getItem(key);
+  const baseStorage = createMemoryStorage();
+  const countingStorage: Storage = {
+    get length() {
+      return baseStorage.length;
     },
-    setItem(key: string, value: string) {
-      setCalls += 1;
-      baseStorage.setItem(key, value);
-    },
-    removeItem(key: string) {
+    clear: () => baseStorage.clear(),
+    getItem: (key) => baseStorage.getItem(key),
+    key: (index) => baseStorage.key(index),
+    removeItem: (key) => {
       removeCalls += 1;
       baseStorage.removeItem(key);
     },
+    setItem: (key, value) => {
+      setCalls += 1;
+      baseStorage.setItem(key, value);
+    },
   };
 
-  // Seed one pending create so we verify it gets updated in place
-  enqueuePendingDealCreate('user-a', 'tenant-1', makeDeal({ id: 'deal-create-1', stage: 'lead' }), 'offline', baseStorage);
-
-  getCalls = 0;
+  // Seed one pending create draft and one untouched deal
+  enqueuePendingDealCreate('user-a', 'tenant-1', makeDeal({ id: 'deal-create', stage: 'lead' }), 'offline', countingStorage);
+  enqueuePendingStageUpdate('user-a', 'tenant-1', 'deal-untouched', 'offer', '2026-12-27T08:00:00.000Z', 'offline', countingStorage);
   setCalls = 0;
   removeCalls = 0;
 
@@ -291,45 +291,48 @@ test('enqueuePendingStageUpdatesBatch and removePendingDealOperationsBatch perfo
     'user-a',
     'tenant-1',
     [
-      { dealId: 'deal-create-1', stage: 'qualified', updatedAt: '2026-12-27T10:00:00.000Z' },
-      { dealId: 'deal-2', stage: 'site_analysis', updatedAt: '2026-12-27T10:00:00.000Z' },
-      { dealId: 'deal-3', stage: 'valuation', updatedAt: '2026-12-27T10:00:00.000Z' },
+      { dealId: 'deal-create', stage: 'site_analysis' },
+      { dealId: 'deal-2', stage: 'due_diligence' },
+      { dealId: 'deal-3', stage: 'valuation' },
     ],
-    'unavailable',
-    instrumentedStorage,
+    '2026-12-27T12:00:00.000Z',
+    'offline',
+    countingStorage,
   );
 
   assert.equal(staged.ok, true);
-  assert.equal(getCalls, 1, 'bulk stage enqueue should read localStorage once');
-  assert.equal(setCalls, 1, 'bulk stage enqueue should write localStorage once');
-  assert.equal(staged.items.length, 3);
-  const updatedCreate = staged.items.find((i) => i.dealId === 'deal-create-1');
-  assert.equal(updatedCreate?.type, 'create');
-  if (updatedCreate?.type === 'create') {
-    assert.equal(updatedCreate.deal.stage, 'qualified');
-  }
-
-  getCalls = 0;
-  setCalls = 0;
-  removeCalls = 0;
-
-  // Removing IDs not in queue performs 0 writes
-  const noOpRemove = removePendingDealOperationsBatch('user-a', 'tenant-1', ['unknown-id'], instrumentedStorage);
-  assert.equal(noOpRemove.removedCount, 0);
-  assert.equal(getCalls, 1);
-  assert.equal(setCalls, 0);
+  assert.equal(setCalls, 1, 'bulk stage enqueue must perform 1 storage setItem call');
   assert.equal(removeCalls, 0);
 
-  // Removing all 3 IDs in one batch performs 1 read + 1 removeItem
-  getCalls = 0;
-  const fullRemove = removePendingDealOperationsBatch(
+  const afterEnqueue = readPendingDealQueue('user-a', 'tenant-1', countingStorage);
+  assert.equal(afterEnqueue.length, 4);
+  const createItem = afterEnqueue.find((i) => i.dealId === 'deal-create');
+  assert.equal(createItem?.type, 'create');
+  if (createItem?.type === 'create') {
+    assert.equal(createItem.deal.stage, 'site_analysis');
+  }
+
+  // Bulk removal of the 3 affected deals performs 1 storage write and preserves untouched deal
+  setCalls = 0;
+  removeCalls = 0;
+  const removed = removePendingDealOperations(
     'user-a',
     'tenant-1',
-    ['deal-create-1', 'deal-2', 'deal-3'],
-    instrumentedStorage,
+    new Set(['deal-create', 'deal-2', 'deal-3']),
+    countingStorage,
   );
-  assert.equal(fullRemove.removedCount, 3);
-  assert.equal(fullRemove.items.length, 0);
-  assert.equal(getCalls, 1);
-  assert.equal(removeCalls, 1);
+  assert.equal(removed.changed, true);
+  assert.equal(setCalls, 1, 'bulk removal must perform 1 storage write');
+  assert.deepEqual(
+    removed.items.map((i) => i.dealId),
+    ['deal-untouched'],
+  );
+
+  // Removing IDs not in queue performs 0 storage writes
+  setCalls = 0;
+  removeCalls = 0;
+  const noop = removePendingDealOperations('user-a', 'tenant-1', ['deal-missing'], countingStorage);
+  assert.equal(noop.changed, false);
+  assert.equal(setCalls, 0);
+  assert.equal(removeCalls, 0);
 });
