@@ -4,12 +4,13 @@
  * PURPOSE:
  *   Domain service implementing statutory City of Cape Town Development
  *   Management Scheme (DMS 2015) development rights, secondary dwelling
- *   feasibility ("granny flat" rights under MPBL §35), coverage ceilings,
+ *   feasibility (CoCT DMS Item 21(b) / Item 53), coverage ceilings,
  *   building line setbacks, parking concessions, and commercial bulk rights.
  *
  * RESPONSIBILITIES:
  *   - Normalize arbitrary zoning strings to DMS 2015 statutory codes (e.g. SR1, GB5, MU2)
- *   - Evaluate secondary dwelling feasibility under Municipal Planning By-Law (MPBL §35)
+ *   - Evaluate secondary dwelling feasibility under CoCT DMS Item 21(b) and Item 53
+ *     (noting 2019 Item 25A third dwelling and 2025 Small-Scale Rental Units amendments)
  *   - Calculate statutory site coverage ceilings and maximum permissible coverage footprints
  *   - Calculate maximum permissible Gross Floor Area (GFA) and floor factor bulk rights
  *   - Apply statutory building line setback schedules (street, common, rear) based on erf extent
@@ -38,18 +39,21 @@
  *     DevelopmentRightsResult (zoning, coverage, GFA, setbacks, secondaryDwelling, commercialBulk, parkingStandard)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Reconciled GB4, MU1, MU3, GR2-GR6, SR1/SR2, and GI1/GI2 parameters with CoCT MPBL
+ *     Schedule 3 DMS Items 21, 22, 25A, 41, 53, 60, 64, and 68; replaced legacy section-35 citations
+ *     with DMS Item 21(b) / Item 53 and Item 53(a) floor-space rule.
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
  *
  * AI AGENT NOTES:
- *   - MPBL §35 grants secondary dwellings as an automatic primary right for SR1 and SR2.
+ *   - CoCT DMS Item 21(b) and Item 53 govern secondary dwellings on SR1 (R1); Item 26/27 govern SR2 (R2).
  *   - Always clamp numeric calculations to prevent negative floor areas or NaN values.
  * ============================================================
  */
 
 export interface SecondaryDwellingFeasibility {
-  permitted: boolean; // Primary right for SR1/SR2 under MPBL §35
+  permitted: boolean; // Additional use right for SR1 (DMS Item 21(b) / Item 53) and primary right for SR2 (Item 26(a))
   status: 'primary_right' | 'conditional_consent' | 'prohibited';
-  maxFootprintSqm: number; // Math.min(120, existingGfaSqm ? Math.round(existingGfaSqm * 0.5) : 120)
+  maxFootprintSqm: number; // DMS Item 53(a): cannot exceed main dwelling floor space or remaining erf GFA
   maxHeightWallPlateM: number; // 6.0m
   maxHeightRoofM: number; // 8.0m
   parkingBaysRequired: number; // Standard: 1, PT1: 0.5 (or 1), PT2: 0
@@ -99,6 +103,7 @@ interface CommercialZoneConfig {
   floorFactor: number;
   maxHeightM: number;
   coverageCeilingPct: number;
+  rearSetbackM: number;
   primaryUses: string[];
 }
 
@@ -107,60 +112,70 @@ const COMMERCIAL_ZONES_CONFIG: Record<string, CommercialZoneConfig> = {
     floorFactor: 1.5,
     maxHeightM: 15.0,
     coverageCeilingPct: 100,
+    rearSetbackM: 3.0,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
   GB2: {
     floorFactor: 2.0,
     maxHeightM: 15.0,
     coverageCeilingPct: 100,
+    rearSetbackM: 3.0,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
   GB3: {
     floorFactor: 2.0,
     maxHeightM: 25.0,
     coverageCeilingPct: 100,
+    rearSetbackM: 4.5,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
   GB4: {
-    floorFactor: 2.5,
+    floorFactor: 3.0,
     maxHeightM: 25.0,
     coverageCeilingPct: 100,
+    rearSetbackM: 4.5,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
   GB5: {
     floorFactor: 4.0,
     maxHeightM: 25.0,
     coverageCeilingPct: 100,
+    rearSetbackM: 4.5,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
   GB6: {
     floorFactor: 6.0,
     maxHeightM: 38.0,
     coverageCeilingPct: 100,
+    rearSetbackM: 4.5,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
   GB7: {
     floorFactor: 12.0,
     maxHeightM: 60.0,
     coverageCeilingPct: 100,
+    rearSetbackM: 4.5,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
   MU1: {
     floorFactor: 1.5,
     maxHeightM: 15.0,
-    coverageCeilingPct: 100,
+    coverageCeilingPct: 75,
+    rearSetbackM: 3.0,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
   MU2: {
     floorFactor: 4.0,
     maxHeightM: 25.0,
     coverageCeilingPct: 100,
+    rearSetbackM: 4.5,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
   MU3: {
-    floorFactor: 4.0,
+    floorFactor: 6.0,
     maxHeightM: 38.0,
     coverageCeilingPct: 100,
+    rearSetbackM: 4.5,
     primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
   },
 };
@@ -188,20 +203,20 @@ const GENERAL_RESIDENTIAL_CONFIG: Record<string, GeneralResidentialConfig> = {
     coveragePct: 60,
     maxHeightM: 15.0,
     streetSetbackM: 4.5,
-    commonSetbackM: 3.0,
-    rearSetbackM: 3.0,
+    commonSetbackM: 4.5,
+    rearSetbackM: 4.5,
   },
   GR3: {
     floorFactor: 1.0,
-    coveragePct: 50,
-    maxHeightM: 15.0,
+    coveragePct: 60,
+    maxHeightM: 20.0,
     streetSetbackM: 4.5,
-    commonSetbackM: 3.0,
-    rearSetbackM: 3.0,
+    commonSetbackM: 4.5,
+    rearSetbackM: 4.5,
   },
   GR4: {
     floorFactor: 1.5,
-    coveragePct: 50,
+    coveragePct: 60,
     maxHeightM: 24.0,
     streetSetbackM: 4.5,
     commonSetbackM: 4.5,
@@ -209,19 +224,47 @@ const GENERAL_RESIDENTIAL_CONFIG: Record<string, GeneralResidentialConfig> = {
   },
   GR5: {
     floorFactor: 2.5,
-    coveragePct: 40,
+    coveragePct: 60,
     maxHeightM: 35.0,
     streetSetbackM: 4.5,
     commonSetbackM: 4.5,
     rearSetbackM: 4.5,
   },
   GR6: {
-    floorFactor: 3.0,
-    coveragePct: 40,
+    floorFactor: 5.0,
+    coveragePct: 60,
     maxHeightM: 50.0,
     streetSetbackM: 4.5,
     commonSetbackM: 4.5,
     rearSetbackM: 4.5,
+  },
+};
+
+interface IndustrialZoneConfig {
+  floorFactor: number;
+  coveragePct: number;
+  maxHeightM: number;
+  streetSetbackM: number;
+  commonSetbackM: number;
+  rearSetbackM: number;
+}
+
+const INDUSTRIAL_ZONES_CONFIG: Record<string, IndustrialZoneConfig> = {
+  GI1: {
+    floorFactor: 1.5,
+    coveragePct: 75,
+    maxHeightM: 18.0,
+    streetSetbackM: 5.0,
+    commonSetbackM: 3.0,
+    rearSetbackM: 3.0,
+  },
+  GI2: {
+    floorFactor: 2.0,
+    coveragePct: 75,
+    maxHeightM: 25.0,
+    streetSetbackM: 5.0,
+    commonSetbackM: 3.0,
+    rearSetbackM: 3.0,
   },
 };
 
@@ -250,7 +293,7 @@ export class DevelopmentRightsService {
     const rawArea = Number(options.erfAreaSqm);
     const safeErfArea = Number.isFinite(rawArea) && rawArea > 0 ? rawArea : 0;
 
-    // 1. Single Residential (SR1 / SR2) — MPBL §35 Secondary Dwelling Feasibility
+    // 1. Single Residential (SR1 / SR2) — CoCT DMS Item 21(b)/22/25A/53 & Item 26/27
     if (normalizedCode === 'SR1' || normalizedCode === 'SR2') {
       return this.evaluateSingleResidentialRights(
         normalizedCode,
@@ -261,7 +304,7 @@ export class DevelopmentRightsService {
       );
     }
 
-    // 2. Commercial / Mixed-Use (GB1-GB7, MU1-MU3) — Commercial Bulk Rights
+    // 2. Commercial / Mixed-Use (GB1-GB7, MU1-MU3) — Commercial Bulk Rights (DMS Items 60, 64)
     if (normalizedCode in COMMERCIAL_ZONES_CONFIG) {
       return this.evaluateCommercialRights(
         normalizedCode,
@@ -271,7 +314,7 @@ export class DevelopmentRightsService {
       );
     }
 
-    // 3. General Residential (GR1-GR6)
+    // 3. General Residential (GR1-GR6) — DMS Items 35, 41
     if (normalizedCode in GENERAL_RESIDENTIAL_CONFIG) {
       return this.evaluateGeneralResidentialRights(
         normalizedCode,
@@ -281,7 +324,17 @@ export class DevelopmentRightsService {
       );
     }
 
-    // 4. Other / Industrial / Open Space Default Fallback
+    // 4. General Industrial (GI1-GI2) — DMS Item 68
+    if (normalizedCode in INDUSTRIAL_ZONES_CONFIG) {
+      return this.evaluateIndustrialRights(
+        normalizedCode,
+        category,
+        safeErfArea,
+        parkingZone
+      );
+    }
+
+    // 5. Other / Open Space Default Fallback
     return this.evaluateFallbackRights(
       normalizedCode,
       category,
@@ -394,7 +447,7 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Evaluates SR1 / SR2 residential rights and MPBL §35 secondary dwelling feasibility.
+   * Evaluates SR1 / SR2 residential rights and CoCT DMS Item 21(b) / Item 53 secondary dwelling feasibility.
    */
   private static evaluateSingleResidentialRights(
     zoningCode: string,
@@ -403,13 +456,19 @@ export class DevelopmentRightsService {
     existingGfaSqm: number | undefined,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    // 1. Site Coverage Ceiling & Building Line Setbacks by Erf Extent
+    // 1. Site Coverage Ceiling & Building Line Setbacks by Zone & Erf Extent
     let coveragePct: number;
     let streetSetbackM: number;
     let commonSetbackM: number;
     let rearSetbackM: number;
 
-    if (erfAreaSqm < 200) {
+    if (zoningCode === 'SR2') {
+      // CoCT DMS Item 27 (SR2 Incremental Housing)
+      coveragePct = 80;
+      streetSetbackM = 1.0;
+      commonSetbackM = 1.0;
+      rearSetbackM = 1.5;
+    } else if (erfAreaSqm < 200) {
       coveragePct = 80;
       streetSetbackM = 1.0;
       commonSetbackM = 0.0;
@@ -428,7 +487,7 @@ export class DevelopmentRightsService {
       coveragePct = 50;
       streetSetbackM = 3.5;
       commonSetbackM = 1.5;
-      rearSetbackM = 1.5;
+      rearSetbackM = 3.0;
     } else {
       coveragePct = 40;
       streetSetbackM = 4.5;
@@ -439,12 +498,16 @@ export class DevelopmentRightsService {
     const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
     const maxGfaSqm = erfAreaSqm > 0 ? Math.min(1500, Math.round(erfAreaSqm * 1.0)) : 0;
 
-    // 2. Secondary Dwelling Feasibility (MPBL §35)
-    // Floor space cap: Math.min(120, existingGfaSqm ? Math.round(existingGfaSqm * 0.5) : 120)
+    // 2. Secondary Dwelling Feasibility (CoCT DMS Item 21(b) / Item 53)
+    // DMS Item 53(a): second dwelling floor space may not exceed the main dwelling house
+    // without City approval, and total erf floor space remains bounded by maxGfaSqm (Item 22).
     const maxFootprintSqm =
       existingGfaSqm !== undefined && existingGfaSqm > 0
-        ? Math.min(120, Math.round(existingGfaSqm * 0.5))
-        : 120;
+        ? Math.min(
+            Math.round(existingGfaSqm),
+            maxGfaSqm > 0 ? Math.max(0, maxGfaSqm - Math.round(existingGfaSqm)) : Math.round(existingGfaSqm)
+          )
+        : Math.floor(maxGfaSqm / 2);
 
     // Parking rules: Standard: 1 bay, PT1: 1 bay (0.5 bay rounded to 1), PT2: 0 bays
     const secondDwellingBays = parkingZone === 'PT2' ? 0 : 1;
@@ -459,12 +522,12 @@ export class DevelopmentRightsService {
       maxHeightRoofM: 8.0,
       parkingBaysRequired: secondDwellingBays,
       siteCoverageCeilingPct: coveragePct,
-      policyReference: 'City of Cape Town Municipal Planning By-Law (MPBL §35)',
+      policyReference: 'City of Cape Town MPBL Schedule 3 (DMS Item 21(b) / Item 53)',
       conditions: [
-        'Must maintain building line setbacks',
+        'Must maintain DMS Item 22 building line setbacks and 1500m² total erf floor space cap',
         'Requires 1 additional parking bay (unless in PT2 parking zone)',
-        'Second dwelling cannot exceed 120m² floor space',
-        'Building plans must be submitted to City of Cape Town',
+        'Second dwelling floor space may not exceed the main dwelling house without City approval (DMS Item 53(a))',
+        'Third dwelling (2019 amendment, DMS Item 25A) and Small-Scale Rental Units (2025 amendment, R1/SR1) also permitted subject to service capacity and building plan approval',
       ],
     };
 
@@ -525,7 +588,7 @@ export class DevelopmentRightsService {
       setbacks: {
         streetSetbackM: 0.0,
         commonSetbackM: 0.0,
-        rearSetbackM: 0.0,
+        rearSetbackM: config.rearSetbackM,
       },
       parkingStandard: {
         zone: parkingZone,
@@ -569,6 +632,42 @@ export class DevelopmentRightsService {
         mainDwellingBays: dwellingBays,
         secondaryDwellingBays: 0,
         totalBaysRequired: dwellingBays,
+      },
+    };
+  }
+
+  /**
+   * Evaluates General Industrial rights (GI1-GI2) under CoCT DMS Item 68.
+   */
+  private static evaluateIndustrialRights(
+    zoningCode: string,
+    zoningCategory: DevelopmentRightsResult['zoningCategory'],
+    erfAreaSqm: number,
+    parkingZone: 'Standard' | 'PT1' | 'PT2'
+  ): DevelopmentRightsResult {
+    const config = INDUSTRIAL_ZONES_CONFIG[zoningCode] || INDUSTRIAL_ZONES_CONFIG.GI1;
+    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * config.floorFactor) : 0;
+    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * config.coveragePct) / 100) : 0;
+
+    return {
+      zoningCode,
+      zoningCategory,
+      erfAreaSqm,
+      maxCoverageSqm,
+      coveragePct: config.coveragePct,
+      maxGfaSqm,
+      secondaryDwelling: null,
+      commercialBulk: null,
+      setbacks: {
+        streetSetbackM: config.streetSetbackM,
+        commonSetbackM: config.commonSetbackM,
+        rearSetbackM: config.rearSetbackM,
+      },
+      parkingStandard: {
+        zone: parkingZone,
+        mainDwellingBays: 0,
+        secondaryDwellingBays: 0,
+        totalBaysRequired: 0,
       },
     };
   }

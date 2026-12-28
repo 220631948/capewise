@@ -100,8 +100,8 @@ async function runTests() {
   const sr2 = getDmsZoningParams('SR2');
   assert(sr2.code === 'SR2', 'SR2 zone code resolved');
   assert(sr2.maxPermissibleHeightMeters === 8.0, 'SR2 max height to wall plate is 8.0m');
-  assert(sr2.maxPermissibleHeightRoofMeters === 9.0, 'SR2 max height overall is 9.0m');
-  assert(sr2.maxCoveragePercent === 75, 'SR2 max site coverage is 75%');
+  assert(sr2.maxPermissibleHeightRoofMeters === 10.0, 'SR2 max height overall is 10.0m');
+  assert(sr2.maxCoveragePercent === 80, 'SR2 max site coverage is 80%');
   assert(sr2.setbacks.streetMeters === 1.0, 'SR2 street setback is 1.0m');
   assert(sr2.setbacks.commonBoundaryMeters === 1.0, 'SR2 common boundary setback is 1.0m');
 
@@ -135,8 +135,8 @@ async function runTests() {
   const mu2 = getDmsZoningParams('MU2');
   assert(mu2.code === 'MU2', 'MU2 zone code resolved');
   assert(mu2.maxPermissibleHeightMeters === 25.0, 'MU2 max permissible height is 25.0m');
-  assert(mu2.floorFactor === 2.5, 'MU2 floor factor is 2.5');
-  assert(mu2.maxCoveragePercent === 75, 'MU2 max site coverage is 75%');
+  assert(mu2.floorFactor === 4.0, 'MU2 floor factor is 4.0 (DMS Item 64)');
+  assert(mu2.maxCoveragePercent === 100, 'MU2 max site coverage is 100% (DMS Item 64)');
   assert(mu2.setbacks.streetMeters === 0.0, 'MU2 street setback is 0.0m');
   assert(mu2.setbacks.commonBoundaryMeters === 0.0, 'MU2 common boundary zero-line up to 12m');
 
@@ -151,7 +151,7 @@ async function runTests() {
 
   // Additional base zones coverage
   const gr1 = getDmsZoningParams('GR1');
-  assert(gr1.floorFactor === 0.7 && gr1.maxPermissibleHeightMeters === 10.0, 'GR1 floor factor 0.7 and 10.0m height');
+  assert(gr1.floorFactor === 0.9 && gr1.maxPermissibleHeightMeters === 10.0, 'GR1 floor factor 0.9 and 10.0m height');
 
   const gi2 = getDmsZoningParams('GI2');
   assert(gi2.floorFactor === 2.0 && gi2.maxPermissibleHeightMeters === 25.0, 'GI2 floor factor 2.0 and 25.0m height');
@@ -179,8 +179,8 @@ async function runTests() {
   assert(gb7Bulk.gfaM2 === 18000, `GB7 1500m² * 12.0 = ${gb7Bulk.gfaM2} m² GFA`);
 
   const mu2Bulk = calculateStatutoryBulk({ parcelAreaM2: 800, zoningCode: 'MU2' });
-  assert(mu2Bulk.gfaM2 === 2000, `MU2 800m² * 2.5 = ${mu2Bulk.gfaM2} m² GFA`);
-  assert(mu2Bulk.maxCoverageFootprintM2 === 600, 'MU2 800m² @ 75% coverage = 600m² footprint');
+  assert(mu2Bulk.gfaM2 === 3200, `MU2 800m² * 4.0 = ${mu2Bulk.gfaM2} m² GFA`);
+  assert(mu2Bulk.maxCoverageFootprintM2 === 800, 'MU2 800m² @ 100% coverage = 800m² footprint');
 
   const gi1Bulk = calculateStatutoryBulk({ parcelAreaM2: 3000, zoningCode: 'GI1' });
   assert(gi1Bulk.gfaM2 === 4500, `GI1 3000m² * 1.5 = ${gi1Bulk.gfaM2} m² GFA`);

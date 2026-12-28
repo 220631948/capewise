@@ -446,8 +446,12 @@ assert(sr1Standard.maxGfaSqm === 750, '750m² erf evaluates to 750m² statutory 
 assert(sr1Standard.commercialBulk === null, 'SR1 has no commercial bulk rights');
 assert(sr1Standard.secondaryDwelling !== null, 'SR1 provides secondary dwelling feasibility');
 assert(sr1Standard.secondaryDwelling?.permitted === true, 'Secondary dwelling is permitted for SR1');
-assert(sr1Standard.secondaryDwelling?.status === 'primary_right', 'Secondary dwelling is a primary right under MPBL §35');
-assert(sr1Standard.secondaryDwelling?.maxFootprintSqm === 120, 'Second dwelling footprint capped at 120m²');
+assert(sr1Standard.secondaryDwelling?.status === 'primary_right', 'Secondary dwelling is permitted under DMS Item 21(b) / Item 53');
+assert(sr1Standard.secondaryDwelling?.maxFootprintSqm === 375, 'Second dwelling max footprint is 375m² (50% of 750m² erf GFA when main GFA unknown)');
+assert(
+  sr1Standard.secondaryDwelling?.policyReference.includes('Item 53') === true,
+  'Secondary dwelling policy reference cites DMS Item 53 (not MPBL §35)'
+);
 assert(sr1Standard.secondaryDwelling?.maxHeightWallPlateM === 6.0, 'Second dwelling max wall plate height is 6.0m');
 assert(sr1Standard.secondaryDwelling?.maxHeightRoofM === 8.0, 'Second dwelling max roof height is 8.0m');
 assert(sr1Standard.secondaryDwelling?.parkingBaysRequired === 1, 'Standard zone requires 1 additional parking bay');
@@ -515,15 +519,15 @@ assert(sr1Large.maxCoverageSqm === 480, '1200m² erf gets 480m² coverage');
 assert(sr1Large.setbacks.streetSetbackM === 4.5, '>1000m² erf street setback is 4.5m');
 assert(sr1Large.setbacks.commonSetbackM === 3.0, '>1000m² erf common setback is 3.0m');
 
-// 2.6 Second Dwelling Existing GFA Cap (50% rule)
+// 2.6 Second Dwelling Existing GFA Cap (DMS Item 53(a): cannot exceed main dwelling or remaining erf GFA)
 const sr1SmallHouse = DevelopmentRightsService.evaluateDevelopmentRights({
   zoningCode: 'SR1',
   erfAreaSqm: 600,
   existingGfaSqm: 100,
 });
 assert(
-  sr1SmallHouse.secondaryDwelling?.maxFootprintSqm === 50,
-  'Second dwelling capped at 50m² (50% of 100m² existing GFA)'
+  sr1SmallHouse.secondaryDwelling?.maxFootprintSqm === 100,
+  'Second dwelling capped at 100m² (cannot exceed 100m² main dwelling under DMS Item 53(a))'
 );
 
 const sr1BigHouse = DevelopmentRightsService.evaluateDevelopmentRights({
@@ -532,8 +536,8 @@ const sr1BigHouse = DevelopmentRightsService.evaluateDevelopmentRights({
   existingGfaSqm: 350,
 });
 assert(
-  sr1BigHouse.secondaryDwelling?.maxFootprintSqm === 120,
-  'Second dwelling capped at statutory ceiling of 120m² (even when 50% is 175m²)'
+  sr1BigHouse.secondaryDwelling?.maxFootprintSqm === 350,
+  'Second dwelling capped at 350m² (cannot exceed 350m² main dwelling under DMS Item 53(a))'
 );
 
 // 2.7 General Business 5 (GB5) Commercial Bulk Rights
@@ -595,11 +599,11 @@ assert(gr2Result.commercialBulk === null, 'GR2 commercialBulk is null');
 
 const gr4Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GR4', erfAreaSqm: 1000 });
 assert(gr4Result.maxGfaSqm === 1500, 'GR4 on 1000m² permits 1500m² GFA (floor factor 1.5)');
-assert(gr4Result.coveragePct === 50, 'GR4 coverage is 50%');
+assert(gr4Result.coveragePct === 60, 'GR4 coverage is 60% (DMS Item 41)');
 
 const gr5Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GR5', erfAreaSqm: 1000 });
 assert(gr5Result.maxGfaSqm === 2500, 'GR5 on 1000m² permits 2500m² GFA (floor factor 2.5)');
-assert(gr5Result.coveragePct === 40, 'GR5 coverage is 40%');
+assert(gr5Result.coveragePct === 60, 'GR5 coverage is 60% (DMS Item 41)');
 
 // 2.11 Zoning Normalization & Fuzzy Resolution
 assert(DevelopmentRightsService.normalizeZoningCode('Single Residential 1') === 'SR1', 'Normalizes Single Residential 1 to SR1');
@@ -813,8 +817,8 @@ assert(boKaapSection.heritage?.permitRequired === true, 'Bo-Kaap requires NHRA �
 assert(boKaapSection.developmentRights !== null, 'Bo-Kaap returns non-null development rights');
 assert(boKaapSection.developmentRights?.zoningCode === 'SR1', 'Bo-Kaap zoning code is SR1');
 assert(boKaapSection.developmentRights?.zoningCategory === 'Residential', 'Bo-Kaap is categorized as Residential');
-assert(boKaapSection.developmentRights?.secondaryDwelling?.permitted === true, 'Bo-Kaap permits secondary dwelling as primary right');
-assert(boKaapSection.developmentRights?.secondaryDwelling?.maxFootprintSqm === 120, 'Bo-Kaap second dwelling capped at 120m²');
+assert(boKaapSection.developmentRights?.secondaryDwelling?.permitted === true, 'Bo-Kaap permits secondary dwelling');
+assert(boKaapSection.developmentRights?.secondaryDwelling?.maxFootprintSqm === 250, 'Bo-Kaap second dwelling max footprint is 250m² on 500m² erf');
 assert(boKaapSection.provenanceNote?.includes('DMS 2015') === true, 'Provenance note includes DMS 2015 reference');
 
 // 4.2 Retreat Residential Heritage & Planning Dossier

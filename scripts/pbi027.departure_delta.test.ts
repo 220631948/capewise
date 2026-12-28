@@ -190,7 +190,7 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
     proposedFloorFactor: 1.5, // 1.0 limit -> +0.5 (+50.0%)
     proposedCoveragePct: 60, // 50% limit -> +10.0% (+20.0%)
     proposedStreetSetbackM: 2.0, // 3.5m limit -> 1.5m relaxation (42.9%)
-    proposedCommonSetbackM: 1.5, // 3.0m limit -> 1.5m relaxation (50.0%)
+    proposedCommonSetbackM: 0.75, // 1.5m limit -> 0.75m relaxation (50.0%)
     proposedParkingBays: 1, // 2 units * 1.0 = 2 bays required -> 1 shortfall
     expectedUnits: 2,
   };
@@ -237,7 +237,7 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
   const commonSetbackDelta = result.deltas.find((d) => d.dimension === 'COMMON_SETBACK');
   assert.ok(commonSetbackDelta);
   assert.strictEqual(commonSetbackDelta.departureRequired, true);
-  assert.strictEqual(commonSetbackDelta.deltaAbs, 1.5);
+  assert.strictEqual(commonSetbackDelta.deltaAbs, 0.75);
   assert.strictEqual(commonSetbackDelta.deltaPct, 50.0);
 
   // 6. Parking shortfall delta

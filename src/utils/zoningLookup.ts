@@ -29,6 +29,9 @@
  *     ZoningRestrictionDetails (code, name, category, uses, setbacks, FAR, etc.)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Reconciled SR1 dwelling rights (2019 third dwelling, 2025 Small-Scale Rental Units,
+ *     removed outdated 2-dwelling and 60m² limits) and GR2/GR4/GB1/GB3/MU1/GI1 bulk parameters with
+ *     CoCT MPBL Schedule 3 DMS Items 21, 22, 25A, 41, 53, 60, 64, and 68.
  *   - 2026-12-24: Exported COCT_DMS_ZONING_OPTIONS and ZoningCodeOption for structured zoning pickers.
  *   - Unknown codes fall back to SR1 defaults with the raw name preserved.
  *   - Each entry includes a developmentOpportunityScore (0-100).
@@ -61,7 +64,14 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     code: 'SR1',
     name: 'Single Residential 1: Conventional Housing',
     category: 'Residential',
-    primaryUses: ['Dwelling house', 'Second dwelling (up to 60m²)', 'Home occupation', 'Bed & Breakfast'],
+    primaryUses: [
+      'Dwelling house',
+      'Second dwelling (DMS Item 21(b) / Item 53)',
+      'Third dwelling (2019 amendment, DMS Item 25A)',
+      'Small-Scale Rental Units (2025 amendment, R1/SR1)',
+      'Home occupation',
+      'Bed & Breakfast',
+    ],
     consentUses: ['Crèche / Day care', 'Place of instruction', 'Guest house', 'House shop', 'Place of worship'],
     maxHeight: '10.0m to wall plate, 11.0m to top of roof pitch',
     maxCoverage: '50% (350m²-650m² plot) / 60% (<350m²)',
@@ -72,9 +82,9 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
       rear: '3.0m'
     },
     restrictionsSummary: [
-      'Maximum 2 dwelling units per registered erf',
+      'Second dwelling (DMS Item 53), third dwelling (2019 amendment, Item 25A), and Small-Scale Rental Units (2025 amendment, R1/SR1) permitted as additional use rights subject to Item 22 rules and service capacity',
       'Garages and carports must maintain a 5.0m street boundary clearance',
-      'Second dwelling floor area capped at 60m² unless consent is granted'
+      'Second and third dwelling floor space may not exceed the main dwelling house without City approval (subject to 1500m² total erf floor space cap)'
     ],
     developmentOpportunityScore: 65
   },
@@ -89,7 +99,7 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     far: '1.0',
     setbacks: {
       street: '1.0m',
-      side: '0.0m on 1 boundary, 1.0m on second',
+      side: '1.0m (0.0m on 1 boundary)',
       rear: '1.5m'
     },
     restrictionsSummary: [
@@ -131,8 +141,8 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     far: '1.0',
     setbacks: {
       street: '4.5m',
-      side: '3.0m or H/2 (whichever is greater)',
-      rear: '3.0m'
+      side: '4.5m or 0.6H (whichever is greater)',
+      rear: '4.5m'
     },
     restrictionsSummary: [
       'Minimum 1.25 parking bays required per flat unit',
@@ -149,14 +159,14 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     consentUses: ['Institution', 'Conference facility', 'Restaurant ancillary to hotel'],
     maxHeight: '24.0m to top of structure',
     maxCoverage: '60%',
-    far: '2.5',
+    far: '1.5',
     setbacks: {
       street: '4.5m',
-      side: '4.5m or H/2',
+      side: '4.5m or 0.6H',
       rear: '4.5m'
     },
     restrictionsSummary: [
-      'High-density residential development rights up to FAR 2.5',
+      'High-density residential development rights up to FAR 1.5 (DMS Item 41)',
       'Visitor parking minimum of 0.25 bays per dwelling unit',
       'Refuse room mandatory within property perimeter'
     ],
@@ -169,7 +179,7 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     primaryUses: ['Business premises', 'Retail shops', 'Offices', 'Flats / Apartments above ground floor', 'Restaurant'],
     consentUses: ['Place of entertainment', 'Service station', 'Place of assembly', 'Motor repair garage'],
     maxHeight: '15.0m to top of roof',
-    maxCoverage: '100% ground floor, 75% upper storeys',
+    maxCoverage: '100%',
     far: '1.5',
     setbacks: {
       street: '0.0m (zero-line street front active edge)',
@@ -191,14 +201,14 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     consentUses: ['Nightclub', 'Drive-through restaurant', 'Informal trading space'],
     maxHeight: '25.0m to top of structure',
     maxCoverage: '100% (with street setback zero-line)',
-    far: '3.0',
+    far: '2.0',
     setbacks: {
       street: '0.0m',
       side: '0.0m up to 12m, 4.5m thereafter',
       rear: '4.5m'
     },
     restrictionsSummary: [
-      'Prime commercial corridor zone allowing high floor factor (FAR 3.0)',
+      'Prime commercial corridor zone allowing floor factor 2.0 (DMS Item 60)',
       'Basement parking levels excluded from floor space calculation',
       'Aesthetic street canopy extension permitted up to 1.5m over sidewalk'
     ],
@@ -212,7 +222,7 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     consentUses: ['Light industrial', 'Place of instruction', 'Service station'],
     maxHeight: '15.0m',
     maxCoverage: '75%',
-    far: '2.0',
+    far: '1.5',
     setbacks: {
       street: '0.0m',
       side: '0.0m up to 10m height, 3.0m above',
@@ -296,7 +306,7 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     consentUses: ['Scrap yard', 'Abattoir', 'Service station', 'Container yard'],
     maxHeight: '18.0m to top of structure',
     maxCoverage: '75%',
-    far: '2.0',
+    far: '1.5',
     setbacks: {
       street: '5.0m',
       side: '3.0m',
