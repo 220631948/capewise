@@ -596,6 +596,11 @@ import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
+import {
+  createCadastreShardManifestHandler,
+  createCadastreShardPayloadHandler,
+  createCadastreShardBulkIngestHandler,
+} from './src/server/routes/cadastreShardRoutes.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
 import {
@@ -4699,6 +4704,12 @@ async function startServer() {
   // Public read-only PMTiles descriptor for the CoCT cadastral base layer.
   // Kill switch defaults off; any non-200 keeps the client on /api/tiles.
   app.get('/api/tiles/pmtiles/cadastre', pmtilesDescriptorLimiter, createCadastrePmtilesDescriptorHandler());
+
+  // Gated versioned suburb cadastre shard manifest, payload, and bulk ingestion routes.
+  // Fail closed (HTTP 403) until COCT_COMMERCIAL_CLEARANCE_APPROVED and HEL-48 Mode A sign-off are granted.
+  app.get('/api/cadastre/shards/manifest', pmtilesDescriptorLimiter, createCadastreShardManifestHandler());
+  app.get('/api/cadastre/shards/:shardKey', pmtilesDescriptorLimiter, createCadastreShardPayloadHandler());
+  app.post('/api/cadastre/shards/ingest', adminRequireRole(['super_admin']), pmtilesDescriptorLimiter, createCadastreShardBulkIngestHandler());
 
   app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];

@@ -18,19 +18,25 @@
  *
  * KEY ELEMENTS:
  *   - onmessage event handler
- *   - HYDRATE_BATCH, VALIDATE_RECORDS, HYDRATION_PROGRESS, HYDRATION_COMPLETE message contracts
+ *   - HYDRATE_BATCH, VALIDATE_RECORDS, SYNC_SHARD, ABORT_SYNC message contracts
+ *   - HYDRATION_PROGRESS, HYDRATION_COMPLETE, SYNC_ABORTED, ERROR outgoing events
  *   - isValidLngLat, arePolygonCoordinatesValid spatial validators
  *
  * DEPENDENCIES:
  *   - Web Worker global context (self)
+ *   - ../utils/coordinateGuards
+ *   - ../types/cadastreShards
  *
  * DATA FLOW:
  *   Input:
- *     Raw cadastre shard JSON payloads and suburb seed configurations
+ *     Raw cadastre shard JSON payloads, suburb shard URLs, and abort signals
  *   Output:
  *     Pre-indexed OfflineParcelMetadata entries and progress metrics posted back to main thread
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added asynchronous SYNC_SHARD and ABORT_SYNC handlers with
+ *     AbortController cancellation, manifest version/checksum verification,
+ *     EPSG:4326 bounding-box validation, and HYDRATION_PROGRESS reporting.
  *   - Enhanced with polygon coordinate recursion verifying all polygon vertices are valid EPSG:4326.
  *   - Integrated with offlineCadastreService.startProgressiveHydration for zero main-thread contention.
  *
@@ -44,6 +50,12 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   isValidLngLat as isValidLngLatGuard,
 } from '../utils/coordinateGuards';
+import {
+  COCT_CADASTRE_ATTRIBUTION,
+  COCT_CADASTRE_CACHE_POLICY,
+  COCT_CADASTRE_SOURCE_LICENSE,
+  parseSuburbShardPayload,
+} from '../types/cadastreShards';
 
 export interface CadastreCandidate {
   id?: string;
@@ -73,7 +85,54 @@ export interface WorkerValidateMessage {
   };
 }
 
-export type IncomingWorkerMessage = WorkerHydrateMessage | WorkerValidateMessage;
+export interface WorkerSyncShardMessage {
+  type: 'SYNC_SHARD';
+  payload: {
+    requestId?: string;
+    shardKey: string;
+    suburb: string;
+    url: string;
+    expectedVersion?: number;
+    expectedChecksum?: string;
+    sourceLicense?: string;
+    updatedAt?: string;
+    attribution?: string;
+    cachePolicy?: string;
+  };
+}
+
+export interface WorkerAbortSyncMessage {
+  type: 'ABORT_SYNC';
+  payload: {
+    shardKey: string;
+    requestId?: string;
+  };
+}
+
+export type IncomingWorkerMessage =
+  | WorkerHydrateMessage
+  | WorkerValidateMessage
+  | WorkerSyncShardMessage
+  | WorkerAbortSyncMessage;
+
+export interface WorkerRuntimeDeps {
+  fetchImpl?: typeof fetch;
+}
+
+const activeSyncControllers = new Map<string, AbortController>();
+
+function getSyncTrackingKey(shardKey: string, requestId?: string): string {
+  return requestId ? `${shardKey}::${requestId}` : shardKey;
+}
+
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  return (
+    name === 'AbortError' ||
+    (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError')
+  );
+}
 
 export const CAPE_TOWN_BBOX = {
   minLng: 18.2,
@@ -105,10 +164,245 @@ export function arePolygonCoordinatesValid(coords: unknown): boolean {
   return true;
 }
 
+export function abortActiveShardSync(shardKey: string, requestId?: string): boolean {
+  const key = getSyncTrackingKey(shardKey, requestId);
+  const controller = activeSyncControllers.get(key);
+  if (controller) {
+    controller.abort();
+    activeSyncControllers.delete(key);
+    return true;
+  }
+  if (!requestId) {
+    let abortedAny = false;
+    for (const [k, ctrl] of activeSyncControllers.entries()) {
+      if (k === shardKey || k.startsWith(`${shardKey}::`)) {
+        ctrl.abort();
+        activeSyncControllers.delete(k);
+        abortedAny = true;
+      }
+    }
+    return abortedAny;
+  }
+  return false;
+}
+
+export async function handleSyncShardMessage(
+  payload: WorkerSyncShardMessage['payload'],
+  post: (msg: unknown) => void,
+  deps?: WorkerRuntimeDeps
+): Promise<void> {
+  const {
+    requestId,
+    shardKey,
+    suburb,
+    url,
+    expectedVersion,
+    expectedChecksum,
+  } = payload;
+
+  const fetchImpl = deps?.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
+  if (!fetchImpl) {
+    post({
+      type: 'ERROR',
+      requestId,
+      shardKey,
+      suburb,
+      error: 'Fetch API unavailable in worker context',
+    });
+    return;
+  }
+
+  const trackingKey = getSyncTrackingKey(shardKey, requestId);
+  const previous = activeSyncControllers.get(trackingKey);
+  if (previous) {
+    previous.abort();
+  }
+
+  const controller = new AbortController();
+  activeSyncControllers.set(trackingKey, controller);
+
+  try {
+    post({
+      type: 'HYDRATION_PROGRESS',
+      requestId,
+      shardKey,
+      suburb,
+      phase: 'fetching',
+      current: 0,
+      total: 0,
+      validCount: 0,
+      rejectedCount: 0,
+    });
+
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+
+    if (controller.signal.aborted) {
+      post({ type: 'SYNC_ABORTED', requestId, shardKey, suburb });
+      return;
+    }
+
+    if (!response.ok) {
+      let detail = `Shard sync request failed with HTTP ${response.status}`;
+      try {
+        const errBody = await response.json();
+        if (errBody && typeof errBody.error === 'string') {
+          detail = errBody.error;
+        }
+      } catch {
+        // Ignore non-JSON error responses
+      }
+      post({
+        type: 'ERROR',
+        requestId,
+        shardKey,
+        suburb,
+        status: response.status,
+        error: detail,
+      });
+      return;
+    }
+
+    const rawJson: unknown = await response.json();
+
+    if (controller.signal.aborted) {
+      post({ type: 'SYNC_ABORTED', requestId, shardKey, suburb });
+      return;
+    }
+
+    const parsed = parseSuburbShardPayload(rawJson);
+    if (parsed.ok === false) {
+      post({
+        type: 'ERROR',
+        requestId,
+        shardKey,
+        suburb,
+        code: parsed.code,
+        error: parsed.message,
+      });
+      return;
+    }
+
+    const shardPayload = parsed.value;
+    if (shardPayload.shardKey !== shardKey) {
+      post({
+        type: 'ERROR',
+        requestId,
+        shardKey,
+        suburb,
+        code: 'SHARD_KEY_MISMATCH',
+        error: `Expected shardKey "${shardKey}" but payload declared "${shardPayload.shardKey}".`,
+      });
+      return;
+    }
+
+    if (expectedVersion !== undefined && shardPayload.version !== expectedVersion) {
+      post({
+        type: 'ERROR',
+        requestId,
+        shardKey,
+        suburb,
+        code: 'VERSION_MISMATCH',
+        error: `Expected shard version ${expectedVersion} but received ${shardPayload.version}.`,
+      });
+      return;
+    }
+
+    if (expectedChecksum !== undefined && shardPayload.checksum !== expectedChecksum) {
+      post({
+        type: 'ERROR',
+        requestId,
+        shardKey,
+        suburb,
+        code: 'CHECKSUM_MISMATCH',
+        error: 'Suburb shard checksum mismatch against manifest.',
+      });
+      return;
+    }
+
+    const records = shardPayload.records as unknown as CadastreCandidate[];
+    const validRecords: CadastreCandidate[] = [];
+    let validCount = 0;
+    let rejectedCount = 0;
+
+    for (let i = 0; i < records.length; i++) {
+      if (controller.signal.aborted) {
+        post({ type: 'SYNC_ABORTED', requestId, shardKey, suburb });
+        return;
+      }
+
+      const rec = records[i];
+      const lng = rec.center?.lng ?? rec.lng;
+      const lat = rec.center?.lat ?? rec.lat;
+      const centerValid = typeof lng === 'number' && typeof lat === 'number' && isValidLngLat(lng, lat);
+      const geomValid = arePolygonCoordinatesValid(rec.coordinates);
+
+      if (centerValid && geomValid) {
+        validRecords.push(rec);
+        validCount++;
+      } else {
+        rejectedCount++;
+      }
+
+      if (i % 50 === 0 || i === records.length - 1) {
+        post({
+          type: 'HYDRATION_PROGRESS',
+          requestId,
+          shardKey,
+          suburb: shardPayload.suburb,
+          phase: 'validating',
+          current: i + 1,
+          total: records.length,
+          validCount,
+          rejectedCount,
+        });
+      }
+    }
+
+    post({
+      type: 'HYDRATION_COMPLETE',
+      requestId,
+      shardKey: shardPayload.shardKey,
+      suburb: shardPayload.suburb,
+      version: shardPayload.version,
+      updatedAt: shardPayload.updatedAt,
+      sourceLicense: shardPayload.sourceLicense || payload.sourceLicense || COCT_CADASTRE_SOURCE_LICENSE,
+      checksum: shardPayload.checksum,
+      attribution: shardPayload.attribution || payload.attribution || COCT_CADASTRE_ATTRIBUTION,
+      cachePolicy: shardPayload.cachePolicy || payload.cachePolicy || COCT_CADASTRE_CACHE_POLICY,
+      total: records.length,
+      validCount,
+      rejectedCount,
+      records: validRecords,
+    });
+  } catch (error: unknown) {
+    if (controller.signal.aborted || isAbortError(error)) {
+      post({ type: 'SYNC_ABORTED', requestId, shardKey, suburb });
+      return;
+    }
+    const errorMsg = error instanceof Error ? error.message : 'Worker error occurred during shard sync';
+    post({
+      type: 'ERROR',
+      requestId,
+      shardKey,
+      suburb,
+      error: errorMsg,
+    });
+  } finally {
+    if (activeSyncControllers.get(trackingKey) === controller) {
+      activeSyncControllers.delete(trackingKey);
+    }
+  }
+}
+
 export function handleWorkerMessage(
   data: IncomingWorkerMessage,
-  post: (msg: unknown) => void
-): void {
+  post: (msg: unknown) => void,
+  deps?: WorkerRuntimeDeps
+): Promise<void> | void {
   if (!data || !data.type) return;
 
   try {
@@ -171,6 +465,19 @@ export function handleWorkerMessage(
         break;
       }
 
+      case 'SYNC_SHARD': {
+        return handleSyncShardMessage(data.payload, post, deps);
+      }
+
+      case 'ABORT_SYNC': {
+        const { shardKey, requestId } = data.payload;
+        const aborted = abortActiveShardSync(shardKey, requestId);
+        if (!aborted) {
+          post({ type: 'SYNC_ABORTED', requestId, shardKey });
+        }
+        break;
+      }
+
       default:
         post({
           type: 'ERROR',
@@ -188,6 +495,6 @@ export function handleWorkerMessage(
 
 if (typeof self !== 'undefined') {
   self.onmessage = (event: MessageEvent<IncomingWorkerMessage>) => {
-    handleWorkerMessage(event.data, (msg) => self.postMessage(msg));
+    void handleWorkerMessage(event.data, (msg) => self.postMessage(msg));
   };
 }

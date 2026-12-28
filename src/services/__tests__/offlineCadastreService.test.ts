@@ -43,19 +43,32 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  checkShardDelta,
   clearOfflineCadastre,
+  configureOfflineStorageBudget,
+  DEFAULT_OFFLINE_STORAGE_BUDGET,
+  evictSuburbShard,
   forceInMemoryFallback,
   getLastSearchMetrics,
   getOfflineCadastreStats,
   getOfflineRecordById,
+  getOfflineShardMetadata,
+  getOfflineStorageBudgetStatus,
   hydrateCadastreRecords,
+  hydrateSuburbShard,
+  initializeOfflineCadastre,
+  isOfflineRecordStale,
+  listOfflineShards,
   normalizeStreetName,
   searchOfflineCadastre,
+  syncSuburbShard,
   tokenizeAddress,
   type CadastreSeedInput,
   type OfflineParcelMetadata,
   type SearchOfflineOptions,
+  type SuburbShardPayload,
 } from '../offlineCadastreService.ts';
+import { COCT_CADASTRE_SOURCE_LICENSE } from '../../types/cadastreShards.ts';
 
 const SUBURBS = [
   'Retreat',
@@ -290,6 +303,7 @@ function seedToReferenceMetadata(seed: CadastreSeedInput): OfflineParcelMetadata
 
 describe('offlineCadastreService inverted index & top-K regression suite', () => {
   afterEach(async () => {
+    configureOfflineStorageBudget(DEFAULT_OFFLINE_STORAGE_BUDGET);
     forceInMemoryFallback(false);
     await clearOfflineCadastre();
   });
@@ -546,6 +560,398 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
       assert.equal(hits[0].suburbLower, 'observatory');
       assert.equal((await getOfflineRecordById('44556'))?.id, 'legacy-idb-1');
     } finally {
+      if (origWindow === undefined) {
+        delete g.window;
+      } else {
+        g.window = origWindow;
+      }
+      if (origIndexedDB === undefined) {
+        delete g.indexedDB;
+      } else {
+        g.indexedDB = origIndexedDB;
+      }
+    }
+  });
+
+  it('hydrates zero synthetic seed fixtures on default initialization and empty search', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(true);
+
+    await initializeOfflineCadastre();
+    const stats = await getOfflineCadastreStats();
+    assert.equal(stats.recordCount, 0, 'Production startup must hydrate zero CORE_CAPE_TOWN_SEED_FIXTURES');
+
+    const emptyHits = await searchOfflineCadastre('1029');
+    assert.equal(emptyHits.length, 0, 'Empty search must never auto-seed synthetic fixtures');
+    assert.equal(await getOfflineRecordById('wcgp-1029'), null);
+
+    // Even if explicitly seeded in dev/test, default search and ID lookup exclude synthetic fixtures
+    await initializeOfflineCadastre({ allowSyntheticSeeds: true });
+    assert.equal((await searchOfflineCadastre('1029')).length, 0);
+    assert.equal(await getOfflineRecordById('wcgp-1029'), null);
+    assert.ok((await searchOfflineCadastre('1029', { includeSynthetic: true })).length > 0);
+  });
+
+  it('supports delta version checks, atomic versioned shard refresh, and staleness detection', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(true);
+
+    const checksumV1 = '1'.repeat(64);
+    const checksumV2 = '2'.repeat(64);
+    const baseTime = Date.parse('2026-12-20T00:00:00Z');
+
+    const payloadV1: SuburbShardPayload = {
+      shardKey: 'suburb:green-point',
+      suburb: 'Green Point',
+      version: 1,
+      recordCount: 2,
+      updatedAt: '2026-12-01T00:00:00Z',
+      sourceLicense: COCT_CADASTRE_SOURCE_LICENSE,
+      checksum: checksumV1,
+      records: [
+        {
+          id: 'gp-1',
+          erfNumber: '2045',
+          suburb: 'Green Point',
+          address: '42 Somerset Road, Green Point',
+          zoningCode: 'GR4',
+          center: { lng: 18.411, lat: -33.908 },
+        },
+        {
+          id: 'gp-stale-removed',
+          erfNumber: '2046',
+          suburb: 'Green Point',
+          address: '44 Somerset Road, Green Point',
+          zoningCode: 'GR4',
+          center: { lng: 18.412, lat: -33.9085 },
+        },
+      ],
+    };
+
+    const deltaBefore = await checkShardDelta({
+      shardKey: payloadV1.shardKey,
+      suburb: payloadV1.suburb,
+      version: 1,
+      recordCount: 2,
+      updatedAt: payloadV1.updatedAt,
+      sourceLicense: payloadV1.sourceLicense,
+      checksum: checksumV1,
+    });
+    assert.equal(deltaBefore.action, 'download');
+
+    const resV1 = await hydrateSuburbShard(payloadV1, { nowMs: baseTime });
+    assert.equal(resV1.skipped, false);
+    assert.equal(resV1.hydratedCount, 2);
+    assert.equal(getOfflineShardMetadata('suburb:green-point')?.version, 1);
+
+    const recV1 = await getOfflineRecordById('2045');
+    assert.ok(recV1);
+    assert.equal(isOfflineRecordStale(recV1, undefined, baseTime + 5 * 24 * 60 * 60 * 1000), false);
+    assert.equal(isOfflineRecordStale(recV1, undefined, baseTime + 35 * 24 * 60 * 60 * 1000), true);
+
+    // Same version & checksum -> up_to_date skip
+    const resDup = await hydrateSuburbShard(payloadV1, { nowMs: baseTime + 1000 });
+    assert.equal(resDup.skipped, true);
+
+    // Version 2 removes gp-stale-removed and adds gp-new
+    const payloadV2: SuburbShardPayload = {
+      ...payloadV1,
+      version: 2,
+      checksum: checksumV2,
+      updatedAt: '2026-12-20T00:00:00Z',
+      records: [
+        {
+          id: 'gp-1',
+          erfNumber: '2045',
+          suburb: 'Green Point',
+          address: '42 Somerset Road, Green Point',
+          zoningCode: 'GR4',
+          center: { lng: 18.411, lat: -33.908 },
+        },
+        {
+          id: 'gp-new',
+          erfNumber: '2099',
+          suburb: 'Green Point',
+          address: '99 Main Road, Green Point',
+          zoningCode: 'MU2',
+          center: { lng: 18.413, lat: -33.909 },
+        },
+      ],
+    };
+
+    const resV2 = await hydrateSuburbShard(payloadV2, { nowMs: baseTime + 2000 });
+    assert.equal(resV2.skipped, false);
+    assert.equal(resV2.hydratedCount, 2);
+    assert.equal(getOfflineShardMetadata('suburb:green-point')?.version, 2);
+    assert.equal(await getOfflineRecordById('2046'), null, 'Stale record from v1 must be evicted on v2 refresh');
+    assert.equal((await getOfflineRecordById('2099'))?.id, 'gp-new');
+  });
+
+  it('deterministically evicts least-recently-used suburb shards under storage budget in memory and IndexedDB modes', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(true);
+    configureOfflineStorageBudget({ maxShards: 2, maxRecords: 100, maxEstimatedBytes: 10 * 1024 * 1024 });
+
+    const makeShard = (slug: string, suburb: string, erf: string, lng: number, lat: number): SuburbShardPayload => ({
+      shardKey: `suburb:${slug}`,
+      suburb,
+      version: 1,
+      recordCount: 1,
+      updatedAt: '2026-12-20T00:00:00Z',
+      sourceLicense: COCT_CADASTRE_SOURCE_LICENSE,
+      checksum: slug.padEnd(64, 'a').replace(/[^a-f0-9]/g, 'a'),
+      records: [
+        {
+          id: `${slug}-1`,
+          erfNumber: erf,
+          suburb,
+          address: `10 Main Road, ${suburb}`,
+          zoningCode: 'SR1',
+          center: { lng, lat },
+        },
+      ],
+    });
+
+    await hydrateSuburbShard(makeShard('claremont', 'Claremont', '3001', 18.465, -33.984), { nowMs: 1000 });
+    await hydrateSuburbShard(makeShard('woodstock', 'Woodstock', '3002', 18.448, -33.927), { nowMs: 2000 });
+
+    // Third shard exceeds maxShards=2 -> must deterministically evict oldest (claremont)
+    const third = await hydrateSuburbShard(makeShard('rondebosch', 'Rondebosch', '3003', 18.461, -33.962), { nowMs: 3000 });
+    assert.deepEqual(third.evictedShards, ['suburb:claremont']);
+    assert.deepEqual(
+      listOfflineShards().map((s) => s.shardKey),
+      ['suburb:rondebosch', 'suburb:woodstock']
+    );
+    assert.equal(await getOfflineRecordById('3001'), null);
+    assert.equal((await getOfflineRecordById('3002'))?.id, 'woodstock-1');
+    assert.equal((await getOfflineRecordById('3003'))?.id, 'rondebosch-1');
+
+    // Manual per-suburb eviction cleans records & indexes
+    const evicted = await evictSuburbShard('suburb:woodstock');
+    assert.equal(evicted.existed, true);
+    assert.equal(evicted.evictedRecords, 1);
+    assert.equal(await getOfflineRecordById('3002'), null);
+    assert.equal(getOfflineStorageBudgetStatus().totalShards, 1);
+  });
+
+  it('syncs suburb shards via syncSuburbShard with progress reporting and abort handling', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(true);
+
+    const checksum = 'd'.repeat(64);
+    const entry = {
+      shardKey: 'suburb:camps-bay',
+      suburb: 'Camps Bay',
+      version: 1,
+      recordCount: 1,
+      updatedAt: '2026-12-20T00:00:00Z',
+      sourceLicense: COCT_CADASTRE_SOURCE_LICENSE,
+      checksum,
+      payloadUrl: '/api/cadastre/shards/suburb:camps-bay',
+    };
+
+    const progressEvents: string[] = [];
+    const mockFetch: typeof fetch = async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ...entry,
+          records: [
+            {
+              id: 'cb-7801',
+              erfNumber: '7801',
+              suburb: 'Camps Bay',
+              address: '105 Victoria Road, Camps Bay',
+              zoningCode: 'GR2',
+              center: { lng: 18.378, lat: -33.951 },
+            },
+          ],
+        }),
+      }) as Response;
+
+    const result = await syncSuburbShard(entry, {
+      fetchImpl: mockFetch,
+      onProgress: (p) => progressEvents.push(p.phase),
+    });
+
+    assert.equal(result.status, 'synced');
+    assert.equal(result.hydratedCount, 1);
+    assert.ok(progressEvents.includes('fetching'));
+    assert.ok(progressEvents.includes('validating'));
+    assert.equal((await getOfflineRecordById('7801'))?.id, 'cb-7801');
+
+    // Subsequent sync with same manifest entry short-circuits as up_to_date without fetching
+    let fetchCalled = false;
+    const second = await syncSuburbShard(entry, {
+      fetchImpl: async () => {
+        fetchCalled = true;
+        throw new Error('Should not fetch when up_to_date');
+      },
+    });
+    assert.equal(second.status, 'up_to_date');
+    assert.equal(fetchCalled, false);
+
+    // Pre-aborted signal returns aborted cleanly
+    const abortCtrl = new AbortController();
+    abortCtrl.abort();
+    const aborted = await syncSuburbShard(
+      { ...entry, version: 2, checksum: 'e'.repeat(64) },
+      { signal: abortCtrl.signal, fetchImpl: mockFetch }
+    );
+    assert.equal(aborted.status, 'aborted');
+  });
+
+  it('performs deterministic LRU eviction and versioned shard refresh in IndexedDB mode (DB_VERSION = 1)', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(false);
+
+    const storeData = new Map<string, OfflineParcelMetadata>();
+    const g = globalThis as unknown as { window?: unknown; indexedDB?: unknown };
+    const origWindow = g.window;
+    const origIndexedDB = g.indexedDB;
+
+    try {
+      const mockDB = {
+        transaction: () => ({
+          objectStore: () => ({
+            put: (record: OfflineParcelMetadata) => {
+              storeData.set(record.id, record);
+            },
+            delete: (id: string) => {
+              storeData.delete(id);
+            },
+            getAll: () => {
+              const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+              queueMicrotask(() => {
+                req.result = Array.from(storeData.values());
+                req.onsuccess?.();
+              });
+              return req;
+            },
+            clear: () => {
+              storeData.clear();
+            },
+          }),
+          set oncomplete(fn: () => void) {
+            queueMicrotask(fn);
+          },
+        }),
+      };
+
+      g.window = {};
+      g.indexedDB = {
+        open: (_name: string, version: number) => {
+          assert.equal(version, 1, 'IndexedDB DB_VERSION must remain 1 during shard refresh/eviction');
+          const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+          queueMicrotask(() => {
+            req.result = mockDB;
+            req.onsuccess?.();
+          });
+          return req;
+        },
+      };
+
+      configureOfflineStorageBudget({ maxRecords: 2, maxEstimatedBytes: 1_000_000 });
+
+      await hydrateSuburbShard(
+        {
+          shardKey: 'suburb:sea-point',
+          suburb: 'Sea Point',
+          version: 1,
+          recordCount: 1,
+          updatedAt: '2026-12-01T00:00:00Z',
+          sourceLicense: COCT_CADASTRE_SOURCE_LICENSE,
+          checksum: '3'.repeat(64),
+          records: [
+            {
+              id: 'idb-sp-1',
+              erfNumber: '6001',
+              suburb: 'Sea Point',
+              address: '10 Beach Road, Sea Point',
+              zoningCode: 'GR4',
+              center: { lng: 18.389, lat: -33.916 },
+            },
+          ],
+        },
+        { nowMs: 1_000_000 }
+      );
+
+      await hydrateSuburbShard(
+        {
+          shardKey: 'suburb:green-point',
+          suburb: 'Green Point',
+          version: 1,
+          recordCount: 2,
+          updatedAt: '2026-12-02T00:00:00Z',
+          sourceLicense: COCT_CADASTRE_SOURCE_LICENSE,
+          checksum: '4'.repeat(64),
+          records: [
+            {
+              id: 'idb-gp-1',
+              erfNumber: '6002',
+              suburb: 'Green Point',
+              address: '20 Main Road, Green Point',
+              zoningCode: 'GR4',
+              center: { lng: 18.411, lat: -33.908 },
+            },
+            {
+              id: 'idb-gp-2',
+              erfNumber: '6003',
+              suburb: 'Green Point',
+              address: '22 Main Road, Green Point',
+              zoningCode: 'GR4',
+              center: { lng: 18.412, lat: -33.909 },
+            },
+          ],
+        },
+        { nowMs: 2_000_000 }
+      );
+
+      // Sea Point (older) should have been evicted from IndexedDB to stay within maxRecords: 2
+      assert.equal(storeData.has('idb-sp-1'), false, 'Evicted shard record must be deleted from IndexedDB');
+      assert.equal(storeData.has('idb-gp-1'), true);
+      assert.equal(storeData.has('idb-gp-2'), true);
+
+      // Versioned refresh of Green Point v2 removes idb-gp-2 and adds idb-gp-3
+      await hydrateSuburbShard(
+        {
+          shardKey: 'suburb:green-point',
+          suburb: 'Green Point',
+          version: 2,
+          recordCount: 2,
+          updatedAt: '2026-12-10T00:00:00Z',
+          sourceLicense: COCT_CADASTRE_SOURCE_LICENSE,
+          checksum: '5'.repeat(64),
+          records: [
+            {
+              id: 'idb-gp-1',
+              erfNumber: '6002',
+              suburb: 'Green Point',
+              address: '20 Main Road, Green Point',
+              zoningCode: 'GR4',
+              center: { lng: 18.411, lat: -33.908 },
+            },
+            {
+              id: 'idb-gp-3',
+              erfNumber: '6004',
+              suburb: 'Green Point',
+              address: '24 Main Road, Green Point',
+              zoningCode: 'GR4',
+              center: { lng: 18.413, lat: -33.909 },
+            },
+          ],
+        },
+        { nowMs: 3_000_000 }
+      );
+
+      assert.equal(storeData.has('idb-gp-2'), false, 'Removed parcel in v2 must be deleted from IndexedDB');
+      assert.equal(storeData.has('idb-gp-3'), true, 'New parcel in v2 must be persisted to IndexedDB');
+      assert.equal(getOfflineShardMetadata('suburb:green-point')?.version, 2);
+    } finally {
+      configureOfflineStorageBudget();
+      forceInMemoryFallback(true);
+      await clearOfflineCadastre();
       if (origWindow === undefined) {
         delete g.window;
       } else {

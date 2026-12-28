@@ -7,9 +7,9 @@
  *   (ValuationTab) and the parcel detail page (ComparableSalesPanel).
  *
  * RESPONSIBILITIES:
- *   - Query offline cadastre records via searchOfflineCadastre with
- *     immediate CORE_CAPE_TOWN_SEED_FIXTURES fallback so UI renders
- *     without blocking on remote network calls.
+ *   - Query synced offline cadastre records via searchOfflineCadastre
+ *     (never injecting synthetic seed fixtures into production comparable
+ *     candidate pools).
  *   - Hydrate remote spatial neighbors asynchronously from the CoCT
  *     Property FeatureServer when local candidates within the search
  *     radius are fewer than 5.
@@ -68,7 +68,6 @@ import buffer from '@turf/buffer';
 import { point } from '@turf/helpers';
 import {
   searchOfflineCadastre,
-  CORE_CAPE_TOWN_SEED_FIXTURES,
   type OfflineParcelMetadata,
 } from '@/services/offlineCadastreService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
@@ -292,29 +291,6 @@ function offlineRecordToCandidate(rec: OfflineParcelMetadata): ComparableCandida
     lat: rec.center.lat,
     source: 'offline_cadastre',
   };
-}
-
-function seedFixturesToCandidates(): ComparableCandidateInput[] {
-  const results: ComparableCandidateInput[] = [];
-  for (const seed of CORE_CAPE_TOWN_SEED_FIXTURES) {
-    if (!isValidCapeTownCoord([seed.center.lng, seed.center.lat])) continue;
-    results.push({
-      id: seed.id,
-      erfNumber: seed.erfNumber,
-      address: seed.address?.trim() || null,
-      suburb: (seed.suburb || seed.allotmentArea)?.trim() || null,
-      zoningCode: seed.zoningCode?.trim() || null,
-      zoningDescription: seed.zoningDescription?.trim() || null,
-      areaSqm: typeof seed.extentM2 === 'number' && seed.extentM2 > 0 ? seed.extentM2 : null,
-      valuationZar: typeof seed.valuationZar === 'number' && seed.valuationZar > 0 ? seed.valuationZar : null,
-      lastSalePrice: null,
-      transferDate: null,
-      lng: seed.center.lng,
-      lat: seed.center.lat,
-      source: 'offline_cadastre',
-    });
-  }
-  return results;
 }
 
 function extractFeatureCenter(geometry: unknown): [number, number] | null {
@@ -825,9 +801,9 @@ export function useCadastreComparables({
   const lat = validCoords ? validCoords[1] : null;
   const suburbQuery = (subject?.suburb || 'Cape Town').trim();
 
-  // Initialize synchronously with seed fixtures so initial render is non-blocking
+  // Start with external candidates if supplied; never inject synthetic seed fixtures.
   const [offlineCandidates, setOfflineCandidates] = useState<ComparableCandidateInput[]>(() =>
-    externalCandidates ? externalCandidates : seedFixturesToCandidates()
+    externalCandidates ? externalCandidates : []
   );
   const [remoteCandidates, setRemoteCandidates] = useState<ComparableCandidateInput[]>([]);
   const [isLoadingOffline, setIsLoadingOffline] = useState<boolean>(false);
@@ -872,6 +848,7 @@ export function useCadastreComparables({
         };
 
         for (const rec of found) {
+          if (rec.isSynthetic || rec.provenance === 'synthetic_seed_fixture') continue;
           pushUnique(offlineRecordToCandidate(rec));
         }
 
@@ -881,13 +858,8 @@ export function useCadastreComparables({
             limit: 50,
           });
           for (const rec of broader) {
+            if (rec.isSynthetic || rec.provenance === 'synthetic_seed_fixture') continue;
             pushUnique(offlineRecordToCandidate(rec));
-          }
-        }
-
-        if (merged.length < MIN_LOCAL_CANDIDATES_BEFORE_REMOTE) {
-          for (const seed of seedFixturesToCandidates()) {
-            pushUnique(seed);
           }
         }
 
@@ -897,7 +869,7 @@ export function useCadastreComparables({
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : 'Failed to query offline cadastre');
-          setOfflineCandidates(seedFixturesToCandidates());
+          setOfflineCandidates([]);
         }
       } finally {
         if (!cancelled) {

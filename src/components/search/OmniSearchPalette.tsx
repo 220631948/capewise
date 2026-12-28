@@ -126,7 +126,18 @@ import {
   ArrowRight,
   Navigation
 } from 'lucide-react';
-import { searchOfflineCadastre, getOfflineGeometry } from '@/services/offlineCadastreService';
+import {
+  searchOfflineCadastre,
+  getOfflineGeometry,
+  getOfflineShardMetadata,
+  isOfflineRecordStale,
+} from '@/services/offlineCadastreService';
+import {
+  formatOfflineSyncBadgeLabel,
+  isOfflineCachedSearchHit,
+  resolveSearchHitConfidenceTier,
+  resolveSearchHitSourceLabel,
+} from './searchProvenance';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
 import { VECTOR_LAYERS, VectorLayerConfig } from '@/hooks/useVectorLayer';
 import { geminiService, SpatialQueryFilters } from '@/services/geminiService';
@@ -417,34 +428,50 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       limit: 6
     }).then(hits => {
       if (isCancelled) return;
-      const guardedHits = hits.map(h => {
-        const guarded = normalizeAndGuard(h);
-        if (!guarded) return null;
-        const rawErf = h.erfNumber || '';
-        const syntheticSg26 = (h as any).sg26Code || (rawErf && !isNaN(Number(rawErf)) ? formatSg26Code(rawErf) : undefined);
-        return {
-          objectID: h.id,
-          id: h.id,
-          name: h.address || h.erfNumber,
-          formattedAddress: h.address,
-          erfNumber: h.erfNumber,
-          suburb: h.suburb || h.allotmentArea,
-          municipality: h.municipality,
-          zoning: h.zoningCode,
-          zoningDescription: h.zoningDescription,
-          lastValuation: h.valuationZar,
-          extentM2: h.extentM2,
-          extentSqm: h.extentM2,
-          areaSqm: h.extentM2,
-          sg26Code: syntheticSg26,
-          center: guarded.center,
-          lng: guarded.lng,
-          lat: guarded.lat,
-          properties: h,
-          _isInstantCadastre: true,
-          isOffline: true,
-        };
-      }).filter(Boolean);
+      const guardedHits = hits
+        .filter(h => !h.isSynthetic && h.provenance !== 'synthetic_seed_fixture')
+        .map(h => {
+          const guarded = normalizeAndGuard(h);
+          if (!guarded) return null;
+          const rawErf = h.erfNumber || '';
+          const syntheticSg26 = (h as any).sg26Code || (rawErf && !isNaN(Number(rawErf)) ? formatSg26Code(rawErf) : undefined);
+          const shardMeta = getOfflineShardMetadata(h.shardKey);
+          const stale = isOfflineRecordStale(h, shardMeta);
+          const syncedAt = h.syncedAt ?? shardMeta?.hydratedAt;
+          const updatedAt = h.updatedAt ?? shardMeta?.updatedAt;
+          return {
+            objectID: h.id,
+            id: h.id,
+            name: h.address || h.erfNumber,
+            formattedAddress: h.address,
+            erfNumber: h.erfNumber,
+            suburb: h.suburb || h.allotmentArea,
+            municipality: h.municipality,
+            zoning: h.zoningCode,
+            zoningDescription: h.zoningDescription,
+            lastValuation: h.valuationZar,
+            extentM2: h.extentM2,
+            extentSqm: h.extentM2,
+            areaSqm: h.extentM2,
+            sg26Code: syntheticSg26,
+            center: guarded.center,
+            lng: guarded.lng,
+            lat: guarded.lat,
+            status: 'offline_cached',
+            syncedAt,
+            updatedAt,
+            isStale: stale,
+            properties: {
+              ...h,
+              isOfflineCadastre: true,
+              syncedAt,
+              updatedAt,
+              isStale: stale,
+            },
+            _isInstantCadastre: true,
+            isOffline: true,
+          };
+        }).filter(Boolean);
       setInstantCadastreResults(guardedHits);
     }).catch(err => {
       console.warn('[OmniSearch] Instant cadastre lookup error:', err);
@@ -854,20 +881,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     return `${Math.round(num).toLocaleString()} m²`;
   };
 
-  // Helper for determining data confidence tier
-  const extractConfidenceTier = (hit: any): DataConfidenceTier => {
-    const isEstimated = Boolean(hit._isGooglePlace || hit.id?.startsWith?.('area-code-'));
-    const isVerified =
-      !isEstimated &&
-      Boolean(
-        hit._isInstantCadastre ||
-        hit.isOffline ||
-        hit.provenance === 'offline_cadastre' ||
-        hit.properties?.isOfflineCadastre ||
-        hit.sg26Code
-      );
-    return isVerified ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED;
-  };
+  // Helper for determining data confidence tier (never VERIFIED for offline/cached/stale/synthetic)
+  const extractConfidenceTier = (hit: any): DataConfidenceTier =>
+    resolveSearchHitConfidenceTier(hit);
 
   const totalSearching = isSearching || isGoogleSearching;
 
@@ -1538,9 +1554,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                   SG: {sg26}
                                 </span>
                               )}
-                              {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
-                                  ⚡ Instant
+                              {isOfflineCachedSearchHit(hit) && (
+                                <span
+                                  className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0"
+                                  title={resolveSearchHitSourceLabel(hit)}
+                                >
+                                  {formatOfflineSyncBadgeLabel(hit)}
                                 </span>
                               )}
                               {hit._isGooglePlace && (
@@ -1559,7 +1578,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               <ConfidenceBadge
                                 tier={confidenceTier}
                                 size="sm"
-                                source={hit._isGooglePlace ? 'Google Places' : 'CoCT Cadastre'}
+                                source={resolveSearchHitSourceLabel(hit)}
                                 className="shrink-0"
                               />
                               {suburbName && (

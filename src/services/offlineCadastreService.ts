@@ -44,6 +44,11 @@
  *     Lightweight OfflineParcelMetadata[] at 0ms latency, full GeoJSON geometries on demand
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Gated CORE_CAPE_TOWN_SEED_FIXTURES off by default (zero synthetic
+ *     records hydrated in production), aligned OfflineShardMetadata with the versioned
+ *     suburb shard manifest contract, added staleness detection, delta version checks,
+ *     worker-backed syncSuburbShard, client storage budget controls, and deterministic
+ *     per-suburb LRU shard eviction across IndexedDB and in-memory fallback modes.
  *   - Wired background Web Worker progressive hydration on requestIdleCallback.
  *   - Fixed clearOfflineCadastre cache reset bug ensuring subsequent initializeOfflineCadastre re-seeds.
  *   - Supported MultiPolygon and Polygon depth auto-detection and vertex validation.
@@ -57,8 +62,33 @@
  *   - Never flip coordinates: EPSG:4326 format is strictly [longitude, latitude].
  *   - Must reject any coordinate with absolute values < 0.0001 (Null Island).
  *   - In-memory fallback must mirror IndexedDB behavior identically.
+ *   - Keep DB_VERSION at 1 for backwards compatibility with existing IndexedDB stores.
  * ============================================================
  */
+
+import {
+  COCT_CADASTRE_ATTRIBUTION,
+  COCT_CADASTRE_CACHE_POLICY,
+  COCT_CADASTRE_SOURCE_LICENSE,
+  COCT_CADASTRE_STALE_AFTER_MS,
+  type OfflineStorageBudget,
+  type OfflineStorageBudgetStatus,
+  type ShardDeltaCheckResult,
+  type SuburbShardManifestEntry,
+  type SuburbShardPayload,
+} from '../types/cadastreShards';
+import {
+  handleSyncShardMessage,
+  type WorkerSyncShardMessage,
+} from '../workers/cadastreHydrationWorker';
+
+export type {
+  OfflineStorageBudget,
+  OfflineStorageBudgetStatus,
+  ShardDeltaCheckResult,
+  SuburbShardManifestEntry,
+  SuburbShardPayload,
+};
 
 export interface OfflineParcelMetadata {
   id: string;
@@ -81,8 +111,15 @@ export interface OfflineParcelMetadata {
   normalizedSuburb?: string;
   addressLower?: string;
   suburbLower?: string;
-  provenance: 'offline_cadastre';
+  provenance: 'offline_cadastre' | 'synthetic_seed_fixture';
   isOffline: true;
+  isSynthetic?: boolean;
+  shardVersion?: number;
+  syncedAt?: number;
+  updatedAt?: string;
+  sourceLicense?: string;
+  attribution?: string;
+  cachePolicy?: string;
 }
 
 export interface OfflineSearchMetrics {
@@ -103,12 +140,21 @@ export interface OfflineShardMetadata {
   recordCount: number;
   hydratedAt: number;
   version: number;
+  updatedAt?: string;
+  sourceLicense?: string;
+  checksum?: string;
+  attribution?: string;
+  cachePolicy?: string;
+  estimatedBytes?: number;
+  lastAccessedAt?: number;
 }
 
 export interface SearchOfflineOptions {
   limit?: number;
   mapCenter?: { lat: number; lng: number };
   suburbFilter?: string;
+  /** When false (default), excludes synthetic seed fixture records from search results. */
+  includeSynthetic?: boolean;
 }
 
 export interface CadastreSeedInput {
@@ -126,6 +172,14 @@ export interface CadastreSeedInput {
   extentM2?: number;
   center: { lng: number; lat: number };
   coordinates?: number[][][] | number[][][][];
+  isSynthetic?: boolean;
+  shardKey?: string;
+  shardVersion?: number;
+  syncedAt?: number;
+  updatedAt?: string;
+  sourceLicense?: string;
+  attribution?: string;
+  cachePolicy?: string;
 }
 
 // Bounding box limits for Cape Town metropolitan municipality
@@ -210,6 +264,15 @@ const tokenPrefixIndex = new Map<string, Set<string>>();
 const addressWordIndex = new Map<string, Set<string>>();
 const addressWordPrefixIndex = new Map<string, Set<string>>();
 const suburbIndex = new Map<string, SuburbBucket>();
+const shardRecordIndex = new Map<string, Set<string>>();
+
+export const DEFAULT_OFFLINE_STORAGE_BUDGET: OfflineStorageBudget = {
+  maxShards: 25,
+  maxRecords: 50_000,
+  maxEstimatedBytes: 25 * 1024 * 1024, // 25 MiB conservative IndexedDB budget
+};
+
+let storageBudget: OfflineStorageBudget = { ...DEFAULT_OFFLINE_STORAGE_BUDGET };
 
 let nextInsertionOrder = 0;
 let lastSearchMetrics: OfflineSearchMetrics = {
@@ -222,7 +285,6 @@ let forcedFallback = false;
 let isInitialized = false;
 let isHydrating = false;
 let initPromise: Promise<void> | null = null;
-let hydrationWorker: Worker | null = null;
 
 function addToMapSet(map: Map<string, Set<string>>, key: string, value: string): boolean {
   let set = map.get(key);
@@ -282,6 +344,10 @@ function removeEntryFromIndexes(entry: IndexedParcelEntry): void {
       suburbIndex.delete(entry.suburbLower);
     }
   }
+
+  if (entry.record.shardKey) {
+    removeFromMapSet(shardRecordIndex, entry.record.shardKey, id);
+  }
 }
 
 /**
@@ -323,6 +389,9 @@ function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
 
   inMemoryRecords.set(record.id, record);
   inMemoryEntries.set(record.id, entry);
+  if (record.shardKey) {
+    addToMapSet(shardRecordIndex, record.shardKey, record.id);
+  }
 
   // 1. Exact erf and erf prefix indexes
   const erf = record.erfNumber;
@@ -628,7 +697,7 @@ function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelM
   }
 
   const suburbNorm = input.suburb.trim().toLowerCase().replace(/[^a-z0-9]/g, '-');
-  const shardKey = `suburb:${suburbNorm}`;
+  const shardKey = input.shardKey || `suburb:${suburbNorm}`;
 
   const addressTokens = tokenizeAddress(input.address);
   const suburbTokens = tokenizeAddress(input.suburb);
@@ -642,6 +711,7 @@ function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelM
   const suburbLower = input.suburb.toLowerCase();
 
   const hasGeom = !!(input.coordinates && input.coordinates.length > 0);
+  const isSynthetic = Boolean(input.isSynthetic);
 
   const metadata: OfflineParcelMetadata = {
     id: input.id,
@@ -664,8 +734,15 @@ function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelM
     normalizedSuburb,
     addressLower,
     suburbLower,
-    provenance: 'offline_cadastre',
+    provenance: isSynthetic ? 'synthetic_seed_fixture' : 'offline_cadastre',
     isOffline: true,
+    ...(isSynthetic ? { isSynthetic: true } : {}),
+    ...(input.shardVersion !== undefined ? { shardVersion: input.shardVersion } : {}),
+    ...(input.syncedAt !== undefined ? { syncedAt: input.syncedAt } : {}),
+    ...(input.updatedAt !== undefined ? { updatedAt: input.updatedAt } : {}),
+    ...(input.sourceLicense !== undefined ? { sourceLicense: input.sourceLicense } : {}),
+    ...(input.attribution !== undefined ? { attribution: input.attribution } : {}),
+    ...(input.cachePolicy !== undefined ? { cachePolicy: input.cachePolicy } : {}),
   };
 
   let geometry: OfflineParcelGeometry | undefined;
@@ -703,6 +780,9 @@ export async function hydrateCadastreRecords(seeds: CadastreSeedInput[]): Promis
 
   if (validItems.length === 0) return 0;
 
+  const now = Date.now();
+  const touchedShards = new Map<string, OfflineShardMetadata>();
+
   // Always mirror in memory and update secondary indexes for rapid instant cache read
   for (const item of validItems) {
     indexRecord(item.metadata);
@@ -711,13 +791,23 @@ export async function hydrateCadastreRecords(seeds: CadastreSeedInput[]): Promis
     }
 
     const currentShard = inMemoryShards.get(item.metadata.shardKey);
-    inMemoryShards.set(item.metadata.shardKey, {
+    const addedBytes = estimateParcelBytes(item.metadata, item.geometry);
+    const nextShard: OfflineShardMetadata = {
       shardKey: item.metadata.shardKey,
       suburb: item.metadata.suburb,
-      recordCount: (currentShard?.recordCount || 0) + 1,
-      hydratedAt: Date.now(),
-      version: 1,
-    });
+      recordCount: shardRecordIndex.get(item.metadata.shardKey)?.size ?? ((currentShard?.recordCount || 0) + 1),
+      hydratedAt: now,
+      lastAccessedAt: now,
+      version: item.metadata.shardVersion ?? currentShard?.version ?? 1,
+      updatedAt: item.metadata.updatedAt ?? currentShard?.updatedAt,
+      sourceLicense: item.metadata.sourceLicense ?? currentShard?.sourceLicense ?? COCT_CADASTRE_SOURCE_LICENSE,
+      checksum: currentShard?.checksum,
+      attribution: item.metadata.attribution ?? currentShard?.attribution ?? COCT_CADASTRE_ATTRIBUTION,
+      cachePolicy: item.metadata.cachePolicy ?? currentShard?.cachePolicy ?? COCT_CADASTRE_CACHE_POLICY,
+      estimatedBytes: (currentShard?.estimatedBytes || 0) + addedBytes,
+    };
+    inMemoryShards.set(item.metadata.shardKey, nextShard);
+    touchedShards.set(item.metadata.shardKey, nextShard);
   }
 
   // Attempt IndexedDB write if supported
@@ -737,20 +827,8 @@ export async function hydrateCadastreRecords(seeds: CadastreSeedInput[]): Promis
           }
         }
 
-        const shardsMap = new Map<string, number>();
-        for (const item of validItems) {
-          shardsMap.set(item.metadata.shardKey, (shardsMap.get(item.metadata.shardKey) || 0) + 1);
-        }
-
-        for (const [shardKey, count] of shardsMap.entries()) {
-          const suburb = shardKey.replace('suburb:', '');
-          shardStore.put({
-            shardKey,
-            suburb,
-            recordCount: count,
-            hydratedAt: Date.now(),
-            version: 1,
-          });
+        for (const shardMeta of touchedShards.values()) {
+          shardStore.put(shardMeta);
         }
 
         tx.oncomplete = () => resolve();
@@ -813,28 +891,19 @@ export async function searchOfflineCadastre(
   const meaningfulTokens = queryTokens.filter(t => !['erf', 'prty', 'parcel'].includes(t));
   const normalizedQueryString = normalizeStreetName(cleanQuery);
 
-  // If memory store is empty and IndexedDB is active, warm-load records and build in-memory indexes
+  // If memory store is empty and IndexedDB is active, warm-load persisted records & shards
   if (inMemoryEntries.size === 0 && isIndexedDbSupported()) {
-    try {
-      const db = await openOfflineDB();
-      const allIndexedRecords = await new Promise<OfflineParcelMetadata[]>((resolve) => {
-        const tx = db.transaction(STORE_RECORDS, 'readonly');
-        const store = tx.objectStore(STORE_RECORDS);
-        const req = store.getAll();
-        req.onsuccess = () => resolve((req.result as OfflineParcelMetadata[]) || []);
-        req.onerror = () => resolve([]);
-      });
-      for (const r of allIndexedRecords) {
-        indexRecord(r);
-      }
-    } catch (e) {
-      console.warn('[OfflineCadastre] Failed reading from IndexedDB:', e);
-    }
+    await warmLoadFromIndexedDB();
   }
 
-  // If still empty, auto-seed defaults
+  // Never auto-seed synthetic fixtures on empty store in production.
   if (inMemoryEntries.size === 0) {
-    await initializeOfflineCadastre();
+    lastSearchMetrics = {
+      candidatesEvaluated: 0,
+      totalRecords: 0,
+      durationMs: performance.now() - startTime,
+    };
+    return [];
   }
 
   // Optional suburb filter pre-narrowing via suburbIndex
@@ -1074,10 +1143,15 @@ export async function searchOfflineCadastre(
   const topKHeap: ScoredCandidate[] = [];
   let candidatesEvaluated = 0;
 
+  const includeSynthetic = options.includeSynthetic === true;
+
   for (const id of candidateIds) {
     const entry = inMemoryEntries.get(id);
     if (!entry) continue;
     const record = entry.record;
+    if (!includeSynthetic && (record.isSynthetic || record.provenance === 'synthetic_seed_fixture')) {
+      continue;
+    }
 
     candidatesEvaluated++;
     let score = 0;
@@ -1166,7 +1240,18 @@ export async function searchOfflineCadastre(
     durationMs: performance.now() - startTime,
   };
 
-  return topKHeap.map(item => item.record);
+  const results = topKHeap.map(item => item.record);
+  if (results.length > 0) {
+    const accessTs = Date.now();
+    for (const rec of results) {
+      const shard = inMemoryShards.get(rec.shardKey);
+      if (shard) {
+        shard.lastAccessedAt = accessTs;
+      }
+    }
+  }
+
+  return results;
 }
 
 /**
@@ -1198,30 +1283,41 @@ export async function getOfflineGeometry(id: string): Promise<OfflineParcelGeome
 
 /**
  * Retrieves a single offline parcel record by ID or erfNumber.
+ * Excludes synthetic seed fixtures unless options.includeSynthetic is true.
  */
-export async function getOfflineRecordById(idOrErf: string): Promise<OfflineParcelMetadata | null> {
+export async function getOfflineRecordById(
+  idOrErf: string,
+  options: { includeSynthetic?: boolean } = {}
+): Promise<OfflineParcelMetadata | null> {
   const clean = idOrErf.trim();
   const cleanErf = clean.replace(/^erf\s*#?/i, '').trim();
+  const allowSynthetic = options.includeSynthetic === true;
+
+  const accept = (rec: OfflineParcelMetadata | null | undefined): OfflineParcelMetadata | null => {
+    if (!rec) return null;
+    if (!allowSynthetic && (rec.isSynthetic || rec.provenance === 'synthetic_seed_fixture')) {
+      return null;
+    }
+    return rec;
+  };
 
   // 1. Check memory store by ID
-  const memoryRecord = inMemoryRecords.get(clean);
+  const memoryRecord = accept(inMemoryRecords.get(clean));
   if (memoryRecord) return memoryRecord;
 
   // 2. Check memory store by erfNumber via O(1) secondary erf index
   const byCleanErfSet = erfExactIndex.get(clean);
   if (byCleanErfSet && byCleanErfSet.size > 0) {
-    const firstId = byCleanErfSet.values().next().value;
-    if (firstId !== undefined) {
-      const rec = inMemoryRecords.get(firstId);
+    for (const candidateId of byCleanErfSet) {
+      const rec = accept(inMemoryRecords.get(candidateId));
       if (rec) return rec;
     }
   }
   if (cleanErf && cleanErf !== clean) {
     const byStrippedErfSet = erfExactIndex.get(cleanErf);
     if (byStrippedErfSet && byStrippedErfSet.size > 0) {
-      const firstId = byStrippedErfSet.values().next().value;
-      if (firstId !== undefined) {
-        const rec = inMemoryRecords.get(firstId);
+      for (const candidateId of byStrippedErfSet) {
+        const rec = accept(inMemoryRecords.get(candidateId));
         if (rec) return rec;
       }
     }
@@ -1235,7 +1331,7 @@ export async function getOfflineRecordById(idOrErf: string): Promise<OfflineParc
         const tx = db.transaction(STORE_RECORDS, 'readonly');
         const store = tx.objectStore(STORE_RECORDS);
         const req = store.get(clean);
-        req.onsuccess = () => resolve(req.result || null);
+        req.onsuccess = () => resolve(accept(req.result));
         req.onerror = () => resolve(null);
       });
       if (byId) return byId;
@@ -1245,7 +1341,7 @@ export async function getOfflineRecordById(idOrErf: string): Promise<OfflineParc
         const store = tx.objectStore(STORE_RECORDS);
         const index = store.index('erfNumber');
         const req = index.get(cleanErf);
-        req.onsuccess = () => resolve(req.result || null);
+        req.onsuccess = () => resolve(accept(req.result));
         req.onerror = () => resolve(null);
       });
     } catch {
@@ -1288,6 +1384,7 @@ export async function clearOfflineCadastre(): Promise<void> {
   addressWordIndex.clear();
   addressWordPrefixIndex.clear();
   suburbIndex.clear();
+  shardRecordIndex.clear();
   nextInsertionOrder = 0;
   lastSearchMetrics = {
     candidatesEvaluated: 0,
@@ -1533,24 +1630,691 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
 ];
 
 /**
- * Initializes the offline cadastre layer and hydrates core Cape Town seeds.
+ * Estimates the storage footprint (bytes) of a single parcel metadata + optional geometry.
+ * Deterministic and JSON-independent for fast budget accounting.
  */
-export async function initializeOfflineCadastre(): Promise<void> {
-  if (initPromise) return initPromise;
-  initPromise = (async () => {
-    try {
-      await hydrateCadastreRecords(CORE_CAPE_TOWN_SEED_FIXTURES);
-      isInitialized = true;
-    } catch (err) {
-      console.warn('[OfflineCadastre] Seed hydration encountered warning:', err);
-    }
-  })();
-  return initPromise;
+export function estimateParcelBytes(
+  metadata: Pick<OfflineParcelMetadata, 'id' | 'address' | 'suburb' | 'normalizedTokens'>,
+  geometry?: OfflineParcelGeometry
+): number {
+  const baseBytes = 320;
+  const textBytes =
+    (metadata.id.length + metadata.address.length + metadata.suburb.length) * 2 +
+    metadata.normalizedTokens.reduce((sum, t) => sum + t.length * 2 + 8, 0);
+  let geomBytes = 0;
+  if (geometry?.coordinates) {
+    const countPoints = (node: unknown): number => {
+      if (!Array.isArray(node)) return 0;
+      if (node.length >= 2 && typeof node[0] === 'number' && typeof node[1] === 'number') {
+        return 1;
+      }
+      let total = 0;
+      for (const child of node) total += countPoints(child);
+      return total;
+    };
+    geomBytes = countPoints(geometry.coordinates) * 24 + 64;
+  }
+  return baseBytes + textBytes + geomBytes;
 }
 
 /**
- * Initiates progressive background hydration via dedicated Web Worker on requestIdleCallback
- * with zero main-thread contention, falling back seamlessly to idle main-thread hydration.
+ * Returns true if an offline cadastre record is older than the monthly statutory
+ * refresh window (30 days) or lacks sync timestamp metadata.
+ */
+export function isOfflineRecordStale(
+  record: Pick<OfflineParcelMetadata, 'syncedAt' | 'updatedAt' | 'shardKey' | 'isSynthetic' | 'provenance'>,
+  shard?: OfflineShardMetadata | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (record.isSynthetic || record.provenance === 'synthetic_seed_fixture') {
+    return true;
+  }
+  const effectiveShard = shard ?? inMemoryShards.get(record.shardKey) ?? null;
+  const timestampCandidates: number[] = [];
+  if (typeof record.syncedAt === 'number' && Number.isFinite(record.syncedAt)) {
+    timestampCandidates.push(record.syncedAt);
+  }
+  if (typeof record.updatedAt === 'string') {
+    const parsed = Date.parse(record.updatedAt);
+    if (!Number.isNaN(parsed)) timestampCandidates.push(parsed);
+  }
+  if (effectiveShard) {
+    if (typeof effectiveShard.hydratedAt === 'number' && Number.isFinite(effectiveShard.hydratedAt)) {
+      timestampCandidates.push(effectiveShard.hydratedAt);
+    }
+    if (typeof effectiveShard.updatedAt === 'string') {
+      const parsed = Date.parse(effectiveShard.updatedAt);
+      if (!Number.isNaN(parsed)) timestampCandidates.push(parsed);
+    }
+  }
+  if (timestampCandidates.length === 0) {
+    return true;
+  }
+  const freshestTs = Math.max(...timestampCandidates);
+  return nowMs - freshestTs > COCT_CADASTRE_STALE_AFTER_MS;
+}
+
+/**
+ * Configures client-side IndexedDB / in-memory storage budget limits.
+ */
+export function configureOfflineStorageBudget(
+  partial?: Partial<OfflineStorageBudget>
+): OfflineStorageBudget {
+  if (!partial) {
+    storageBudget = { ...DEFAULT_OFFLINE_STORAGE_BUDGET };
+    return { ...storageBudget };
+  }
+  storageBudget = {
+    maxShards: partial.maxShards ?? storageBudget.maxShards,
+    maxRecords: partial.maxRecords ?? storageBudget.maxRecords,
+    maxEstimatedBytes: partial.maxEstimatedBytes ?? storageBudget.maxEstimatedBytes,
+  };
+  return { ...storageBudget };
+}
+
+/**
+ * Returns current client storage budget consumption across all hydrated shards.
+ */
+export function getOfflineStorageBudgetStatus(): OfflineStorageBudgetStatus {
+  let estimatedBytes = 0;
+  for (const shard of inMemoryShards.values()) {
+    estimatedBytes += shard.estimatedBytes ?? shard.recordCount * 512;
+  }
+  const totalShards = inMemoryShards.size;
+  const totalRecords = inMemoryRecords.size;
+  const ratios = [
+    storageBudget.maxShards > 0 ? totalShards / storageBudget.maxShards : 0,
+    storageBudget.maxRecords > 0 ? totalRecords / storageBudget.maxRecords : 0,
+    storageBudget.maxEstimatedBytes > 0 ? estimatedBytes / storageBudget.maxEstimatedBytes : 0,
+  ];
+  return {
+    ...storageBudget,
+    totalShards,
+    totalRecords,
+    estimatedBytes,
+    utilizationRatio: Math.max(...ratios),
+  };
+}
+
+/**
+ * Retrieves metadata for a single hydrated suburb shard.
+ */
+export function getOfflineShardMetadata(shardKey: string): OfflineShardMetadata | null {
+  return inMemoryShards.get(shardKey) ?? null;
+}
+
+/**
+ * Lists all locally hydrated suburb shards sorted deterministically by shardKey.
+ */
+export function listOfflineShards(): OfflineShardMetadata[] {
+  return Array.from(inMemoryShards.values()).sort((a, b) => a.shardKey.localeCompare(b.shardKey));
+}
+
+/**
+ * Warm-loads persisted records and shard metadata from IndexedDB into memory indexes.
+ */
+async function warmLoadFromIndexedDB(): Promise<void> {
+  if (!isIndexedDbSupported()) return;
+  try {
+    const db = await openOfflineDB();
+    const allIndexedRecords = await new Promise<OfflineParcelMetadata[]>((resolve) => {
+      const tx = db.transaction(STORE_RECORDS, 'readonly');
+      const store = tx.objectStore(STORE_RECORDS);
+      const req = store.getAll();
+      req.onsuccess = () => resolve((req.result as OfflineParcelMetadata[]) || []);
+      req.onerror = () => resolve([]);
+    });
+    for (const r of allIndexedRecords) {
+      indexRecord(r);
+    }
+
+    try {
+      const allShards = await new Promise<OfflineShardMetadata[]>((resolve) => {
+        const tx = db.transaction(STORE_SHARDS, 'readonly');
+        const store = tx.objectStore(STORE_SHARDS);
+        const req = store.getAll();
+        req.onsuccess = () => resolve((req.result as OfflineShardMetadata[]) || []);
+        req.onerror = () => resolve([]);
+      });
+      for (const s of allShards) {
+        if (s && s.shardKey) {
+          inMemoryShards.set(s.shardKey, s);
+        }
+      }
+    } catch {
+      // Older or mocked IndexedDB instances may only stub STORE_RECORDS
+    }
+  } catch (e) {
+    console.warn('[OfflineCadastre] Failed reading from IndexedDB:', e);
+  }
+}
+
+/**
+ * Evicts all records, geometries, secondary index entries, and shard metadata
+ * belonging to a single suburb shard (deterministically across memory and IndexedDB).
+ */
+export async function evictSuburbShard(shardKey: string): Promise<{
+  evictedRecords: number;
+  evictedGeometries: number;
+  existed: boolean;
+}> {
+  const existed = inMemoryShards.has(shardKey) || (shardRecordIndex.get(shardKey)?.size ?? 0) > 0;
+  const recordIds = Array.from(shardRecordIndex.get(shardKey) ?? []);
+  let evictedRecords = 0;
+  let evictedGeometries = 0;
+
+  for (const id of recordIds) {
+    const entry = inMemoryEntries.get(id);
+    if (entry) {
+      removeEntryFromIndexes(entry);
+      inMemoryEntries.delete(id);
+    }
+    if (inMemoryRecords.delete(id)) {
+      evictedRecords++;
+    }
+    if (inMemoryGeometries.delete(id)) {
+      evictedGeometries++;
+    }
+  }
+
+  shardRecordIndex.delete(shardKey);
+  inMemoryShards.delete(shardKey);
+
+  if (isIndexedDbSupported()) {
+    try {
+      const db = await openOfflineDB();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([STORE_RECORDS, STORE_GEOMETRIES, STORE_SHARDS], 'readwrite');
+        const recordStore = tx.objectStore(STORE_RECORDS);
+        const geomStore = tx.objectStore(STORE_GEOMETRIES);
+        const shardStore = tx.objectStore(STORE_SHARDS);
+
+        for (const id of recordIds) {
+          recordStore.delete?.(id);
+          geomStore.delete?.(id);
+        }
+        shardStore.delete?.(shardKey);
+
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (e) {
+      console.warn('[OfflineCadastre] IndexedDB shard eviction warning:', e);
+    }
+  }
+
+  return { evictedRecords, evictedGeometries, existed };
+}
+
+/**
+ * Enforces configured storage budgets by deterministically evicting the
+ * least-recently-used suburb shards (ordered by lastAccessedAt ?? hydratedAt ASC,
+ * tie-broken by shardKey ASC), never evicting protectedShardKey.
+ */
+export async function enforceStorageBudget(options: {
+  protectedShardKey?: string;
+  incomingRecords?: number;
+  incomingBytes?: number;
+  incomingNewShard?: boolean;
+} = {}): Promise<string[]> {
+  const {
+    protectedShardKey,
+    incomingRecords = 0,
+    incomingBytes = 0,
+    incomingNewShard = false,
+  } = options;
+
+  const evicted: string[] = [];
+
+  const needsEviction = (): boolean => {
+    const status = getOfflineStorageBudgetStatus();
+    const projectedShards = status.totalShards + (incomingNewShard ? 1 : 0);
+    const projectedRecords = status.totalRecords + incomingRecords;
+    const projectedBytes = status.estimatedBytes + incomingBytes;
+    return (
+      projectedShards > storageBudget.maxShards ||
+      projectedRecords > storageBudget.maxRecords ||
+      projectedBytes > storageBudget.maxEstimatedBytes
+    );
+  };
+
+  while (needsEviction()) {
+    const candidates = Array.from(inMemoryShards.values())
+      .filter((s) => s.shardKey !== protectedShardKey)
+      .sort((a, b) => {
+        const tsA = a.lastAccessedAt ?? a.hydratedAt ?? 0;
+        const tsB = b.lastAccessedAt ?? b.hydratedAt ?? 0;
+        if (tsA !== tsB) return tsA - tsB;
+        return a.shardKey.localeCompare(b.shardKey);
+      });
+
+    if (candidates.length === 0) break;
+    const victim = candidates[0];
+    await evictSuburbShard(victim.shardKey);
+    evicted.push(victim.shardKey);
+  }
+
+  return evicted;
+}
+
+/**
+ * Compares a remote suburb shard manifest entry against local shard state
+ * to determine whether the client should download, refresh, or skip sync.
+ */
+export async function checkShardDelta(
+  entry: SuburbShardManifestEntry
+): Promise<ShardDeltaCheckResult> {
+  if (inMemoryShards.size === 0 && isIndexedDbSupported()) {
+    await warmLoadFromIndexedDB();
+  }
+
+  const local = inMemoryShards.get(entry.shardKey) ?? null;
+  if (!local) {
+    return {
+      shardKey: entry.shardKey,
+      action: 'download',
+      localVersion: null,
+      remoteVersion: entry.version,
+      localChecksum: null,
+      remoteChecksum: entry.checksum,
+      reason: 'Shard not yet present in local offline cache',
+    };
+  }
+
+  if (local.version < entry.version) {
+    return {
+      shardKey: entry.shardKey,
+      action: 'refresh',
+      localVersion: local.version,
+      remoteVersion: entry.version,
+      localChecksum: local.checksum ?? null,
+      remoteChecksum: entry.checksum,
+      reason: `Remote shard version (${entry.version}) is newer than local version (${local.version})`,
+    };
+  }
+
+  if (local.checksum && local.checksum !== entry.checksum) {
+    return {
+      shardKey: entry.shardKey,
+      action: 'refresh',
+      localVersion: local.version,
+      remoteVersion: entry.version,
+      localChecksum: local.checksum,
+      remoteChecksum: entry.checksum,
+      reason: 'Remote shard checksum differs from local cached checksum',
+    };
+  }
+
+  return {
+    shardKey: entry.shardKey,
+    action: 'up_to_date',
+    localVersion: local.version,
+    remoteVersion: entry.version,
+    localChecksum: local.checksum ?? null,
+    remoteChecksum: entry.checksum,
+    reason: 'Local shard matches manifest version and checksum',
+  };
+}
+
+/**
+ * Hydrates a validated versioned suburb shard payload with delta version checks,
+ * atomic stale-record replacement on version bump, and deterministic LRU budget eviction.
+ */
+export async function hydrateSuburbShard(
+  payload: SuburbShardPayload,
+  options: { enforceBudget?: boolean; nowMs?: number } = {}
+): Promise<{
+  hydratedCount: number;
+  evictedShards: string[];
+  skipped: boolean;
+  shard: OfflineShardMetadata | null;
+}> {
+  const { enforceBudget = true, nowMs = Date.now() } = options;
+  const delta = await checkShardDelta({
+    shardKey: payload.shardKey,
+    suburb: payload.suburb,
+    version: payload.version,
+    recordCount: payload.recordCount,
+    updatedAt: payload.updatedAt,
+    sourceLicense: payload.sourceLicense,
+    checksum: payload.checksum,
+    attribution: payload.attribution,
+    cachePolicy: payload.cachePolicy,
+  });
+
+  if (delta.action === 'up_to_date') {
+    const existing = inMemoryShards.get(payload.shardKey) ?? null;
+    if (existing) existing.lastAccessedAt = nowMs;
+    return {
+      hydratedCount: 0,
+      evictedShards: [],
+      skipped: true,
+      shard: existing,
+    };
+  }
+
+  const validItems: { metadata: OfflineParcelMetadata; geometry?: OfflineParcelGeometry }[] = [];
+  let estimatedShardBytes = 0;
+
+  for (const rawRec of payload.records) {
+    try {
+      const item = toOfflineMetadata({
+        ...rawRec,
+        shardKey: payload.shardKey,
+        shardVersion: payload.version,
+        syncedAt: nowMs,
+        updatedAt: payload.updatedAt,
+        sourceLicense: payload.sourceLicense,
+        attribution: payload.attribution || COCT_CADASTRE_ATTRIBUTION,
+        cachePolicy: payload.cachePolicy || COCT_CADASTRE_CACHE_POLICY,
+        isSynthetic: false,
+      });
+      estimatedShardBytes += estimateParcelBytes(item.metadata, item.geometry);
+      validItems.push(item);
+    } catch (err) {
+      console.warn('[OfflineCadastre] Rejected invalid record in suburb shard:', err);
+    }
+  }
+
+  // If refreshing an existing shard, atomically remove stale records from the previous version
+  if (delta.action === 'refresh') {
+    await evictSuburbShard(payload.shardKey);
+  }
+
+  let evictedShards: string[] = [];
+  if (enforceBudget) {
+    evictedShards = await enforceStorageBudget({
+      protectedShardKey: payload.shardKey,
+      incomingRecords: validItems.length,
+      incomingBytes: estimatedShardBytes,
+      incomingNewShard: !inMemoryShards.has(payload.shardKey),
+    });
+  }
+
+  const shardMeta: OfflineShardMetadata = {
+    shardKey: payload.shardKey,
+    suburb: payload.suburb,
+    recordCount: validItems.length,
+    hydratedAt: nowMs,
+    lastAccessedAt: nowMs,
+    version: payload.version,
+    updatedAt: payload.updatedAt,
+    sourceLicense: payload.sourceLicense,
+    checksum: payload.checksum,
+    attribution: payload.attribution || COCT_CADASTRE_ATTRIBUTION,
+    cachePolicy: payload.cachePolicy || COCT_CADASTRE_CACHE_POLICY,
+    estimatedBytes: estimatedShardBytes,
+  };
+
+  for (const item of validItems) {
+    indexRecord(item.metadata);
+    if (item.geometry) {
+      inMemoryGeometries.set(item.geometry.id, item.geometry);
+    }
+  }
+  inMemoryShards.set(payload.shardKey, shardMeta);
+
+  if (isIndexedDbSupported()) {
+    try {
+      const db = await openOfflineDB();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([STORE_RECORDS, STORE_GEOMETRIES, STORE_SHARDS], 'readwrite');
+        const recordStore = tx.objectStore(STORE_RECORDS);
+        const geomStore = tx.objectStore(STORE_GEOMETRIES);
+        const shardStore = tx.objectStore(STORE_SHARDS);
+
+        for (const item of validItems) {
+          recordStore.put(item.metadata);
+          if (item.geometry) {
+            geomStore.put(item.geometry);
+          }
+        }
+        shardStore.put(shardMeta);
+
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (e) {
+      console.warn('[OfflineCadastre] IndexedDB shard write failed, retained in memory:', e);
+    }
+  }
+
+  return {
+    hydratedCount: validItems.length,
+    evictedShards,
+    skipped: false,
+    shard: shardMeta,
+  };
+}
+
+export interface SyncSuburbShardProgress {
+  shardKey: string;
+  suburb: string;
+  phase: 'fetching' | 'validating';
+  current: number;
+  total: number;
+  validCount: number;
+  rejectedCount: number;
+}
+
+export interface SyncSuburbShardResult {
+  status: 'synced' | 'up_to_date' | 'aborted' | 'error';
+  shardKey: string;
+  hydratedCount: number;
+  evictedShards: string[];
+  shard: OfflineShardMetadata | null;
+  error?: string;
+  httpStatus?: number;
+}
+
+/**
+ * Synchronizes a single versioned suburb shard from its manifest entry:
+ * checks delta version/checksum first, fetches and validates coordinates
+ * via the hydration worker logic with AbortSignal support, enforces client
+ * storage budgets, and persists to IndexedDB + in-memory indexes.
+ */
+export async function syncSuburbShard(
+  entry: SuburbShardManifestEntry,
+  options: {
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+    onProgress?: (progress: SyncSuburbShardProgress) => void;
+    enforceBudget?: boolean;
+    nowMs?: number;
+  } = {}
+): Promise<SyncSuburbShardResult> {
+  const { signal, fetchImpl, onProgress, enforceBudget = true, nowMs } = options;
+
+  if (signal?.aborted) {
+    return {
+      status: 'aborted',
+      shardKey: entry.shardKey,
+      hydratedCount: 0,
+      evictedShards: [],
+      shard: inMemoryShards.get(entry.shardKey) ?? null,
+    };
+  }
+
+  const delta = await checkShardDelta(entry);
+  if (delta.action === 'up_to_date') {
+    return {
+      status: 'up_to_date',
+      shardKey: entry.shardKey,
+      hydratedCount: 0,
+      evictedShards: [],
+      shard: inMemoryShards.get(entry.shardKey) ?? null,
+    };
+  }
+
+  const url = entry.payloadUrl || `/api/cadastre/shards/${encodeURIComponent(entry.shardKey)}`;
+  const requestId = `sync-${entry.shardKey}-${Date.now()}`;
+  const syncPayload: WorkerSyncShardMessage['payload'] = {
+    requestId,
+    shardKey: entry.shardKey,
+    suburb: entry.suburb,
+    url,
+    expectedVersion: entry.version,
+    expectedChecksum: entry.checksum,
+    sourceLicense: entry.sourceLicense,
+    updatedAt: entry.updatedAt,
+    attribution: entry.attribution,
+    cachePolicy: entry.cachePolicy,
+  };
+
+  let completePayload: SuburbShardPayload | null = null;
+  let aborted = false;
+  let errorDetail: string | undefined;
+  let httpStatus: number | undefined;
+
+  const abortListener = () => {
+    aborted = true;
+  };
+  signal?.addEventListener('abort', abortListener, { once: true });
+
+  const guardedFetch: typeof fetch | undefined = fetchImpl
+    ? (input, init) => {
+        if (signal?.aborted) {
+          const err = new Error('Shard sync aborted');
+          err.name = 'AbortError';
+          return Promise.reject(err);
+        }
+        return fetchImpl(input, { ...init, signal: signal ?? init?.signal });
+      }
+    : undefined;
+
+  try {
+    await handleSyncShardMessage(
+      syncPayload,
+      (msg: unknown) => {
+        const m = msg as Record<string, unknown>;
+        if (!m || typeof m.type !== 'string') return;
+        if (m.type === 'HYDRATION_PROGRESS' && onProgress) {
+          onProgress({
+            shardKey: String(m.shardKey || entry.shardKey),
+            suburb: String(m.suburb || entry.suburb),
+            phase: m.phase === 'validating' ? 'validating' : 'fetching',
+            current: Number(m.current || 0),
+            total: Number(m.total || 0),
+            validCount: Number(m.validCount || 0),
+            rejectedCount: Number(m.rejectedCount || 0),
+          });
+        } else if (m.type === 'HYDRATION_COMPLETE') {
+          const validatedRecords = (Array.isArray(m.records) ? m.records : []) as CadastreSeedInput[];
+          completePayload = {
+            shardKey: String(m.shardKey || entry.shardKey),
+            suburb: String(m.suburb || entry.suburb),
+            version: Number(m.version ?? entry.version),
+            recordCount: validatedRecords.length,
+            updatedAt: String(m.updatedAt || entry.updatedAt),
+            sourceLicense: String(m.sourceLicense || entry.sourceLicense),
+            checksum: String(m.checksum || entry.checksum),
+            attribution: String(m.attribution || entry.attribution || COCT_CADASTRE_ATTRIBUTION),
+            cachePolicy: String(m.cachePolicy || entry.cachePolicy || COCT_CADASTRE_CACHE_POLICY),
+            records: validatedRecords,
+          };
+        } else if (m.type === 'SYNC_ABORTED') {
+          aborted = true;
+        } else if (m.type === 'ERROR') {
+          errorDetail = typeof m.error === 'string' ? m.error : 'Shard sync failed';
+          httpStatus = typeof m.status === 'number' ? m.status : undefined;
+        }
+      },
+      guardedFetch ? { fetchImpl: guardedFetch } : undefined
+    );
+  } finally {
+    signal?.removeEventListener('abort', abortListener);
+  }
+
+  if (aborted || signal?.aborted) {
+    return {
+      status: 'aborted',
+      shardKey: entry.shardKey,
+      hydratedCount: 0,
+      evictedShards: [],
+      shard: inMemoryShards.get(entry.shardKey) ?? null,
+    };
+  }
+
+  if (errorDetail || !completePayload) {
+    return {
+      status: 'error',
+      shardKey: entry.shardKey,
+      hydratedCount: 0,
+      evictedShards: [],
+      shard: inMemoryShards.get(entry.shardKey) ?? null,
+      error: errorDetail || 'Shard sync did not produce a valid payload',
+      httpStatus,
+    };
+  }
+
+  const result = await hydrateSuburbShard(completePayload, { enforceBudget, nowMs });
+  return {
+    status: result.skipped ? 'up_to_date' : 'synced',
+    shardKey: entry.shardKey,
+    hydratedCount: result.hydratedCount,
+    evictedShards: result.evictedShards,
+    shard: result.shard,
+  };
+}
+
+/**
+ * Returns whether synthetic seed fixture hydration is explicitly enabled.
+ * Always false in production and false by default in all environments.
+ */
+export function isSyntheticCadastreSeedEnabled(): boolean {
+  try {
+    const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
+    if (metaEnv) {
+      if (metaEnv.PROD === true || metaEnv.MODE === 'production') {
+        return false;
+      }
+      if (metaEnv.VITE_ALLOW_SYNTHETIC_CADASTRE_SEEDS === 'true') {
+        return true;
+      }
+    }
+  } catch {
+    // Non-Vite runtime
+  }
+  return false;
+}
+
+/**
+ * Initializes the offline cadastre layer.
+ * In production (and by default), hydrates ZERO records from CORE_CAPE_TOWN_SEED_FIXTURES
+ * and only warm-loads previously synced IndexedDB suburb shards.
+ */
+export async function initializeOfflineCadastre(
+  options: { allowSyntheticSeeds?: boolean } = {}
+): Promise<void> {
+  if (initPromise && !options.allowSyntheticSeeds) return initPromise;
+  const run = (async () => {
+    try {
+      if (isIndexedDbSupported()) {
+        await warmLoadFromIndexedDB();
+      }
+      const allowSynthetic = options.allowSyntheticSeeds === true || isSyntheticCadastreSeedEnabled();
+      if (allowSynthetic && inMemoryRecords.size === 0) {
+        const taggedSeeds = CORE_CAPE_TOWN_SEED_FIXTURES.map((seed) => ({
+          ...seed,
+          isSynthetic: true,
+        }));
+        await hydrateCadastreRecords(taggedSeeds);
+      }
+      isInitialized = true;
+    } catch (err) {
+      console.warn('[OfflineCadastre] Offline cadastre initialization warning:', err);
+    }
+  })();
+  if (!options.allowSyntheticSeeds) {
+    initPromise = run;
+  }
+  return run;
+}
+
+/**
+ * Initiates progressive background warm-loading of previously synced IndexedDB
+ * suburb shards during browser idle periods. Never seeds synthetic fixtures
+ * from CORE_CAPE_TOWN_SEED_FIXTURES in production.
  */
 export function startProgressiveHydration(): void {
   if (typeof window === 'undefined') return;
@@ -1558,7 +2322,7 @@ export function startProgressiveHydration(): void {
 
   const scheduleIdle = (callback: () => void) => {
     if ('requestIdleCallback' in window) {
-      (window as any).requestIdleCallback(callback, { timeout: 3000 });
+      (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback(callback, { timeout: 3000 });
     } else {
       setTimeout(callback, 200);
     }
@@ -1568,62 +2332,13 @@ export function startProgressiveHydration(): void {
     if (isInitialized || isHydrating) return;
     isHydrating = true;
 
-    // Check if Web Worker is available in browser context
-    if (typeof Worker !== 'undefined') {
-      try {
-        if (!hydrationWorker) {
-          hydrationWorker = new Worker(
-            new URL('../workers/cadastreHydrationWorker.ts', import.meta.url),
-            { type: 'module' }
-          );
-        }
-
-        hydrationWorker.onmessage = (event: MessageEvent) => {
-          const { data } = event;
-          if (!data) return;
-
-          if (data.type === 'HYDRATION_COMPLETE') {
-            const validatedRecords = (data.records || []) as CadastreSeedInput[];
-            hydrateCadastreRecords(validatedRecords).then(() => {
-              isInitialized = true;
-              isHydrating = false;
-            }).catch(err => {
-              console.warn('[OfflineCadastre] Worker post-hydration commit error:', err);
-              isHydrating = false;
-            });
-          } else if (data.type === 'ERROR') {
-            console.warn('[OfflineCadastre] Worker reported error, falling back to main-thread:', data.error);
-            isHydrating = false;
-            initializeOfflineCadastre();
-          }
-        };
-
-        hydrationWorker.onerror = (err) => {
-          console.warn('[OfflineCadastre] Worker execution error, falling back to main-thread:', err);
-          isHydrating = false;
-          initializeOfflineCadastre();
-        };
-
-        hydrationWorker.postMessage({
-          type: 'HYDRATE_BATCH',
-          payload: {
-            shardKey: 'core-cape-town',
-            suburb: 'Cape Town Metro',
-            records: CORE_CAPE_TOWN_SEED_FIXTURES,
-          }
-        });
-        return;
-      } catch (workerErr) {
-        console.warn('[OfflineCadastre] Failed to spawn Web Worker, engaging main-thread fallback:', workerErr);
-      }
-    }
-
-    // Main thread fallback
-    initializeOfflineCadastre().then(() => {
-      isHydrating = false;
-    }).catch(e => {
-      console.warn('[OfflineCadastre] Background hydration error:', e);
-      isHydrating = false;
-    });
+    initializeOfflineCadastre()
+      .then(() => {
+        isHydrating = false;
+      })
+      .catch((e) => {
+        console.warn('[OfflineCadastre] Background warm-load error:', e);
+        isHydrating = false;
+      });
   });
 }

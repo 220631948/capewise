@@ -82,8 +82,11 @@ import {
   searchOfflineCadastre,
   getOfflineRecordById,
   getOfflineGeometry,
+  getOfflineShardMetadata,
+  isOfflineRecordStale,
   startProgressiveHydration
 } from '@/services/offlineCadastreService';
+import { DataConfidenceTier } from '@/types/confidence';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord, LngLatTuple } from '@/types/domain';
 import { isValidLngLat, formatSg26Code } from '@/types/domain';
@@ -135,12 +138,16 @@ export function useErfSearch() {
         return cachedProperty;
       }
 
-      // 1.5 Try offline cadastre store
+      // 1.5 Try offline cadastre store (synced suburb shards only; never synthetic seeds)
       const offlineRecord = await getOfflineRecordById(erfId);
-      if (offlineRecord) {
+      if (offlineRecord && !offlineRecord.isSynthetic && offlineRecord.provenance !== 'synthetic_seed_fixture') {
         const offlineGeom = await getOfflineGeometry(offlineRecord.id);
         const validCenter = toValidGeoPoint(offlineRecord.center.lng, offlineRecord.center.lat);
         if (validCenter) {
+          const shardMeta = getOfflineShardMetadata(offlineRecord.shardKey);
+          const stale = isOfflineRecordStale(offlineRecord, shardMeta);
+          const syncedAt = offlineRecord.syncedAt ?? shardMeta?.hydratedAt;
+          const updatedAt = offlineRecord.updatedAt ?? shardMeta?.updatedAt;
           const geomType = offlineGeom?.type || 'Polygon';
           const coordinates = (offlineGeom?.coordinates as any) || [[
             [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003],
@@ -157,7 +164,7 @@ export function useErfSearch() {
             municipality: offlineRecord.municipality,
             address: offlineRecord.address,
             center: validCenter,
-            status: 'statutory_verified' as const,
+            status: 'offline_cached' as const,
             zoning: offlineRecord.zoningDescription || offlineRecord.zoningCode,
             lastValuation: offlineRecord.valuationZar,
             areaSqm: offlineRecord.extentM2,
@@ -178,8 +185,28 @@ export function useErfSearch() {
             },
             properties: {
               isOfflineCadastre: true,
-              shardKey: offlineRecord.shardKey
+              shardKey: offlineRecord.shardKey,
+              shardVersion: offlineRecord.shardVersion ?? shardMeta?.version,
+              syncedAt,
+              updatedAt,
+              isStale: stale,
+              sourceLicense: offlineRecord.sourceLicense ?? shardMeta?.sourceLicense,
+              attribution: offlineRecord.attribution ?? shardMeta?.attribution,
             },
+            provenance: {
+              sourceId: offlineRecord.shardKey,
+              sourceName: stale ? 'Offline Suburb Shard (Stale)' : 'Offline Suburb Shard (Cached)',
+              recordId: offlineRecord.id,
+              geometryType: geomType,
+              fetchedAt: updatedAt || (syncedAt ? new Date(syncedAt).toISOString() : new Date(0).toISOString()),
+              verifiedAt: null,
+              verificationStatus: stale ? 'cached_offline_stale' : 'cached_offline',
+              displayMode: 'indicative_offline_cache',
+              confidenceTier: DataConfidenceTier.ESTIMATED,
+            },
+            syncedAt,
+            updatedAt,
+            isStale: stale,
             _isInstantCadastre: true,
             isOffline: true
           } as any;
@@ -378,39 +405,65 @@ export function useErfSearch() {
     try {
       let parsed: ParcelRecord[] = [];
 
-      // 0. Instant Offline Cadastre Layer lookup (0ms latency, IndexedDB / memory)
+      // 0. Instant Offline Cadastre Layer lookup (0ms latency, synced suburb shards only)
       try {
         const offlineHits = await searchOfflineCadastre(searchTerm, { mapCenter, limit: 6 });
         if (isStale()) return;
         if (offlineHits && offlineHits.length > 0) {
-          const offlineRecords: ParcelRecord[] = offlineHits.map(m => {
-            const valid = toValidGeoPoint(m.center.lng, m.center.lat);
-            if (!valid) return null;
-            const rawErf = m.erfNumber || '';
-            const sg26Code = rawErf ? formatSg26Code(rawErf) : undefined;
-            return {
-              id: m.id,
-              erfNumber: m.erfNumber,
-              allotmentArea: m.allotmentArea || m.suburb,
-              suburb: m.suburb,
-              municipality: m.municipality,
-              address: m.address,
-              center: valid,
-              status: 'statutory_verified' as const,
-              zoning: m.zoningDescription || m.zoningCode,
-              sg26Code,
-              lastValuation: m.valuationZar,
-              areaSqm: m.extentM2,
-              properties: {
-                isOfflineCadastre: true,
-                shardKey: m.shardKey,
-                zoningCode: m.zoningCode,
-                SG26_CODE: sg26Code
-              },
-              _isInstantCadastre: true,
-              isOffline: true
-            } as any;
-          }).filter(Boolean) as ParcelRecord[];
+          const offlineRecords: ParcelRecord[] = offlineHits
+            .filter(m => !m.isSynthetic && m.provenance !== 'synthetic_seed_fixture')
+            .map(m => {
+              const valid = toValidGeoPoint(m.center.lng, m.center.lat);
+              if (!valid) return null;
+              const rawErf = m.erfNumber || '';
+              const sg26Code = rawErf ? formatSg26Code(rawErf) : undefined;
+              const shardMeta = getOfflineShardMetadata(m.shardKey);
+              const stale = isOfflineRecordStale(m, shardMeta);
+              const syncedAt = m.syncedAt ?? shardMeta?.hydratedAt;
+              const updatedAt = m.updatedAt ?? shardMeta?.updatedAt;
+              return {
+                id: m.id,
+                erfNumber: m.erfNumber,
+                allotmentArea: m.allotmentArea || m.suburb,
+                suburb: m.suburb,
+                municipality: m.municipality,
+                address: m.address,
+                center: valid,
+                status: 'offline_cached' as const,
+                zoning: m.zoningDescription || m.zoningCode,
+                sg26Code,
+                lastValuation: m.valuationZar,
+                areaSqm: m.extentM2,
+                properties: {
+                  isOfflineCadastre: true,
+                  shardKey: m.shardKey,
+                  shardVersion: m.shardVersion ?? shardMeta?.version,
+                  syncedAt,
+                  updatedAt,
+                  isStale: stale,
+                  sourceLicense: m.sourceLicense ?? shardMeta?.sourceLicense,
+                  attribution: m.attribution ?? shardMeta?.attribution,
+                  zoningCode: m.zoningCode,
+                  SG26_CODE: sg26Code
+                },
+                provenance: {
+                  sourceId: m.shardKey,
+                  sourceName: stale ? 'Offline Suburb Shard (Stale)' : 'Offline Suburb Shard (Cached)',
+                  recordId: m.id,
+                  geometryType: m.hasGeometry ? 'Polygon' : 'Point',
+                  fetchedAt: updatedAt || (syncedAt ? new Date(syncedAt).toISOString() : new Date(0).toISOString()),
+                  verifiedAt: null,
+                  verificationStatus: stale ? 'cached_offline_stale' : 'cached_offline',
+                  displayMode: 'indicative_offline_cache',
+                  confidenceTier: DataConfidenceTier.ESTIMATED,
+                },
+                syncedAt,
+                updatedAt,
+                isStale: stale,
+                _isInstantCadastre: true,
+                isOffline: true
+              } as any;
+            }).filter(Boolean) as ParcelRecord[];
 
           parsed = [...offlineRecords, ...parsed];
         }

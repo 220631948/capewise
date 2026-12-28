@@ -10,6 +10,8 @@
  *     PDF sign-off (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
  *   - Gate restricted commercial CoCT ODP redistribution features pending
  *     written municipal clearance (COCT_COMMERCIAL_CLEARANCE_APPROVED)
+ *   - Gate HEL-48 Mode A PMTiles bulk cadastre ingestion and suburb shard
+ *     publishing pending explicit owner sign-off (HEL48_PMTILES_BULK_INGESTION_APPROVED)
  *   - Gate unqualified POPIA / bank-submission warranty badges pending legal
  *     counsel sign-off on WD-STAT-01 Gate Groups A-C (WD_STAT_01_NO_PI_CLEARED)
  *
@@ -20,5 +22,7 @@
 export const ANNEXURE6_FIXED_UTILITIES_VERIFIED = false as const;
 
 export const COCT_COMMERCIAL_CLEARANCE_APPROVED = false as const;
+
+export const HEL48_PMTILES_BULK_INGESTION_APPROVED = false as const;
 
 export const WD_STAT_01_NO_PI_CLEARED = false as const;
