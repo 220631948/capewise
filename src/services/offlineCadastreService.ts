@@ -65,6 +65,11 @@
 
 export type OfflineRecordOrigin = 'synthetic_seed' | 'live_cache';
 
+export enum OfflineCadastreRecordProvenance {
+  SYNTHETIC_SEED = 'synthetic_seed',
+  LIVE_SYNCED_CACHE = 'live_synced_cache',
+}
+
 export interface OfflineParcelMetadata {
   id: string;
   objectId?: number;
@@ -88,6 +93,8 @@ export interface OfflineParcelMetadata {
   suburbLower?: string;
   provenance: 'offline_cadastre';
   recordOrigin?: OfflineRecordOrigin;
+  recordProvenance?: OfflineCadastreRecordProvenance;
+  syncedAt?: number;
   isOffline: true;
 }
 
@@ -115,6 +122,22 @@ export interface SearchOfflineOptions {
   limit?: number;
   mapCenter?: { lat: number; lng: number };
   suburbFilter?: string;
+  includeSyntheticSeeds?: boolean;
+  excludeStale?: boolean;
+}
+
+export interface OfflineLookupOptions {
+  includeSyntheticSeeds?: boolean;
+  excludeStale?: boolean;
+}
+
+export interface InitializeOfflineCadastreOptions {
+  allowSyntheticSeeds?: boolean;
+}
+
+export interface OfflineCachePolicy {
+  maxRecords: number;
+  ttlMs: number;
 }
 
 export interface CadastreSeedInput {
@@ -133,20 +156,18 @@ export interface CadastreSeedInput {
   center: { lng: number; lat: number };
   coordinates?: number[][][] | number[][][][];
   recordOrigin?: OfflineRecordOrigin;
+  recordProvenance?: OfflineCadastreRecordProvenance;
+  syncedAt?: number;
 }
 
 export interface HydrateCadastreOptions {
   recordOrigin?: OfflineRecordOrigin;
 }
 
-export interface OfflineCadastreInitOptions {
-  /**
-   * Explicitly opt in to hydrating synthetic CORE_CAPE_TOWN_SEED_FIXTURES.
-   * Defaults to false so production starts with an empty offline store unless
-   * real live_cache records were previously persisted.
-   */
-  allowSyntheticSeeds?: boolean;
-}
+export type OfflineCadastreInitOptions = InitializeOfflineCadastreOptions;
+
+export const DEFAULT_MAX_OFFLINE_RECORDS = 10_000;
+export const DEFAULT_OFFLINE_CACHE_TTL_MS = 15 * 60 * 1000; // 15-minute CoCT ODP session cache policy
 
 // Bounding box limits for Cape Town metropolitan municipality
 export const CAPE_TOWN_BBOX = {
@@ -243,6 +264,164 @@ let isInitialized = false;
 let isHydrating = false;
 let initPromise: Promise<void> | null = null;
 let hydrationWorker: Worker | null = null;
+let maxOfflineRecords = DEFAULT_MAX_OFFLINE_RECORDS;
+let offlineCacheTtlMs = DEFAULT_OFFLINE_CACHE_TTL_MS;
+let workerRequestCounter = 0;
+
+interface PendingWorkerRequest {
+  resolve: (records: CadastreSeedInput[]) => void;
+  reject: (err: Error) => void;
+}
+const pendingWorkerRequests = new Map<string, PendingWorkerRequest>();
+
+/**
+ * Configures bounded LRU capacity and TTL staleness thresholds.
+ */
+export function configureOfflineCachePolicy(policy: Partial<OfflineCachePolicy>): void {
+  if (typeof policy.maxRecords === 'number' && Number.isFinite(policy.maxRecords) && policy.maxRecords >= 1) {
+    maxOfflineRecords = Math.floor(policy.maxRecords);
+  }
+  if (typeof policy.ttlMs === 'number' && Number.isFinite(policy.ttlMs) && policy.ttlMs >= 0) {
+    offlineCacheTtlMs = policy.ttlMs;
+  }
+}
+
+/**
+ * Resets cache policy to production defaults.
+ */
+export function resetOfflineCachePolicy(): void {
+  maxOfflineRecords = DEFAULT_MAX_OFFLINE_RECORDS;
+  offlineCacheTtlMs = DEFAULT_OFFLINE_CACHE_TTL_MS;
+}
+
+/**
+ * Returns the active bounded LRU and TTL cache policy.
+ */
+export function getOfflineCachePolicy(): OfflineCachePolicy {
+  return {
+    maxRecords: maxOfflineRecords,
+    ttlMs: offlineCacheTtlMs,
+  };
+}
+
+/**
+ * Returns true only when synthetic fixture hydration is explicitly authorized
+ * (automated tests passing allowSyntheticSeeds: true or explicit demo mode).
+ */
+export function isSyntheticSeedHydrationAllowed(options?: InitializeOfflineCadastreOptions): boolean {
+  if (options?.allowSyntheticSeeds === true) return true;
+  if (options?.allowSyntheticSeeds === false) return false;
+  try {
+    const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
+    if (metaEnv?.VITE_ENABLE_DEMO_SEEDS === 'true' || metaEnv?.VITE_DEMO_MODE === 'true') {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  if (typeof process !== 'undefined' && process.env?.CAPEWISE_DEMO_MODE === 'true') {
+    return true;
+  }
+  if (
+    typeof window !== 'undefined' &&
+    (window as unknown as { __CAPEWISE_DEMO_MODE__?: boolean }).__CAPEWISE_DEMO_MODE__ === true
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true if an offline cache record has exceeded the active TTL window
+ * or is a synthetic seed fixture.
+ */
+export function isOfflineRecordStale(
+  record: Pick<OfflineParcelMetadata, 'syncedAt' | 'recordProvenance'>,
+  nowMs: number = Date.now()
+): boolean {
+  if (record.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED) {
+    return true;
+  }
+  if (typeof record.syncedAt !== 'number' || !Number.isFinite(record.syncedAt)) {
+    return true;
+  }
+  return nowMs - record.syncedAt > offlineCacheTtlMs;
+}
+
+function touchRecordLru(id: string): void {
+  const rec = inMemoryRecords.get(id);
+  if (!rec) return;
+  inMemoryRecords.delete(id);
+  inMemoryRecords.set(id, rec);
+}
+
+function removeRecordFromMemory(id: string): boolean {
+  const existing = inMemoryEntries.get(id);
+  if (existing) {
+    removeEntryFromIndexes(existing);
+    inMemoryEntries.delete(id);
+  }
+  inMemoryGeometries.delete(id);
+  return inMemoryRecords.delete(id);
+}
+
+async function deleteIdsFromIndexedDb(ids: string[]): Promise<void> {
+  if (ids.length === 0 || !isIndexedDbSupported()) return;
+  try {
+    const db = await openOfflineDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_RECORDS, STORE_GEOMETRIES], 'readwrite');
+      const recordStore = tx.objectStore(STORE_RECORDS);
+      const geomStore = tx.objectStore(STORE_GEOMETRIES);
+      for (const id of ids) {
+        recordStore.delete(id);
+        geomStore.delete(id);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (e) {
+    console.warn('[OfflineCadastre] IndexedDB eviction delete failed:', e);
+  }
+}
+
+/**
+ * Evicts least-recently-used records when the cache exceeds maxOfflineRecords.
+ */
+async function evictLruOverflow(): Promise<string[]> {
+  if (inMemoryRecords.size <= maxOfflineRecords) return [];
+  const evictedIds: string[] = [];
+  const excess = inMemoryRecords.size - maxOfflineRecords;
+  for (const id of inMemoryRecords.keys()) {
+    if (evictedIds.length >= excess) break;
+    evictedIds.push(id);
+  }
+  for (const id of evictedIds) {
+    removeRecordFromMemory(id);
+  }
+  await deleteIdsFromIndexedDb(evictedIds);
+  return evictedIds;
+}
+
+/**
+ * Prunes all live-synced cache records older than the configured TTL.
+ */
+export async function pruneStaleOfflineRecords(nowMs: number = Date.now()): Promise<number> {
+  const staleIds: string[] = [];
+  for (const [id, rec] of inMemoryRecords.entries()) {
+    if (
+      rec.recordProvenance !== OfflineCadastreRecordProvenance.SYNTHETIC_SEED &&
+      isOfflineRecordStale(rec, nowMs)
+    ) {
+      staleIds.push(id);
+    }
+  }
+  for (const id of staleIds) {
+    removeRecordFromMemory(id);
+  }
+  await deleteIdsFromIndexedDb(staleIds);
+  return staleIds.length;
+}
 
 function addToMapSet(map: Map<string, Set<string>>, key: string, value: string): boolean {
   let set = map.get(key);
@@ -325,6 +504,12 @@ function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
   if (record.normalizedSuburb === undefined) record.normalizedSuburb = normalizedSuburb;
   if (record.addressLower === undefined) record.addressLower = addressLower;
   if (record.suburbLower === undefined) record.suburbLower = suburbLower;
+  if (record.recordProvenance === undefined) {
+    record.recordProvenance = OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE;
+  }
+  if (record.syncedAt === undefined) {
+    record.syncedAt = Date.now();
+  }
 
   const tokenSet = new Set<string>(record.normalizedTokens || []);
   const addressWords = new Set<string>(
@@ -341,6 +526,8 @@ function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
     insertionOrder,
   };
 
+  // Delete before re-inserting to move the entry to the MRU tail of the Map
+  inMemoryRecords.delete(record.id);
   inMemoryRecords.set(record.id, record);
   inMemoryEntries.set(record.id, entry);
 
@@ -636,7 +823,7 @@ export function validateCoordinatesArray(coords: unknown): { valid: boolean; err
  */
 function toOfflineMetadata(
   input: CadastreSeedInput,
-  defaultOrigin: OfflineRecordOrigin = 'synthetic_seed'
+  options: HydrateCadastreOptions = {}
 ): { metadata: OfflineParcelMetadata; geometry?: OfflineParcelGeometry } {
   const coordCheck = validateCapeTownLngLat(input.center.lng, input.center.lat);
   if (!coordCheck.valid) {
@@ -666,6 +853,22 @@ function toOfflineMetadata(
 
   const hasGeom = !!(input.coordinates && input.coordinates.length > 0);
 
+  const syncedAt =
+    typeof input.syncedAt === 'number' && Number.isFinite(input.syncedAt)
+      ? input.syncedAt
+      : Date.now();
+  const requestedOrigin = input.recordOrigin ?? options.recordOrigin;
+  const recordProvenance =
+    input.recordProvenance ??
+    (requestedOrigin === 'synthetic_seed'
+      ? OfflineCadastreRecordProvenance.SYNTHETIC_SEED
+      : OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE);
+  const recordOrigin: OfflineRecordOrigin =
+    requestedOrigin ??
+    (recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED
+      ? 'synthetic_seed'
+      : 'live_cache');
+
   const metadata: OfflineParcelMetadata = {
     id: input.id,
     objectId: input.objectId,
@@ -688,7 +891,9 @@ function toOfflineMetadata(
     addressLower,
     suburbLower,
     provenance: 'offline_cadastre',
-    recordOrigin: input.recordOrigin ?? defaultOrigin,
+    recordOrigin,
+    recordProvenance,
+    syncedAt,
     isOffline: true,
   };
 
@@ -717,12 +922,11 @@ export async function hydrateCadastreRecords(
   seeds: CadastreSeedInput[],
   options: HydrateCadastreOptions = {}
 ): Promise<number> {
-  const defaultOrigin: OfflineRecordOrigin = options.recordOrigin ?? 'synthetic_seed';
   const validItems: { metadata: OfflineParcelMetadata; geometry?: OfflineParcelGeometry }[] = [];
 
   for (const seed of seeds) {
     try {
-      const item = toOfflineMetadata(seed, defaultOrigin);
+      const item = toOfflineMetadata(seed, options);
       validItems.push(item);
     } catch (err) {
       console.warn('[OfflineCadastre] Invariant rejection on seed item:', err);
@@ -788,6 +992,9 @@ export async function hydrateCadastreRecords(
       console.warn('[OfflineCadastre] IndexedDB write failed, falling back to memory store:', e);
     }
   }
+
+  // Enforce bounded LRU capacity across memory and IndexedDB
+  await evictLruOverflow();
 
   return validItems.length;
 }
@@ -860,10 +1067,16 @@ export async function searchOfflineCadastre(
     }
   }
 
-  // If still empty, mark initialized without seeding synthetic fixtures in production
-  if (inMemoryEntries.size === 0) {
+  // Warm-load existing synced records from IndexedDB without auto-seeding synthetic fixtures
+  if (inMemoryEntries.size === 0 && !isInitialized) {
     await initializeOfflineCadastre();
   }
+
+  const allowSynthetic =
+    options.includeSyntheticSeeds === true ||
+    (options.includeSyntheticSeeds !== false && isSyntheticSeedHydrationAllowed());
+  const excludeStale = options.excludeStale === true;
+  const nowMs = Date.now();
 
   // Optional suburb filter pre-narrowing via suburbIndex
   let allowedSuburbIds: Set<string> | undefined;
@@ -1106,6 +1319,15 @@ export async function searchOfflineCadastre(
     const entry = inMemoryEntries.get(id);
     if (!entry) continue;
     const record = entry.record;
+    if (
+      !allowSynthetic &&
+      record.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED
+    ) {
+      continue;
+    }
+    if (excludeStale && isOfflineRecordStale(record, nowMs)) {
+      continue;
+    }
 
     candidatesEvaluated++;
     let score = 0;
@@ -1188,13 +1410,18 @@ export async function searchOfflineCadastre(
   // Sort only the bounded top-K results by score descending, breaking ties by insertion order
   topKHeap.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.insertionOrder - b.insertionOrder));
 
+  const results = topKHeap.map(item => {
+    touchRecordLru(item.record.id);
+    return item.record;
+  });
+
   lastSearchMetrics = {
     candidatesEvaluated,
     totalRecords: inMemoryRecords.size,
     durationMs: performance.now() - startTime,
   };
 
-  return topKHeap.map(item => item.record);
+  return results;
 }
 
 /**
@@ -1227,29 +1454,47 @@ export async function getOfflineGeometry(id: string): Promise<OfflineParcelGeome
 /**
  * Retrieves a single offline parcel record by ID or erfNumber.
  */
-export async function getOfflineRecordById(idOrErf: string): Promise<OfflineParcelMetadata | null> {
+export async function getOfflineRecordById(
+  idOrErf: string,
+  options: OfflineLookupOptions = {}
+): Promise<OfflineParcelMetadata | null> {
   const clean = idOrErf.trim();
   const cleanErf = clean.replace(/^erf\s*#?/i, '').trim();
+  const allowSynthetic =
+    options.includeSyntheticSeeds === true ||
+    (options.includeSyntheticSeeds !== false && isSyntheticSeedHydrationAllowed());
+  const excludeStale = options.excludeStale === true;
+  const nowMs = Date.now();
+
+  const acceptRecord = (rec: OfflineParcelMetadata | null | undefined): OfflineParcelMetadata | null => {
+    if (!rec) return null;
+    if (!allowSynthetic && rec.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED) {
+      return null;
+    }
+    if (excludeStale && isOfflineRecordStale(rec, nowMs)) {
+      return null;
+    }
+    touchRecordLru(rec.id);
+    return rec;
+  };
 
   // 1. Check memory store by ID
-  const memoryRecord = inMemoryRecords.get(clean);
+  const memoryRecord = acceptRecord(inMemoryRecords.get(clean));
   if (memoryRecord) return memoryRecord;
 
   // 2. Check memory store by erfNumber via O(1) secondary erf index
   const byCleanErfSet = erfExactIndex.get(clean);
   if (byCleanErfSet && byCleanErfSet.size > 0) {
-    const firstId = byCleanErfSet.values().next().value;
-    if (firstId !== undefined) {
-      const rec = inMemoryRecords.get(firstId);
+    for (const candidateId of byCleanErfSet) {
+      const rec = acceptRecord(inMemoryRecords.get(candidateId));
       if (rec) return rec;
     }
   }
   if (cleanErf && cleanErf !== clean) {
     const byStrippedErfSet = erfExactIndex.get(cleanErf);
     if (byStrippedErfSet && byStrippedErfSet.size > 0) {
-      const firstId = byStrippedErfSet.values().next().value;
-      if (firstId !== undefined) {
-        const rec = inMemoryRecords.get(firstId);
+      for (const candidateId of byStrippedErfSet) {
+        const rec = acceptRecord(inMemoryRecords.get(candidateId));
         if (rec) return rec;
       }
     }
@@ -1266,9 +1511,10 @@ export async function getOfflineRecordById(idOrErf: string): Promise<OfflineParc
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => resolve(null);
       });
-      if (byId) return byId;
+      const acceptedById = acceptRecord(byId);
+      if (acceptedById) return acceptedById;
 
-      return new Promise<OfflineParcelMetadata | null>((resolve) => {
+      const byErf = await new Promise<OfflineParcelMetadata | null>((resolve) => {
         const tx = db.transaction(STORE_RECORDS, 'readonly');
         const store = tx.objectStore(STORE_RECORDS);
         const index = store.index('erfNumber');
@@ -1276,6 +1522,7 @@ export async function getOfflineRecordById(idOrErf: string): Promise<OfflineParc
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => resolve(null);
       });
+      return acceptRecord(byErf);
     } catch {
       return null;
     }
@@ -1367,7 +1614,8 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.47225, -34.05815],
       [18.47175, -34.05815],
       [18.47175, -34.05785]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   },
   {
     id: "wcgp-2045",
@@ -1388,7 +1636,8 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.4113, -33.9082],
       [18.4107, -33.9082],
       [18.4107, -33.9078]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   },
   {
     id: "wcgp-3112",
@@ -1409,7 +1658,8 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.4483, -33.9272],
       [18.4477, -33.9272],
       [18.4477, -33.9268]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   },
   {
     id: "wcgp-4501",
@@ -1430,7 +1680,8 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.4613, -33.9622],
       [18.4607, -33.9622],
       [18.4607, -33.9618]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   },
   {
     id: "wcgp-5890",
@@ -1451,7 +1702,8 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.4653, -33.9842],
       [18.4647, -33.9842],
       [18.4647, -33.9838]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   },
   {
     id: "wcgp-6721",
@@ -1472,7 +1724,8 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.4203, -33.9252],
       [18.4197, -33.9252],
       [18.4197, -33.9248]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   },
   {
     id: "wcgp-7801",
@@ -1493,7 +1746,8 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.3783, -33.9512],
       [18.3777, -33.9512],
       [18.3777, -33.9508]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   },
   {
     id: "wcgp-8114",
@@ -1514,7 +1768,8 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.4233, -34.0266],
       [18.4227, -34.0266],
       [18.4227, -34.0262]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   },
   {
     id: "wcgp-9230",
@@ -1535,7 +1790,8 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.6275, -33.9002],
       [18.6269, -33.9002],
       [18.6269, -33.8998]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   },
   {
     id: "wcgp-9510",
@@ -1556,54 +1812,354 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
       [18.4747, -33.8224],
       [18.4741, -33.8224],
       [18.4741, -33.8220]
-    ]]
+    ]],
+    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   }
 ];
 
-/**
- * Initializes the offline cadastre layer.
- * By default, production starts with an empty offline store unless real records were cached earlier.
- * Synthetic CORE_CAPE_TOWN_SEED_FIXTURES are only hydrated when `allowSyntheticSeeds: true` is explicitly passed.
- */
-export async function initializeOfflineCadastre(
-  options: OfflineCadastreInitOptions = {}
-): Promise<void> {
-  const allowSyntheticSeeds = options.allowSyntheticSeeds === true;
-
-  if (!allowSyntheticSeeds) {
-    isInitialized = true;
-    return;
+function ensureHydrationWorker(): Worker | null {
+  if (typeof Worker === 'undefined') return null;
+  if (hydrationWorker) return hydrationWorker;
+  try {
+    hydrationWorker = new Worker(
+      new URL('../workers/cadastreHydrationWorker.ts', import.meta.url),
+      { type: 'module' }
+    );
+    hydrationWorker.onmessage = (event: MessageEvent) => {
+      const { data } = event;
+      if (!data) return;
+      const reqId = typeof data.requestId === 'string' ? data.requestId : undefined;
+      if (reqId && pendingWorkerRequests.has(reqId)) {
+        if (data.type === 'HYDRATION_COMPLETE' || data.type === 'VALIDATION_COMPLETE') {
+          const pending = pendingWorkerRequests.get(reqId)!;
+          pendingWorkerRequests.delete(reqId);
+          pending.resolve((data.records || []) as CadastreSeedInput[]);
+        } else if (data.type === 'ERROR') {
+          const pending = pendingWorkerRequests.get(reqId)!;
+          pendingWorkerRequests.delete(reqId);
+          pending.reject(new Error(String(data.error || 'Worker validation failed')));
+        }
+      }
+    };
+    hydrationWorker.onerror = (err) => {
+      const workerErr = new Error(err?.message || 'Cadastre hydration worker error');
+      for (const [reqId, pending] of pendingWorkerRequests.entries()) {
+        pendingWorkerRequests.delete(reqId);
+        pending.reject(workerErr);
+      }
+      hydrationWorker = null;
+    };
+    return hydrationWorker;
+  } catch (workerErr) {
+    console.warn('[OfflineCadastre] Failed to spawn Web Worker, using main-thread validation:', workerErr);
+    return null;
   }
+}
 
-  if (initPromise) return initPromise;
-  initPromise = (async () => {
+function validateRecordsOffMainThread(
+  records: CadastreSeedInput[],
+  options: {
+    shardKey?: string;
+    suburb?: string;
+    recordProvenance: OfflineCadastreRecordProvenance;
+    syncedAt: number;
+  }
+): Promise<CadastreSeedInput[]> {
+  const worker = ensureHydrationWorker();
+  if (!worker) {
+    return Promise.resolve(records);
+  }
+  const requestId = `cadastre-req-${++workerRequestCounter}`;
+  return new Promise<CadastreSeedInput[]>((resolve) => {
+    const timeout = setTimeout(() => {
+      if (pendingWorkerRequests.has(requestId)) {
+        pendingWorkerRequests.delete(requestId);
+        resolve(records);
+      }
+    }, 5000);
+
+    pendingWorkerRequests.set(requestId, {
+      resolve: (validated) => {
+        clearTimeout(timeout);
+        resolve(validated);
+      },
+      reject: () => {
+        clearTimeout(timeout);
+        resolve(records);
+      },
+    });
+
     try {
-      await hydrateCadastreRecords(CORE_CAPE_TOWN_SEED_FIXTURES, { recordOrigin: 'synthetic_seed' });
-      isInitialized = true;
-    } catch (err) {
-      console.warn('[OfflineCadastre] Seed hydration encountered warning:', err);
+      worker.postMessage({
+        type: 'HYDRATE_BATCH',
+        payload: {
+          requestId,
+          shardKey: options.shardKey || 'live-sync',
+          suburb: options.suburb || 'Cape Town Metro',
+          records,
+          recordProvenance: options.recordProvenance,
+          syncedAt: options.syncedAt,
+          maxRecords: maxOfflineRecords,
+        },
+      });
+    } catch {
+      clearTimeout(timeout);
+      pendingWorkerRequests.delete(requestId);
+      resolve(records);
     }
-  })();
-  return initPromise;
+  });
 }
 
 /**
- * Initiates progressive background hydration via dedicated Web Worker on requestIdleCallback
- * with zero main-thread contention, falling back seamlessly to idle main-thread hydration.
- * Synthetic CORE_CAPE_TOWN_SEED_FIXTURES are gated behind `allowSyntheticSeeds: true` so
- * production runtime never hydrates hardcoded demo fixtures.
+ * Validates and hydrates live municipal API or viewport parcel batches into IndexedDB
+ * off the main thread via cadastreHydrationWorker.ts, tagged as live_synced_cache.
  */
-export function startProgressiveHydration(options: OfflineCadastreInitOptions = {}): void {
-  if (typeof window === 'undefined') return;
-  if (options.allowSyntheticSeeds !== true) {
-    isInitialized = true;
-    return;
+export async function hydrateLiveCadastreRecords(
+  records: CadastreSeedInput[],
+  options: { shardKey?: string; suburb?: string; useWorker?: boolean; syncedAt?: number } = {}
+): Promise<number> {
+  if (!Array.isArray(records) || records.length === 0) return 0;
+  const syncedAt =
+    typeof options.syncedAt === 'number' && Number.isFinite(options.syncedAt)
+      ? options.syncedAt
+      : Date.now();
+  const tagged: CadastreSeedInput[] = records.map((rec) => ({
+    ...rec,
+    recordOrigin: 'live_cache',
+    recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+    syncedAt: typeof rec.syncedAt === 'number' && Number.isFinite(rec.syncedAt) ? rec.syncedAt : syncedAt,
+  }));
+
+  const validated =
+    options.useWorker === false
+      ? tagged
+      : await validateRecordsOffMainThread(tagged, {
+          shardKey: options.shardKey,
+          suburb: options.suburb,
+          recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+          syncedAt,
+        });
+
+  return hydrateCadastreRecords(validated, { recordOrigin: 'live_cache' });
+}
+
+function extractCenterFromGeoJsonGeometry(geometry: unknown): { lng: number; lat: number } | null {
+  if (!geometry || typeof geometry !== 'object') return null;
+  const geom = geometry as { type?: string; coordinates?: unknown };
+  if (geom.type === 'Point' && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
+    const lng = Number(geom.coordinates[0]);
+    const lat = Number(geom.coordinates[1]);
+    return validateCapeTownLngLat(lng, lat).valid ? { lng, lat } : null;
   }
+  const ring =
+    geom.type === 'Polygon'
+      ? (geom.coordinates as number[][][] | undefined)?.[0]
+      : geom.type === 'MultiPolygon'
+        ? (geom.coordinates as number[][][][] | undefined)?.[0]?.[0]
+        : null;
+  if (!Array.isArray(ring) || ring.length === 0) return null;
+
+  let sumLng = 0;
+  let sumLat = 0;
+  let count = 0;
+  for (const pt of ring) {
+    if (Array.isArray(pt) && pt.length >= 2) {
+      const lng = Number(pt[0]);
+      const lat = Number(pt[1]);
+      if (Number.isFinite(lng) && Number.isFinite(lat)) {
+        sumLng += lng;
+        sumLat += lat;
+        count += 1;
+      }
+    }
+  }
+  if (count === 0) return null;
+  const center = { lng: sumLng / count, lat: sumLat / count };
+  return validateCapeTownLngLat(center.lng, center.lat).valid ? center : null;
+}
+
+/**
+ * Converts live CoCT GeoJSON features into CadastreSeedInput records ready for
+ * worker-validated write-through hydration into IndexedDB.
+ */
+export function geoJsonFeaturesToCadastreSeeds(
+  features: unknown[],
+  options: { syncedAt?: number } = {}
+): CadastreSeedInput[] {
+  if (!Array.isArray(features) || features.length === 0) return [];
+  const syncedAt =
+    typeof options.syncedAt === 'number' && Number.isFinite(options.syncedAt)
+      ? options.syncedAt
+      : Date.now();
+  const seeds: CadastreSeedInput[] = [];
+
+  for (const raw of features) {
+    if (!raw || typeof raw !== 'object') continue;
+    const f = raw as {
+      id?: string | number;
+      geometry?: { type?: string; coordinates?: unknown };
+      properties?: Record<string, unknown>;
+    };
+    const props = f.properties ?? {};
+    const center = extractCenterFromGeoJsonGeometry(f.geometry);
+    if (!center) continue;
+
+    const rawObjectId = props.OBJECTID ?? props.SL_LAND_PRCL_KEY ?? f.id;
+    const objectIdNum =
+      typeof rawObjectId === 'number'
+        ? rawObjectId
+        : typeof rawObjectId === 'string' && /^\d+$/.test(rawObjectId.trim())
+          ? Number(rawObjectId.trim())
+          : undefined;
+    const erfNumber = String(
+      props.TAG_VALUE ??
+        props.ERF_NO ??
+        props.ERF_NMBR ??
+        props.PRTY_NMBR ??
+        props.erf_number ??
+        props.erfNumber ??
+        (objectIdNum !== undefined ? String(objectIdNum) : '')
+    ).trim();
+    if (!erfNumber) continue;
+
+    const idKey = String(rawObjectId ?? erfNumber).trim();
+    const id = idKey.startsWith('cct-') || idKey.startsWith('wcgp-') ? idKey : `cct-${idKey}`;
+
+    const suburb =
+      String(
+        props.OFC_SBRB_NAME ??
+          props.ADRS_SBRB ??
+          props.Town_name ??
+          props.ALLOTMENT_AREA ??
+          'Cape Town'
+      ).trim() || 'Cape Town';
+
+    let address = '';
+    if (typeof props.ADRS_STRT_NAME === 'string' && props.ADRS_STRT_NAME.trim()) {
+      const strt = props.ADRS_STRT_NAME.trim();
+      if (strt.includes(',')) {
+        address = strt;
+      } else {
+        const num = props.ADRS_STRT_NO ? `${String(props.ADRS_STRT_NO).trim()} ` : '';
+        address = `${num}${strt}, ${suburb}`.trim();
+      }
+    } else if (typeof props.STR_NAME === 'string' && props.STR_NAME.trim()) {
+      const num = [props.ADR_NO, props.ADR_NO_SFX].filter(Boolean).join('').trim();
+      const type = props.LU_STR_NAME_TYPE ? ` ${String(props.LU_STR_NAME_TYPE).trim()}` : '';
+      address = `${num ? `${num} ` : ''}${props.STR_NAME.trim()}${type}, ${suburb}`.trim();
+    } else if (typeof props.address === 'string' && props.address.trim()) {
+      address = props.address.trim();
+    } else {
+      address = `Erf ${erfNumber}, ${suburb}`;
+    }
+
+    const zoningRaw = String(props.ZONING ?? props.zoning ?? props.INT_ZONE_DESC ?? '').trim();
+    const zoningCode = zoningRaw || 'Unspecified';
+    const zoningDescription =
+      typeof props.LU_LGL_STS_DSCR === 'string' && props.LU_LGL_STS_DSCR.trim()
+        ? props.LU_LGL_STS_DSCR.trim()
+        : zoningRaw || undefined;
+
+    const rawArea = Number(props.Shape__Area ?? props.SHAPE_Area ?? props['SHAPE.STArea()']);
+    const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : undefined;
+    const rawVal = Number(props.MARKET_VALUATION ?? props.OFFICIAL_VALUE ?? props.VALUATION);
+    const valuationZar = Number.isFinite(rawVal) && rawVal > 0 ? rawVal : undefined;
+
+    const coordinates =
+      (f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon') &&
+      Array.isArray(f.geometry.coordinates)
+        ? (f.geometry.coordinates as number[][][] | number[][][][])
+        : undefined;
+
+    seeds.push({
+      id,
+      objectId: objectIdNum,
+      erfNumber,
+      suburb,
+      allotmentArea: String(props.ALLOTMENT_AREA ?? props.Town_name ?? suburb).trim() || suburb,
+      municipality: String(props.MUNICNAME ?? 'City of Cape Town').trim() || 'City of Cape Town',
+      address,
+      zoningCode,
+      zoningDescription,
+      valuationZar,
+      extentM2,
+      center,
+      coordinates,
+      recordOrigin: 'live_cache',
+      recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+      syncedAt,
+    });
+  }
+
+  return seeds;
+}
+
+/**
+ * Initializes the offline cadastre layer by warm-loading existing synced records from IndexedDB.
+ * Synthetic seed fixtures are strictly gated to automated tests and explicit demo mode.
+ */
+export async function initializeOfflineCadastre(
+  options: InitializeOfflineCadastreOptions = {}
+): Promise<void> {
+  const allowSynthetic = isSyntheticSeedHydrationAllowed(options);
+  if (initPromise && !allowSynthetic) return initPromise;
+
+  const task = (async () => {
+    try {
+      if (inMemoryEntries.size === 0 && isIndexedDbSupported()) {
+        const db = await openOfflineDB();
+        const existingRecords = await new Promise<OfflineParcelMetadata[]>((resolve) => {
+          const tx = db.transaction(STORE_RECORDS, 'readonly');
+          const store = tx.objectStore(STORE_RECORDS);
+          const req = store.getAll();
+          req.onsuccess = () => resolve((req.result as OfflineParcelMetadata[]) || []);
+          req.onerror = () => resolve([]);
+        });
+        for (const rec of existingRecords) {
+          indexRecord(rec);
+        }
+      }
+
+      if (allowSynthetic) {
+        const nowMs = Date.now();
+        await hydrateCadastreRecords(
+          CORE_CAPE_TOWN_SEED_FIXTURES.map((seed) => ({
+            ...seed,
+            recordOrigin: 'synthetic_seed',
+            recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+            syncedAt: nowMs,
+          })),
+          { recordOrigin: 'synthetic_seed' }
+        );
+      }
+
+      isInitialized = true;
+    } catch (err) {
+      console.warn('[OfflineCadastre] Initialization encountered warning:', err);
+    }
+  })();
+
+  initPromise = task;
+  return task;
+}
+
+/**
+ * Initiates progressive background readiness on requestIdleCallback: warm-loads any
+ * persisted live-synced IndexedDB records and prepares the Web Worker for live batches.
+ * Never hydrates CORE_CAPE_TOWN_SEED_FIXTURES in production runtime.
+ */
+export function startProgressiveHydration(
+  options: InitializeOfflineCadastreOptions = {}
+): void {
+  if (typeof window === 'undefined') return;
   if (isInitialized || isHydrating) return;
 
   const scheduleIdle = (callback: () => void) => {
     if ('requestIdleCallback' in window) {
-      (window as any).requestIdleCallback(callback, { timeout: 3000 });
+      (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback(
+        callback,
+        { timeout: 3000 }
+      );
     } else {
       setTimeout(callback, 200);
     }
@@ -1613,62 +2169,43 @@ export function startProgressiveHydration(options: OfflineCadastreInitOptions = 
     if (isInitialized || isHydrating) return;
     isHydrating = true;
 
-    // Check if Web Worker is available in browser context
-    if (typeof Worker !== 'undefined') {
-      try {
-        if (!hydrationWorker) {
-          hydrationWorker = new Worker(
-            new URL('../workers/cadastreHydrationWorker.ts', import.meta.url),
-            { type: 'module' }
-          );
-        }
+    const allowSynthetic = isSyntheticSeedHydrationAllowed(options);
 
-        hydrationWorker.onmessage = (event: MessageEvent) => {
-          const { data } = event;
-          if (!data) return;
-
-          if (data.type === 'HYDRATION_COMPLETE') {
-            const validatedRecords = (data.records || []) as CadastreSeedInput[];
-            hydrateCadastreRecords(validatedRecords, { recordOrigin: 'synthetic_seed' }).then(() => {
-              isInitialized = true;
-              isHydrating = false;
-            }).catch(err => {
-              console.warn('[OfflineCadastre] Worker post-hydration commit error:', err);
-              isHydrating = false;
-            });
-          } else if (data.type === 'ERROR') {
-            console.warn('[OfflineCadastre] Worker reported error, falling back to main-thread:', data.error);
-            isHydrating = false;
-            initializeOfflineCadastre({ allowSyntheticSeeds: true });
-          }
-        };
-
-        hydrationWorker.onerror = (err) => {
-          console.warn('[OfflineCadastre] Worker execution error, falling back to main-thread:', err);
+    if (allowSynthetic && typeof Worker !== 'undefined') {
+      const nowMs = Date.now();
+      const taggedSeeds = CORE_CAPE_TOWN_SEED_FIXTURES.map((seed) => ({
+        ...seed,
+        recordOrigin: 'synthetic_seed' as const,
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        syncedAt: nowMs,
+      }));
+      validateRecordsOffMainThread(taggedSeeds, {
+        shardKey: 'core-cape-town',
+        suburb: 'Cape Town Metro',
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        syncedAt: nowMs,
+      })
+        .then((validated) => hydrateCadastreRecords(validated, { recordOrigin: 'synthetic_seed' }))
+        .then(() => {
+          isInitialized = true;
           isHydrating = false;
-          initializeOfflineCadastre({ allowSyntheticSeeds: true });
-        };
-
-        hydrationWorker.postMessage({
-          type: 'HYDRATE_BATCH',
-          payload: {
-            shardKey: 'core-cape-town',
-            suburb: 'Cape Town Metro',
-            records: CORE_CAPE_TOWN_SEED_FIXTURES,
-          }
+        })
+        .catch((err) => {
+          console.warn('[OfflineCadastre] Demo seed worker hydration error:', err);
+          isHydrating = false;
         });
-        return;
-      } catch (workerErr) {
-        console.warn('[OfflineCadastre] Failed to spawn Web Worker, engaging main-thread fallback:', workerErr);
-      }
+      return;
     }
 
-    // Main thread fallback
-    initializeOfflineCadastre({ allowSyntheticSeeds: true }).then(() => {
-      isHydrating = false;
-    }).catch(e => {
-      console.warn('[OfflineCadastre] Background hydration error:', e);
-      isHydrating = false;
-    });
+    // Production path: warm-load existing live-synced IndexedDB entries and prepare worker (0 synthetic seeds)
+    ensureHydrationWorker();
+    initializeOfflineCadastre({ allowSyntheticSeeds: false })
+      .then(() => {
+        isHydrating = false;
+      })
+      .catch((e) => {
+        console.warn('[OfflineCadastre] Background warm-load error:', e);
+        isHydrating = false;
+      });
   });
 }

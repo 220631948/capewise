@@ -117,8 +117,8 @@ describe('Offline cadastre truthful provenance & zero synthetic seeding', () => 
       );
       assert.equal(
         extractConfidenceSource(hit),
-        'Cached Cadastre',
-        `Offline hit ${hit.id} must report source 'Cached Cadastre'`
+        'Cached CoCT Cadastre',
+        `Offline hit ${hit.id} must report source 'Cached CoCT Cadastre'`
       );
     }
 
@@ -209,7 +209,7 @@ describe('Offline cadastre truthful provenance & zero synthetic seeding', () => 
           center: { lng: 18.411, lat: -33.908 },
         },
       ],
-      { recordOrigin: 'synthetic_seed' }
+      { recordOrigin: 'live_cache' }
     );
 
     await withDom(async (_dom, container) => {
@@ -220,9 +220,10 @@ describe('Offline cadastre truthful provenance & zero synthetic seeding', () => 
       ]);
 
       let liveFetchCalled = false;
+      let liveSearchEnabled = false;
       (globalThis as Record<string, unknown>).fetch = (async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url.includes('888111') || url.includes('OBJECTID') || url.includes('FeatureServer')) {
+        if (liveSearchEnabled && (url.includes('888111') || url.includes('OBJECTID') || url.includes('FeatureServer'))) {
           liveFetchCalled = true;
           return new Response(
             JSON.stringify({
@@ -301,6 +302,7 @@ describe('Offline cadastre truthful provenance & zero synthetic seeding', () => 
         assert.notEqual(offlineSuggestion.status, 'statutory_verified');
 
         // 2. Online fetchErfDetails must hit live CoCT lookup before offline cache and record live_cache
+        liveSearchEnabled = true;
         let fetched: any = null;
         await act(async () => {
           fetched = await hookApi.fetchErfDetails('cct-888111');

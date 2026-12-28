@@ -69,7 +69,10 @@ import buffer from '@turf/buffer';
 import { point } from '@turf/helpers';
 import {
   searchOfflineCadastre,
+  hydrateLiveCadastreRecords,
+  OfflineCadastreRecordProvenance,
   type OfflineParcelMetadata,
+  type CadastreSeedInput,
 } from '@/services/offlineCadastreService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import {
@@ -274,6 +277,9 @@ function stripCadastrePrefix(id: string): string {
 }
 
 function offlineRecordToCandidate(rec: OfflineParcelMetadata): ComparableCandidateInput | null {
+  if (rec.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED) {
+    return null;
+  }
   if (!rec.center || !isValidCapeTownCoord([rec.center.lng, rec.center.lat])) {
     return null;
   }
@@ -294,6 +300,29 @@ function offlineRecordToCandidate(rec: OfflineParcelMetadata): ComparableCandida
   };
 }
 
+function comparableNeighborToSeed(cand: ComparableCandidateInput, syncedAt: number): CadastreSeedInput | null {
+  if (!isValidCapeTownCoord([cand.lng, cand.lat])) return null;
+  const erfNumber = String(cand.erfNumber || '').trim();
+  if (!erfNumber) return null;
+  const suburb = (cand.suburb || 'Cape Town').trim() || 'Cape Town';
+  const address = cand.address?.trim() || `Erf ${erfNumber}, ${suburb}`;
+  return {
+    id: cand.id,
+    erfNumber,
+    suburb,
+    allotmentArea: suburb,
+    municipality: 'City of Cape Town',
+    address,
+    zoningCode: cand.zoningCode?.trim() || 'Unspecified',
+    zoningDescription: cand.zoningDescription?.trim() || undefined,
+    valuationZar: typeof cand.valuationZar === 'number' && cand.valuationZar > 0 ? cand.valuationZar : undefined,
+    extentM2: typeof cand.areaSqm === 'number' && cand.areaSqm > 0 ? cand.areaSqm : undefined,
+    center: { lng: cand.lng, lat: cand.lat },
+    recordOrigin: 'live_cache',
+    recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+    syncedAt,
+  };
+}
 function extractFeatureCenter(geometry: unknown): [number, number] | null {
   if (!geometry || typeof geometry !== 'object') return null;
   const g = geometry as { type?: string; coordinates?: any };
@@ -802,6 +831,7 @@ export function useCadastreComparables({
   const lat = validCoords ? validCoords[1] : null;
   const suburbQuery = (subject?.suburb || 'Cape Town').trim();
 
+  // Seed Phase 1 strictly from synced offline records (never static demo fixtures)
   const [offlineCandidates, setOfflineCandidates] = useState<ComparableCandidateInput[]>(() =>
     externalCandidates ? externalCandidates : []
   );
@@ -923,6 +953,19 @@ export function useCadastreComparables({
     const hydrateRemote = async () => {
       try {
         const neighbors = await fetchCoctSpatialNeighbors([lng, lat], remoteRadiusM, fetcherFn);
+        if (neighbors.length > 0) {
+          const syncedAt = Date.now();
+          const seeds = neighbors
+            .map((n) => comparableNeighborToSeed(n, syncedAt))
+            .filter((s): s is CadastreSeedInput => s !== null);
+          if (seeds.length > 0) {
+            void hydrateLiveCadastreRecords(seeds, {
+              shardKey: 'comparables-neighbors',
+              suburb: suburbQuery,
+              syncedAt,
+            }).catch(() => {});
+          }
+        }
         if (!cancelled) {
           setRemoteCandidates(neighbors);
         }
@@ -950,6 +993,7 @@ export function useCadastreComparables({
     isLoadingOffline,
     offlineResult.localWithinRadiusCount,
     remoteFetcher,
+    suburbQuery,
   ]);
 
   // Merge offline + remote candidates and compute final scored results
