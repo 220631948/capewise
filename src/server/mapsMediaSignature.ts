@@ -39,6 +39,8 @@
  *           next() / HTTP 401 rejection.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Fail fast in production when MAPS_MEDIA_SIGNING_SECRET is
+ *     unset instead of silently generating an ephemeral per-process key.
  *   - 2026-12-26: Created to gate binary Google Maps proxy routes
  *     (/api/streetview/static, /api/maps/tiles/*, /api/maps/places/photo/*)
  *     without breaking browser Cache-Control or direct <img src> loading,
@@ -50,9 +52,9 @@
  *
  * AI AGENT NOTES:
  *   - Never accept Firebase ID tokens in query strings.
- *   - Never hardcode a fallback signing secret; use an ephemeral
- *     crypto.randomBytes(32) process secret when MAPS_MEDIA_SIGNING_SECRET
- *     is unset.
+ *   - Never hardcode a fallback signing secret; require MAPS_MEDIA_SIGNING_SECRET
+ *     in production and use an ephemeral crypto.randomBytes(32) process secret
+ *     only in non-production development when unset.
  *   - Keep MAX_MAPS_MEDIA_TTL_SECONDS <= 900 (15 minutes).
  * ============================================================
  */
@@ -92,7 +94,6 @@ interface MediaTokenPayload {
 }
 
 let ephemeralProcessSecret: Buffer | null = null;
-let warnedMissingSecret = false;
 
 export function isMapsMediaScope(value: unknown): value is MapsMediaScope {
   return typeof value === 'string' && (MAPS_MEDIA_SCOPES as readonly string[]).includes(value);
@@ -100,23 +101,22 @@ export function isMapsMediaScope(value: unknown): value is MapsMediaScope {
 
 /**
  * Resolves the dedicated server-side HMAC signing secret.
- * Uses MAPS_MEDIA_SIGNING_SECRET when configured; otherwise falls back to
- * a cryptographically random per-process secret (never a hardcoded literal).
+ * Uses MAPS_MEDIA_SIGNING_SECRET when configured; throws in production if unset
+ * so multi-instance deployments never drift on ephemeral per-process keys.
+ * Falls back to a cryptographically random per-process secret only in non-production.
  */
 export function resolveMapsMediaSigningSecret(explicitSecret?: string): Buffer {
   const configured = explicitSecret ?? process.env.MAPS_MEDIA_SIGNING_SECRET;
   if (typeof configured === 'string' && configured.trim().length > 0) {
     return Buffer.from(configured.trim(), 'utf8');
   }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      '[maps-media-auth] MAPS_MEDIA_SIGNING_SECRET environment variable is required in production'
+    );
+  }
   if (!ephemeralProcessSecret) {
     ephemeralProcessSecret = randomBytes(32);
-    if (process.env.NODE_ENV === 'production' && !warnedMissingSecret) {
-      warnedMissingSecret = true;
-      console.warn(
-        '[maps-media-auth] MAPS_MEDIA_SIGNING_SECRET is not set; using an ephemeral per-process secret. ' +
-        'Configure MAPS_MEDIA_SIGNING_SECRET for multi-instance deployments.'
-      );
-    }
   }
   return ephemeralProcessSecret;
 }

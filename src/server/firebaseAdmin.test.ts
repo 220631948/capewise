@@ -143,3 +143,102 @@ test('firebaseAdmin accessors return null before initialization and typed instan
     }
   }
 });
+
+test('initializeServerAdminApp throws on malformed FIREBASE_SERVICE_ACCOUNT_KEY without logging key prefixes', async () => {
+  const prevSaKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  const prevNodeEnv = process.env.NODE_ENV;
+  const secretSentinel = '{malformed-secret-prefix-do-not-log';
+  process.env.FIREBASE_SERVICE_ACCOUNT_KEY = secretSentinel;
+  process.env.NODE_ENV = 'development';
+
+  const loggedMessages: string[] = [];
+  const origLog = console.log;
+  const origError = console.error;
+  console.log = (...args: unknown[]) => {
+    loggedMessages.push(args.map(String).join(' '));
+  };
+  console.error = (...args: unknown[]) => {
+    loggedMessages.push(args.map(String).join(' '));
+  };
+
+  try {
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+
+    assert.throws(
+      () => initializeServerAdminApp({ projectId: 'capewise-unit-test' }),
+      'malformed FIREBASE_SERVICE_ACCOUNT_KEY must throw instead of falling back to ADC',
+    );
+    assert.equal(getApps().length, 0, 'no fallback ADC app should be initialized on malformed SA key');
+
+    const combinedLogs = loggedMessages.join('\n');
+    assert.equal(
+      combinedLogs.includes('Key hint'),
+      false,
+      'error logs must not print Key hint prefixes',
+    );
+    assert.equal(
+      combinedLogs.includes(secretSentinel.slice(0, 15)),
+      false,
+      'error logs must not expose any prefix of FIREBASE_SERVICE_ACCOUNT_KEY',
+    );
+  } finally {
+    console.log = origLog;
+    console.error = origError;
+    if (prevSaKey === undefined) {
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+    } else {
+      process.env.FIREBASE_SERVICE_ACCOUNT_KEY = prevSaKey;
+    }
+    if (prevNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+  }
+});
+
+test('initializeServerAdminApp throws in production when credentials are missing', async () => {
+  const envKeys = [
+    'NODE_ENV',
+    'FIREBASE_SERVICE_ACCOUNT_KEY',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'FIRESTORE_EMULATOR_HOST',
+    'FIREBASE_AUTH_EMULATOR_HOST',
+    'K_SERVICE',
+    'GCE_METADATA_HOST',
+  ] as const;
+  const saved: Record<string, string | undefined> = {};
+  for (const key of envKeys) {
+    saved[key] = process.env[key];
+    delete process.env[key];
+  }
+  process.env.NODE_ENV = 'production';
+
+  try {
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+
+    assert.throws(
+      () => initializeServerAdminApp({ projectId: 'capewise-unit-test' }),
+      /Firebase Admin credentials are required in production/,
+    );
+    assert.equal(getApps().length, 0, 'no app should be initialized when production credentials are absent');
+  } finally {
+    for (const key of envKeys) {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    }
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+  }
+});

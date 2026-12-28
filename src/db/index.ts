@@ -35,6 +35,9 @@
  *     sqlDb for query building and execution
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Exported buildPoolConfig() and preserved explicit TCP SQL_HOST
+ *     hostnames in production (e.g. Azure Database for PostgreSQL) instead of
+ *     overwriting them with a hardcoded Cloud SQL Unix socket path.
  *   - Pool tuned to 25 max connections / 15s connect timeout.
  *   - 2026-11-05 (build fix, re-applied): module evaluation no longer awaits
  *     createPool(). The bundled CJS server (esbuild --format=cjs, dist/server.cjs)
@@ -61,7 +64,7 @@ const { Pool } = pg;
 // Pure, synchronous pool configuration. Split out of createPool() so the
 // module-level singleton and any caller-built pool share one implementation
 // and can never drift.
-const buildPoolConfig = (): pg.PoolConfig => {
+export const buildPoolConfig = (): pg.PoolConfig => {
   const host = process.env.SQL_HOST;
   const user = process.env.SQL_USER;
   const password = process.env.SQL_PASSWORD;
@@ -77,14 +80,23 @@ const buildPoolConfig = (): pg.PoolConfig => {
     connectionTimeoutMillis: 15000, // Timeout connection attempts after 15 seconds
   };
 
-  // Connect via Cloud SQL Unix Socket if in GCP container environment, specifically targeting project studio-77615614-4629c in asia-southeast1 region
-  const cloudSqlInstance = process.env.CLOUD_SQL_CONNECTION_NAME || 'studio-77615614-4629c:asia-southeast1:urban-property-db';
-  if (host && host.startsWith('/cloudsql')) {
-    poolConfig.host = host;
-  } else if (process.env.NODE_ENV === 'production' || host === 'production-cloud-sql') {
+  // Preserve explicit TCP SQL_HOST values (e.g. Azure PostgreSQL) in all environments.
+  // Reserve /cloudsql/${cloudSqlInstance} for explicit /cloudsql paths,
+  // SQL_HOST=production-cloud-sql, or CLOUD_SQL_CONNECTION_NAME when SQL_HOST is unset.
+  const trimmedHost = host?.trim();
+  const explicitCloudSqlInstance = process.env.CLOUD_SQL_CONNECTION_NAME?.trim();
+  const cloudSqlInstance =
+    explicitCloudSqlInstance || 'studio-77615614-4629c:asia-southeast1:urban-property-db';
+  if (trimmedHost && trimmedHost.startsWith('/cloudsql')) {
+    poolConfig.host = trimmedHost;
+  } else if (trimmedHost === 'production-cloud-sql') {
     poolConfig.host = `/cloudsql/${cloudSqlInstance}`;
+  } else if (trimmedHost) {
+    poolConfig.host = trimmedHost;
+  } else if (explicitCloudSqlInstance) {
+    poolConfig.host = `/cloudsql/${explicitCloudSqlInstance}`;
   } else {
-    poolConfig.host = host || 'localhost';
+    poolConfig.host = 'localhost';
   }
 
   console.log('[SQL] Initializing strict connection pool with config:', {

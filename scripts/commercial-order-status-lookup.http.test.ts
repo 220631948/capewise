@@ -227,6 +227,8 @@ async function startServer(firestoreEmulatorHost: string) {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     NODE_ENV: 'production',
+    AUDIT_IP_SALT: 'test-audit-ip-salt-order-status-lookup',
+    MAPS_MEDIA_SIGNING_SECRET: 'test-maps-media-signing-secret-order-status',
     GOOGLE_CLOUD_PROJECT: PROJECT_ID,
     GCLOUD_PROJECT: PROJECT_ID,
     FIRESTORE_EMULATOR_HOST: firestoreEmulatorHost,

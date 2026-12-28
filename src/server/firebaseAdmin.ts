@@ -38,6 +38,9 @@
  *     Typed Firebase Admin `App`, `Auth`, and `Firestore` singletons
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Removed key prefix hint logging, stopped falling back to ADC on
+ *     malformed FIREBASE_SERVICE_ACCOUNT_KEY, and rethrow initialization/missing
+ *     credential errors in production so deployments fail fast before binding PORT.
  *   - 2026-12-24: Extracted from `server.ts` to eliminate legacy root
  *     `firebase-admin` default import, untyped `adminApp`, and
  *     dynamic `.auth()` compatibility monkey-patching.
@@ -108,6 +111,10 @@ export function initializeServerAdminApp(config?: FirebaseAdminConfig | null): A
     configuredFirestoreDatabaseId = config.firestoreDatabaseId;
   }
 
+  const isProduction = process.env.NODE_ENV === 'production';
+  const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  const hasServiceAccountKey = Boolean(saKey);
+
   try {
     const existingApps = getApps();
     if (existingApps && existingApps.length > 0 && existingApps[0]) {
@@ -115,7 +122,6 @@ export function initializeServerAdminApp(config?: FirebaseAdminConfig | null): A
       console.log('[INIT] Using existing Firebase Admin app.');
     } else {
       // Check for service account key first
-      const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
       if (saKey) {
         try {
           let key = saKey.trim();
@@ -163,14 +169,21 @@ export function initializeServerAdminApp(config?: FirebaseAdminConfig | null): A
         } catch (parseErr: unknown) {
           const message = parseErr instanceof Error ? parseErr.message : String(parseErr);
           console.error('[INIT] Critical error parsing FIREBASE_SERVICE_ACCOUNT_KEY:', message);
-          console.log('[INIT] Key hint (first 15 chars):', saKey.trim().substring(0, 15));
-
-          const projectId =
-            config?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;
-          adminApp = initializeApp({ projectId });
-          console.log(`[INIT] Falling back to Default Application Credentials for project: ${projectId}`);
+          throw parseErr;
         }
       } else {
+        const hasRuntimeCredentials = Boolean(
+          process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+          process.env.FIRESTORE_EMULATOR_HOST ||
+          process.env.FIREBASE_AUTH_EMULATOR_HOST ||
+          process.env.K_SERVICE ||
+          process.env.GCE_METADATA_HOST,
+        );
+        if (isProduction && !hasRuntimeCredentials) {
+          throw new Error(
+            '[INIT] Firebase Admin credentials are required in production (set FIREBASE_SERVICE_ACCOUNT_KEY or configure GCP ADC).',
+          );
+        }
         const projectId =
           config?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;
         adminApp = initializeApp({ projectId });
@@ -180,9 +193,13 @@ export function initializeServerAdminApp(config?: FirebaseAdminConfig | null): A
       }
     }
   } catch (initErr: unknown) {
+    adminApp = null;
     const message = initErr instanceof Error ? initErr.message : String(initErr);
     console.error('[INIT] Early initialization error:', message);
-    // Continue anyway to see if we can recover later
+    if (isProduction || hasServiceAccountKey) {
+      throw initErr;
+    }
+    // Continue anyway in non-production to see if we can recover later
   }
 
   return adminApp;

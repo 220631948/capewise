@@ -22,6 +22,7 @@ import {
   createRequireAuthOrMediaSignature,
   DEFAULT_MAPS_MEDIA_TTL_SECONDS,
   MAX_MAPS_MEDIA_TTL_SECONDS,
+  resolveMapsMediaSigningSecret,
   signMapsMediaToken,
   verifyMapsMediaToken,
 } from './mapsMediaSignature.ts';
@@ -283,5 +284,62 @@ describe('buildPlacesNearbyCacheKey', () => {
       },
     });
     assert.notEqual(keyA, keyDifferentRadius);
+  });
+});
+
+describe('resolveMapsMediaSigningSecret', () => {
+  test('throws in production when MAPS_MEDIA_SIGNING_SECRET is unset', () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.MAPS_MEDIA_SIGNING_SECRET;
+    process.env.NODE_ENV = 'production';
+    delete process.env.MAPS_MEDIA_SIGNING_SECRET;
+
+    try {
+      assert.throws(
+        () => resolveMapsMediaSigningSecret(),
+        /MAPS_MEDIA_SIGNING_SECRET environment variable is required in production/,
+      );
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevSecret === undefined) delete process.env.MAPS_MEDIA_SIGNING_SECRET;
+      else process.env.MAPS_MEDIA_SIGNING_SECRET = prevSecret;
+    }
+  });
+
+  test('returns configured secret in production when MAPS_MEDIA_SIGNING_SECRET is set', () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.MAPS_MEDIA_SIGNING_SECRET;
+    process.env.NODE_ENV = 'production';
+    process.env.MAPS_MEDIA_SIGNING_SECRET = '  prod-signing-secret-value  ';
+
+    try {
+      const resolved = resolveMapsMediaSigningSecret();
+      assert.equal(resolved.toString('utf8'), 'prod-signing-secret-value');
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevSecret === undefined) delete process.env.MAPS_MEDIA_SIGNING_SECRET;
+      else process.env.MAPS_MEDIA_SIGNING_SECRET = prevSecret;
+    }
+  });
+
+  test('uses a stable ephemeral 32-byte random secret in non-production when unset', () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.MAPS_MEDIA_SIGNING_SECRET;
+    process.env.NODE_ENV = 'development';
+    delete process.env.MAPS_MEDIA_SIGNING_SECRET;
+
+    try {
+      const first = resolveMapsMediaSigningSecret();
+      const second = resolveMapsMediaSigningSecret();
+      assert.equal(first.length, 32);
+      assert.equal(Buffer.compare(first, second), 0);
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevSecret === undefined) delete process.env.MAPS_MEDIA_SIGNING_SECRET;
+      else process.env.MAPS_MEDIA_SIGNING_SECRET = prevSecret;
+    }
   });
 });

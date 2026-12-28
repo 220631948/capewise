@@ -271,6 +271,8 @@ async function startServer(extraEnv: Record<string, string | undefined>) {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     NODE_ENV: 'production',
+    AUDIT_IP_SALT: 'test-audit-ip-salt-commercial-recovery',
+    MAPS_MEDIA_SIGNING_SECRET: 'test-maps-media-signing-secret-commercial-recovery',
     GOOGLE_CLOUD_PROJECT: PROJECT_ID,
     GCLOUD_PROJECT: PROJECT_ID,
     GCE_METADATA_HOST: '127.0.0.1:1',

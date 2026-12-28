@@ -18,7 +18,7 @@
  *   Centralized audit service port and adapter for server.ts and administrative compliance.
  *
  * KEY ELEMENTS:
- *   - hashIpAddress, redactAuditMetadata
+ *   - getAuditSalt, hashIpAddress, redactAuditMetadata
  *   - AuditAction, AuditOutcome, AuditLogEntry, AuditLogInput, AuditLogQueryFilters
  *   - AuditAuthorizationError
  *   - AuditLogStore, InMemoryAuditLogStore, FirestoreAuditLogStore
@@ -126,9 +126,9 @@ const DEFAULT_SALT = 'capewise-audit-salt-v1';
  * refuses to fall back to a hardcoded default so weak/silent hashing
  * cannot be introduced by misconfiguration.
  */
-function getAuditSalt(): string {
+export function getAuditSalt(): string {
   const salt = process.env.AUDIT_IP_SALT;
-  if (!salt || salt === DEFAULT_SALT) {
+  if (!salt || salt.trim() === '' || salt.trim() === DEFAULT_SALT) {
     throw new Error(
       '[AUDIT] AUDIT_IP_SALT environment variable is required; refusing to run with a default/weak salt'
     );

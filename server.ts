@@ -64,6 +64,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-27 (fail-fast production preflight): added runProductionStartupPreflight
+ *     in startServer() to validate AUDIT_IP_SALT, MAPS_MEDIA_SIGNING_SECRET, and
+ *     Firebase Admin initialization before binding PORT in production.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -556,6 +559,7 @@ import {
   buildPlacesNearbyCacheKey,
   createRequireAuthOrMediaSignature,
   isMapsMediaScope,
+  resolveMapsMediaSigningSecret,
   signMapsMediaToken,
   type MapsMediaScope,
 } from './src/server/mapsMediaSignature.ts';
@@ -567,6 +571,7 @@ import {
   AuditLogService,
   FirestoreAuditLogStore,
   AuditAuthorizationError,
+  getAuditSalt,
 } from './src/services/audit/AuditLogService.ts';
 import {
   TenantInviteService,
@@ -822,6 +827,12 @@ if (typeof setInterval !== 'undefined') {
   setInterval(pruneGoogleMapsSessionCache, 15 * 60 * 1000).unref();
 }
 
+function runProductionStartupPreflight(config: FirebaseAdminConfig | null): void {
+  getAuditSalt();
+  resolveMapsMediaSigningSecret();
+  initializeServerAdminApp(config);
+}
+
 async function startServer() {
   const app = express();
   const isProduction = process.env.NODE_ENV === 'production';
@@ -897,6 +908,10 @@ async function startServer() {
     console.warn("[INIT] WARNING: No Project ID detected in env or firebase-applet-config.json. Detected values: GCLOUD_PROJECT=" + process.env.GCLOUD_PROJECT + ", GOOGLE_CLOUD_PROJECT=" + process.env.GOOGLE_CLOUD_PROJECT);
   } else {
     console.log("[INIT] Project ID detected in env/config: " + (process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || firebaseConfig?.projectId));
+  }
+
+  if (isProduction) {
+    runProductionStartupPreflight(firebaseConfig);
   }
 
   const getDb = () => getAdminDb(firebaseConfig?.firestoreDatabaseId);
