@@ -11,6 +11,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { EnvironmentalHazardCard } from '../EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
@@ -97,5 +98,71 @@ describe('EnvironmentalHazardCard Unit Tests', () => {
       assert.equal(serialized.includes('flood-clear'), false, 'Must not claim "flood-clear"');
       assert.equal(serialized.includes('climate-safe'), false, 'Must not claim "climate-safe"');
     }
+  });
+
+  test('6. Partial floodline coverage disclosure renders for parcels outside the 7 mapped corridors', () => {
+    const assessment = EnvironmentalHazardService.evaluateCoordinate([18.65, -33.85]);
+    assert.equal(assessment.coverageScope, 'OUTSIDE_MAPPED_SCOPE');
+
+    const html = renderToStaticMarkup(React.createElement(EnvironmentalHazardCard, { assessment }));
+    assert.ok(html.includes('hazard-partial-coverage-notice'));
+    assert.ok(html.includes('Partial Floodline Coverage'));
+    assert.ok(html.includes('not mapped for this area yet'));
+    assert.equal(html.toLowerCase().includes('flood-clear'), false);
+    assert.equal(html.toLowerCase().includes('climate-safe'), false);
+  });
+
+  test('7. Renders live metro-wide CoCT wetland proximity and degraded notices with source attribution', () => {
+    const base = EnvironmentalHazardService.evaluateCoordinate([18.65, -33.85]);
+    const withWetland: EnvironmentalHazardResult = {
+      ...base,
+      wetlandScreening: {
+        verdict: 'WETLAND_BUFFER_PROXIMITY',
+        wetlandIntersects: false,
+        within100mBuffer: true,
+        nearestDistanceMeters: 42,
+        matches: [
+          {
+            wetlandId: 'w-101',
+            name: 'Zandvlei Seasonal Marsh',
+            wetlandType: 'Floodplain Wetland',
+            ecosystemStatus: 'Natural',
+            distanceMeters: 42,
+          },
+        ],
+        source: 'City of Cape Town Open Data Portal — Wetlands (ODP_SPLIT_3/15)',
+        sourceUrl: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/15/query',
+        coverageScope: 'METRO_WIDE',
+        degraded: false,
+        degradedReason: null,
+        evaluatedAt: '2026-11-06T00:00:00Z',
+      },
+    };
+
+    const html = renderToStaticMarkup(React.createElement(EnvironmentalHazardCard, { assessment: withWetland }));
+    assert.ok(html.includes('hazard-wetlands-section'));
+    assert.ok(html.includes('Within 100m of Wetland'));
+    assert.ok(html.includes('Zandvlei Seasonal Marsh'));
+    assert.ok(html.includes('42m'));
+    assert.ok(html.includes('ODP_SPLIT_3/15'));
+
+    const degradedHtml = renderToStaticMarkup(
+      React.createElement(EnvironmentalHazardCard, {
+        assessment: {
+          ...base,
+          wetlandScreening: {
+            ...withWetland.wetlandScreening!,
+            verdict: 'UNAVAILABLE',
+            within100mBuffer: false,
+            nearestDistanceMeters: null,
+            matches: [],
+            degraded: true,
+            degradedReason: 'City of Cape Town wetlands service timed out.',
+          },
+        },
+      })
+    );
+    assert.ok(degradedHtml.includes('Wetlands Feed Unavailable'));
+    assert.ok(degradedHtml.includes('timed out'));
   });
 });

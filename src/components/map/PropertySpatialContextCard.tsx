@@ -57,7 +57,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   CloudSun,
   Flame,
@@ -79,170 +79,34 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 import {
-  PropertySpatialDossier,
-  propertySpatialContextService
-} from '@/services/PropertySpatialContextService';
+  useParcelPropertyDossier,
+  type UseParcelPropertyDossierResult,
+} from '@/hooks/useParcelPropertyDossier';
 import { ErfRecord } from '@/types/spatial';
-import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 
 interface PropertySpatialContextCardProps {
   feature?: ErfRecord | null;
+  dossierState?: UseParcelPropertyDossierResult;
   className?: string;
 }
 
 export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProps> = ({
   feature,
+  dossierState,
   className
 }) => {
-  const [dossier, setDossier] = useState<PropertySpatialDossier | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
   const [isAttributionOpen, setIsAttributionOpen] = useState<boolean>(false);
-  const [reloadTrigger, setReloadTrigger] = useState<number>(0);
 
-  const featAny = feature as unknown as Record<string, unknown> | undefined;
-  const centerLon: number | undefined = feature?.center
-    ? Array.isArray(feature.center)
-      ? feature.center[0]
-      : ((feature.center as { lng?: number; lon?: number; longitude?: number }).lng ??
-         (feature.center as { lng?: number; lon?: number; longitude?: number }).lon ??
-         (feature.center as { lng?: number; lon?: number; longitude?: number }).longitude)
-    : (featAny?.centroidLng as number | undefined) ??
-      (featAny?.longitude as number | undefined) ??
-      (featAny?.lng as number | undefined);
-
-  const centerLat: number | undefined = feature?.center
-    ? Array.isArray(feature.center)
-      ? feature.center[1]
-      : ((feature.center as { lat?: number; latitude?: number }).lat ??
-         (feature.center as { lat?: number; latitude?: number }).latitude)
-    : (featAny?.centroidLat as number | undefined) ??
-      (featAny?.latitude as number | undefined) ??
-      (featAny?.lat as number | undefined);
-
-  useEffect(() => {
-    let isCurrent = true;
-    const abortController = new AbortController();
-
-    async function executeLoad() {
-      if (centerLon === undefined || centerLat === undefined || !Number.isFinite(centerLon) || !Number.isFinite(centerLat)) {
-        setDossier(null);
-        return;
-      }
-
-      // Strict Null-Island [0,0] guardrail
-      if (Math.abs(centerLon) < 0.001 && Math.abs(centerLat) < 0.001) {
-        if (isCurrent) {
-          setError('Coordinates locate to Null-Island [0,0]. Spatial context calculation rejected.');
-          setDossier(null);
-          setIsLoading(false);
-        }
-        return;
-      }
-
-      if (isCurrent) {
-        setIsLoading(true);
-        setError(null);
-      }
-
-      const erfNumber = feature?.erfNumber || feature?.id || 'UNKNOWN';
-      const address = feature?.address || `Erf ${erfNumber}`;
-      const suburb = feature?.suburb || 'City of Cape Town';
-      const zoningCode = feature?.zoning || 'SR1';
-      const marketValuationZar = feature?.lastValuation || 2500000;
-
-      try {
-        let combinedSignal: AbortSignal = abortController.signal;
-        try {
-          if (
-            typeof AbortSignal !== 'undefined' &&
-            typeof (AbortSignal as any).any === 'function' &&
-            typeof AbortSignal.timeout === 'function'
-          ) {
-            combinedSignal = (AbortSignal as any).any([abortController.signal, AbortSignal.timeout(6000)]);
-          }
-        } catch {
-          combinedSignal = abortController.signal;
-        }
-
-        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (idToken) {
-          headers['Authorization'] = `Bearer ${idToken}`;
-        }
-
-        // Primary: attempt server endpoint
-        const response = await fetch('/api/context/property-dossier', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            erfNumber,
-            coordinates: [centerLon, centerLat],
-            address,
-            suburb,
-            zoningCode,
-            marketValuationZar
-          }),
-          signal: combinedSignal
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          if (isCurrent) {
-            setDossier(data);
-          }
-          return;
-        }
-        throw new Error(`Server returned ${response.status}`);
-      } catch {
-        if (abortController.signal.aborted) {
-          return; // Suppress updates if user switched parcels
-        }
-
-        // Fail-soft fallback: direct client-side assembly via service
-        try {
-          const directDossier = await propertySpatialContextService.assemblePropertyDossier({
-            erfNumber,
-            coordinates: [centerLon, centerLat],
-            address,
-            suburb,
-            zoningCode,
-            marketValuationZar
-          });
-          if (isCurrent) {
-            setDossier(directDossier);
-          }
-        } catch (fallbackErr: unknown) {
-          if (isCurrent) {
-            const msg = fallbackErr instanceof Error ? fallbackErr.message : 'Context assembly failed';
-            setError(msg);
-          }
-        }
-      } finally {
-        if (isCurrent) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    executeLoad();
-
-    return () => {
-      isCurrent = false;
-      abortController.abort();
-    };
-  }, [
+  const internalState = useParcelPropertyDossier(feature, !dossierState);
+  const {
+    dossier,
+    isLoading,
+    error,
+    reload,
     centerLon,
     centerLat,
-    feature?.erfNumber,
-    feature?.id,
-    feature?.address,
-    feature?.suburb,
-    feature?.zoning,
-    feature?.lastValuation,
-    reloadTrigger
-  ]);
+  } = dossierState ?? internalState;
 
   if (!feature || centerLon === undefined || centerLat === undefined) {
     return null;
@@ -278,7 +142,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setReloadTrigger(prev => prev + 1)}
+            onClick={reload}
             disabled={isLoading}
             className="h-7 w-7 p-0 text-surface-500 hover:text-surface-900"
             title="Refresh spatial feeds"
@@ -304,7 +168,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         <Card className="p-3 bg-state-warning/10 border border-state-warning/30 text-state-warning text-xs flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
           <span className="flex-1">{error}</span>
-          <Button variant="ghost" size="sm" onClick={() => setReloadTrigger(prev => prev + 1)} className="text-xs font-semibold underline p-0 h-auto min-h-6">
+          <Button variant="ghost" size="sm" onClick={reload} className="text-xs font-semibold underline p-0 h-auto min-h-6">
             Retry
           </Button>
         </Card>

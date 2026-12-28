@@ -35,6 +35,11 @@ import {
   isValidSg26,
 } from '../src/services/spatial/EnvironmentalHazardService.ts';
 import {
+  ODP_SPLIT_3_WETLANDS_URL,
+  evaluateWetlandsLive,
+  clearWetlandsCache,
+} from '../src/services/spatial/coctWetlandsLiveAdapter.ts';
+import {
   HAZARD_CITATIONS,
   ENVIRONMENTAL_DISCLAIMERS,
   type EnvironmentalHazardResult,
@@ -539,5 +544,174 @@ describe('PBI-016: Environmental Flood & Coastal Setback Screener', () => {
 
     assert.equal(captured.status, 404);
     assert.equal(captured.body?.error, 'PARCEL_NOT_FOUND');
+  });
+
+  // Test 26: Coverage scope distinguishes mapped corridors from unmapped areas
+  test('26. Coverage scope: inside corridor is MAPPED_CORRIDOR, outside 7 boxes is OUTSIDE_MAPPED_SCOPE, [0,0] is UNRESOLVED', () => {
+    const inside = EnvironmentalHazardService.evaluateCoordinate([18.4912, -33.9249]);
+    assert.equal(inside.coverageScope, 'MAPPED_CORRIDOR');
+    assert.equal(inside.mappedCorridorCount, 7);
+
+    const outside = EnvironmentalHazardService.evaluateCoordinate([18.65, -33.85]);
+    assert.equal(outside.coverageScope, 'OUTSIDE_MAPPED_SCOPE');
+    assert.ok(outside.coverageNotice?.includes('not mapped for this area yet'));
+
+    const nullIsland = EnvironmentalHazardService.evaluateCoordinate([0, 0]);
+    assert.equal(nullIsland.coverageScope, 'UNRESOLVED');
+  });
+
+  // Test 27: CoCT wetlands adapter uses esapqa ODP_SPLIT_3/15 and rejects services6 US NWI
+  test('27. CoCT wetlands adapter: targets esapqa ODP_SPLIT_3/15, rejects services6 US NWI, and guards [0,0]', async () => {
+    clearWetlandsCache();
+    assert.ok(ODP_SPLIT_3_WETLANDS_URL.includes('esapqa.capetown.gov.za'));
+    assert.ok(ODP_SPLIT_3_WETLANDS_URL.includes('ODP_SPLIT_3/FeatureServer/15/query'));
+    assert.equal(ODP_SPLIT_3_WETLANDS_URL.includes('services6.arcgis.com'), false);
+
+    let fetched = false;
+    const rejectedNwi = await evaluateWetlandsLive([18.65, -33.85], null, {
+      endpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer/0/query',
+      fetchImpl: (async () => {
+        fetched = true;
+        throw new Error('must not call services6');
+      }) as typeof fetch,
+    });
+    assert.equal(fetched, false);
+    assert.equal(rejectedNwi.degraded, true);
+    assert.equal(rejectedNwi.verdict, 'UNAVAILABLE');
+
+    const nullIslandWetland = await evaluateWetlandsLive([0, 0], null, {
+      fetchImpl: (async () => {
+        fetched = true;
+        throw new Error('must not call fetch for Null Island');
+      }) as typeof fetch,
+    });
+    assert.equal(fetched, false);
+    assert.equal(nullIslandWetland.verdict, 'UNAVAILABLE');
+    assert.equal(nullIslandWetland.degraded, true);
+  });
+
+  // Test 28: CoCT wetlands adapter evaluates intersection, 100m buffer proximity, and timeout degradation
+  test('28. CoCT wetlands adapter: evaluates direct intersection, 100m proximity, and degrades cleanly on timeout', async () => {
+    clearWetlandsCache();
+    const wetlandGeoJson = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: {
+            OBJECTID: 512,
+            WETLAND_NAME: 'Durbanville Seep',
+            WETLAND_TYPE: 'Seep',
+            ECOLOGICAL_CONDITION: 'Natural',
+          },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.649, -33.851],
+                [18.651, -33.851],
+                [18.651, -33.849],
+                [18.649, -33.849],
+                [18.649, -33.851],
+              ],
+            ],
+          },
+        },
+      ],
+    };
+
+    const intersecting = await evaluateWetlandsLive([18.65, -33.85], null, {
+      bypassCache: true,
+      fetchImpl: (async () =>
+        new Response(JSON.stringify(wetlandGeoJson), {
+          status: 200,
+          headers: { 'Content-Type': 'application/geo+json' },
+        })) as typeof fetch,
+    });
+    assert.equal(intersecting.verdict, 'WETLAND_INTERSECTS');
+    assert.equal(intersecting.wetlandIntersects, true);
+    assert.equal(intersecting.nearestDistanceMeters, 0);
+    assert.equal(intersecting.matches[0]?.name, 'Durbanville Seep');
+
+    const proximal = await evaluateWetlandsLive([18.6515, -33.85], null, {
+      bypassCache: true,
+      fetchImpl: (async () =>
+        new Response(JSON.stringify(wetlandGeoJson), {
+          status: 200,
+          headers: { 'Content-Type': 'application/geo+json' },
+        })) as typeof fetch,
+    });
+    assert.equal(proximal.verdict, 'WETLAND_BUFFER_PROXIMITY');
+    assert.equal(proximal.within100mBuffer, true);
+    assert.ok(
+      proximal.nearestDistanceMeters !== null &&
+        proximal.nearestDistanceMeters > 0 &&
+        proximal.nearestDistanceMeters <= 100
+    );
+
+    const timedOut = await evaluateWetlandsLive([18.65, -33.85], null, {
+      bypassCache: true,
+      timeoutMs: 10,
+      fetchImpl: (async (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('timed out');
+            err.name = 'TimeoutError';
+            reject(err);
+          });
+        })) as typeof fetch,
+    });
+    assert.equal(timedOut.verdict, 'UNAVAILABLE');
+    assert.equal(timedOut.degraded, true);
+    assert.ok(timedOut.degradedReason?.includes('timed out'));
+  });
+
+  // Test 29: Route handler returns live CoCT wetlands alongside floodline coverageScope
+  test('29. Route handler: returns wetlandScreening and coverageScope for parcel outside 7 corridors', async () => {
+    const { res, captured } = resMock();
+    const req = {
+      params: { sg26: 'C01600070000102900000' },
+      body: { coordinates: [18.65, -33.85] },
+      headers: { authorization: 'Bearer test-valid-token' },
+      user: { uid: 'usr-123' },
+    } as any;
+
+    await handleEnvironmentalHazardRequest(req, res as any, {
+      wetlandsDeps: {
+        bypassCache: true,
+        fetchImpl: (async () =>
+          new Response(
+            JSON.stringify({
+              type: 'FeatureCollection',
+              features: [
+                {
+                  type: 'Feature',
+                  properties: { OBJECTID: 77, WETLAND_NAME: 'Tygerberg Wetland', WETLAND_TYPE: 'Depression' },
+                  geometry: {
+                    type: 'Polygon',
+                    coordinates: [
+                      [
+                        [18.649, -33.851],
+                        [18.651, -33.851],
+                        [18.651, -33.849],
+                        [18.649, -33.849],
+                        [18.649, -33.851],
+                      ],
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200 }
+          )) as typeof fetch,
+      },
+    });
+
+    assert.equal(captured.status, 200);
+    assert.equal(captured.body?.verdict, 'NO_MAPPED_INTERSECTION');
+    assert.equal(captured.body?.coverageScope, 'OUTSIDE_MAPPED_SCOPE');
+    assert.equal(captured.body?.wetlandScreening?.verdict, 'WETLAND_INTERSECTS');
+    assert.equal(captured.body?.wetlandScreening?.matches?.[0]?.name, 'Tygerberg Wetland');
+    assert.ok(captured.body?.wetlandScreening?.source?.includes('ODP_SPLIT_3/15'));
   });
 });

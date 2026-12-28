@@ -44,16 +44,19 @@
  * ============================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
+import { useParcelPropertyDossier } from '@/hooks/useParcelPropertyDossier';
+import { useParcelEnvironmentalHazard } from '@/hooks/useParcelEnvironmentalHazard';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
 import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
-import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
-import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
-import { NdviVegetationCard } from '@/components/environmental/NdviVegetationCard';
+import {
+  NdviVegetationCard,
+  type NdviTileStatus,
+} from '@/components/environmental/NdviVegetationCard';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
@@ -62,6 +65,15 @@ import { AirQualityPanel } from '@/components/env/AirQualityPanel';
 import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
+
+function lngLatToTileCoords(lng: number, lat: number, zoom = 12): { z: number; x: number; y: number } {
+  const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+  const latRad = (clampedLat * Math.PI) / 180;
+  const n = 2 ** zoom;
+  const x = Math.floor(((lng + 180) / 360) * n);
+  const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+  return { z: zoom, x, y };
+}
 
 export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   feature,
@@ -72,30 +84,136 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   isAnalyzingBuffer,
   onSaveBufferToDrawings,
   isSavingBuffer,
+  isNdviLayerActive,
+  onToggleLayer,
   className,
 }) => {
-  // PBI-016: Quad-state environmental hazard evaluation (Floodlines & Coastal Setback)
-  const hazardAssessment = useMemo<EnvironmentalHazardResult>(() => {
-    if (feature?.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
-      try {
-        return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
-      } catch {
-        // Fall back to coordinate evaluation
-      }
-    }
+  // Coverage-aware floodline/coastal screening + live metro-wide CoCT wetlands
+  const { assessment: hazardAssessment, isWetlandsLoading } =
+    useParcelEnvironmentalHazard(feature);
 
-    const coords: [number, number] | null = feature?.center
-      ? (Array.isArray(feature.center)
-          ? [feature.center[0], feature.center[1]]
-          : [feature.center.lng, feature.center.lat])
-      : (feature as any)?.centroidLng && (feature as any)?.centroidLat
-      ? [(feature as any).centroidLng, (feature as any).centroidLat]
-      : null;
-
-    return EnvironmentalHazardService.evaluateCoordinate(coords);
-  }, [feature]);
+  // Shared property dossier fetch (feeds both PropertySpatialContextCard and NdviVegetationCard)
+  const dossierState = useParcelPropertyDossier(feature);
+  const eo = dossierState.dossier?.environmentalContext?.earthObservation ?? null;
 
   const sg26Code = feature.sg26 || (feature.properties as any)?.sg26 || feature.id;
+  const parcelResetKey = String(feature?.id ?? sg26Code ?? '');
+
+  // Local fallback toggle state when EnvironmentTab is mounted without a map layer controller
+  const [localNdviLayerActive, setLocalNdviLayerActive] = useState(false);
+  const [ndviTileStatus, setNdviTileStatus] = useState<NdviTileStatus>('idle');
+  const [ndviTileMessage, setNdviTileMessage] = useState<string | null>(null);
+  const tileProbeAbortRef = useRef<AbortController | null>(null);
+
+  const effectiveNdviLayerActive =
+    onToggleLayer && isNdviLayerActive !== undefined
+      ? isNdviLayerActive
+      : localNdviLayerActive;
+
+  // Reset tile probe state and abort any in-flight tile check when switching parcels or unmounting
+  useEffect(() => {
+    tileProbeAbortRef.current?.abort();
+    tileProbeAbortRef.current = null;
+    setNdviTileStatus('idle');
+    setNdviTileMessage(null);
+    return () => {
+      tileProbeAbortRef.current?.abort();
+      tileProbeAbortRef.current = null;
+    };
+  }, [parcelResetKey]);
+
+  const handleToggleNdviOverlay = useCallback(() => {
+    const nextActive = !effectiveNdviLayerActive;
+    if (onToggleLayer) {
+      onToggleLayer('sentinel2_ndvi');
+    } else {
+      setLocalNdviLayerActive(nextActive);
+    }
+
+    tileProbeAbortRef.current?.abort();
+    tileProbeAbortRef.current = null;
+
+    if (!nextActive) {
+      setNdviTileStatus('idle');
+      setNdviTileMessage(null);
+      return;
+    }
+
+    // Probe raster tile proxy to surface a plain-language notice when TiTiler is offline (HTTP 503)
+    const controller = new AbortController();
+    tileProbeAbortRef.current = controller;
+    setNdviTileStatus('checking');
+    setNdviTileMessage(null);
+
+    const hasValidProbeCoords =
+      typeof dossierState.centerLon === 'number' &&
+      typeof dossierState.centerLat === 'number' &&
+      Number.isFinite(dossierState.centerLon) &&
+      Number.isFinite(dossierState.centerLat) &&
+      !(Math.abs(dossierState.centerLon) < 0.001 && Math.abs(dossierState.centerLat) < 0.001);
+
+    const tile = hasValidProbeCoords
+      ? lngLatToTileCoords(dossierState.centerLon as number, dossierState.centerLat as number, 12)
+      : { z: 12, x: 2257, y: 2458 };
+
+    void (async () => {
+      try {
+        let signal: AbortSignal = controller.signal;
+        try {
+          if (
+            typeof AbortSignal !== 'undefined' &&
+            typeof (AbortSignal as { any?: unknown }).any === 'function' &&
+            typeof AbortSignal.timeout === 'function'
+          ) {
+            signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+          }
+        } catch {
+          signal = controller.signal;
+        }
+
+        const res = await fetch(
+          `/api/raster/stac/tiles/${tile.z}/${tile.x}/${tile.y}.png?expression=(B08-B04)/(B08%2BB04)`,
+          { method: 'GET', signal }
+        );
+        if (controller.signal.aborted) return;
+
+        if (res.status === 503) {
+          let serverMessage: string | null = null;
+          try {
+            const payload = (await res.json()) as { message?: string };
+            if (payload?.message && typeof payload.message === 'string') {
+              serverMessage = payload.message;
+            }
+          } catch {
+            // Fall back to default message
+          }
+          setNdviTileStatus('unavailable');
+          setNdviTileMessage(
+            serverMessage ||
+              'Dynamic Sentinel-2 NDVI map tiles are currently offline. Parcel vegetation metrics remain shown when available.'
+          );
+          return;
+        }
+
+        if (!res.ok && res.status !== 400) {
+          setNdviTileStatus('unavailable');
+          setNdviTileMessage(
+            'Dynamic Sentinel-2 NDVI map tiles are temporarily unavailable. Parcel vegetation metrics remain shown when available.'
+          );
+          return;
+        }
+
+        setNdviTileStatus('available');
+        setNdviTileMessage(null);
+      } catch {
+        if (controller.signal.aborted) return;
+        setNdviTileStatus('unavailable');
+        setNdviTileMessage(
+          'Dynamic Sentinel-2 NDVI map tiles are currently offline or unreachable. Parcel vegetation metrics remain shown when available.'
+        );
+      }
+    })();
+  }, [effectiveNdviLayerActive, onToggleLayer, dossierState.centerLon, dossierState.centerLat]);
 
   const featureCenter = feature?.center;
   const centroidLng = (feature as any)?.centroidLng as number | undefined;
@@ -148,22 +266,32 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   return (
     <div className={cn("space-y-4", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
-      <PropertySpatialContextCard feature={feature} />
+      <PropertySpatialContextCard feature={feature} dossierState={dossierState} />
 
-      {/* PBI-016: Statutory Flood & Coastal Setback Screener */}
+      {/* Statutory Flood, Coastal Setback & Metro-Wide CoCT Wetlands Screener */}
       <EnvironmentalHazardCard
         assessment={hazardAssessment}
         parcelSg26={sg26Code}
+        isWetlandsLoading={isWetlandsLoading}
       />
 
-      {/* PBI-052: Wildfire Exposure & Fynbos WUI Screener */}
+      {/* Wildfire Exposure & Fynbos WUI Screener */}
       <WildfireRiskCard
         assessment={wildfireAssessment}
         isLoading={isWildfireLoading}
       />
 
-      {/* PBI-054: Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
-      <NdviVegetationCard />
+      {/* Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
+      <NdviVegetationCard
+        ndviScore={eo?.ndvi ?? null}
+        sceneDate={eo?.acquisitionDate ?? null}
+        cloudCoverPct={eo?.cloudCoverPercent ?? null}
+        isLoading={dossierState.isLoading}
+        isLayerActive={effectiveNdviLayerActive}
+        onToggleLayer={handleToggleNdviOverlay}
+        tileStatus={ndviTileStatus}
+        tileStatusMessage={ndviTileMessage}
+      />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />

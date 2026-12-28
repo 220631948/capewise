@@ -51,3 +51,54 @@ test('NdviVegetationCard indicates active layer state', () => {
 
   assert.ok(html.includes('NDVI Dynamic Tile Layer Active'));
 });
+
+test('NdviVegetationCard renders explicit unavailable state with zero hardcoded 0.42 or 2026-10-28 defaults', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, {
+      ndviScore: null,
+      sceneDate: null,
+      cloudCoverPct: null,
+      onToggleLayer: () => {},
+    })
+  );
+
+  assert.ok(html.includes('Parcel NDVI Data Unavailable'));
+  assert.ok(html.includes('Unavailable'));
+  assert.ok(html.includes('Toggle Sentinel-2 NDVI Overlay on Map'));
+  assert.equal(html.includes('0.42'), false, 'Must not render hardcoded 0.42 default');
+  assert.equal(html.includes('0.38'), false, 'Must not render hardcoded 0.38 fallback');
+  assert.equal(html.includes('2026-10-28'), false, 'Must not render hardcoded 2026-10-28 date');
+  assert.equal(html.includes('2.4%'), false, 'Must not render hardcoded 2.4% cloud cover');
+});
+
+test('NdviVegetationCard formats negative NDVI and ISO timestamps cleanly', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, {
+      ndviScore: -0.12,
+      sceneDate: '2026-11-04T08:15:00Z',
+      cloudCoverPct: 6.36,
+    })
+  );
+
+  assert.ok(html.includes('-0.12'));
+  assert.equal(html.includes('+-0.12'), false);
+  assert.ok(html.includes('2026-11-04'));
+  assert.ok(html.includes('6.4%'));
+});
+
+test('NdviVegetationCard displays plain-language offline notice when tileStatus is unavailable', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, {
+      ndviScore: 0.51,
+      sceneDate: '2026-11-03',
+      cloudCoverPct: 3.1,
+      isLayerActive: true,
+      onToggleLayer: () => {},
+      tileStatus: 'unavailable',
+      tileStatusMessage: 'NDVI tile rendering is unavailable because TiTiler is not configured.',
+    })
+  );
+
+  assert.ok(html.includes('ndvi-tile-unavailable-notice'));
+  assert.ok(html.includes('TiTiler is not configured'));
+});

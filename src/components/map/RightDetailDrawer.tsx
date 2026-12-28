@@ -186,6 +186,8 @@ export interface RightDetailDrawerProps {
   onLaunchSiteAssembly?: () => void;
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
+  isNdviLayerActive?: boolean;
+  onToggleLayer?: (layerId: string) => void;
   activeTab?: RightDetailDrawerTab;
   onTabChange?: (tab: RightDetailDrawerTab) => void;
   onOpenRatesCalculator?: (prefill?: {
@@ -222,6 +224,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   onAddCurrentFeatureToAssembly,
   onToggle3dEnvelope,
   is3dEnvelopeActive = false,
+  isNdviLayerActive = false,
+  onToggleLayer,
   activeTab: externalActiveTab,
   onTabChange,
   onOpenRatesCalculator,
@@ -726,6 +730,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     onAddCurrentFeatureToAssembly,
     onToggle3dEnvelope,
     is3dEnvelopeActive,
+    isNdviLayerActive,
+    onToggleLayer,
     compRadiusKm,
     setCompRadiusKm,
     compZoningMatchOnly,

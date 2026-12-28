@@ -30,20 +30,25 @@ import {
   Info,
   ChevronDown,
   ChevronUp,
+  Droplets,
+  MapPin,
 } from 'lucide-react';
 import type {
   EnvironmentalHazardResult,
 } from '@/types/environmentalHazard';
+import { ENVIRONMENTAL_DISCLAIMERS } from '@/types/environmentalHazard';
 
 export interface EnvironmentalHazardCardProps {
   assessment: EnvironmentalHazardResult;
   parcelSg26?: string;
+  isWetlandsLoading?: boolean;
   className?: string;
 }
 
 export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = ({
   assessment,
   parcelSg26,
+  isWetlandsLoading = false,
   className = '',
 }) => {
   const [showAllHazards, setShowAllHazards] = useState(false);
@@ -58,7 +63,15 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
     nearestDistanceMeters,
     statutoryNotice,
     citations,
+    coverageScope,
+    coverageNotice,
+    mappedCorridorCount,
+    wetlandScreening,
   } = assessment;
+
+  const isPartialCoverage =
+    coverageScope === 'OUTSIDE_MAPPED_SCOPE' ||
+    (coverageScope === undefined && verdict === 'NO_MAPPED_INTERSECTION');
 
   // Verdict configuration adhering to surface tokens & WCAG AA contrast
   const verdictConfig = {
@@ -133,13 +146,119 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
 
       {/* Primary Verdict Summary */}
       <div className="mt-3 text-sm text-fg-secondary">
-        <p className="font-medium text-fg-primary">
-          {verdictConfig.title}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-medium text-fg-primary">
+            {verdictConfig.title}
+          </p>
+          {coverageScope === 'MAPPED_CORRIDOR' && (
+            <span
+              data-testid="hazard-coverage-scope-badge"
+              className="inline-flex items-center gap-1 rounded-full border border-border-default bg-muted px-2 py-0.5 text-[10px] font-semibold text-fg-secondary"
+            >
+              <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+              Mapped Corridor Scope ({mappedCorridorCount ?? 7} reaches)
+            </span>
+          )}
+        </div>
         <p className="mt-1 text-xs leading-relaxed text-fg-secondary">
           {verdictConfig.description}
         </p>
       </div>
+
+      {/* Partial Floodline Coverage Disclosure */}
+      {isPartialCoverage && (
+        <div
+          role="status"
+          data-testid="hazard-partial-coverage-notice"
+          className="mt-3 rounded-lg border border-state-warning/30 bg-state-warning/10 p-3 text-xs text-fg-primary"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-state-warning mt-0.5" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-semibold text-fg-primary">
+                Partial Floodline Coverage — Outside Mapped Corridors
+              </p>
+              <p className="leading-relaxed text-fg-secondary">
+                {coverageNotice || ENVIRONMENTAL_DISCLAIMERS.PARTIAL_COVERAGE_NOTICE}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Metro-Wide City of Cape Town Wetlands Screening */}
+      {(isWetlandsLoading || wetlandScreening) && (
+        <div
+          data-testid="hazard-wetlands-section"
+          className="mt-3 rounded-lg border border-border-default bg-muted/60 p-3.5 text-xs space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-fg-primary">
+              <Droplets className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              <span>Municipal Wetlands Screening (Metro-Wide)</span>
+            </div>
+            {isWetlandsLoading ? (
+              <span className="rounded-full border border-border-default bg-elevated px-2 py-0.5 text-[10px] font-mono text-fg-secondary">
+                Checking CoCT Wetlands…
+              </span>
+            ) : wetlandScreening?.verdict === 'WETLAND_INTERSECTS' ? (
+              <span className="rounded-full border border-state-error-border bg-state-error-bg px-2 py-0.5 text-[10px] font-semibold text-state-error">
+                Wetland Intersection
+              </span>
+            ) : wetlandScreening?.verdict === 'WETLAND_BUFFER_PROXIMITY' ? (
+              <span className="rounded-full border border-state-warning-border bg-state-warning-bg px-2 py-0.5 text-[10px] font-semibold text-state-warning">
+                Within 100m of Wetland
+              </span>
+            ) : wetlandScreening?.verdict === 'NO_WETLAND_WITHIN_100M' ? (
+              <span className="rounded-full border border-border-default bg-elevated px-2 py-0.5 text-[10px] font-semibold text-fg-secondary">
+                No Mapped Wetland Within 100m
+              </span>
+            ) : (
+              <span className="rounded-full border border-border-default bg-elevated px-2 py-0.5 text-[10px] font-semibold text-fg-secondary">
+                Wetlands Feed Unavailable
+              </span>
+            )}
+          </div>
+
+          {!isWetlandsLoading && wetlandScreening && (
+            <>
+              {wetlandScreening.degraded ? (
+                <p className="text-fg-secondary leading-relaxed">
+                  {wetlandScreening.degradedReason ||
+                    'City of Cape Town wetlands layer is temporarily unreachable. Floodline corridor screening remains shown above.'}
+                </p>
+              ) : wetlandScreening.matches.length > 0 ? (
+                <ul className="space-y-1.5">
+                  {wetlandScreening.matches.slice(0, 3).map((match) => (
+                    <li
+                      key={match.wetlandId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded bg-elevated/80 px-2.5 py-1.5 border border-border-default/60"
+                    >
+                      <div>
+                        <span className="font-semibold text-fg-primary">{match.name}</span>
+                        {match.wetlandType && (
+                          <span className="ml-1.5 text-fg-secondary">({match.wetlandType})</span>
+                        )}
+                      </div>
+                      <span className="font-mono font-semibold text-fg-primary tabular-nums">
+                        {match.distanceMeters === 0 ? 'Inside (0m)' : `${match.distanceMeters}m`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-fg-secondary leading-relaxed">
+                  No mapped municipal wetland polygon intersects or lies within 100 meters of this parcel in the City of Cape Town Wetlands dataset. Site-level ecological verification still applies.
+                </p>
+              )}
+
+              <p className="text-[10px] font-mono text-fg-secondary">
+                Source: {wetlandScreening.source}
+              </p>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Primary Hazard Detail */}
       {primaryHazard && (

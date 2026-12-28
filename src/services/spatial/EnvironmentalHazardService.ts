@@ -63,6 +63,10 @@ import {
 } from '@/types/environmentalHazard';
 import { EnvironmentalHazardRepository } from './EnvironmentalHazardRepository';
 import {
+  evaluateWetlandsLive,
+  type CoctWetlandsLiveDeps,
+} from './coctWetlandsLiveAdapter';
+import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '@/utils/coordinateGuards';
@@ -113,6 +117,8 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.NULL_ISLAND_NOTICE,
         citations: [],
         evaluatedAt,
+        coverageScope: 'UNRESOLVED',
+        mappedCorridorCount: this.repository.getAllHazards().length,
       };
     }
 
@@ -189,6 +195,8 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.HAZARD_INTERSECTS_NOTICE} [${primary.watercourseOrReach} - ${primary.citation.statute}].`,
           citations: uniqueCitations,
           evaluatedAt,
+          coverageScope: 'MAPPED_CORRIDOR',
+          mappedCorridorCount: hazardFeatures.length,
         };
       }
 
@@ -208,10 +216,12 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.BUFFER_PROXIMITY_NOTICE} [Nearest hazard: ${primary.watercourseOrReach} at ${primary.distanceMeters}m].`,
           citations: uniqueCitations,
           evaluatedAt,
+          coverageScope: 'MAPPED_CORRIDOR',
+          mappedCorridorCount: hazardFeatures.length,
         };
       }
 
-      // Case 3: Beyond 100m Mapped Hazards (Caveat Applies)
+      // Case 3: Beyond 100m Mapped Hazards (Partial Coverage & Caveat Apply)
       return {
         verdict: 'NO_MAPPED_INTERSECTION',
         hazardIntersects: false,
@@ -224,6 +234,9 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.NO_MAPPED_INTERSECTION_CAVEAT,
         citations: [HAZARD_CITATIONS.flood_1_100, HAZARD_CITATIONS.coastal_setback_25yr],
         evaluatedAt,
+        coverageScope: 'OUTSIDE_MAPPED_SCOPE',
+        coverageNotice: ENVIRONMENTAL_DISCLAIMERS.PARTIAL_COVERAGE_NOTICE,
+        mappedCorridorCount: hazardFeatures.length,
       };
     } catch {
       return {
@@ -236,6 +249,8 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         statutoryNotice: 'Environmental spatial evaluation error degraded gracefully.',
         citations: [],
         evaluatedAt,
+        coverageScope: 'UNRESOLVED',
+        mappedCorridorCount: this.repository.getAllHazards().length,
       };
     }
   }
@@ -347,6 +362,8 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.HAZARD_INTERSECTS_NOTICE} [${primary.watercourseOrReach} - ${primary.citation.statute}].`,
           citations: deduplicateCitations(intersectingHazards.map((h) => h.citation)),
           evaluatedAt: new Date().toISOString(),
+          coverageScope: 'MAPPED_CORRIDOR',
+          mappedCorridorCount: hazardFeatures.length,
         };
       }
 
@@ -363,6 +380,8 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
           statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.BUFFER_PROXIMITY_NOTICE} [Nearest hazard: ${primary.watercourseOrReach} at ${primary.distanceMeters}m].`,
           citations: deduplicateCitations(proximalHazards.map((h) => h.citation)),
           evaluatedAt: new Date().toISOString(),
+          coverageScope: 'MAPPED_CORRIDOR',
+          mappedCorridorCount: hazardFeatures.length,
         };
       }
 
@@ -378,6 +397,9 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.NO_MAPPED_INTERSECTION_CAVEAT,
         citations: [HAZARD_CITATIONS.flood_1_100, HAZARD_CITATIONS.coastal_setback_25yr],
         evaluatedAt: new Date().toISOString(),
+        coverageScope: 'OUTSIDE_MAPPED_SCOPE',
+        coverageNotice: ENVIRONMENTAL_DISCLAIMERS.PARTIAL_COVERAGE_NOTICE,
+        mappedCorridorCount: hazardFeatures.length,
       };
     } catch {
       return this.evaluateCoordinate(null);
@@ -476,6 +498,7 @@ export interface EnvironmentalHazardRouteDeps {
         getBySg26?: (sg26: string) => { center?: { lng: number; lat: number }; geometry?: any } | undefined;
       };
   service?: EnvironmentalHazardService;
+  wetlandsDeps?: CoctWetlandsLiveDeps;
 }
 
 /**
@@ -625,5 +648,36 @@ export async function handleEnvironmentalHazardRequest(
     ? service.evaluateParcelGeometry(parcelGeometry)
     : service.evaluateCoordinate(coords);
 
-  res.status(200).json(evaluation);
+  // Derive representative [lng, lat] for metro-wide CoCT wetlands screening
+  let wetlandCoords: [number, number] | null = coords;
+  if (!wetlandCoords && parcelGeometry) {
+    const firstRing =
+      parcelGeometry.geometry.type === 'Polygon'
+        ? parcelGeometry.geometry.coordinates[0]
+        : parcelGeometry.geometry.coordinates[0]?.[0];
+    if (Array.isArray(firstRing) && firstRing.length > 0) {
+      let sumLng = 0;
+      let sumLat = 0;
+      let count = 0;
+      for (const pt of firstRing) {
+        if (Array.isArray(pt) && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) {
+          sumLng += pt[0];
+          sumLat += pt[1];
+          count += 1;
+        }
+      }
+      if (count > 0) {
+        wetlandCoords = [sumLng / count, sumLat / count];
+      }
+    }
+  }
+
+  const wetlandScreening = wetlandCoords
+    ? await evaluateWetlandsLive(wetlandCoords, parcelGeometry, deps?.wetlandsDeps)
+    : null;
+
+  res.status(200).json({
+    ...evaluation,
+    wetlandScreening,
+  });
 }

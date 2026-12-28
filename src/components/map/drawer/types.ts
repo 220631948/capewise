@@ -277,6 +277,10 @@ export interface DrawerTabContext {
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive: boolean;
 
+  /** Map layer visibility toggle (e.g. sentinel2_ndvi overlay) */
+  isNdviLayerActive?: boolean;
+  onToggleLayer?: (layerId: string) => void;
+
   /** Comparables filter state */
   compRadiusKm: number;
   setCompRadiusKm: (radius: number) => void;

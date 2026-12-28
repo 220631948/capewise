@@ -86,7 +86,7 @@ import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
-import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import { useParcelEnvironmentalHazard } from '@/hooks/useParcelEnvironmentalHazard';
 import {
   Clock,
   Waves,
@@ -188,21 +188,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   const [isLoadingPotential, setIsLoadingPotential] = useState(true);
   const [potentialError, setPotentialError] = useState<string | null>(null);
 
-  // Environmental Hazard Assessment (PBI-016 / QDR-088)
-  const envHazardAssessment = React.useMemo(() => {
-    const featAny = feature as unknown as Record<string, any>;
-    const lng = feature.center?.lng ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[0] as number) : undefined);
-    const lat = feature.center?.lat ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[1] as number) : undefined);
-    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
-    try {
-      if (featAny.geometry && (featAny.geometry.type === 'Polygon' || featAny.geometry.type === 'MultiPolygon')) {
-        return EnvironmentalHazardService.evaluateParcelGeometry(featAny as any);
-      }
-      return EnvironmentalHazardService.evaluateCoordinate([lng, lat]);
-    } catch {
-      return null;
-    }
-  }, [feature]);
+  // Coverage-aware Environmental Hazard + Metro-Wide CoCT Wetlands Assessment
+  const { assessment: envHazardAssessment, isWetlandsLoading } =
+    useParcelEnvironmentalHazard(feature);
 
 
   const featureRef = React.useRef(feature);
@@ -544,11 +532,16 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             <p className="text-[10px] text-surface-400 font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
           </div>
 
-          {/* 4b. Statutory Environmental Floodlines & Coastal Setback Screener (PBI-016 / QDR-088) */}
+          {/* 4b. Statutory Environmental Floodlines, Coastal Setback & Metro-Wide Wetlands Screener */}
           {envHazardAssessment && (
             <EnvironmentalHazardCard
               assessment={envHazardAssessment}
-              parcelSg26={typeof feature.id === 'string' ? feature.id : undefined}
+              parcelSg26={
+                (feature as { sg26?: string }).sg26 ||
+                (feature.properties as any)?.sg26 ||
+                (typeof feature.id === 'string' ? feature.id : undefined)
+              }
+              isWetlandsLoading={isWetlandsLoading}
             />
           )}
 

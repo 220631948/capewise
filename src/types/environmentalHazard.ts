@@ -70,6 +70,39 @@ export interface HazardIntersectionDetail {
   citation: HazardCitation;
 }
 
+export type FloodlineCoverageScope =
+  | 'MAPPED_CORRIDOR'      // Inside or within 100m of one of the mapped promulgated corridors
+  | 'OUTSIDE_MAPPED_SCOPE' // Valid coordinate outside mapped floodline corridors (partial coverage)
+  | 'UNRESOLVED';          // Uninitialized [0, 0] or invalid coordinates
+
+export type WetlandVerdict =
+  | 'WETLAND_INTERSECTS'
+  | 'WETLAND_BUFFER_PROXIMITY'
+  | 'NO_WETLAND_WITHIN_100M'
+  | 'UNAVAILABLE';
+
+export interface WetlandFeatureMatch {
+  wetlandId: string;
+  name: string;
+  wetlandType: string | null;
+  ecosystemStatus: string | null;
+  distanceMeters: number; // 0 if intersecting
+}
+
+export interface WetlandScreeningResult {
+  verdict: WetlandVerdict;
+  wetlandIntersects: boolean;
+  within100mBuffer: boolean;
+  nearestDistanceMeters: number | null;
+  matches: WetlandFeatureMatch[];
+  source: string;
+  sourceUrl: string;
+  coverageScope: 'METRO_WIDE';
+  degraded: boolean;
+  degradedReason?: string | null;
+  evaluatedAt: string;
+}
+
 export interface EnvironmentalHazardResult {
   /** Canonical statutory verdict under QDR-088 */
   verdict: EnvironmentalHazardVerdict;
@@ -97,6 +130,18 @@ export interface EnvironmentalHazardResult {
 
   /** Timestamp of evaluation */
   evaluatedAt: string;
+
+  /** Floodline/coastal corridor coverage scope distinguishing mapped corridors from unmapped areas */
+  coverageScope?: FloodlineCoverageScope;
+
+  /** Plain-language disclosure when parcel falls outside mapped floodline corridors */
+  coverageNotice?: string;
+
+  /** Number of promulgated floodline/coastal corridors evaluated */
+  mappedCorridorCount?: number;
+
+  /** Live metro-wide City of Cape Town wetlands proximity screening (ODP_SPLIT_3/15) */
+  wetlandScreening?: WetlandScreeningResult | null;
 }
 
 /**
@@ -151,6 +196,9 @@ export const ENVIRONMENTAL_DISCLAIMERS = {
 
   NULL_ISLAND_NOTICE:
     'Coordinates outside valid EPSG:4326 bounds or uninitialized [0, 0]. Environmental hazard status could not be evaluated.',
+
+  PARTIAL_COVERAGE_NOTICE:
+    'Official 1:100-year floodline polygons are not mapped for this area yet. Promulgated floodline and coastal setback screening currently covers 7 corridors (Diep River, False Bay, Liesbeek/Black River, Atlantic Seaboard, and Table Bay). Site-specific hydrological verification is required.',
 } as const;
 
 /**

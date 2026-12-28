@@ -7702,6 +7702,8 @@ export const MapPage = () => {
                 onLaunchSiteAssembly={handleLaunchMultiParcelAssembly}
                 onToggle3dEnvelope={handleToggle3dEnvelope}
                 is3dEnvelopeActive={is3dEnvelopeActive}
+                isNdviLayerActive={activeLayers.includes('sentinel2_ndvi')}
+                onToggleLayer={handleToggleLayer}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
                 isActive={activeMajorOverlay === 'right-drawer'}
