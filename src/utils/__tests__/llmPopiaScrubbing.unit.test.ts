@@ -55,6 +55,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { ParcelRecord } from '../../types/domain.ts';
@@ -92,6 +93,20 @@ const SYNTHETIC_OWNER = 'Thabo Nkosi';
 const SYNTHETIC_PII_TEXT =
   `Erf 4021 inquiry for ID ${SYNTHETIC_SA_ID}, email ${SYNTHETIC_EMAIL}, ` +
   `tel ${SYNTHETIC_PHONE_CONTIGUOUS}, alt ${SYNTHETIC_PHONE_SPACED}, intl ${SYNTHETIC_PHONE_HYPHEN}`;
+
+const FIREBASE_AI_HOSTS = new Set([
+  'firebasevertexai.googleapis.com',
+  'generativelanguage.googleapis.com',
+]);
+const GEMINI_API_HOSTS = new Set(['generativelanguage.googleapis.com']);
+
+function hasAllowedHost(rawUrl: string, allowedHosts: ReadonlySet<string>): boolean {
+  try {
+    return allowedHosts.has(new URL(rawUrl).hostname);
+  } catch {
+    return false;
+  }
+}
 
 function assertNoSyntheticPii(serialized: string, context: string) {
   assert.equal(serialized.includes(SYNTHETIC_SA_ID), false, `${context}: leaked SA ID`);
@@ -184,10 +199,7 @@ test('firebaseAi.ts scrubs prompts and systemInstruction before generateContent 
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (
-      url.includes('firebasevertexai.googleapis.com') ||
-      url.includes('generativelanguage.googleapis.com')
-    ) {
+    if (hasAllowedHost(url, FIREBASE_AI_HOSTS)) {
       const bodyStr = typeof init?.body === 'string' ? init.body : '';
       capturedBodies.push(bodyStr);
 
@@ -262,6 +274,7 @@ test('geminiRoutes.ts scrubs /api/gemini (parseQuery, chat, insights) and /api/s
 
   const app = express();
   app.use(express.json());
+  app.use(rateLimit({ windowMs: 60_000, max: 100 }));
   app.post('/api/gemini', createGeminiHandler({ adminAuth }));
   app.post('/api/spatial-analyze', createSpatialAnalyzeHandler({ adminAuth }));
 
@@ -273,7 +286,7 @@ test('geminiRoutes.ts scrubs /api/gemini (parseQuery, chat, insights) and /api/s
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url.includes('generativelanguage.googleapis.com')) {
+    if (hasAllowedHost(url, GEMINI_API_HOSTS)) {
       const bodyStr = typeof init?.body === 'string' ? init.body : '';
       capturedGeminiBodies.push(bodyStr);
       return new Response(
@@ -353,7 +366,7 @@ test('llmPlanner.ts scrubs RunRequest PII before ai.models.generateContent', asy
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url.includes('generativelanguage.googleapis.com')) {
+    if (hasAllowedHost(url, GEMINI_API_HOSTS)) {
       capturedBodies.push(typeof init?.body === 'string' ? init.body : '');
       const validPlan = {
         intent: 'zoning_at_point',

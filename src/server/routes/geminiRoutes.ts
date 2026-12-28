@@ -210,9 +210,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
         const config: any = {
-          systemInstruction: typeof payload.systemInstruction === 'string'
-            ? scrubLlmTextAndObject(payload.systemInstruction)
-            : payload.systemInstruction,
+          systemInstruction: payload.systemInstruction,
         };
         
         let targetModel = payload.model || "gemini-2.5-flash";

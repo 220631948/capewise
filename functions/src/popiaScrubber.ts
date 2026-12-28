@@ -126,16 +126,19 @@ function scrubValueRecursive(
 
   const out: Record<string, unknown> = {};
   seen.set(value, out);
-  for (const key of Object.keys(value)) {
-    if (SCRUB_KEYS.has(key)) {
+  const entries: Array<[string, unknown]> = [];
+  for (const [key, entryValue] of Object.entries(value)) {
+    if (
+      SCRUB_KEYS.has(key) ||
+      key === '__proto__' ||
+      key === 'constructor' ||
+      key === 'prototype'
+    ) {
       continue;
     }
-    out[key] = scrubValueRecursive(
-      (value as Record<string, unknown>)[key],
-      options,
-      seen
-    );
+    entries.push([key, scrubValueRecursive(entryValue, options, seen)]);
   }
+  Object.assign(out, Object.fromEntries(entries));
   return out;
 }
 

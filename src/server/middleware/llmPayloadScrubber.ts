@@ -79,12 +79,22 @@ function scrubInPlace(value: unknown, seen: WeakSet<object>): unknown {
   }
 
   const record = value as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (SCRUB_KEYS.has(key)) {
-      delete record[key];
-    } else {
-      record[key] = scrubInPlace(record[key], seen);
+  const updates: Array<[string, unknown]> = [];
+  for (const [key, entryValue] of Object.entries(record)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      continue;
     }
+    if (SCRUB_KEYS.has(key)) {
+      Reflect.deleteProperty(record, key);
+    } else {
+      const scrubbed = scrubInPlace(entryValue, seen);
+      if (scrubbed !== entryValue) {
+        updates.push([key, scrubbed]);
+      }
+    }
+  }
+  if (updates.length > 0) {
+    Object.assign(record, Object.fromEntries(updates));
   }
 
   return value;
