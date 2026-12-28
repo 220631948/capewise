@@ -34,6 +34,10 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added centralized third-party attribution credits (OSM,
+ *     CARTO, Esri, WCG, Copernicus) for embedded map snapshots and wired
+ *     drawPageFooter through buildNonOverridablePdfFooter so customDisclaimer
+ *     never suppresses statutory or dataset credits.
  *   - 2026-12-27: Delegated buildLocalTier1FallbackPayload to the pure browser-safe
  *     buildBaseFeasibilityDossierPayload helper in src/utils/feasibilityDossierBuilder.ts
  *     (which composes municipalRatesCalculator.ts, dmsZoningRightsMapper.ts,
@@ -67,6 +71,14 @@ import type {
   ResolvedPdfBranding,
 } from '@/services/branding/types';
 import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import {
+  formatAttributionLine,
+  type AttributionSourceId,
+} from '@/registry/attributionRegistry';
+import {
+  buildNonOverridablePdfFooter,
+  PDF_BASEMAP_SNAPSHOT_SOURCES,
+} from '@/utils/pdfFooterAttribution';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
 
@@ -89,6 +101,7 @@ export interface DossierPdfOptions {
   mapSnapshotBase64?: string;
   notes?: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  sourceIds?: AttributionSourceId[];
 }
 
 type RgbFactory = (red: number, green: number, blue: number) => RGB;
@@ -129,7 +142,34 @@ function createDossierPalette(rgb: RgbFactory, branding: ResolvedPdfBranding): D
 }
 
 /**
- * Draws the standardized footer with seal, short code, and statutory notice.
+ * Wraps a text string into lines of at most maxChars characters on word boundaries
+ * so long attribution strings render cleanly without truncating required credits.
+ */
+function wrapFooterText(text: string, maxChars: number, maxLines: number): string[] {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (let idx = 0; idx < words.length; idx += 1) {
+    const word = words[idx];
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= maxChars || !current) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      if (lines.length >= maxLines - 1) {
+        lines.push(words.slice(idx).join(' '));
+        return lines.slice(0, maxLines);
+      }
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, maxLines);
+}
+
+/**
+ * Draws the standardized non-overridable footer with statutory notice,
+ * third-party dataset attributions, optional tenant disclaimer, seal, and page number.
  */
 function drawPageFooter(
   page: PDFPage,
@@ -138,31 +178,63 @@ function drawPageFooter(
   payload: FeasibilityDossierPayload,
   pageIndex: number,
   totalPages: number,
-  colors: Pick<DossierPalette, 'dividerColor' | 'textMuted' | 'primaryDark'>
+  colors: Pick<DossierPalette, 'dividerColor' | 'textMuted' | 'primaryDark'>,
+  sourceIds: readonly AttributionSourceId[],
+  customDisclaimer?: string | null
 ) {
   const { dividerColor, textMuted, primaryDark } = colors;
   const { width } = page.getSize();
-  const footerY = 24;
+  const footerY = 14;
+
+  const footerPayload = buildNonOverridablePdfFooter({
+    statutoryNotice:
+      'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
+    sourceIds,
+    customDisclaimer,
+    attributionPrefix: 'Credits: ',
+  });
 
   // Divider line
   page.drawLine({
-    start: { x: 36, y: footerY + 22 },
-    end: { x: width - 36, y: footerY + 22 },
+    start: { x: 36, y: footerY + 42 },
+    end: { x: width - 36, y: footerY + 42 },
     thickness: 0.5,
     color: dividerColor,
   });
 
-  // Statutory notice (small)
-  page.drawText(
-    'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
-    {
+  // Statutory notice (non-overridable)
+  page.drawText(footerPayload.statutoryNotice, {
+    x: 36,
+    y: footerY + 35,
+    size: 5.5,
+    font: fontRegular,
+    color: textMuted,
+  });
+
+  // Third-party data & map credits (non-overridable, wrapped up to 2 lines)
+  if (footerPayload.attributionLine) {
+    const attrLines = wrapFooterText(footerPayload.attributionLine, 160, 2);
+    attrLines.forEach((line, idx) => {
+      page.drawText(line, {
+        x: 36,
+        y: footerY + 27 - idx * 7,
+        size: 5.2,
+        font: fontRegular,
+        color: textMuted,
+      });
+    });
+  }
+
+  // Optional tenant custom disclaimer (appended after statutory & attribution lines)
+  if (footerPayload.customDisclaimer && pageIndex === totalPages - 1) {
+    page.drawText(footerPayload.customDisclaimer.slice(0, 125), {
       x: 36,
       y: footerY + 12,
-      size: 6.5,
+      size: 5.5,
       font: fontRegular,
       color: textMuted,
-    }
-  );
+    });
+  }
 
   // Verification short code and URL
   page.drawText(
@@ -170,7 +242,7 @@ function drawPageFooter(
     {
       x: 36,
       y: footerY + 2,
-      size: 6.5,
+      size: 6.2,
       font: fontBold,
       color: primaryDark,
     }
@@ -180,7 +252,7 @@ function drawPageFooter(
   page.drawText(`Page ${pageIndex + 1} of ${totalPages}`, {
     x: width - 85,
     y: footerY + 2,
-    size: 7,
+    size: 6.8,
     font: fontRegular,
     color: textMuted,
   });
@@ -365,6 +437,21 @@ export async function buildDossierPdfFromPayload(
     color: textMuted,
   });
 
+  const activeSourceIds: AttributionSourceId[] =
+    options?.sourceIds && options.sourceIds.length > 0
+      ? options.sourceIds
+      : options?.mapSnapshotBase64
+        ? [...PDF_BASEMAP_SNAPSHOT_SOURCES]
+        : ['coct', 'csg', 'wcg'];
+
+  page1.drawText(`SOURCES: ${formatAttributionLine(activeSourceIds)}`, {
+    x: 48,
+    y: currentY - 82,
+    size: 5.2,
+    font: fontRegular,
+    color: textMuted,
+  });
+
   currentY -= 95;
 
   // 2. Spatial Map Plate (Dual-Mode: Embedded image or Vector Frame)
@@ -385,6 +472,16 @@ export async function buildDossierPdfFromPayload(
         width: pageWidth - 72,
         height: mapPlateHeight,
       });
+      page1.drawText(
+        `Map Plate Credits: ${formatAttributionLine(activeSourceIds)}`,
+        {
+          x: 36,
+          y: currentY - mapPlateHeight - 9,
+          size: 5,
+          font: fontRegular,
+          color: textMuted,
+        }
+      );
       embeddedImageSuccess = true;
     } catch {
       embeddedImageSuccess = false;
@@ -921,20 +1018,21 @@ export async function buildDossierPdfFromPayload(
     );
   }
 
-  // Draw footers across all generated pages
+  // Draw non-overridable footers across all generated pages
   const totalPages = pdfDoc.getPageCount();
   for (let i = 0; i < totalPages; i++) {
     const page = pdfDoc.getPage(i);
-    if (resolvedBranding.customDisclaimer && i === totalPages - 1) {
-      page.drawText(resolvedBranding.customDisclaimer.slice(0, 120), {
-        x: 36,
-        y: 52,
-        size: 6.5,
-        font: fontRegular,
-        color: textMuted,
-      });
-    }
-    drawPageFooter(page, fontRegular, fontBold, payload, i, totalPages, palette);
+    drawPageFooter(
+      page,
+      fontRegular,
+      fontBold,
+      payload,
+      i,
+      totalPages,
+      palette,
+      activeSourceIds,
+      resolvedBranding.customDisclaimer
+    );
   }
 
   return await pdfDoc.save();

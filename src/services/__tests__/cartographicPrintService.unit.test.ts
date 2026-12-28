@@ -34,7 +34,8 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument } from 'pdf-lib';
+import { inflateSync } from 'node:zlib';
+import { PDFDocument, PDFRawStream, StandardFonts, rgb } from 'pdf-lib';
 import {
   buildActiveLayerLegendItems,
   composeCartographicMapPdf,
@@ -42,10 +43,12 @@ import {
   computeGeodesicScaleBar,
   computeNorthArrowGeometry,
   computeSheetLayout,
+  drawSharedStatutoryFooter,
   formatCoordinateStamp,
   getSheetDimensions,
   type LayoutBox,
 } from '@/services/cartographicPrintService';
+import { resolvePdfBranding } from '@/services/branding/pdfBrandingAdapter';
 import {
   LegendOrientation,
   LegendType,
@@ -394,5 +397,100 @@ describe('cartographicPrintService — PDF composition & branding fallback', () 
     const loaded = await PDFDocument.load(result.bytes);
     assert.ok(loaded.getPageCount() >= 1);
     assert.equal(loaded.getTitle(), 'Retreat Infill Pre-Feasibility Brief');
+  });
+
+  it('drawSharedStatutoryFooter retains DOSSIER_STATUTORY_DISCLAIMER and basemap credits when branding.customDisclaimer is set', async () => {
+    const extractText = async (bytes: Uint8Array): Promise<string> => {
+      const doc = await PDFDocument.load(bytes);
+      const chunks: string[] = [];
+      for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+        if (obj instanceof PDFRawStream) {
+          const contents = obj.getContents();
+          let decoded = '';
+          try {
+            decoded = inflateSync(Buffer.from(contents)).toString('latin1');
+          } catch {
+            decoded = Buffer.from(contents).toString('latin1');
+          }
+          chunks.push(decoded);
+          chunks.push(
+            decoded.replace(/<([0-9A-Fa-f]{4,})>/g, (_, hex: string) => {
+              try {
+                return Buffer.from(hex, 'hex').toString('latin1');
+              } catch {
+                return '';
+              }
+            })
+          );
+        }
+      }
+      return chunks.join('\n');
+    };
+
+    const pdfDoc = await PDFDocument.create();
+    const page = pdfDoc.addPage([841.89, 595.28]);
+    const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
+    const branding = resolvePdfBranding(
+      {
+        agencyName: 'Table Bay Estates',
+        whiteLabeling: true,
+        customDisclaimer: 'Tenant custom advisory footer line.',
+      },
+      { enterpriseEligible: true }
+    );
+
+    drawSharedStatutoryFooter({
+      page,
+      box: { x: 24, y: 24, width: 793.89, height: 60 },
+      branding,
+      palette: {
+        paper: rgb(1, 1, 1),
+        panelBg: rgb(0.96, 0.97, 0.98),
+        inkDark: rgb(0.1, 0.14, 0.18),
+        inkMuted: rgb(0.42, 0.46, 0.52),
+        border: rgb(0.85, 0.88, 0.92),
+        borderStrong: rgb(0.65, 0.7, 0.76),
+        accent: rgb(0.05, 0.6, 0.85),
+        accentDark: rgb(0.03, 0.4, 0.6),
+        white: rgb(1, 1, 1),
+      },
+      fontRegular,
+      fontMono,
+      coordinateStamp: formatCoordinateStamp([18.4241, -33.9249]),
+      pageLabel: 'A4 LANDSCAPE | Page 1 of 1',
+      activeLayers: ['erf_boundaries', 'heritage_protection', 'ndvi_vegetation'],
+    });
+
+    const directText = await extractText(await pdfDoc.save());
+    assert.match(directText, /STATUTORY ADVISORY/i);
+    assert.match(directText, /Esri/i);
+    assert.match(directText, /OpenStreetMap/i);
+    assert.match(directText, /CARTO/i);
+    assert.match(directText, /Western Cape Government/i);
+    assert.match(directText, /Copernicus/i);
+    assert.match(directText, /Tenant custom advisory footer line\./);
+
+    const sheet = await composeCartographicMapPdf({
+      paperSize: 'A4',
+      orientation: 'landscape',
+      title: 'Branded Map Sheet',
+      mapSnapshotDataUrl: TINY_VALID_PNG_DATA_URL,
+      center: [18.4241, -33.9249],
+      zoom: 14,
+      activeLayers: ['erf_boundaries', 'zoning_dms'],
+      branding: {
+        agencyName: 'Table Bay Estates',
+        whiteLabeling: true,
+        customDisclaimer: 'Advisory copy appended by tenant.',
+      },
+      enterpriseEligible: true,
+    });
+
+    const sheetText = await extractText(sheet.bytes);
+    assert.match(sheetText, /STATUTORY ADVISORY/i);
+    assert.match(sheetText, /Esri/i);
+    assert.match(sheetText, /OpenStreetMap/i);
+    assert.match(sheetText, /Advisory copy appended by tenant\./);
   });
 });

@@ -23,6 +23,9 @@
  *   Input: map options, child layers, callbacks, and MapRefBridge.
  *   Output: mounted MapLibre canvas; onLoad releases queued camera intents.
  * CHANGE NOTES:
+ *   - 2026-12-28: Defaulted attributionControl to true while keeping
+ *     attributionControl={false} on <Map> so the explicit child
+ *     AttributionControl renders without duplicate bars.
  *   - 2026-10-30: MapLibre/CSS stay inside the dynamic chunk; named React
  *     wrappers are used instead of raw MapLibre constructors.
  * AI AGENT NOTES:
@@ -70,7 +73,7 @@ const MapViewportModule = React.memo(function MapViewportModule({
   bridge,
   className,
   id,
-  attributionControl = false,
+  attributionControl = true,
   padding,
   preserveDrawingBuffer = true,
   initialViewState,

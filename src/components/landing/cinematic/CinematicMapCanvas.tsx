@@ -35,6 +35,7 @@ import React, {
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
+import { getAttributionText } from '@/registry/attributionRegistry';
 import type {
   CinematicCameraPose,
   CinematicCanvasBridge,
@@ -195,7 +196,7 @@ export const CinematicMapCanvas = ({
                 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
               ],
               tileSize: 256,
-              attribution: 'Esri Dark Gray',
+              attribution: getAttributionText('esri'),
             },
             'esri-dark-gray-labels': {
               type: 'raster',
@@ -203,7 +204,7 @@ export const CinematicMapCanvas = ({
                 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
               ],
               tileSize: 256,
-              attribution: 'Esri Reference',
+              attribution: getAttributionText('esri'),
             },
             'aws-terrarium-dem': {
               type: 'raster-dem',
@@ -226,7 +227,7 @@ export const CinematicMapCanvas = ({
             'openfreemap-buildings': {
               type: 'vector',
               url: 'https://tiles.openfreemap.org/planet',
-              attribution: 'Buildings © OpenStreetMap contributors via OpenFreeMap',
+              attribution: getAttributionText('openfreemap'),
             },
             'hero-parcels': {
               type: 'geojson',
@@ -324,7 +325,7 @@ export const CinematicMapCanvas = ({
         zoom: INITIAL_POSE.zoom,
         pitch: INITIAL_POSE.pitch,
         bearing: INITIAL_POSE.bearing,
-        attributionControl: false,
+        attributionControl: { compact: true },
       });
 
       // Initially disable interactive gestures for cinematic scroll control

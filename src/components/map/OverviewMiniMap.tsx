@@ -30,6 +30,8 @@
  *     Overview map + extent box rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Mounted explicit compact AttributionControl inside <Map>
+ *     and attached canonical Esri attribution from attributionRegistry.
  *   - 2026-11-11: Removed the debug width×height telemetry span from the header
  *     (`size` state retained for the layout math).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets on minimize/maximize button), micro-labels, and font-mono tabular-nums telemetry coordinates.
@@ -46,8 +48,9 @@
  * ============================================================
  */
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import Map, { Source, Layer } from 'react-map-gl/maplibre';
+import Map, { Source, Layer, AttributionControl } from 'react-map-gl/maplibre';
 import '@/utils/maplibreConfig';
+import { getAttributionText } from '@/registry/attributionRegistry';
 import { Minimize2, Maximize2, Compass, AlertTriangle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -114,6 +117,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           type: 'raster' as const,
           tiles: [basemapTileUrl],
           tileSize: 256,
+          attribution: getAttributionText('esri'),
         },
       },
       layers: [
@@ -431,6 +435,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                 doubleClickZoom={false}
                 keyboard={false}
               >
+                <AttributionControl position="bottom-right" compact />
                 {/* Outline of current viewport extent */}
                 {isMiniMapReady && extentGeoJSON && (
                   <Source id="overview-viewport-src" type="geojson" data={extentGeoJSON}>

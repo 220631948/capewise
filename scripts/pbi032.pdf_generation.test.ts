@@ -26,7 +26,8 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument } from 'pdf-lib';
+import { inflateSync } from 'node:zlib';
+import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
   buildDossierPdfFromPayload,
   type DossierPdfOptions,
@@ -135,5 +136,57 @@ describe('PBI-032: Vector PDF Rendering Engine Tests', () => {
     assert.ok(pdfBytes instanceof Uint8Array);
     const loadedDoc = await PDFDocument.load(pdfBytes);
     assert.ok(loadedDoc.getPageCount() >= 1);
+  });
+
+  test('6. Embedded Map Plate Attributions: emits OSM, CARTO, Esri, WCG, and Copernicus credits and preserves statutory notice with customDisclaimer', async () => {
+    const payload = await FeasibilityDossierService.generateDossier(mockErfClaremont, {
+      profile: 'TIER_1_FACTUAL',
+      fixedTimestamp: '2026-10-24T12:00:00.000Z',
+    });
+
+    const tinyPngBase64 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    const pdfBytes = await buildDossierPdfFromPayload(payload, {
+      mapSnapshotBase64: tinyPngBase64,
+      branding: {
+        agencyName: 'Peninsula Valuations',
+        whiteLabeling: true,
+        customDisclaimer: 'Client advisory appendix only.',
+      },
+    });
+
+    const doc = await PDFDocument.load(pdfBytes);
+    const chunks: string[] = [];
+    for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+      if (obj instanceof PDFRawStream) {
+        const contents = obj.getContents();
+        let decoded = '';
+        try {
+          decoded = inflateSync(Buffer.from(contents)).toString('latin1');
+        } catch {
+          decoded = Buffer.from(contents).toString('latin1');
+        }
+        chunks.push(decoded);
+        chunks.push(
+          decoded.replace(/<([0-9A-Fa-f]{4,})>/g, (_, hex: string) => {
+            try {
+              return Buffer.from(hex, 'hex').toString('latin1');
+            } catch {
+              return '';
+            }
+          })
+        );
+      }
+    }
+    const text = chunks.join('\n');
+
+    assert.match(text, /STATUTORY NOTICE/i);
+    assert.match(text, /OpenStreetMap/i);
+    assert.match(text, /CARTO/i);
+    assert.match(text, /Esri/i);
+    assert.match(text, /Western Cape Government/i);
+    assert.match(text, /Copernicus/i);
+    assert.match(text, /Client advisory appendix only\./);
   });
 });

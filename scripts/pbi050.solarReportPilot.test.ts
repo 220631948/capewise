@@ -279,6 +279,56 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       assert.equal((manifest as any).contactNotes, undefined);
     });
 
+    test('resolves registered dataset licences via attributionRegistry with deterministic SHA-256 digest', () => {
+      const baseInput = {
+        manifestId: 'manifest-registry-1',
+        siteId: 'site-reg-1',
+        erfNumber: '12345',
+        suburb: 'Rondebosch',
+        coordinates: [18.4629, -33.9591] as [number, number],
+        projectedCrs: 'EPSG:32734',
+        createdAt: '2026-06-15T12:00:00Z',
+        pvSystem: {
+          capacityKwp: 5.0,
+          azimuthDegrees: 180,
+          tiltDegrees: 30,
+          moduleAreaM2: 25.0,
+          provenance: 'USER_AUTHORED' as const,
+        },
+        weatherSource: {
+          datasetRange: '2005-2020',
+          solarRadiationKwhM2Year: 1850,
+          sourceHash: 'sha256:abc',
+        },
+        tariffsApplied: {
+          coctTariffPlanId: 'coct-residential-home-user-2024-2025',
+          eskomTariffPlanId: 'eskom-direct-miniflex-tou-2024-2025',
+          effectiveFiscalYear: '2024/2025',
+          discrepancyFlagged: false,
+        },
+        simulationHash: 'sha256:dispatch-result',
+        datasetLicences: [
+          { dataset: 'PVGIS TMY SARAH2', licenceType: 'open-data', attributionRequired: true },
+          { dataset: 'coct', licenceType: '', attributionRequired: false },
+          { dataset: 'csg', licenceType: 'default', attributionRequired: false },
+        ],
+      };
+
+      const m1 = generateManifest({ ...baseInput, ownerName: 'Private Owner A' });
+      const m2 = generateManifest({ ...baseInput, contactNotes: 'Private Note B' });
+
+      assert.equal(m1.sha256Digest, m2.sha256Digest, 'Digest must stay deterministic across identical non-PII inputs');
+      assert.equal(m1.datasetLicences[0].dataset, 'PVGIS TMY SARAH2');
+      assert.match(m1.datasetLicences[0].licenceType, /Copernicus.*PVGIS/i);
+      assert.equal(m1.datasetLicences[0].attributionRequired, true);
+      assert.equal(m1.datasetLicences[1].dataset, 'City of Cape Town Open Data');
+      assert.match(m1.datasetLicences[1].licenceType, /Policy 27781/i);
+      assert.equal(m1.datasetLicences[1].attributionRequired, true);
+      assert.equal(m1.datasetLicences[2].dataset, 'Chief Surveyor-General (South Africa)');
+      assert.match(m1.datasetLicences[2].licenceType, /Spatial Data Infrastructure Act 54 of 2003/i);
+      assert.equal(m1.datasetLicences[2].attributionRequired, true);
+    });
+
     test('scrubManifestPii removes ownerName, contactNotes, privateAnnotations', () => {
       const input = {
         manifestId: 'm', siteId: 's', coordinates: [18.4, -33.9] as [number, number],

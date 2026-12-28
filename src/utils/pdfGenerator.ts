@@ -33,6 +33,9 @@
  *     Downloads CapeWise_ERF_<erfNumber>_Property_Report.pdf
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added centralized attribution credits for Street View (Google
+ *     Maps) and cadastral static-thumbnail embeds (OSM, CARTO, CSG) plus a
+ *     non-overridable statutory footer that appends tenant customDisclaimer.
  *   - A4 dimensions 595.28 x 841.89 points.
  *   - 2026-09-14 (Task 3 de-fabrication): no valuation fallback — a missing
  *     officialValue renders "Unknown — insufficient data" and omits the
@@ -69,6 +72,16 @@ import type {
   BrandingResolutionInput,
   ResolvedPdfBranding,
 } from '@/services/branding/types';
+import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import {
+  formatAttributionLine,
+  type AttributionSourceId,
+} from '@/registry/attributionRegistry';
+import {
+  buildNonOverridablePdfFooter,
+  PDF_CADASTRAL_THUMBNAIL_SOURCES,
+  PDF_STREETVIEW_SOURCES,
+} from '@/utils/pdfFooterAttribution';
 
 export interface PropertyPDFData {
   erfNumber: string;
@@ -80,6 +93,7 @@ export interface PropertyPDFData {
   layerName?: string;
   properties?: Record<string, any>;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  fetchImpl?: typeof fetch;
 }
 
 export type PdfValuationState =
@@ -464,6 +478,7 @@ export async function buildPropertyPDFReportBytes(
   // Imagery chain: Street View static first, cadastral static-thumbnail second.
   // Null-Island guardrail: reject [0,0] and out-of-range EPSG:4326 before fetch.
   let imageEmbedded = false;
+  let streetViewUsed = false;
   let staticOverviewUsed = false;
   const [lng, lat] = data.lngLat;
   const coordsValid =
@@ -474,6 +489,10 @@ export async function buildPropertyPDFReportBytes(
     lng <= 180 &&
     lat >= -90 &&
     lat <= 90;
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'http://localhost';
 
   async function embedImageBytes(imageBytes: ArrayBuffer): Promise<boolean> {
     let embeddedImage;
@@ -498,10 +517,13 @@ export async function buildPropertyPDFReportBytes(
 
   if (coordsValid) {
     try {
-      const staticUrl = `${window.location.origin}/api/streetview/static?lat=${lat}&lng=${lng}&size=600x300`;
-      const imageRes = await fetchWithAuthRetry(staticUrl);
+      const staticUrl = `${origin}/api/streetview/static?lat=${lat}&lng=${lng}&size=600x300`;
+      const imageRes = data.fetchImpl
+        ? await data.fetchImpl(staticUrl)
+        : await fetchWithAuthRetry(staticUrl);
       if (imageRes.ok) {
         imageEmbedded = await embedImageBytes(await imageRes.arrayBuffer());
+        streetViewUsed = imageEmbedded;
       }
     } catch {
       imageEmbedded = false;
@@ -514,9 +536,9 @@ export async function buildPropertyPDFReportBytes(
       const dLat = 0.0035;
       const bbox = `${lng - dLng},${lat - dLat},${lng + dLng},${lat + dLat}`;
       const thumbUrl =
-        `${window.location.origin}/api/map/static-thumbnail` +
+        `${origin}/api/map/static-thumbnail` +
         `?bbox=${encodeURIComponent(bbox)}&width=600&height=300&label=${encodeURIComponent(`ERF ${data.erfNumber}`)}`;
-      const thumbRes = await fetch(thumbUrl);
+      const thumbRes = data.fetchImpl ? await data.fetchImpl(thumbUrl) : await fetch(thumbUrl);
       if (thumbRes.ok) {
         imageEmbedded = await embedImageBytes(await thumbRes.arrayBuffer());
         staticOverviewUsed = imageEmbedded;
@@ -526,14 +548,30 @@ export async function buildPropertyPDFReportBytes(
     }
   }
 
-  if (staticOverviewUsed) {
-    page.drawText('Static cadastral overview (WebGL/street imagery unavailable)', {
-      x: margin,
-      y: cursorY - imgBoxHeight - 10,
-      size: 7.5,
-      font: fontHelvetica,
-      color: colorTextMuted,
-    });
+  if (streetViewUsed) {
+    page.drawText(
+      sanitizePdfText(`Street-level frontage imagery | ${formatAttributionLine(PDF_STREETVIEW_SOURCES)}`),
+      {
+        x: margin,
+        y: cursorY - imgBoxHeight - 10,
+        size: 7,
+        font: fontHelvetica,
+        color: colorTextMuted,
+      }
+    );
+  } else if (staticOverviewUsed) {
+    page.drawText(
+      sanitizePdfText(
+        `Static cadastral overview | ${formatAttributionLine(PDF_CADASTRAL_THUMBNAIL_SOURCES)}`
+      ),
+      {
+        x: margin,
+        y: cursorY - imgBoxHeight - 10,
+        size: 7,
+        font: fontHelvetica,
+        color: colorTextMuted,
+      }
+    );
   }
 
   if (!imageEmbedded) {
@@ -567,19 +605,56 @@ export async function buildPropertyPDFReportBytes(
 
   cursorY -= (imgBoxHeight + 20);
 
-  // 7. Disclaimer & Watermark Footer
+  // 7. Non-Overridable Statutory, Attribution & Branding Footer
+  const footerSourceIds: AttributionSourceId[] = [
+    'coct',
+    'csg',
+    ...(streetViewUsed ? PDF_STREETVIEW_SOURCES : []),
+    ...(staticOverviewUsed ? PDF_CADASTRAL_THUMBNAIL_SOURCES : []),
+  ];
+  const footerPayload = buildNonOverridablePdfFooter({
+    statutoryNotice: DOSSIER_STATUTORY_DISCLAIMER,
+    sourceIds: footerSourceIds,
+    customDisclaimer: resolvedBranding.customDisclaimer,
+  });
+
   page.drawLine({
-    start: { x: margin, y: 48 },
-    end: { x: width - margin, y: 48 },
+    start: { x: margin, y: 74 },
+    end: { x: width - margin, y: 74 },
     thickness: 0.5,
     color: colorBorder,
   });
 
-  if (resolvedBranding.customDisclaimer) {
-    page.drawText(resolvedBranding.customDisclaimer.slice(0, 110), {
+  let footerLineY = 65;
+  const statutoryLines = wrapTextToLines(footerPayload.statutoryNotice, 130, 2);
+  for (const line of statutoryLines) {
+    page.drawText(line, {
       x: margin,
-      y: 36,
-      size: 6.5,
+      y: footerLineY,
+      size: 5.8,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+    footerLineY -= 7.2;
+  }
+
+  const attributionLines = wrapTextToLines(footerPayload.attributionLine, 130, 2);
+  for (const line of attributionLines) {
+    page.drawText(line, {
+      x: margin,
+      y: footerLineY,
+      size: 5.8,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+    footerLineY -= 7.2;
+  }
+
+  if (footerPayload.customDisclaimer) {
+    page.drawText(sanitizePdfText(footerPayload.customDisclaimer).slice(0, 125), {
+      x: margin,
+      y: Math.max(30, footerLineY),
+      size: 5.8,
       font: fontHelvetica,
       color: colorTextMuted,
     });
@@ -587,16 +662,16 @@ export async function buildPropertyPDFReportBytes(
 
   page.drawText(`${resolvedBranding.displayName} — City of Cape Town Statutory Property Record`, {
     x: margin,
-    y: 25,
-    size: 7.5,
+    y: 18,
+    size: 7,
     font: fontHelvetica,
     color: colorTextMuted,
   });
 
   page.drawText(`Page 1 of 1`, {
     x: width - margin - 45,
-    y: 25,
-    size: 7.5,
+    y: 18,
+    size: 7,
     font: fontHelvetica,
     color: colorTextMuted,
   });

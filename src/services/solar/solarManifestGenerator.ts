@@ -38,6 +38,8 @@
  *   Output: SolarEvidenceManifest with sha256Digest, PII-scrubbed.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned datasetLicences resolution with the centralized
+ *     attributionRegistry while preserving deterministic SHA-256 digests.
  *   - Authored for PBI-050 (FEAT-SOL-001 S5/S6, Decision D-29).
  *   - Evidence manifest and simulation inputs are cryptographically sealed
  *     with SHA-256; financial projections are labeled MODELLED elsewhere.
@@ -51,6 +53,7 @@
 
 import crypto from 'node:crypto';
 import type { SolarEvidenceManifest } from '../../types/solarReport';
+import { resolveDatasetLicenceMetadata } from '../../registry/attributionRegistry';
 
 export interface BuildManifestInput {
   manifestId: string;
@@ -168,11 +171,9 @@ export function generateManifest(input: BuildManifestInput): SolarEvidenceManife
       discrepancyFlagged: sanitized.tariffsApplied.discrepancyFlagged,
     },
     simulationHash: sanitized.simulationHash,
-    datasetLicences: sanitized.datasetLicences.map((licence) => ({
-      dataset: licence.dataset,
-      licenceType: licence.licenceType,
-      attributionRequired: licence.attributionRequired,
-    })),
+    datasetLicences: sanitized.datasetLicences.map((licence) =>
+      resolveDatasetLicenceMetadata(licence)
+    ),
     provenance: 'VERIFIED_MANIFEST',
   };
 

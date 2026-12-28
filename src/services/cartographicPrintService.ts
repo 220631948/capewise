@@ -49,6 +49,9 @@
  *   Output: { bytes: Uint8Array, filename: string, warnings: string[] }
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Updated drawSharedStatutoryFooter to accept active layer
+ *     source IDs and render non-overridable statutory + basemap credits before
+ *     appending branding.customDisclaimer.
  *   - 2026-12-26: Initial creation of client-side cartographic print sheet
  *     composer and planning dossier PDF generator.
  *
@@ -77,6 +80,14 @@ import {
   type Lo19Coordinates,
 } from '@/services/coordinateTransformService';
 import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import {
+  resolveAttributionSourcesForLayers,
+  type AttributionSourceId,
+} from '@/registry/attributionRegistry';
+import {
+  buildNonOverridablePdfFooter,
+  PDF_DEFAULT_CARTOGRAPHIC_SOURCES,
+} from '@/utils/pdfFooterAttribution';
 import type { LegendDescriptor } from '@/services/legendService';
 import { getLayer, resolveCanonicalId } from '@/registry/mapLayerRegistry';
 import {
@@ -187,6 +198,8 @@ export interface CartographicMapSheetOptions {
   canvasHeightPx?: number;
   /** Active layer IDs currently enabled on the map. */
   activeLayers?: string[];
+  /** Explicit attribution source IDs active on the rendered map sheet. */
+  sourceIds?: AttributionSourceId[];
   /** Optional thematic legend descriptors from LegendService. */
   legendDescriptors?: LegendDescriptor[];
   showLegend?: boolean;
@@ -209,6 +222,8 @@ export interface PlanningDossierSheetOptions {
   center?: [number, number] | null;
   /** Optional PNG data URL map preview. */
   mapSnapshotDataUrl?: string | null;
+  /** Optional explicit attribution source IDs for embedded map previews. */
+  sourceIds?: AttributionSourceId[];
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   enterpriseEligible?: boolean;
   fetchImpl?: typeof fetch;
@@ -292,7 +307,7 @@ export function computeSheetLayout(options: {
 
   const contentWidth = dims.width - margin * 2;
   const headerHeight = options.hasSubtitleOrNotes ? 74 : 62;
-  const footerHeight = options.paperSize === 'A3' ? 54 : 50;
+  const footerHeight = options.paperSize === 'A3' ? 64 : 60;
 
   const header: LayoutBox = {
     x: margin,
@@ -952,7 +967,7 @@ async function drawSharedCartographicHeader(params: {
   );
 }
 
-function drawSharedStatutoryFooter(params: {
+export function drawSharedStatutoryFooter(params: {
   page: PDFPage;
   box: LayoutBox;
   branding: ResolvedPdfBranding;
@@ -961,6 +976,8 @@ function drawSharedStatutoryFooter(params: {
   fontMono: PDFFont;
   coordinateStamp: CoordinateStampResult | null;
   pageLabel: string;
+  activeLayers?: string[];
+  sourceIds?: AttributionSourceId[];
 }): void {
   const {
     page,
@@ -971,6 +988,8 @@ function drawSharedStatutoryFooter(params: {
     fontMono,
     coordinateStamp,
     pageLabel,
+    activeLayers,
+    sourceIds,
   } = params;
 
   page.drawRectangle({
@@ -985,14 +1004,14 @@ function drawSharedStatutoryFooter(params: {
 
   const padX = 8;
   const innerWidth = box.width - padX * 2;
-  let textY = box.y + box.height - 12;
+  let textY = box.y + box.height - 10;
 
   if (coordinateStamp) {
     const coordLine = `${coordinateStamp.wgs84Label}   |   ${coordinateStamp.lo19Label}`;
-    page.drawText(truncateText(coordLine, fontMono, 6.8, innerWidth - 90), {
+    page.drawText(truncateText(coordLine, fontMono, 6.6, innerWidth - 95), {
       x: box.x + padX,
       y: textY,
-      size: 6.8,
+      size: 6.6,
       font: fontMono,
       color: palette.inkDark,
     });
@@ -1000,34 +1019,58 @@ function drawSharedStatutoryFooter(params: {
     page.drawText('Coordinate stamp omitted or unavailable', {
       x: box.x + padX,
       y: textY,
-      size: 6.8,
+      size: 6.6,
       font: fontMono,
       color: palette.inkMuted,
     });
   }
 
   const pageLabelClean = sanitizePdfText(pageLabel);
-  const pageLabelWidth = fontMono.widthOfTextAtSize(pageLabelClean, 6.8);
+  const pageLabelWidth = fontMono.widthOfTextAtSize(pageLabelClean, 6.6);
   page.drawText(pageLabelClean, {
     x: box.x + box.width - padX - pageLabelWidth,
     y: textY,
-    size: 6.8,
+    size: 6.6,
     font: fontMono,
     color: palette.inkMuted,
   });
 
-  textY -= 10;
-  const disclaimer = branding.customDisclaimer ?? DOSSIER_STATUTORY_DISCLAIMER;
-  const lines = wrapTextLines(disclaimer, fontRegular, 6.2, innerWidth, 3);
-  for (const line of lines) {
-    page.drawText(line, {
-      x: box.x + padX,
-      y: textY,
-      size: 6.2,
-      font: fontRegular,
-      color: palette.inkMuted,
-    });
-    textY -= 8.2;
+  textY -= 8.5;
+  const resolvedSourceIds = resolveAttributionSourcesForLayers(
+    activeLayers ?? [],
+    sourceIds && sourceIds.length > 0 ? sourceIds : PDF_DEFAULT_CARTOGRAPHIC_SOURCES
+  );
+  const footerPayload = buildNonOverridablePdfFooter({
+    statutoryNotice: DOSSIER_STATUTORY_DISCLAIMER,
+    sourceIds: resolvedSourceIds,
+    customDisclaimer: branding.customDisclaimer,
+  });
+
+  const fontSize = 5.6;
+  const lineStep = 6.8;
+  const minLineY = box.y + 4;
+
+  const drawWrappedBlock = (text: string, maxLines: number) => {
+    const wrapped = wrapTextLines(text, fontRegular, fontSize, innerWidth, maxLines);
+    for (const line of wrapped) {
+      if (textY < minLineY) break;
+      page.drawText(line, {
+        x: box.x + padX,
+        y: textY,
+        size: fontSize,
+        font: fontRegular,
+        color: palette.inkMuted,
+      });
+      textY -= lineStep;
+    }
+  };
+
+  drawWrappedBlock(footerPayload.statutoryNotice, 2);
+  if (footerPayload.attributionLine) {
+    drawWrappedBlock(footerPayload.attributionLine, 2);
+  }
+  if (footerPayload.customDisclaimer) {
+    drawWrappedBlock(footerPayload.customDisclaimer, 2);
   }
 }
 
@@ -1536,7 +1579,7 @@ export async function composeCartographicMapPdf(
     });
   }
 
-  // Statutory Advisory Footer + Coordinate Reference Stamp
+  // Statutory Advisory Footer + Coordinate Reference Stamp + Basemap Credits
   drawSharedStatutoryFooter({
     page,
     box: layout.footer,
@@ -1546,6 +1589,8 @@ export async function composeCartographicMapPdf(
     fontMono,
     coordinateStamp,
     pageLabel: `${options.paperSize} ${options.orientation.toUpperCase()} | Page 1 of 1`,
+    activeLayers: options.activeLayers,
+    sourceIds: options.sourceIds,
   });
 
   const bytes = await pdfDoc.save();
@@ -1599,7 +1644,7 @@ export async function composePlanningDossierPdf(
   const margin = 28;
   const contentWidth = dims.width - margin * 2;
   const headerHeight = 68;
-  const footerHeight = 52;
+  const footerHeight = 60;
   const minCursorY = margin + footerHeight + 16;
 
   const pages: PDFPage[] = [];
@@ -1856,6 +1901,7 @@ export async function composePlanningDossierPdf(
       fontMono,
       coordinateStamp,
       pageLabel: `A4 PORTRAIT | Page ${idx + 1} of ${totalPages}`,
+      sourceIds: options.sourceIds ?? [...PDF_DEFAULT_CARTOGRAPHIC_SOURCES],
     });
   });
 
