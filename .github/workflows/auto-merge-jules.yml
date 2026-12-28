@@ -284,7 +284,8 @@ jobs:
                 --base master \
                 --search "$WORKFLOW_RUN_HEAD_SHA" \
                 --json number,headRefOid \
-                --jq --arg sha "$WORKFLOW_RUN_HEAD_SHA" '[.[] | select(.headRefOid == $sha)] | .[0].number // empty' \
+                2>/dev/null \
+                | jq -r --arg sha "$WORKFLOW_RUN_HEAD_SHA" '[.[] | select(.headRefOid == $sha)] | .[0].number // empty' \
                 2>/dev/null || echo "")
             fi
           fi
