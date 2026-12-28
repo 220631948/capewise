@@ -1239,4 +1239,60 @@ describe('TenantSettingsPage', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  it('upgrades a personal workspace to an organization without writing maxUsers', async () => {
+    const personalTenant: Tenant = {
+      id: 'tenant-personal-upgrade',
+      name: 'Solo Analyst',
+      ownerId: 'user-1',
+      createdAt: null,
+      maxUsers: 1,
+      currentUsers: 1,
+      status: 'active',
+      workspaceType: 'personal',
+    };
+
+    const savedPayloads: Array<{ tenantId: string; data: Partial<Tenant> }> = [];
+
+    await withTenantSettingsDom(
+      personalTenant,
+      async ({ dom, container }) => {
+        const nameInput = container.querySelector('#tenant-org-name') as HTMLInputElement;
+        assert.ok(nameInput, 'organization name input must render');
+        await act(async () => {
+          setReactInputValue(dom, nameInput, 'Cape Property Partners');
+        });
+
+        const upgradeBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Upgrade to Organization'
+        );
+        assert.ok(upgradeBtn, 'Upgrade to Organization button must render for personal workspace');
+
+        await act(async () => {
+          upgradeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          await flushMicrotasks();
+        });
+
+        assert.equal(savedPayloads.length, 1, 'saveTenant must be called once');
+        assert.deepEqual(savedPayloads[0], {
+          tenantId: 'tenant-1',
+          data: {
+            name: 'Cape Property Partners',
+            workspaceType: 'organization',
+          },
+        });
+        assert.equal(
+          'maxUsers' in savedPayloads[0].data,
+          false,
+          'upgradePatch must never write maxUsers from the client'
+        );
+      },
+      {
+        saveTenant: async (tenantId, data) => {
+          savedPayloads.push({ tenantId, data });
+        },
+        profileOverrides: { workspaceType: 'personal' },
+      }
+    );
+  });
 });

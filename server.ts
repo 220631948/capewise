@@ -2272,7 +2272,7 @@ async function startServer() {
       const subStore = new SubscriptionStore({ db });
       const subscription = await subStore.getSubscription(resolvedTenantId);
       const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
+      const maxUsers = Number(planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
       const currentUsers = Number(tenantData.currentUsers ?? 1);
 
       if (currentUsers >= maxUsers) {
@@ -3289,7 +3289,7 @@ async function startServer() {
             currentPeriodEnd: null,
             exportQuota: PLAN_CATALOG.free.exportQuota,
             exportsUsed: 0,
-            maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
+            maxUsers: PLAN_CATALOG.free.maxUsers,
             monthlyPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
@@ -3299,7 +3299,7 @@ async function startServer() {
 
       const seatUsage = {
         currentUsers: Number(tenantData.currentUsers ?? 1),
-        maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
+        maxUsers: Number((subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers ?? PLAN_CATALOG.free.maxUsers),
       };
 
       res.json({
@@ -5532,7 +5532,7 @@ async function startServer() {
         name: tenantName,
         ownerId: uid,
         workspaceType: 'organization',
-        maxUsers: 50,
+        maxUsers: PLAN_CATALOG.free.maxUsers,
         currentUsers: 1,
         status: "active",
         createdAt: new Date().toISOString(),

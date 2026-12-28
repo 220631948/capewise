@@ -58,6 +58,7 @@ import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { PLAN_CATALOG } from '../../services/billing/planCatalog.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
@@ -184,7 +185,7 @@ export function createProvisionPersonalWorkspaceHandler(
           ownerId: uid,
           workspaceType,
           status: 'active',
-          maxUsers: workspaceType === 'personal' ? 1 : 50,
+          maxUsers: workspaceType === 'personal' ? 1 : PLAN_CATALOG.free.maxUsers,
           currentUsers: 1,
           createdAt: nowIso,
           updatedAt: nowIso,

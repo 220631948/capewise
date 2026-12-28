@@ -32,6 +32,10 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-12-27 SECURITY: Added isTenantBillingEntitlementUnchanged() and
+ *     tightened /tenants/{tenantId} allow update so tenant_admin updates cannot
+ *     modify maxUsers or other billing entitlement/ownership fields while
+ *     super_admin and Admin SDK retain full access.
  *   - 2026-12-26 SECURITY: Pinned superadmin in isSelfEscalatingCreate() and
  *     pinned superadmin + roles on /users/{uid} and /user_profiles/{uid} updates;
  *     enforced isRequestTenantMatch() + isTenantUnchanged() on /import_jobs/{jobId}
@@ -221,6 +225,26 @@ service cloud.firestore {
       );
     }
 
+    // Prevents tenant_admin client updates from mutating server-managed seat
+    // caps, billing entitlement fields, or tenant identity/ownership fields.
+    function isTenantBillingEntitlementUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'maxUsers',
+        'tier',
+        'planId',
+        'exportQuota',
+        'exportsUsed',
+        'subscriptionStatus',
+        'billingStatus',
+        'monthlyPriceZar',
+        'status',
+        'ownerId',
+        'ownerUid',
+        'id',
+        'tenantId'
+      ]);
+    }
+
     function isRequestOwnerMatch() {
       return isAuth() && request.resource.data.get('ownerUid', '') == request.auth.uid;
     }
@@ -339,7 +363,7 @@ service cloud.firestore {
     match /tenants/{tenantId} {
       allow read: if isTenantMember(tenantId);
       allow create: if isSuperAdmin();
-      allow update: if isTenantAdmin(tenantId) || isSuperAdmin();
+      allow update: if isSuperAdmin() || (isTenantAdmin(tenantId) && isTenantBillingEntitlementUnchanged());
       allow delete: if isSuperAdmin();
 
       match /roles/{roleId} {

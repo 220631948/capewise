@@ -363,5 +363,34 @@ describe('Billing & Invites — Permissions, Onboarding Email & Static Contracts
     assert.ok(addUserSrc.includes('seat-limit-upgrade-link'), 'TenantAddUserPage must render inline upgrade link');
 
     assert.ok(supportSrc.includes('/app/settings?tab=billing'), 'SupportPage pricing FAQ must link to live Billing & Plans tab');
+
+    // Authoritative seat cap enforcement: invites and billing must prioritize SubscriptionStore/PLAN_CATALOG over tenantData.maxUsers
+    assert.ok(
+      serverSrc.includes('const maxUsers = Number(planMaxUsers ?? PLAN_CATALOG.free.maxUsers);'),
+      'POST /api/tenants/invites must resolve maxUsers from planMaxUsers ?? PLAN_CATALOG.free.maxUsers'
+    );
+    assert.ok(
+      !serverSrc.includes('Number(tenantData.maxUsers ?? planMaxUsers'),
+      'POST /api/tenants/invites must not give stale tenantData.maxUsers precedence over planMaxUsers'
+    );
+    assert.ok(
+      !serverSrc.includes('Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers)'),
+      'GET /api/billing/subscription must not prioritize stale tenantData.maxUsers over PLAN_CATALOG.free.maxUsers'
+    );
+    assert.ok(
+      !serverSrc.includes('Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers'),
+      'GET /api/billing/subscription seatUsage must not prioritize stale tenantData.maxUsers over subscription plan cap'
+    );
+
+    const registerBlockMatch = serverSrc.match(/app\.post\('\/api\/register-tenant'[\s\S]*?res\.json\(\{ message: "Tenant registered successfully"/);
+    assert.ok(registerBlockMatch, 'POST /api/register-tenant route block must exist in server.ts');
+    assert.ok(
+      registerBlockMatch[0].includes('maxUsers: PLAN_CATALOG.free.maxUsers'),
+      'POST /api/register-tenant must provision maxUsers: PLAN_CATALOG.free.maxUsers'
+    );
+    assert.ok(
+      !registerBlockMatch[0].includes('maxUsers: 50'),
+      'POST /api/register-tenant must not hardcode maxUsers: 50'
+    );
   });
 });

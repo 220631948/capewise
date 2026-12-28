@@ -63,6 +63,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import { auth, storage } from '@/lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
@@ -580,11 +581,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setErrorMsg(null);
     setProfileSyncWarning(null);
     try {
-      const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
       const upgradePatch: Partial<Tenant> = {
         name: trimmedName,
         workspaceType: 'organization',
-        maxUsers: nextMaxUsers,
       };
       await saveTenant(profile.tenantId, upgradePatch);
       setTenant((prev) => ({
@@ -593,7 +592,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           name: trimmedName,
           ownerId: profile.uid,
           createdAt: null,
-          maxUsers: nextMaxUsers,
+          maxUsers: PLAN_CATALOG.free.maxUsers,
           currentUsers: 1,
           status: 'active',
         }),

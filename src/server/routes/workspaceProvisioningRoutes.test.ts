@@ -53,6 +53,7 @@ import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
 } from './workspaceProvisioningRoutes.ts';
+import { PLAN_CATALOG } from '../../services/billing/planCatalog.ts';
 
 function createMockFirestore() {
   const store = new Map<string, Map<string, Record<string, any>>>();
@@ -230,6 +231,7 @@ test('provisions a personal workspace on first call and writes tenants, users, u
   const tenantDoc = tenants.get('personal_uid_solo_1');
   assert.ok(tenantDoc);
   assert.equal(tenantDoc.workspaceType, 'personal');
+  assert.equal(tenantDoc.maxUsers, 1);
   assert.equal(tenantDoc.ownerId, 'uid_solo_1');
   assert.equal(tenantDoc.name, "Amina Patel's Workspace");
 
@@ -816,6 +818,45 @@ test('auto-provision never overwrites tenantless super_admin claims', async () =
   assert.equal(setCalls.length, 0);
   assert.equal(customTokenCalls.length, 0);
   assert.equal(db.getTenantSetCount(), 0);
+});
+
+test('provisions a missing organization workspace with PLAN_CATALOG.free.maxUsers (2) instead of 50', async () => {
+  const { db, getCollection } = createMockFirestore();
+  getCollection('user_profiles').set('uid_org_1', {
+    uid: 'uid_org_1',
+    tenantId: 'tenant_org_missing_doc',
+    tenantName: 'Table Bay Valuers',
+    workspaceType: 'organization',
+    role: 'tenant_admin',
+  });
+  const { adminAuth } = createMockAdminAuth({
+    uid_org_1: { role: 'tenant_admin', tenantId: 'tenant_org_missing_doc' },
+  });
+  const handler = createProvisionPersonalWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    auth: {
+      decodedToken: {
+        uid: 'uid_org_1',
+        email: 'lead@tablebay.example',
+        name: 'Nadia Jacobs',
+      },
+    },
+  };
+  const { res, getStatus, getBody } = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 200);
+  assert.equal(getBody().workspaceType, 'organization');
+  const tenantDoc = getCollection('tenants').get('tenant_org_missing_doc');
+  assert.ok(tenantDoc);
+  assert.equal(tenantDoc.workspaceType, 'organization');
+  assert.equal(tenantDoc.maxUsers, PLAN_CATALOG.free.maxUsers);
+  assert.equal(tenantDoc.maxUsers, 2);
 });
 
 test('auto-provision fails closed with 500 when Firebase Admin or DB is unavailable', async () => {

@@ -475,3 +475,33 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /tenants/{tenantId} blocks tenant_admin from modifying maxUsers or billing entitlement fields while preserving super_admin', () => {
+  const fnMatch = rulesContent.match(/function\s+isTenantBillingEntitlementUnchanged\(\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(fnMatch, 'isTenantBillingEntitlementUnchanged() helper must exist in firestore.rules');
+  const fnBody = fnMatch[1];
+
+  assert.ok(
+    fnBody.includes('!request.resource.data.diff(resource.data).affectedKeys().hasAny(['),
+    'isTenantBillingEntitlementUnchanged() must guard affectedKeys() via diff(resource.data)'
+  );
+  for (const field of ['maxUsers', 'tier', 'planId', 'exportQuota', 'exportsUsed', 'subscriptionStatus', 'billingStatus', 'monthlyPriceZar', 'status', 'ownerId', 'ownerUid', 'id', 'tenantId']) {
+    assert.ok(
+      fnBody.includes(`'${field}'`),
+      `isTenantBillingEntitlementUnchanged() must protect '${field}'`
+    );
+  }
+
+  const tenantMatch = rulesContent.match(/match\s+\/tenants\/\{tenantId\}\s*\{([\s\S]*?)match\s+\/roles\/\{roleId\}/);
+  assert.ok(tenantMatch, 'match /tenants/{tenantId} rule block must exist in firestore.rules');
+  const tenantHeader = tenantMatch[1];
+
+  const updateRule = tenantHeader.match(/allow update:[^;]+;/)?.[0];
+  assert.ok(updateRule, '/tenants/{tenantId} must define an explicit allow update rule');
+  assert.ok(updateRule.includes('isSuperAdmin()'), '/tenants/{tenantId} update must preserve isSuperAdmin() full access');
+  assert.ok(updateRule.includes('isTenantAdmin(tenantId)'), '/tenants/{tenantId} update must allow tenant_admin for safe fields');
+  assert.ok(
+    updateRule.includes('isTenantBillingEntitlementUnchanged()'),
+    '/tenants/{tenantId} update must guard tenant_admin writes with isTenantBillingEntitlementUnchanged()'
+  );
+});
+

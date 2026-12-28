@@ -201,8 +201,8 @@ async function runInner() {
       // the reserved `__platform__` collection id from any write path (Admin SDK or
       // REST), so its get/update assertions cannot be exercised offline. See skips.
       'audit_logs/log-1': { actorUid: 'u-super' },
-      'tenants/tenant-A': { name: 'Tenant A' },
-      'tenants/tenant-B': { name: 'Tenant B' },
+      'tenants/tenant-A': { id: 'tenant-A', tenantId: 'tenant-A', name: 'Tenant A', workspaceType: 'personal', maxUsers: 1, currentUsers: 1, status: 'active', ownerId: 'u-ta-a' },
+      'tenants/tenant-B': { id: 'tenant-B', tenantId: 'tenant-B', name: 'Tenant B', workspaceType: 'organization', maxUsers: 2, currentUsers: 1, status: 'active', ownerId: 'u-su-b' },
       'tenants/tenant-A/auditLogs/log-1': { actorUid: 'u-su-a' },
       'tenants/tenant-A/config/cfg-1': { k: 'v' },
       'tenants/tenant-A/system_internal/quotaUsage': {
@@ -729,6 +729,16 @@ async function runInner() {
     WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
+
+  // ═══ SCOPE 11: /tenants/{tenantId} seat cap & billing entitlement write lock ═══
+  await assert('ALLOW', 'tenants/tenant-A name & workspaceType update by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { id: 'tenant-A', tenantId: 'tenant-A', name: 'Tenant A Org', workspaceType: 'organization', maxUsers: 1, currentUsers: 1, status: 'active', ownerId: 'u-ta-a' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A maxUsers escalation by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { id: 'tenant-A', tenantId: 'tenant-A', name: 'Tenant A Org', workspaceType: 'organization', maxUsers: 50, currentUsers: 1, status: 'active', ownerId: 'u-ta-a' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A tier escalation by tenant_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { id: 'tenant-A', tenantId: 'tenant-A', name: 'Tenant A Org', workspaceType: 'organization', maxUsers: 1, currentUsers: 1, status: 'active', ownerId: 'u-ta-a', tier: 'enterprise' }, 'update'));
+  await assert('ALLOW', 'tenants/tenant-A maxUsers update by super_admin', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.SUPER, { id: 'tenant-A', tenantId: 'tenant-A', name: 'Tenant A Org', workspaceType: 'organization', maxUsers: 50, currentUsers: 1, status: 'active', ownerId: 'u-ta-a' }, 'update'));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));
