@@ -8,8 +8,9 @@
  *   scrub every payload through the closed event catalog first.
  *
  * RESPONSIBILITIES:
- *   - Bootstrap gtag.js only when VITE_GA4_MEASUREMENT_ID is set.
- *   - Default all storage consent to denied; honor explicit opt-in.
+ *   - Bootstrap gtag.js only when VITE_GA4_MEASUREMENT_ID is set AND consent is granted.
+ *   - Default all storage consent to denied; honor explicit opt-in without
+ *     injecting third-party scripts prior to consent.
  *   - Emit catalog-closed, PII-scrubbed events; parcel linkage is
  *     salted-hash only (see parcelHashSalt.ts for the boundary).
  *
@@ -69,6 +70,7 @@ declare global {
 let initialized = false;
 let measurementId: string | null = null;
 let consent: AnalyticsConsentState = 'unknown';
+let gtagBootstrapped = false;
 
 /** Read the measurement ID without ever throwing on missing env. */
 function readMeasurementId(): string | null {
@@ -104,6 +106,28 @@ function ensureGtagStub(id: string): void {
   }
 }
 
+/** Lazily inject gtag.js and emit baseline denied-default + config once. */
+function bootstrapGtag(id: string): void {
+  const alreadyLoaded =
+    gtagBootstrapped &&
+    typeof document !== 'undefined' &&
+    Boolean(document.querySelector(`script[data-ga4="${id}"]`));
+  if (alreadyLoaded) return;
+
+  ensureGtagStub(id);
+  window.gtag?.('consent', 'default', {
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+    analytics_storage: 'denied',
+  });
+  window.gtag?.('config', id, {
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+  });
+  gtagBootstrapped = true;
+}
+
 /** Persist the consent choice across sessions (best-effort). */
 function persistConsent(state: AnalyticsConsentState): void {
   try {
@@ -125,45 +149,51 @@ function restoreConsent(): AnalyticsConsentState {
 }
 
 /**
- * Bootstrap GA4. Returns false (silent no-op mode) when no measurement
- * ID is configured. Storage consent defaults to denied; a persisted
- * prior grant is restored, otherwise nothing fires until opt-in.
+ * Initialize GA4 consent state. Returns false (silent no-op mode) when
+ * no measurement ID is configured. Reads persisted consent from
+ * localStorage and only injects gtag.js when consent === 'granted'.
  */
 export function initAnalytics(): boolean {
   const id = readMeasurementId();
   if (!id) {
     initialized = false;
     measurementId = null;
+    gtagBootstrapped = false;
+    consent = 'unknown';
     return false;
   }
   measurementId = id;
-  ensureGtagStub(id);
-  window.gtag?.('consent', 'default', {
-    ad_storage: 'denied',
-    ad_user_data: 'denied',
-    ad_personalization: 'denied',
-    analytics_storage: 'denied',
-  });
-  window.gtag?.('config', id, {
-    allow_google_signals: false,
-    allow_ad_personalization_signals: false,
-  });
   consent = restoreConsent();
-  if (consent === 'granted') {
-    window.gtag?.('consent', 'update', { analytics_storage: 'granted' });
-  }
   initialized = true;
+  if (consent === 'granted') {
+    bootstrapGtag(id);
+    window.gtag?.('consent', 'update', { analytics_storage: 'granted' });
+  } else {
+    gtagBootstrapped = false;
+  }
   return true;
 }
 
-/** Explicit opt-in/opt-out. Persists and applies to gtag immediately. */
+/**
+ * Explicit opt-in/opt-out. Persists choice; granting consent lazily
+ * injects gtag.js and sends the granted update; denying clears queued
+ * dataLayer emissions and sends the denied update if gtag was loaded.
+ */
 export function setAnalyticsConsent(granted: boolean): void {
   consent = granted ? 'granted' : 'denied';
   persistConsent(consent);
   if (!initialized || !measurementId) return;
-  window.gtag?.('consent', 'update', {
-    analytics_storage: granted ? 'granted' : 'denied',
-  });
+  if (granted) {
+    bootstrapGtag(measurementId);
+    window.gtag?.('consent', 'update', { analytics_storage: 'granted' });
+    return;
+  }
+  if (typeof window !== 'undefined' && Array.isArray(window.dataLayer)) {
+    window.dataLayer.length = 0;
+  }
+  if (gtagBootstrapped) {
+    window.gtag?.('consent', 'update', { analytics_storage: 'denied' });
+  }
 }
 
 /** Current consent gate state (module flag, persisted choice backed). */

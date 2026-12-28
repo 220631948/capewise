@@ -34,6 +34,9 @@
  *   Input: none (static copy). Output: rendered policy page.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added public Analytics Consent preference card wired to
+ *     ga4AnalyticsHelper and rendered the POPIA Section 72 register table
+ *     from src/config/processorRegister.ts.
  *   - 2026-11-30: Replaced page-owned <main id="main-content"> with <div>;
  *     PublicLayout owns the sole top-level <main> landmark, fixing
  *     landmark-main-is-top-level / landmark-no-duplicate-main /
@@ -50,12 +53,16 @@
  *   - Link back to Home exists (footer nav + breadcrumb-style link).
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { Badge } from '@/components/ui/Badge';
+import { Switch } from '@/components/ui/Switch';
 import { Table, TableHead } from '@/components/ui/Table';
-import { ShieldCheck, Mail, Clock, Trash2, ExternalLink, Link as LinkIcon } from 'lucide-react';
+import { PROCESSOR_REGISTER } from '@/config/processorRegister';
+import { getAnalyticsConsent, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import type { AnalyticsConsentState } from '@/types/analytics';
+import { ShieldCheck, Mail, Clock, Trash2, ExternalLink, Link as LinkIcon, SlidersHorizontal } from 'lucide-react';
 
 export const PrivacyPage: React.FC = () => {
   useRouteMeta({
@@ -63,6 +70,17 @@ export const PrivacyPage: React.FC = () => {
     description:
       'What data CapeWise collects, how long it is retained, how to delete it, and who receives it. POPIA-aligned, consent-defaults-denied.',
   });
+
+  const [analyticsConsent, setAnalyticsConsentState] = useState<AnalyticsConsentState>(
+    () => getAnalyticsConsent()
+  );
+
+  const handleAnalyticsConsentChange = (checked: boolean) => {
+    setAnalyticsConsent(checked);
+    setAnalyticsConsentState(checked ? 'granted' : 'denied');
+  };
+
+  const isAnalyticsOptedIn = analyticsConsent === 'granted';
 
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -93,6 +111,53 @@ export const PrivacyPage: React.FC = () => {
             before you sign up.
           </p>
         </header>
+
+        {/* Public Analytics Consent Preference Card */}
+        <section
+          id="analytics-consent"
+          aria-labelledby="analytics-consent-heading"
+          className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-primary-400">
+                <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 id="analytics-consent-heading" className="text-lg font-bold text-surface-50">
+                    Analytics Consent
+                  </h2>
+                  <Badge variant={isAnalyticsOptedIn ? 'success' : 'warning'}>
+                    {isAnalyticsOptedIn ? 'Opted in' : 'Denied (default)'}
+                  </Badge>
+                </div>
+                <p className="text-sm text-surface-300 leading-relaxed">
+                  Optional Google Analytics (GA4) product telemetry is blocked by default. No
+                  third-party analytics script loads and no beacons are sent until you explicitly
+                  opt in. You can change or withdraw your preference at any time without signing in.
+                </p>
+                <p className="text-xs text-surface-300">
+                  {isAnalyticsOptedIn
+                    ? 'Analytics is currently enabled for this browser. Turn this off to deny consent and clear any queued emissions.'
+                    : 'Analytics is currently disabled for this browser. Zero GA4 scripts are loaded while consent is denied.'}
+                </p>
+              </div>
+            </div>
+            <label
+              htmlFor="public-ga4-consent"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-3 cursor-pointer select-none rounded-lg px-2 py-1 text-xs font-medium text-surface-200"
+            >
+              <span>{isAnalyticsOptedIn ? 'Enabled' : 'Disabled'}</span>
+              <Switch
+                id="public-ga4-consent"
+                checked={isAnalyticsOptedIn}
+                onCheckedChange={handleAnalyticsConsentChange}
+                aria-label="Enable optional Google Analytics"
+              />
+            </label>
+          </div>
+        </section>
 
         {/* Data categories */}
         <section className="space-y-6">
@@ -209,14 +274,14 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-3 text-surface-300">Read-only municipal layers (parcels, zoning, valuation) served to all users.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Azure Blob Storage</td>
+                  <td className="py-3 text-surface-200 font-mono">Azure Blob Storage (Azure East US)</td>
                   <td className="py-3 text-surface-300">Only datasets you choose to upload</td>
                   <td className="py-3 text-surface-300">Private storage under <code className="font-mono text-surface-200">users/{'uid'}/</code>; accessed via short-lived SAS tokens.</td>
                 </tr>
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
                   <td className="py-3 text-surface-300">Nothing unless you consent</td>
-                  <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
+                  <td className="py-3 text-surface-300">Consent is denied by default; no script loads or beacon fires until you opt in above or in settings.</td>
                 </tr>
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Other third parties</td>
@@ -232,7 +297,7 @@ export const PrivacyPage: React.FC = () => {
         <section className="space-y-4">
           <h2 className="text-xl font-bold text-surface-50">POPIA, Section 18 Transparency &amp; Section 72 Cross-Border Transfers</h2>
           <p className="text-sm text-surface-300 leading-relaxed">
-            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time in settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
+            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time using the Analytics Consent control above or in workspace settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
           </p>
 
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.2 SC 2.1.1 scrollable-region-focusable requires keyboard focus on overflow-x-auto table containers */}
@@ -250,42 +315,14 @@ export const PrivacyPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Azure App Service &amp; Blob Storage</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Azure East US</td>
-                  <td className="py-2.5 pr-3 text-surface-300">API runtime logs &amp; user-uploaded spatial files</td>
-                  <td className="py-2.5 text-surface-300">Microsoft DPA / Standard Contractual Clauses &amp; TLS encryption</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Firebase Authentication</td>
-                  <td className="py-2.5 pr-3 text-surface-300">us-west2 (Google Cloud)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Sign-in identity &amp; verified role claims</td>
-                  <td className="py-2.5 text-surface-300">Google Cloud Data Processing Addendum &amp; adequate protection</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Cloud Firestore</td>
-                  <td className="py-2.5 pr-3 text-surface-300">asia-southeast1 (Google Cloud)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">User preferences, saved dossiers &amp; org memberships</td>
-                  <td className="py-2.5 text-surface-300">Tenant-scoped rules &amp; Google Cloud DPA</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Gemini API</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Scrubbed parcel attributes only (via <code className="font-mono text-surface-200">scrubParcelData</code>)</td>
-                  <td className="py-2.5 text-surface-300">Owner/contact PII stripped server-side before inference</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Algolia Search</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Managed search cluster</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Non-personal parcel search index queries</td>
-                  <td className="py-2.5 text-surface-300">Contractual DPA; search queries excluded from personal profiles</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud (opt-in only)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Aggregated telemetry only after explicit consent</td>
-                  <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
-                </tr>
+                {PROCESSOR_REGISTER.map((processor) => (
+                  <tr key={processor.id}>
+                    <td className="py-2.5 pr-3 text-surface-200 font-mono">{processor.name}</td>
+                    <td className="py-2.5 pr-3 text-surface-300">{processor.hostingRegion}</td>
+                    <td className="py-2.5 pr-3 text-surface-300">{processor.dataScope}</td>
+                    <td className="py-2.5 text-surface-300">{processor.section72Safeguard}</td>
+                  </tr>
+                ))}
               </tbody>
             </Table>
           </div>

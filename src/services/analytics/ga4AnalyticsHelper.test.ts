@@ -155,12 +155,42 @@ test('initAnalytics() returns false when VITE_GA4_MEASUREMENT_ID is empty or whi
   assert.equal(mockScripts.length, 0);
 });
 
-test('initAnalytics() bootstraps GA4 successfully with valid measurement ID', () => {
+test('initAnalytics() injects zero data-ga4 scripts when no consent is stored', () => {
   const testId = 'G-TEST12345';
   process.env.VITE_GA4_MEASUREMENT_ID = testId;
 
   const result = initAnalytics();
   assert.equal(result, true);
+  assert.equal(getAnalyticsConsent(), 'unknown');
+  assert.equal(isAnalyticsEnabled(), false);
+
+  // Zero script tags injected before explicit opt-in
+  assert.equal(mockScripts.length, 0);
+  assert.equal(mockGtagCalls.length, 0);
+});
+
+test('initAnalytics() deduplicates script tag injection on repeated calls when consent is granted', () => {
+  const testId = 'G-TEST12345';
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
+  mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
+
+  initAnalytics();
+  assert.equal(mockScripts.length, 1);
+
+  // Second call with same ID
+  initAnalytics();
+  assert.equal(mockScripts.length, 1, 'must not inject duplicate script tag');
+});
+
+test('initAnalytics() restores prior granted consent from localStorage and injects gtag.js once', () => {
+  const testId = 'G-TEST12345';
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
+  mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
+
+  const result = initAnalytics();
+  assert.equal(result, true);
+  assert.equal(getAnalyticsConsent(), 'granted');
+  assert.equal(isAnalyticsEnabled(), true);
 
   // Script tag injected into head
   assert.equal(mockScripts.length, 1);
@@ -195,29 +225,6 @@ test('initAnalytics() bootstraps GA4 successfully with valid measurement ID', ()
     ),
     'must emit config with disabled google signals'
   );
-});
-
-test('initAnalytics() deduplicates script tag injection on repeated calls', () => {
-  const testId = 'G-TEST12345';
-  process.env.VITE_GA4_MEASUREMENT_ID = testId;
-
-  initAnalytics();
-  assert.equal(mockScripts.length, 1);
-
-  // Second call with same ID
-  initAnalytics();
-  assert.equal(mockScripts.length, 1, 'must not inject duplicate script tag');
-});
-
-test('initAnalytics() restores prior granted consent from localStorage', () => {
-  const testId = 'G-TEST12345';
-  process.env.VITE_GA4_MEASUREMENT_ID = testId;
-  mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
-
-  const result = initAnalytics();
-  assert.equal(result, true);
-  assert.equal(getAnalyticsConsent(), 'granted');
-  assert.equal(isAnalyticsEnabled(), true);
 
   // Consent update call emitted
   assert.ok(
@@ -232,7 +239,7 @@ test('initAnalytics() restores prior granted consent from localStorage', () => {
   );
 });
 
-test('initAnalytics() restores prior denied consent from localStorage', () => {
+test('initAnalytics() restores prior denied consent from localStorage without injecting scripts', () => {
   const testId = 'G-TEST12345';
   process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'denied';
@@ -242,29 +249,34 @@ test('initAnalytics() restores prior denied consent from localStorage', () => {
   assert.equal(getAnalyticsConsent(), 'denied');
   assert.equal(isAnalyticsEnabled(), false);
 
-  // Consent update call NOT emitted for denied
-  assert.ok(
-    !mockGtagCalls.some((call) => call[0] === 'consent' && call[1] === 'update'),
-    'must not emit consent update when restored consent is denied'
-  );
+  // Zero script tags and zero gtag calls for denied consent
+  assert.equal(mockScripts.length, 0);
+  assert.equal(mockGtagCalls.length, 0);
 });
 
 // ---------------------------------------------------------------------------
 // 2. setAnalyticsConsent() & getAnalyticsConsent() Tests
 // ---------------------------------------------------------------------------
 
-test('setAnalyticsConsent(true) enables analytics and updates gtag immediately', () => {
+test('setAnalyticsConsent(true) lazily injects gtag.js once, updates gtag, and enables event emission', () => {
   const testId = 'G-TEST12345';
   process.env.VITE_GA4_MEASUREMENT_ID = testId;
   initAnalytics();
 
   assert.equal(isAnalyticsEnabled(), false);
+  assert.equal(mockScripts.length, 0);
 
   setAnalyticsConsent(true);
 
   assert.equal(getAnalyticsConsent(), 'granted');
   assert.equal(mockStorage[ANALYTICS_CONSENT_CACHE_KEY], 'granted');
   assert.equal(isAnalyticsEnabled(), true);
+  assert.equal(mockScripts.length, 1);
+  assert.equal(mockScripts[0].dataset.ga4, testId);
+  assert.equal(
+    mockScripts[0].src,
+    `https://www.googletagmanager.com/gtag/js?id=${testId}`
+  );
 
   assert.ok(
     mockGtagCalls.some(
@@ -274,21 +286,41 @@ test('setAnalyticsConsent(true) enables analytics and updates gtag immediately',
         (call[2] as any)?.analytics_storage === 'granted'
     )
   );
+
+  // Calling setAnalyticsConsent(true) again must not duplicate script tag
+  setAnalyticsConsent(true);
+  assert.equal(mockScripts.length, 1);
+
+  // Event emission is now active
+  assert.equal(emit('app_open', { entry_point: 'direct' }), true);
 });
 
-test('setAnalyticsConsent(false) disables analytics and updates gtag immediately', () => {
+test('setAnalyticsConsent(false) disables analytics, clears queued emissions, and updates gtag immediately', () => {
   const testId = 'G-TEST12345';
   process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
   initAnalytics();
 
   assert.equal(isAnalyticsEnabled(), true);
+  assert.equal(emit('app_open', { entry_point: 'direct' }), true);
+  assert.ok(
+    mockDataLayer.some(
+      (entry) => Array.isArray(entry) && entry[0] === 'event' && entry[1] === 'app_open'
+    ),
+    'expected queued event in dataLayer prior to revoking consent'
+  );
 
   setAnalyticsConsent(false);
 
   assert.equal(getAnalyticsConsent(), 'denied');
   assert.equal(mockStorage[ANALYTICS_CONSENT_CACHE_KEY], 'denied');
   assert.equal(isAnalyticsEnabled(), false);
+
+  // Queued event emissions cleared from dataLayer
+  assert.ok(
+    !mockDataLayer.some((entry) => Array.isArray(entry) && entry[0] === 'event'),
+    'must clear queued event emissions from dataLayer on consent revocation'
+  );
 
   assert.ok(
     mockGtagCalls.some(
