@@ -6,7 +6,7 @@
  *   - 2026-10-31: Added module-level singleton cache to avoid N reads per layer (OPT-030)
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { collection, getDocs, query } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
@@ -21,18 +21,35 @@ export interface VerifiedLocation {
   verifiedAt: any;
 }
 
+export interface VerifiedLocationsDeps {
+  db: typeof db;
+  collection: typeof collection;
+  query: typeof query;
+  getDocs: typeof getDocs;
+}
+
 // Singleton cache to avoid multiple reads
 let cachedLocations: VerifiedLocation[] | null = null;
 let cachePromise: Promise<VerifiedLocation[]> | null = null;
 
-async function fetchVerifiedLocations(): Promise<VerifiedLocation[]> {
+export function resetVerifiedLocationsCache(): void {
+  cachedLocations = null;
+  cachePromise = null;
+}
+
+async function fetchVerifiedLocations(deps?: Partial<VerifiedLocationsDeps>): Promise<VerifiedLocation[]> {
   if (cachedLocations) return cachedLocations;
   if (cachePromise) return cachePromise;
-  
+
+  const firestoreDb = deps?.db ?? db;
+  const collectionFn = deps?.collection ?? collection;
+  const queryFn = deps?.query ?? query;
+  const getDocsFn = deps?.getDocs ?? getDocs;
+
   cachePromise = (async () => {
     try {
-      const q = query(collection(db, 'verified_locations'));
-      const snap = await getDocs(q);
+      const q = queryFn(collectionFn(firestoreDb, 'verified_locations'));
+      const snap = await getDocsFn(q);
       const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as VerifiedLocation));
       cachedLocations = data;
       return data;
@@ -43,11 +60,13 @@ async function fetchVerifiedLocations(): Promise<VerifiedLocation[]> {
       cachePromise = null;
     }
   })();
-  
+
   return cachePromise;
 }
 
-export function useVerifiedLocations() {
+export function useVerifiedLocations(deps?: Partial<VerifiedLocationsDeps>) {
+  const depsRef = useRef(deps);
+  depsRef.current = deps;
   const [verifiedLocations, setVerifiedLocations] = useState<VerifiedLocation[]>(cachedLocations || []);
   const [loading, setLoading] = useState(cachedLocations ? false : true);
 
@@ -57,8 +76,8 @@ export function useVerifiedLocations() {
       setLoading(false);
       return;
     }
-    
-    fetchVerifiedLocations().then(data => {
+
+    fetchVerifiedLocations(depsRef.current).then(data => {
       setVerifiedLocations(data);
       setLoading(false);
     });

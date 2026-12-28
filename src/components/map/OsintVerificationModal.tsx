@@ -50,15 +50,24 @@ interface OsintVerificationModalProps {
   onClose: () => void;
   featureInfo: { layerId: string; feature: any } | null;
   onVerifyComplete?: () => void;
+  saveVerificationOverride?: (
+    layerId: string,
+    featureId: string,
+    originalCoords: [number, number],
+    newCoords: [number, number],
+    reason: string
+  ) => Promise<void>;
 }
 
 export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
   isOpen,
   onClose,
   featureInfo,
-  onVerifyComplete
+  onVerifyComplete,
+  saveVerificationOverride
 }) => {
-  const { saveVerification } = useOSINTVerification();
+  const { saveVerification: defaultSaveVerification } = useOSINTVerification();
+  const saveVerification = saveVerificationOverride ?? defaultSaveVerification;
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
 
