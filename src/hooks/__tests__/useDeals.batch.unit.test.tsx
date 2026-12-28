@@ -257,10 +257,10 @@ test('updateDealStagesBatch commits 25 deals in 1 writeBatch commit, 1 queue wri
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: { user: { uid: 'user-1', tenantId: 'tenant-1' }, claims: { tenantId: 'tenant-1' } } as never },
           React.createElement(
-            WorkspaceContext.Provider,
+            WorkspaceContext,
             { value: { activeProject: null } as never },
             React.createElement(Harness),
           ),
@@ -349,10 +349,10 @@ test('updateDealStagesBatch stages all deals in 1 queue write on transient error
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: { user: { uid: 'user-1', tenantId: 'tenant-1' }, claims: { tenantId: 'tenant-1' } } as never },
           React.createElement(
-            WorkspaceContext.Provider,
+            WorkspaceContext,
             { value: { activeProject: null } as never },
             React.createElement(Harness),
           ),
@@ -431,10 +431,10 @@ test('updateDealStagesBatch handles guest sessions with 1 sessionStorage read, 1
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: { user: null, claims: null } as never },
           React.createElement(
-            WorkspaceContext.Provider,
+            WorkspaceContext,
             { value: { activeProject: null } as never },
             React.createElement(Harness),
           ),
@@ -505,10 +505,10 @@ test('createDeal and updateDeal update local state without invoking fetchDeals r
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          AuthContext,
           { value: { user: { uid: 'user-1', tenantId: 'tenant-1' }, claims: { tenantId: 'tenant-1' } } as never },
           React.createElement(
-            WorkspaceContext.Provider,
+            WorkspaceContext,
             { value: { activeProject: null } as never },
             React.createElement(Harness),
           ),

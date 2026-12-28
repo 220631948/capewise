@@ -248,9 +248,9 @@ export const ParcelDetailProvider: React.FC<ParcelDetailProviderProps> = ({
   );
 
   return (
-    <ParcelDetailContext.Provider value={value}>
+    <ParcelDetailContext value={value}>
       {children}
-    </ParcelDetailContext.Provider>
+    </ParcelDetailContext>
   );
 };
 
