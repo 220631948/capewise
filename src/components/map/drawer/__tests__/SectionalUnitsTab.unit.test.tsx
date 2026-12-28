@@ -109,6 +109,11 @@ describe('SectionalUnitsTab', () => {
     assert.ok(html.includes('1 200 000'), 'unit valuation must be shown');
     assert.ok(html.includes('P12'), 'EUA identifier must be shown');
     assert.ok(!html.includes('Upgrade to Pro to view roster'), 'no upgrade CTA in Pro tier');
+
+    // Semantic table contract (WCAG 2.2 SC 1.3.1 / SC 4.1.2)
+    assert.ok(!html.includes('role="grid"'), 'roster table must not misuse role="grid"');
+    assert.ok(!html.includes('aria-selected='), 'table rows must not carry aria-selected when button exposes aria-pressed');
+    assert.ok(html.includes('<span class="sr-only">Actions</span>'), 'actions column header must expose sr-only Actions label');
   });
 
   it('shows rates-unavailable advisory badge when parent valuation is null/0 (Pro tier)', () => {

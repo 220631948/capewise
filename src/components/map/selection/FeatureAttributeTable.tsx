@@ -38,12 +38,16 @@
  *   Output: selection callbacks, CSV download
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Converted from role="grid" to role="table" with aria-labelledby,
+ *     role="rowgroup" wrappers, role="cell", aria-rowcount/aria-rowindex/aria-colindex,
+ *     and moved row selection onto a focusable button inside each row (WCAG 2.2
+ *     SC 1.3.1, SC 2.1.1, SC 4.1.2).
  *   - 2026-11-13: Created for Phase 4 (Part C.5). CadastreDataTableModal
  *     stays the parcel workflow table; this one works for any vector layer.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -86,17 +90,19 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
 
 const HeaderCell: React.FC<{
   column: AttributeColumn;
+  colIndex: number;
   width: number;
   sortField: string | null;
   sortDirection: SortDirection;
   onSort: (field: string) => void;
   onResize: (field: string, width: number) => void;
-}> = ({ column, width, sortField, sortDirection, onSort, onResize }) => {
+}> = ({ column, colIndex, width, sortField, sortDirection, onSort, onResize }) => {
   const isSorted = sortField === column.name;
 
   return (
     <div
       role="columnheader"
+      aria-colindex={colIndex}
       aria-sort={isSorted ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
       className="relative flex shrink-0 items-center border-b border-r border-border-default bg-muted pr-2"
       style={{ width }}
@@ -158,6 +164,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [lastClickedIndex, setLastClickedIndex] = useState<number | null>(null);
+  const headingId = useId();
 
   const { activeSuburbs, isCitywide, scopeSuburbs } = useGeographicScope();
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -215,8 +222,8 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
     setColumnWidths((prev) => ({ ...prev, [field]: width }));
   };
 
-  const handleRowClick = (
-    event: React.MouseEvent,
+  const handleRowSelect = (
+    event: Pick<React.MouseEvent | React.KeyboardEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>,
     feature: GeoJSON.Feature,
     index: number
   ) => {
@@ -249,7 +256,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-border-default px-3 py-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-fg-primary">Attribute table</h2>
+          <h2 id={headingId} className="text-sm font-semibold text-fg-primary">Attribute table</h2>
           <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold tabular-nums text-fg-secondary">
             {sorted.length} of {features?.length ?? 0}
           </span>
@@ -317,22 +324,31 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
         </p>
       ) : (
         <div ref={scrollRef} className="flex-1 overflow-auto">
-          <div style={{ width: totalWidth, minWidth: '100%' }} role="grid" aria-rowcount={sorted.length} aria-colcount={columns.length}>
-            <div role="row" className="sticky top-0 z-status flex">
-              {columns.map((column) => (
-                <HeaderCell
-                  key={column.name}
-                  column={column}
-                  width={columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH}
-                  sortField={sortField}
-                  sortDirection={sortDirection}
-                  onSort={handleSort}
-                  onResize={handleResize}
-                />
-              ))}
+          <div
+            style={{ width: totalWidth, minWidth: '100%' }}
+            role="table"
+            aria-labelledby={headingId}
+            aria-rowcount={sorted.length + 1}
+            aria-colcount={columns.length}
+          >
+            <div role="rowgroup" className="sticky top-0 z-status">
+              <div role="row" aria-rowindex={1} className="flex">
+                {columns.map((column, colIndex) => (
+                  <HeaderCell
+                    key={column.name}
+                    column={column}
+                    colIndex={colIndex + 1}
+                    width={columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH}
+                    sortField={sortField}
+                    sortDirection={sortDirection}
+                    onSort={handleSort}
+                    onResize={handleResize}
+                  />
+                ))}
+              </div>
             </div>
 
-            <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+            <div role="rowgroup" style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
               {virtualizer.getVirtualItems().map((row) => {
                 const feature = sorted[row.index];
                 const id = deriveFeatureId(feature);
@@ -342,34 +358,55 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
                   <div
                     key={row.key}
                     role="row"
-                    aria-selected={isSelected}
-                    tabIndex={0}
-                    onClick={(event) => handleRowClick(event, feature, row.index)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        handleRowClick(event as unknown as React.MouseEvent, feature, row.index);
-                      }
-                    }}
+                    aria-rowindex={row.index + 2}
                     className={cn(
-                      'absolute left-0 top-0 flex w-full cursor-pointer border-b border-border-default text-xs',
+                      'absolute left-0 top-0 flex w-full border-b border-border-default text-xs',
                       isSelected
                         ? 'bg-primary-500/15 text-fg-primary'
                         : 'text-fg-secondary hover:bg-muted'
                     )}
                     style={{ transform: `translateY(${row.start}px)`, height: `${row.size}px` }}
                   >
-                    {columns.map((column) => (
-                      <div
-                        key={column.name}
-                        role="gridcell"
-                        className="shrink-0 truncate border-r border-border-default px-2 py-1.5"
-                        style={{ width: columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH }}
-                        title={props[column.name] === null || props[column.name] === undefined ? '' : String(props[column.name])}
-                      >
-                        {props[column.name] === null || props[column.name] === undefined ? '' : String(props[column.name])}
-                      </div>
-                    ))}
+                    {columns.map((column, colIndex) => {
+                      const rawValue = props[column.name];
+                      const cellText = rawValue === null || rawValue === undefined ? '' : String(rawValue);
+                      return (
+                        <div
+                          key={column.name}
+                          role="cell"
+                          aria-colindex={colIndex + 1}
+                          className={cn(
+                            'shrink-0 truncate border-r border-border-default',
+                            colIndex === 0 ? 'flex items-center px-1 py-0.5' : 'px-2 py-1.5'
+                          )}
+                          style={{ width: columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH }}
+                          title={cellText}
+                        >
+                          {colIndex === 0 ? (
+                            <button
+                              type="button"
+                              aria-pressed={isSelected}
+                              aria-label={cellText ? `Select ${cellText}` : `Select row ${row.index + 1}`}
+                              onClick={(event) => handleRowSelect(event, feature, row.index)}
+                              onKeyDown={(event) => {
+                                if (
+                                  (event.key === 'Enter' || event.key === ' ') &&
+                                  (event.shiftKey || event.ctrlKey || event.metaKey)
+                                ) {
+                                  event.preventDefault();
+                                  handleRowSelect(event, feature, row.index);
+                                }
+                              }}
+                              className="flex min-h-[24px] w-full items-center gap-1.5 rounded px-1 py-0.5 text-left text-xs text-inherit hover:text-primary-600 dark:hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset"
+                            >
+                              <span className="truncate">{cellText || `Row ${row.index + 1}`}</span>
+                            </button>
+                          ) : (
+                            cellText
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })}

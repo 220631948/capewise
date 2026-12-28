@@ -179,11 +179,21 @@ describe('ComparableSalesPanel & ValuationTab CMA surfaces', () => {
         assert.ok(recencySelect.title.length > 0, 'disabled recency select must have explanatory tooltip');
 
         // Clicking a comparable row dispatches map:center-on-feature with [lng, lat]
-        const rows = Array.from(container.querySelectorAll('[role="listitem"]')) as HTMLButtonElement[];
+        const list = container.querySelector('ul[aria-label="Comparable parcels"]');
+        assert.ok(list, 'expected semantic ul[aria-label="Comparable parcels"]');
+        const rows = Array.from(list.querySelectorAll(':scope > li'));
         assert.strictEqual(rows.length, 3, 'expected 3 comparable rows in Green Point');
+        assert.strictEqual(
+          list.querySelectorAll('button[role="listitem"]').length,
+          0,
+          'buttons inside comparable list must not override role with listitem'
+        );
+
+        const firstButton = rows[0].querySelector('button[type="button"]') as HTMLButtonElement | null;
+        assert.ok(firstButton, 'each comparable list item must wrap a native button');
 
         await act(async () => {
-          rows[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          firstButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
         });
 
         assert.strictEqual(dispatched.length, 1);

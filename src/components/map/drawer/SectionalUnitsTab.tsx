@@ -45,6 +45,9 @@
  *   Output: roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Converted roster table from role="grid" to semantic Table
+ *     primitives, removed aria-selected on <tr>, and replaced empty Actions
+ *     header with sr-only label for WCAG 2.2 SC 1.3.1 / SC 4.1.2.
  *   - 2026-12-25: Reset selectedUnitId and searchQuery whenever feature.id changes
  *     and documented the per-parcel reset convention for drawer tabs.
  *   - 2026-11-30: Created SectionalUnitsTab as the 'Scheme Units' tab.
@@ -59,6 +62,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/Table';
 import { cn } from '@/lib/utils';
 import type { ParcelRecord } from '@/types/domain';
 import type { DrawerTabComponentProps } from './types';
@@ -321,121 +332,122 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           )}
         </div>
 
-        <div className="overflow-x-auto">
-          <table role="grid" aria-label="Sectional scheme unit roster" className="w-full text-sm border-collapse">
-            <thead>
-              <tr>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
-                  Section #
-                </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
-                  Door #
-                </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
-                  Floor Area m²
-                </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
-                  PQ %
-                </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
-                  Est. Value
-                </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
-                  EUAs
-                </th>
-                <th scope="col" className="text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
-                  &nbsp;
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-default/80">
-              {filteredSections.map((unit) => {
-                const rates = coctFY2025(Number(unit.valuationZar ?? 0), feature.zoning ?? 'SR1');
-                const isSelected = selectedUnitId === unit.id;
-                return (
-                  <tr
-                    key={unit.id}
-                    aria-selected={isSelected}
-                    className={cn(
-                      "group text-xs transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring",
-                      isSelected
-                        ? "bg-primary-500/10 border-primary-500/20"
-                        : "hover:bg-muted/60",
-                    )}
+        <Table
+          wrapperClassName="overflow-x-auto"
+          aria-label="Sectional scheme unit roster"
+          className="border-collapse"
+        >
+          <TableHeader className="border-0 [&_tr]:border-0">
+            <TableRow className="border-0 hover:bg-transparent">
+              <TableHead className="h-auto px-0 pb-2 text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80">
+                Section #
+              </TableHead>
+              <TableHead className="h-auto px-0 pb-2 text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80">
+                Door #
+              </TableHead>
+              <TableHead className="h-auto px-0 pb-2 text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80">
+                Floor Area m²
+              </TableHead>
+              <TableHead className="h-auto px-0 pb-2 text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80">
+                PQ %
+              </TableHead>
+              <TableHead className="h-auto px-0 pb-2 text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80">
+                Est. Value
+              </TableHead>
+              <TableHead className="h-auto px-0 pb-2 text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80">
+                EUAs
+              </TableHead>
+              <TableHead className="h-auto px-0 pb-2 text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="divide-y divide-border-default/80">
+            {filteredSections.map((unit) => {
+              const rates = coctFY2025(Number(unit.valuationZar ?? 0), feature.zoning ?? 'SR1');
+              const isSelected = selectedUnitId === unit.id;
+              return (
+                <TableRow
+                  key={unit.id}
+                  className={cn(
+                    "group border-0 text-xs transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring",
+                    isSelected
+                      ? "bg-primary-500/10 border-primary-500/20"
+                      : "hover:bg-muted/60",
+                  )}
+                >
+                  <TableCell
+                    className="p-3 align-middle tabular-nums font-mono font-semibold text-fg-primary border-b border-border-default/60"
                   >
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono font-semibold text-fg-primary border-b border-border-default/60"
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      aria-label={`Select section ${unit.sectionNumber}`}
+                      onClick={() => setSelectedUnitId(unit.id)}
+                      className="min-h-6 text-left font-mono font-semibold text-fg-primary hover:text-primary-500 cursor-pointer rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
-                      <button
-                        type="button"
-                        aria-pressed={isSelected}
-                        aria-label={`Select section ${unit.sectionNumber}`}
-                        onClick={() => setSelectedUnitId(unit.id)}
-                        className="min-h-6 text-left font-mono font-semibold text-fg-primary hover:text-primary-500 cursor-pointer rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                      >
-                        {unit.sectionNumber}
-                      </button>
-                    </td>
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono text-fg-secondary border-b border-border-default/60"
+                      {unit.sectionNumber}
+                    </button>
+                  </TableCell>
+                  <TableCell
+                    className="p-3 align-middle tabular-nums font-mono text-fg-secondary border-b border-border-default/60"
+                  >
+                    {unit.doorNumber ?? '—'}
+                  </TableCell>
+                  <TableCell
+                    className="p-3 align-middle tabular-nums font-mono text-fg-primary border-b border-border-default/60"
+                  >
+                    {formatAreaM2(unit.floorAreaM2)}
+                  </TableCell>
+                  <TableCell
+                    className="p-3 align-middle tabular-nums font-mono font-semibold text-primary-600 dark:text-primary-400 border-b border-border-default/60"
+                  >
+                    {formatPqPercent(unit.participationQuota)}
+                  </TableCell>
+                  <TableCell
+                    className="p-3 align-middle tabular-nums font-mono text-fg-primary border-b border-border-default/60"
+                  >
+                    {unit.valuationZar != null && Number.isFinite(unit.valuationZar) && unit.valuationZar > 0
+                      ? formatZar(unit.valuationZar, { fallback: '—' })
+                      : '—'}
+                  </TableCell>
+                  <TableCell
+                    className="p-3 align-middle text-fg-secondary border-b border-border-default/60"
+                  >
+                    {unit.exclusiveUseAreas.length > 0 ? (
+                      <span className="tabular-nums font-mono text-[11px]">
+                        {unit.exclusiveUseAreas.map((e) => e.euaIdentifier).join(', ')}
+                      </span>
+                    ) : (
+                      <span className="italic text-surface-400 dark:text-surface-500">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="p-3 align-middle text-right border-b border-border-default/60">
+                    <Button
+                      type="button"
+                      size="icon"
+                      aria-label={`View details for section ${unit.sectionNumber}`}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        setSelectedUnitId(unit.id);
+                      }}
+                      className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
-                      {unit.doorNumber ?? '—'}
-                    </td>
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono text-fg-primary border-b border-border-default/60"
-                    >
-                      {formatAreaM2(unit.floorAreaM2)}
-                    </td>
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono font-semibold text-primary-600 dark:text-primary-400 border-b border-border-default/60"
-                    >
-                      {formatPqPercent(unit.participationQuota)}
-                    </td>
-                    <td
-                      className="p-3 align-middle tabular-nums font-mono text-fg-primary border-b border-border-default/60"
-                    >
-                      {unit.valuationZar != null && Number.isFinite(unit.valuationZar) && unit.valuationZar > 0
-                        ? formatZar(unit.valuationZar, { fallback: '—' })
-                        : '—'}
-                    </td>
-                    <td
-                      className="p-3 align-middle text-fg-secondary border-b border-border-default/60"
-                    >
-                      {unit.exclusiveUseAreas.length > 0 ? (
-                        <span className="tabular-nums font-mono text-[11px]">
-                          {unit.exclusiveUseAreas.map((e) => e.euaIdentifier).join(', ')}
-                        </span>
-                      ) : (
-                        <span className="italic text-surface-400 dark:text-surface-500">—</span>
-                      )}
-                    </td>
-                    <td className="p-3 align-middle text-right border-b border-border-default/60">
-                      <Button
-                        type="button"
-                        size="icon"
-                        aria-label={`View details for section ${unit.sectionNumber}`}
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          setSelectedUnitId(unit.id);
-                        }}
-                        className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-              {filteredSections.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="p-4 text-center text-xs text-surface-500 italic">
-                    No units match your search.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+            {filteredSections.length === 0 && (
+              <TableRow className="border-0 hover:bg-transparent">
+                <TableCell colSpan={7} className="p-4 text-center text-xs text-surface-500 italic">
+                  No units match your search.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
 
         {ratesUnavailable && (
           <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] font-semibold text-state-warning">

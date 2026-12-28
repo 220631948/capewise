@@ -36,6 +36,9 @@
  *     Dashboard cards, log tables, management panels UI
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed role="status" from diagnostics table <td> cells and
+ *     wrapped loading/error messages in inner <span role="status" aria-live="polite">
+ *     elements (WCAG 2.2 SC 1.3.1 / SC 4.1.2 / SC 4.1.3).
  *   - Fallback logs are hardcoded sample diagnostics
  *   - TRACK R10: headline stats carry explicit DEMO badges; diagnostics log table is live Firestore
  *   - 2026-09-04 UI/UX: diagnostics table gains sr-only caption, scope=col, tabular-nums;
@@ -208,14 +211,18 @@ export const SuperAdminDashboard: React.FC = () => {
                 <tbody className="divide-y divide-border-default">
                   {loading ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-surface-400" role="status">
-                        Querying diagnostics data…
+                      <td colSpan={4} className="py-4 text-center text-surface-400">
+                        <span role="status" aria-live="polite">
+                          Querying diagnostics data…
+                        </span>
                       </td>
                     </tr>
                   ) : logsError ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-state-error" role="status">
-                        Diagnostics log unavailable. No request data was recorded.
+                      <td colSpan={4} className="py-4 text-center text-state-error">
+                        <span role="status" aria-live="polite">
+                          Diagnostics log unavailable. No request data was recorded.
+                        </span>
                       </td>
                     </tr>
                   ) : logs.length === 0 ? (
