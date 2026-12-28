@@ -172,11 +172,11 @@ describe('Static regression guards — map attribution controls', () => {
       'MapViewportModule.tsx must not default attributionControl prop to false'
     );
 
-    const map3d = readSrc('src/pages/app/Map3DPage.tsx');
+    const mapPage = readSrc('src/pages/app/MapPage.tsx');
     assert.match(
-      map3d,
-      /<AttributionControl\b[^>]*\bcompact\b/,
-      'Map3DPage.tsx must preserve compact child <AttributionControl />'
+      mapPage,
+      /attributionControl=\{\s*true\s*\}/,
+      'MapPage.tsx (unified 2D/3D map) must preserve attributionControl={true}'
     );
   });
 });
