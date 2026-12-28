@@ -12,7 +12,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { RatesCalculatorPage } from '@/pages/RatesCalculatorPage';
 import { PaiaPage } from '@/pages/PaiaPage';
@@ -21,6 +21,7 @@ import {
   RatesCalculatorPanel,
   deriveRatesUiState,
 } from '@/components/rates/RatesCalculatorPanel';
+import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
 
 describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
   it('renders RatesCalculatorPage, PaiaPage, and TermsPage via SSR without throwing', () => {
@@ -168,18 +169,19 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     }
   });
 
-  it('jsdom: RatesCalculatorPage honors ?cat=industrial and ?val= query-param prefill', async () => {
+  it('parses cat=industrial, meter, erf, and suburb query params and falls back safely on invalid params', async () => {
     const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-      url: 'http://localhost/rates?cat=industrial&val=4000000',
+      url: 'http://localhost/rates',
     });
 
-    const prevWindow = globalThis.window;
-    const prevDocument = globalThis.document;
-    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
 
-    (globalThis as Record<string, unknown>).window = dom.window;
-    (globalThis as Record<string, unknown>).document = dom.window.document;
-    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
 
     const { createRoot } = await import('react-dom/client');
     const container = dom.window.document.getElementById('app')!;
@@ -190,25 +192,36 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
         root.render(
           React.createElement(
             MemoryRouter,
-            { initialEntries: ['/rates?cat=industrial&val=4000000'] },
+            {
+              initialEntries: [
+                '/rates?val=5200000&cat=industrial&meter=40&erf=4567&suburb=PAARDEN+EILAND',
+              ],
+            },
             React.createElement(RatesCalculatorPage)
           )
         );
       });
 
-      const input = container.querySelector('#rates-valuation-input') as HTMLInputElement;
-      assert.ok(input, 'Valuation input must render');
-      assert.strictEqual(input.value, '4000000');
-
-      const radios = Array.from(container.querySelectorAll('[role="radio"]')) as HTMLButtonElement[];
-      const commercialRadio = radios.find((el) => (el.textContent || '').includes('Industrial'));
+      const valInput = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
+      const meterSelect = container.querySelector('#rates-meter-select') as HTMLSelectElement | null;
+      const erfInput = container.querySelector('#rates-erf-input') as HTMLInputElement | null;
+      const suburbInput = container.querySelector('#rates-suburb-input') as HTMLInputElement | null;
+      const radios = Array.from<Element>(container.querySelectorAll('[role="radio"]'));
+      const industrialRadio = radios.find((el) => (el.textContent || '').includes('Industrial'));
+      const commercialRadio = radios.find((el) => (el.textContent || '').includes('Commercial'));
       const residentialRadio = radios.find((el) => (el.textContent || '').includes('Residential'));
-      assert.ok(commercialRadio && residentialRadio, 'Both category radio buttons must render');
-      assert.strictEqual(commercialRadio.getAttribute('aria-checked'), 'true', 'Industrial query param must select Commercial / Business & Industrial');
-      assert.strictEqual(residentialRadio.getAttribute('aria-checked'), 'false');
+
+      assert.strictEqual(valInput?.value, '5200000');
+      assert.strictEqual(meterSelect?.value, '40');
+      assert.strictEqual(erfInput?.value, '4567');
+      assert.strictEqual(suburbInput?.value, 'PAARDEN EILAND');
+      assert.strictEqual(industrialRadio?.getAttribute('aria-checked'), 'true');
+      assert.strictEqual(commercialRadio?.getAttribute('aria-checked'), 'false');
+      assert.strictEqual(residentialRadio?.getAttribute('aria-checked'), 'false');
+      assert.ok(container.textContent?.includes('Erf 4567'));
 
       // Industrial uses the 0.01691 factor with R 0 exemption
-      const expectedIndustrialMonthly = Math.round((4_000_000 * 0.01691) / 12);
+      const expectedIndustrialMonthly = Math.round((5_200_000 * 0.01691) / 12);
       const text = container.textContent || '';
       assert.ok(text.includes('0.01691'), 'Industrial rate factor must be displayed');
       assert.ok(
@@ -217,13 +230,51 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
           text.includes(expectedIndustrialMonthly.toLocaleString('en-US')),
         `Expected industrial monthly rate ${expectedIndustrialMonthly} in rendered output`
       );
-    } finally {
+
       await act(async () => {
         root.unmount();
       });
-      (globalThis as Record<string, unknown>).window = prevWindow;
-      (globalThis as Record<string, unknown>).document = prevDocument;
-      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+
+      // Invalid URL query params must fall back cleanly to defaults
+      const root2 = createRoot(container);
+      await act(async () => {
+        root2.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates?val=-100&cat=unknown&meter=999'] },
+            React.createElement(RatesCalculatorPage)
+          )
+        );
+      });
+
+      const valInput2 = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
+      const meterSelect2 = container.querySelector('#rates-meter-select') as HTMLSelectElement | null;
+      const residentialRadio2 = Array.from<Element>(
+        container.querySelectorAll('[role="radio"]')
+      ).find((el) => (el.textContent || '').includes('Residential'));
+
+      assert.strictEqual(valInput2?.value, '2500000');
+      assert.strictEqual(meterSelect2?.value, '15');
+      assert.strictEqual(residentialRadio2?.getAttribute('aria-checked'), 'true');
+
+      await act(async () => {
+        root2.unmount();
+      });
+
+      assert.strictEqual(
+        buildRatesCalculatorPath({
+          val: 3_200_000,
+          cat: 'industrial',
+          meter: 25,
+          erf: '1234',
+          suburb: 'MILNERTON',
+        }),
+        '/rates?val=3200000&cat=industrial&meter=25&erf=1234&suburb=MILNERTON'
+      );
+    } finally {
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
       dom.window.close();
     }
   });
@@ -233,13 +284,14 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       url: 'http://localhost/rates',
     });
 
-    const prevWindow = globalThis.window;
-    const prevDocument = globalThis.document;
-    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
 
-    (globalThis as Record<string, unknown>).window = dom.window;
-    (globalThis as Record<string, unknown>).document = dom.window.document;
-    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
 
     const { createRoot } = await import('react-dom/client');
     const container = dom.window.document.getElementById('app')!;
@@ -262,15 +314,17 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
 
       const radios = Array.from(container.querySelectorAll('[role="radio"]')) as HTMLButtonElement[];
       const commercialRadio = radios.find((el) => (el.textContent || '').includes('Commercial'));
+      const industrialRadio = radios.find((el) => (el.textContent || '').includes('Industrial'));
       const residentialRadio = radios.find((el) => (el.textContent || '').includes('Residential'));
-      assert.ok(commercialRadio && residentialRadio);
+      assert.ok(commercialRadio && industrialRadio && residentialRadio);
       assert.strictEqual(residentialRadio.getAttribute('aria-checked'), 'true');
 
-      // Switch to commercial / industrial
+      // Switch to commercial
       await act(async () => {
         commercialRadio.click();
       });
       assert.strictEqual(commercialRadio.getAttribute('aria-checked'), 'true');
+      assert.strictEqual(industrialRadio.getAttribute('aria-checked'), 'false');
       assert.strictEqual(residentialRadio.getAttribute('aria-checked'), 'false');
 
       const expectedCommercialMonthly = Math.round((3_000_000 * 0.01691) / 12);
@@ -301,9 +355,121 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       await act(async () => {
         root.unmount();
       });
-      (globalThis as Record<string, unknown>).window = prevWindow;
-      (globalThis as Record<string, unknown>).document = prevDocument;
-      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('hydrates sessionStorage draft when URL params are absent, overrides stale draft with URL params, and syncs edits back to URL', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    dom.window.sessionStorage.setItem(
+      'capewise:rates-calculator:draft',
+      JSON.stringify({
+        marketValueZar: 3_750_000,
+        category: 'industrial',
+        meterSizeMm: 25,
+        erfNumber: '888',
+        suburb: 'MILNERTON',
+      })
+    );
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+
+    let latestSearch = '';
+    const LocationObserver: React.FC = () => {
+      const loc = useLocation();
+      latestSearch = loc.search;
+      return null;
+    };
+
+    try {
+      // 1. No URL params -> hydrates from sessionStorage draft
+      const root1 = createRoot(container);
+      await act(async () => {
+        root1.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates'] },
+            React.createElement(RatesCalculatorPage),
+            React.createElement(LocationObserver)
+          )
+        );
+      });
+
+      const valInput1 = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
+      const meterSelect1 = container.querySelector('#rates-meter-select') as HTMLSelectElement | null;
+      const industrialRadio1 = Array.from<Element>(
+        container.querySelectorAll('[role="radio"]')
+      ).find((el) => (el.textContent || '').includes('Industrial'));
+
+      assert.strictEqual(valInput1?.value, '3750000');
+      assert.strictEqual(meterSelect1?.value, '25');
+      assert.strictEqual(industrialRadio1?.getAttribute('aria-checked'), 'true');
+
+      await act(async () => {
+        root1.unmount();
+      });
+
+      // 2. Explicit URL params override stale sessionStorage draft and debounce-sync changes back to URL
+      const root2 = createRoot(container);
+      await act(async () => {
+        root2.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates?val=4100000&cat=commercial'] },
+            React.createElement(RatesCalculatorPage),
+            React.createElement(LocationObserver)
+          )
+        );
+      });
+
+      const valInput2 = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
+      const commercialRadio2 = Array.from<Element>(
+        container.querySelectorAll('[role="radio"]')
+      ).find((el) => (el.textContent || '').includes('Commercial'));
+      const industrialRadio2 = Array.from<Element>(
+        container.querySelectorAll('[role="radio"]')
+      ).find((el) => (el.textContent || '').includes('Industrial')) as HTMLButtonElement | undefined;
+
+      assert.strictEqual(valInput2?.value, '4100000');
+      assert.strictEqual(commercialRadio2?.getAttribute('aria-checked'), 'true');
+      assert.ok(industrialRadio2, 'Industrial radio button must render');
+
+      await act(async () => {
+        industrialRadio2.click();
+      });
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2150));
+      });
+
+      const syncedParams = new URLSearchParams(latestSearch);
+      assert.strictEqual(syncedParams.get('val'), '4100000');
+      assert.strictEqual(syncedParams.get('cat'), 'industrial');
+      assert.strictEqual(syncedParams.get('meter'), '15');
+
+      await act(async () => {
+        root2.unmount();
+      });
+    } finally {
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
       dom.window.close();
     }
   });
