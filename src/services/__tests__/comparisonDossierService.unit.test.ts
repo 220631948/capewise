@@ -286,4 +286,52 @@ describe('ComparisonDossier normalization, hydration & exports', () => {
     const header = Buffer.from(bytes.slice(0, 5)).toString('ascii');
     assert.strictEqual(header, '%PDF-', 'Output must be a valid PDF document');
   });
+
+  it('normalizes hydrated area compare items with GV2025 valuation roll metrics and verified provenance', () => {
+    const areaItem: DossierSourceItem = {
+      id: 'camps-bay-ext-2',
+      type: 'area',
+      title: 'CAMPS BAY EXT 2',
+      projectId: null,
+      data: {
+        suburb: 'CAMPS BAY EXT 2',
+        municipality: 'City of Cape Town',
+        valuationZar: 14_250_000,
+        zarPerSqm: 28_500,
+        propertyCount: 312,
+        valueChangePct: 12.4,
+        provenance: {
+          sourceId: 'coct-valuations-suburbs-gv2025',
+          sourceName: 'City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025 (GV2025)',
+          retrievalTimestamp: '2026-12-27T08:00:00.000Z',
+          verificationStatus: 'verified-source-record',
+        },
+      },
+    };
+
+    const entry = normalizeParcelToDossierEntry(areaItem);
+    assert.strictEqual(entry.title, 'CAMPS BAY EXT 2');
+    assert.strictEqual(entry.suburb, 'CAMPS BAY EXT 2');
+    assert.strictEqual(entry.municipality, 'City of Cape Town');
+    assert.strictEqual(entry.valuationZar, 14_250_000);
+    assert.strictEqual(entry.zarPerSqm, 28_500);
+    assert.strictEqual(entry.propertyCount, 312);
+    assert.strictEqual(entry.valueChangePct, 12.4);
+    assert.strictEqual(entry.hydrationStatus, 'hydrated');
+    assert.strictEqual(entry.provenance.sourceId, 'coct-valuations-suburbs-gv2025');
+    assert.strictEqual(entry.provenance.verificationStatus, 'verified-source-record');
+    assert.strictEqual(entry.provenance.retrievedAt, '2026-12-27T08:00:00.000Z');
+
+    const slimWithGeom = stripGeometryForStorage({
+      ...(areaItem.data as Record<string, unknown>),
+      geometry: SAMPLE_POLYGON,
+    });
+    assert.ok(slimWithGeom);
+    assert.strictEqual('geometry' in slimWithGeom, false, 'geometry must be stripped for storage');
+    assert.strictEqual(slimWithGeom.suburb, 'CAMPS BAY EXT 2');
+    assert.strictEqual(slimWithGeom.valuationZar, 14_250_000);
+    assert.strictEqual(slimWithGeom.zarPerSqm, 28_500);
+    assert.strictEqual(slimWithGeom.propertyCount, 312);
+    assert.strictEqual(slimWithGeom.valueChangePct, 12.4);
+  });
 });
