@@ -28,16 +28,22 @@ import { WesternCapeProvider } from '../geospatialProviders/WesternCapeProvider'
 
 const originalFetch = globalThis.fetch;
 
+function extractTargetHostname(input: RequestInfo | URL): string {
+  const raw = String(input);
+  const parsed = new URL(raw, 'http://localhost');
+  const proxiedTarget = parsed.searchParams.get('url');
+  return new URL(proxiedTarget ?? raw).hostname;
+}
+
 describe('Geospatial provider checkHealth() — ArcGIS HTTP-200 { error } checks', () => {
   afterEach(() => {
     globalThis.fetch = originalFetch;
   });
 
   it('CityOfCapeTownProvider.checkHealth() probes both services6.arcgis.com and citymaps.capetown.gov.za', async () => {
-    const seenUrls: string[] = [];
+    const seenHostnames: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const url = decodeURIComponent(String(input));
-      seenUrls.push(url);
+      seenHostnames.push(extractTargetHostname(input));
       return new Response(JSON.stringify({ currentVersion: 11.1, services: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -48,15 +54,15 @@ describe('Geospatial provider checkHealth() — ArcGIS HTTP-200 { error } checks
     const health = await provider.checkHealth();
 
     assert.equal(health.status, 'ready');
-    assert.equal(seenUrls.length, 2);
-    assert.ok(seenUrls.some((u) => u.includes('services6.arcgis.com')));
-    assert.ok(seenUrls.some((u) => u.includes('citymaps.capetown.gov.za')));
+    assert.deepEqual(
+      [...seenHostnames].sort(),
+      ['citymaps.capetown.gov.za', 'services6.arcgis.com']
+    );
   });
 
   it('CityOfCapeTownProvider.checkHealth() returns degraded when CoCT primary host returns HTTP-200 { error }', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const url = decodeURIComponent(String(input));
-      if (url.includes('citymaps.capetown.gov.za')) {
+      if (extractTargetHostname(input) === 'citymaps.capetown.gov.za') {
         return new Response(
           JSON.stringify({ error: { code: 500, message: 'Service not started' } }),
           { status: 200, headers: { 'content-type': 'application/json' } }
@@ -77,8 +83,7 @@ describe('Geospatial provider checkHealth() — ArcGIS HTTP-200 { error } checks
 
   it('CityOfCapeTownProvider.checkHealth() returns degraded when services6.arcgis.com returns HTTP-200 { error }', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const url = decodeURIComponent(String(input));
-      if (url.includes('services6.arcgis.com')) {
+      if (extractTargetHostname(input) === 'services6.arcgis.com') {
         return new Response(
           JSON.stringify({ error: { code: 499, message: 'Token Required' } }),
           { status: 200, headers: { 'content-type': 'application/json' } }

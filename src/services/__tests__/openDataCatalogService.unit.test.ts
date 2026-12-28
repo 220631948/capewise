@@ -72,7 +72,7 @@ describe('openDataCatalogService — explicit outFields, failover, and ArcGIS er
       const targetUrl = parsedProxy.searchParams.get('url') ?? '';
       seenTargetUrls.push(targetUrl);
 
-      if (targetUrl.includes('citymaps.capetown.gov.za')) {
+      if (new URL(targetUrl).hostname === 'citymaps.capetown.gov.za') {
         return new Response('Service Unavailable', { status: 503 });
       }
 
@@ -97,8 +97,8 @@ describe('openDataCatalogService — explicit outFields, failover, and ArcGIS er
     });
 
     assert.equal(seenTargetUrls.length, 2);
-    assert.match(seenTargetUrls[0], /citymaps\.capetown\.gov\.za/);
-    assert.match(seenTargetUrls[1], /esapqa\.capetown\.gov\.za/);
+    assert.equal(new URL(seenTargetUrls[0]).hostname, 'citymaps.capetown.gov.za');
+    assert.equal(new URL(seenTargetUrls[1]).hostname, 'esapqa.capetown.gov.za');
 
     const queryParams = new URL(seenTargetUrls[0]).searchParams;
     assert.equal(queryParams.get('outFields'), 'OBJECTID,LIBRARY_NAME,SUBURB,WIFI_AVAILABLE');

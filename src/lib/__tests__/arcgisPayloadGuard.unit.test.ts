@@ -62,7 +62,7 @@ describe('arcgisPayloadGuard — ArcGIS HTTP-200 error detection & CoCT failover
     const mockFetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       requestedUrls.push(url);
-      if (url.includes('citymaps.capetown.gov.za')) {
+      if (new URL(url).hostname === 'citymaps.capetown.gov.za') {
         return new Response('Service Unavailable', { status: 503 });
       }
       return new Response(JSON.stringify({ type: 'FeatureCollection', features: [{ id: 1 }] }), {
@@ -77,8 +77,8 @@ describe('arcgisPayloadGuard — ArcGIS HTTP-200 error detection & CoCT failover
     );
 
     assert.equal(requestedUrls.length, 2);
-    assert.match(requestedUrls[0], /citymaps\.capetown\.gov\.za/);
-    assert.match(requestedUrls[1], /esapqa\.capetown\.gov\.za/);
+    assert.equal(new URL(requestedUrls[0]).hostname, 'citymaps.capetown.gov.za');
+    assert.equal(new URL(requestedUrls[1]).hostname, 'esapqa.capetown.gov.za');
     assert.equal(result.usedFallback, true);
     assert.equal(result.attempts, 2);
     assert.equal(result.data.features.length, 1);
@@ -89,7 +89,9 @@ describe('arcgisPayloadGuard — ArcGIS HTTP-200 error detection & CoCT failover
     const mockFetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       requestedUrls.push(url);
-      if (url.includes('citymaps.capetown.gov.za')) {
+      const parsedProxy = new URL(url, 'http://localhost');
+      const proxiedTarget = parsedProxy.searchParams.get('url') ?? '';
+      if (new URL(proxiedTarget).hostname === 'citymaps.capetown.gov.za') {
         return new Response(
           JSON.stringify({ error: { code: 500, message: 'MapServer temporarily offline' } }),
           { status: 200, headers: { 'content-type': 'application/json' } }
@@ -107,8 +109,12 @@ describe('arcgisPayloadGuard — ArcGIS HTTP-200 error detection & CoCT failover
     );
 
     assert.equal(requestedUrls.length, 2);
-    assert.match(requestedUrls[0], /^\/api\/proxy\?url=.*citymaps\.capetown\.gov\.za/);
-    assert.match(requestedUrls[1], /^\/api\/proxy\?url=.*esapqa\.capetown\.gov\.za/);
+    const firstProxy = new URL(requestedUrls[0], 'http://localhost');
+    const secondProxy = new URL(requestedUrls[1], 'http://localhost');
+    assert.equal(firstProxy.pathname, '/api/proxy');
+    assert.equal(secondProxy.pathname, '/api/proxy');
+    assert.equal(new URL(firstProxy.searchParams.get('url') ?? '').hostname, 'citymaps.capetown.gov.za');
+    assert.equal(new URL(secondProxy.searchParams.get('url') ?? '').hostname, 'esapqa.capetown.gov.za');
     assert.equal(result.usedFallback, true);
     assert.equal(result.data.features.length, 1);
   });

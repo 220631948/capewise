@@ -114,14 +114,16 @@ describe('verify-gis-upstream-schema — offline fixture tests', () => {
     ];
 
     const mockFetch = async (url) => {
-      seenUrls.push(String(url));
-      if (String(url).includes('citymaps.capetown.gov.za')) {
+      const rawUrl = String(url);
+      const hostname = new URL(rawUrl).hostname;
+      seenUrls.push(rawUrl);
+      if (hostname === 'citymaps.capetown.gov.za') {
         return new Response(JSON.stringify({ error: { code: 503, message: 'Busy' } }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
       }
-      if (String(url).includes('esapqa.capetown.gov.za')) {
+      if (hostname === 'esapqa.capetown.gov.za') {
         return new Response(
           JSON.stringify({ fields: [{ name: 'OBJECTID' }, { name: 'WARD_NAME' }] }),
           { status: 200, headers: { 'content-type': 'application/json' } }
@@ -144,8 +146,10 @@ describe('verify-gis-upstream-schema — offline fixture tests', () => {
     assert.equal(summary.failed, 0);
     assert.equal(summary.results[0].usedFallback, true);
     assert.equal(seenUrls.length, 3);
-    assert.match(seenUrls[0], /citymaps\.capetown\.gov\.za.*\?f=json$/);
-    assert.match(seenUrls[1], /esapqa\.capetown\.gov\.za.*\?f=json$/);
+    assert.equal(new URL(seenUrls[0]).hostname, 'citymaps.capetown.gov.za');
+    assert.equal(new URL(seenUrls[0]).searchParams.get('f'), 'json');
+    assert.equal(new URL(seenUrls[1]).hostname, 'esapqa.capetown.gov.za');
+    assert.equal(new URL(seenUrls[1]).searchParams.get('f'), 'json');
 
     const report = formatSchemaDriftReport(summary);
     assert.match(report, /\[PASS\] cct-suburb-wards \[fallback-host\]/);

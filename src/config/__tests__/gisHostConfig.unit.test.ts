@@ -147,7 +147,15 @@ describe('gisHostConfig — centralized CoCT host selection and failover', () =>
 
     for (const filePath of runtimeFiles) {
       const content = readFileSync(filePath, 'utf8');
-      if (content.includes('https://esapqa.capetown.gov.za')) {
+      const urlMatches = content.match(/https?:\/\/[^\s'"`<>)]+/g) ?? [];
+      const hasHardcodedFallbackHost = urlMatches.some((rawUrl) => {
+        try {
+          return new URL(rawUrl).hostname === COCT_FALLBACK_GIS_HOSTNAME;
+        } catch {
+          return false;
+        }
+      });
+      if (hasHardcodedFallbackHost) {
         violations.push(filePath.replace(`${repoRoot}/`, ''));
       }
     }
