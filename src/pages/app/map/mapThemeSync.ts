@@ -3,21 +3,19 @@
  * FILE: src/pages/app/map/mapThemeSync.ts
  * PURPOSE:
  *   Pure helpers that synchronize default basemap selection, MapLibre
- *   vector theme configuration, canvas background color, overview minimap
- *   tiles, and 3D map canvas styling with the active app theme and dark
- *   basemap state.
+ *   vector theme configuration, canvas background color, and overview minimap
+ *   tiles with the active app theme and dark basemap state.
  *
  * RESPONSIBILITIES:
- *   - Derive the default 2D basemap from resolved app theme while respecting
+ *   - Derive the default basemap from resolved app theme while respecting
  *     explicit URL, saved preference, and manual user overrides
  *   - Detect whether localStorage holds an explicit persisted basemap
  *   - Compute dark-surface vector themeConfig and MapLibre canvas background
  *   - Select light vs dark Esri overview minimap tile URLs
- *   - Build the Map3DPage MapLibre style with a theme-aware background layer
  *
  * ARCHITECTURE ROLE:
- *   Shared pure logic consumed by MapPage, Map3DPage, and OverviewMiniMap,
- *   and covered directly by unit tests.
+ *   Shared pure logic consumed by MapPage and OverviewMiniMap, and covered
+ *   directly by unit tests.
  *
  * KEY ELEMENTS:
  *   - deriveDefaultBaseMap
@@ -25,7 +23,6 @@
  *   - resolveMapThemeConfig
  *   - resolveMapCanvasBackgroundColor
  *   - resolveOverviewMiniMapTileUrl
- *   - buildMap3DStyle
  *
  * DEPENDENCIES:
  *   - @/contexts/ThemeContext (ResolvedTheme)
@@ -33,10 +30,12 @@
  *   - @/types/spatial (UnifiedBaseStyle)
  *
  * DATA FLOW:
- *   Input: resolvedTheme, mapTheme, baseMap, override metadata, 3D mapMode
- *   Output: derived UnifiedBaseStyle, themeConfig, canvas hex, tile URL, MapLibre style
+ *   Input: resolvedTheme, mapTheme, baseMap, override metadata
+ *   Output: derived UnifiedBaseStyle, themeConfig, canvas hex, tile URL
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed unused `buildMap3DStyle` helper after consolidating
+ *     3D styling into `src/pages/app/map/map3DProfile.ts`.
  *   - 2026-12-27: Initial creation to sync 2D/3D map surfaces, vector overlays,
  *     and OverviewMiniMap with app dark mode and dark basemap state.
  * ============================================================
@@ -177,61 +176,4 @@ export function resolveMapCanvasBackgroundColor(isDarkSurface: boolean): '#0f172
  */
 export function resolveOverviewMiniMapTileUrl(isDarkSurface: boolean): string {
   return isDarkSurface ? OVERVIEW_DARK_TILE_URL : OVERVIEW_LIGHT_TILE_URL;
-}
-
-/**
- * Builds the MapLibre style specification for Map3DPage with a theme-aware
- * background layer behind the satellite/hybrid raster tiles.
- */
-export function buildMap3DStyle(
-  mapMode: 'HYBRID' | 'SATELLITE',
-  isDarkTheme: boolean,
-) {
-  return {
-    version: 8 as const,
-    sources: {
-      'esri-satellite': {
-        type: 'raster' as const,
-        tiles: [
-          'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        ],
-        tileSize: 256,
-        attribution: '© Esri, Maxar, Earthstar Geographics',
-      },
-      'carto-labels': {
-        type: 'raster' as const,
-        tiles: [
-          'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-        ],
-        tileSize: 256,
-      },
-    },
-    layers: [
-      {
-        id: 'background',
-        type: 'background' as const,
-        paint: {
-          'background-color': resolveMapCanvasBackgroundColor(isDarkTheme),
-        },
-      },
-      {
-        id: 'esri-satellite-layer',
-        type: 'raster' as const,
-        source: 'esri-satellite',
-        minzoom: 0,
-        maxzoom: 22,
-      },
-      ...(mapMode === 'HYBRID'
-        ? [
-            {
-              id: 'carto-labels-layer',
-              type: 'raster' as const,
-              source: 'carto-labels',
-              minzoom: 0,
-              maxzoom: 22,
-            },
-          ]
-        : []),
-    ],
-  };
 }

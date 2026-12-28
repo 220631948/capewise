@@ -617,6 +617,7 @@ import {
   resolveMapCanvasBackgroundColor,
   resolveMapThemeConfig,
 } from './map/mapThemeSync';
+import { resolveMap3DProfile } from './map/map3DProfile';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -1601,9 +1602,6 @@ export const MapPage = () => {
     if (viewParam === '3d' && lastUrl3DViewRef.current !== '3d') {
       lastUrl3DViewRef.current = '3d';
       setIs3DMap(true);
-      if (!searchParams.get('base')) {
-        setBaseMap('hybrid');
-      }
       if (mapRef.current && !viewpointParam) {
         mapRef.current.flyTo({
           pitch: 55,
@@ -1732,7 +1730,7 @@ export const MapPage = () => {
       cancelled = true;
       abortController.abort();
     };
-  }, [searchParams, isMotionReduced, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
+  }, [searchParams, isMotionReduced, setActiveLayersRaw, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
 
   // Synchronize watchlist URL filter params (?allotmentArea, ?zoning) on load and fly to matching suburb bounds
   const lastWatchlistBoundsKeyRef = useRef<string>('');
@@ -2763,6 +2761,18 @@ export const MapPage = () => {
     () => resolveMapThemeConfig(mapTheme, isDarkSurface),
     [mapTheme, isDarkSurface]
   );
+
+  const map3DProfile = useMemo(
+    () => resolveMap3DProfile({ mapTheme, baseMap, isDarkSurface }),
+    [mapTheme, baseMap, isDarkSurface]
+  );
+
+  useEffect(() => {
+    if (!isMapReady) return;
+    const map = mapRef.current?.getMap();
+    if (!map || !map.isStyleLoaded() || typeof map.setLight !== 'function') return;
+    map.setLight(map3DProfile.light);
+  }, [isMapReady, map3DProfile.light]);
 
   
   
@@ -4927,6 +4937,7 @@ export const MapPage = () => {
     sources: {},
     glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
     sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
+    light: map3DProfile.light,
     layers: [
       {
         id: 'background',
@@ -4936,7 +4947,7 @@ export const MapPage = () => {
         }
       }
     ]
-  }), [isDarkSurface]);
+  }), [isDarkSurface, map3DProfile.light]);
 
   const memoizedInteractiveLayerIds = useMemo(() => {
     if (!isMapReady) return [];
@@ -5800,11 +5811,7 @@ export const MapPage = () => {
                <Layer
                   id="hillshade-layer"
                   type="hillshade"
-                  paint={{
-                      "hillshade-shadow-color": "#475569",
-                      "hillshade-highlight-color": "#ffffff",
-                      "hillshade-accent-color": "#cbd5e1"
-                  }}
+                  paint={map3DProfile.hillshadePaint}
                />
             )}
           </Source>
@@ -5823,12 +5830,7 @@ export const MapPage = () => {
               type="fill-extrusion"
               source-layer="building"
               minzoom={13}
-              paint={{
-                'fill-extrusion-color': '#1e293b',
-                'fill-extrusion-height': ['get', 'render_height'],
-                'fill-extrusion-base': ['get', 'render_min_height'],
-                'fill-extrusion-opacity': 0.65,
-              }}
+              paint={map3DProfile.buildingsPaint as never}
             />
           </Source>
         )}

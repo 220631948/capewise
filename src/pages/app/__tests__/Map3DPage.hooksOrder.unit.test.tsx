@@ -237,8 +237,8 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
         assert.ok(probe, 'Map3DPage should redirect to unified /app/map route after switching to general mode');
         assert.strictEqual(
           probe.textContent,
-          '/app/map?view=3d&base=hybrid',
-          'Redirect target must enable 3D satellite hybrid mode on /app/map'
+          '/app/map?view=3d',
+          'Redirect target must enable unified 3D mode on /app/map without overriding theme basemap'
         );
       } catch (err) {
         thrown = err;

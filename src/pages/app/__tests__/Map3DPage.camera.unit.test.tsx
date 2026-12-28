@@ -3,8 +3,9 @@
  * FILE: src/pages/app/__tests__/Map3DPage.camera.unit.test.tsx
  * PURPOSE:
  *   Unit tests verifying the consolidated 3D Explorer workflow:
- *   - Map3DPage redirects public/standard visitors to /app/map?view=3d&base=hybrid
- *     while preserving incoming ?erf= and ?viewpoint= parameters
+ *   - Map3DPage redirects public/standard visitors to /app/map?view=3d
+ *     without injecting base=hybrid while preserving incoming ?base=, ?erf=,
+ *     and ?viewpoint= parameters
  *   - UnifiedMapControlStack exposes the compact 3D Viewpoints preset picker
  *     only when is3D is active, and flies the MapLibre camera to all 5
  *     CAPE_TOWN_VIEWPOINTS landmarks with [lng, lat], zoom, pitch, and bearing
@@ -109,24 +110,28 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 }
 
 describe('Consolidated 3D Explorer launcher and UnifiedMapControlStack 3D viewpoints', () => {
-  it('buildUnifiedMap3DRedirectTarget forces view=3d, defaults base=hybrid, and preserves query params', async () => {
+  it('buildUnifiedMap3DRedirectTarget forces view=3d, omits base when unspecified, and preserves query params', async () => {
     const { buildUnifiedMap3DRedirectTarget } = await import('../Map3DPage');
 
     assert.strictEqual(
       buildUnifiedMap3DRedirectTarget(''),
-      '/app/map?view=3d&base=hybrid'
+      '/app/map?view=3d'
     );
     assert.strictEqual(
       buildUnifiedMap3DRedirectTarget('?viewpoint=table-mountain&erf=12345'),
-      '/app/map?viewpoint=table-mountain&erf=12345&view=3d&base=hybrid'
+      '/app/map?viewpoint=table-mountain&erf=12345&view=3d'
     );
     assert.strictEqual(
       buildUnifiedMap3DRedirectTarget('?base=satellite'),
       '/app/map?base=satellite&view=3d'
     );
+    assert.strictEqual(
+      buildUnifiedMap3DRedirectTarget('?base=hybrid&viewpoint=table-mountain'),
+      '/app/map?base=hybrid&viewpoint=table-mountain&view=3d'
+    );
   });
 
-  it('Map3DPage redirects public visitors into unified /app/map?view=3d&base=hybrid', async () => {
+  it('Map3DPage redirects public visitors into unified /app/map?view=3d without overriding theme basemap', async () => {
     await withDom(async ({ container, mount }) => {
       const [{ Map3DPage }, { ProfileContext }, { MemoryRouter, Routes, Route, useLocation }] =
         await Promise.all([
@@ -174,7 +179,7 @@ describe('Consolidated 3D Explorer launcher and UnifiedMapControlStack 3D viewpo
       assert.ok(probe, 'Public visitor should be redirected to /app/map');
       assert.strictEqual(
         probe.textContent,
-        '/app/map?viewpoint=cape-town-cbd&view=3d&base=hybrid'
+        '/app/map?viewpoint=cape-town-cbd&view=3d'
       );
     });
   });
