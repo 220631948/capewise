@@ -39,6 +39,9 @@ import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import type { VerifiedEvidenceItem, EvidenceProvenance } from '../types/evidence.ts';
+import { createServerLogger } from '../server/logger.ts';
+
+const surveyDbLogger = createServerLogger('survey-db');
 
 const isSqlActive = (): boolean => {
   return !!process.env.SQL_HOST;
@@ -114,7 +117,7 @@ export async function getOwnedInspectionIds(
         .limit(uniqueIds.length);
       return new Set(rows.map((r) => r.id));
     } catch (err) {
-      console.error('[SURVEY-DB] Error verifying inspection ownership in PostgreSQL:', err);
+      surveyDbLogger.error('Error verifying inspection ownership in PostgreSQL', { error: err });
       throw err;
     }
   }
@@ -150,7 +153,7 @@ export async function createFieldImportBatch(batch: FieldImportBatchInput): Prom
       });
       return batch;
     } catch (err) {
-      console.error('[SURVEY-DB] Error inserting batch into PostgreSQL:', err);
+      surveyDbLogger.error('Error inserting batch into PostgreSQL', { error: err });
     }
   }
 
@@ -191,7 +194,7 @@ export async function insertFieldInspections(inspections: FieldInspectionInput[]
       await sqlDb.insert(sqlSchema.fieldInspections).values(records);
       return records.length;
     } catch (err) {
-      console.error('[SURVEY-DB] Error bulk inserting inspections into PostgreSQL:', err);
+      surveyDbLogger.error('Error bulk inserting inspections into PostgreSQL', { error: err });
       throw err;
     }
   }
@@ -260,7 +263,7 @@ export async function insertInspectionPhotos(
       await sqlDb.insert(sqlSchema.inspectionPhotos).values(records);
       return records.length;
     } catch (err) {
-      console.error('[SURVEY-DB] Error bulk inserting photos into PostgreSQL:', err);
+      surveyDbLogger.error('Error bulk inserting photos into PostgreSQL', { error: err });
       throw err;
     }
   }
@@ -297,7 +300,7 @@ export async function getFieldInspectionsByParcel(parcelId: string, tenantId: st
         .orderBy(desc(sqlSchema.fieldInspections.surveyTimestamp));
       return rows;
     } catch (err) {
-      console.error('[SURVEY-DB] Error fetching inspections by parcel:', err);
+      surveyDbLogger.error('Error fetching inspections by parcel', { error: err });
     }
   }
 
@@ -340,7 +343,7 @@ export async function updateFieldInspectionQa(
         inspection = existing[0];
       }
     } catch (err) {
-      console.error('[SURVEY-DB] Error fetching inspection for QA review:', err);
+      surveyDbLogger.error('Error fetching inspection for QA review', { error: err });
     }
   } else {
     inspection = memInspections.get(inspectionId);
@@ -394,7 +397,10 @@ export async function updateFieldInspectionQa(
       verifierUid: reviewerUid,
     };
 
-    console.log(`[SURVEY-DB] Minted immutable VerifiedEvidenceItem ${evidenceId} for parcel ${inspection.parcelId}`);
+    surveyDbLogger.info('Minted immutable VerifiedEvidenceItem', {
+      evidenceId,
+      parcelId: inspection.parcelId,
+    });
   }
 
   // Update SQL record
@@ -417,7 +423,7 @@ export async function updateFieldInspectionQa(
           )
         );
     } catch (err) {
-      console.error('[SURVEY-DB] Error updating inspection QA status in PostgreSQL:', err);
+      surveyDbLogger.error('Error updating inspection QA status in PostgreSQL', { error: err });
     }
   }
 

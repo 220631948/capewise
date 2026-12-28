@@ -40,6 +40,8 @@
  *     Firestore diagnostics doc on failure
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated console.* retry/parse logging to browser-safe
+ *     structured JSON logging via src/utils/structuredLogger.ts.
  *   - Retries only 503 and 500 by default. 429 is returned immediately: it is
  *     the local /api/proxy limiter saying no, and each retry would consume
  *     another limiter token inside the same window and 429 again.
@@ -56,6 +58,9 @@
  * ============================================================
  */
 import { ApiError, useApiErrorStore } from './apiError';
+import { createStructuredLogger } from '../utils/structuredLogger';
+
+const fetchLogger = createStructuredLogger('robust-fetch');
 async function logFailedRequest(url: string, method: string, status: number, latency: number, errorMsg: string) {
   try {
     const { db, auth } = await import('@/lib/firebase');
@@ -73,7 +78,7 @@ async function logFailedRequest(url: string, method: string, status: number, lat
       timestamp: new Date().toISOString()
     });
   } catch (err) {
-    console.warn('[DIAGNOSTICS] Failed to write diagnostics log over Firestore:', err);
+    fetchLogger.warn('Failed to write diagnostics log over Firestore', { error: err });
   }
 }
 
@@ -154,7 +159,13 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
           // Exponential backoff with full jitter (0.5x - 1.0x factor)
           const baseDelay = RETRY_DELAY_MS * Math.pow(2, i);
           const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
-          console.warn(`Fetch to ${url} failed with status ${response.status}, retrying in ${delay}ms...`);
+          fetchLogger.warn('Fetch returned retryable status; retrying', {
+            url,
+            status: response.status,
+            delayMs: delay,
+            attempt: i + 1,
+            maxRetries: MAX_RETRIES,
+          });
 
           await abortableDelay(delay, signal);
           continue;
@@ -174,7 +185,13 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
       if (i < MAX_RETRIES - 1) {
         const baseDelay = RETRY_DELAY_MS * Math.pow(2, i);
         const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
-        console.warn(`Fetch to ${url} failed, retrying in ${delay}ms...`, error);
+        fetchLogger.warn('Fetch failed; retrying', {
+          url,
+          delayMs: delay,
+          attempt: i + 1,
+          maxRetries: MAX_RETRIES,
+          error,
+        });
         await abortableDelay(delay, signal);
         continue;
       }
@@ -222,7 +239,12 @@ export async function fetchJson<T = any>(url: string, options: RequestInit = {})
     const text = await response.text();
     // Allow geojson which often returns as application/geo+json
     if (!contentType || (!contentType.includes("application/json") && !contentType.includes("application/geo+json"))) {
-        console.error(`Expected JSON but got ${contentType} from ${url}. Preview: ${text.substring(0, 500)}`);
+        fetchLogger.error('Expected JSON response but received unexpected Content-Type', {
+            url,
+            contentType,
+            status,
+            preview: text.substring(0, 500),
+        });
         const apiError = new ApiError(`Expected JSON but got ${contentType} from ${url}`, status);
         setApiError(apiError);
         throw apiError;
@@ -231,7 +253,12 @@ export async function fetchJson<T = any>(url: string, options: RequestInit = {})
     try {
         return JSON.parse(text);
     } catch (e) {
-        console.error(`Failed to parse JSON from ${url}. Preview: ${text.substring(0, 500)}`, e);
+        fetchLogger.error('Failed to parse JSON response', {
+            url,
+            status,
+            preview: text.substring(0, 500),
+            error: e,
+        });
         const apiError = new ApiError(`Failed to parse JSON from ${url}`, status);
         setApiError(apiError);
         throw apiError;

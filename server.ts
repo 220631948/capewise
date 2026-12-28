@@ -64,6 +64,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (structured JSON logging): migrated untrusted/request-derived
+ *     console.* logging sites to createServerLogger('server') from src/server/logger.ts.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -301,7 +303,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { createServerLogger } from './src/server/logger';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
+
+const serverLogger = createServerLogger('server');
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
   createMockPaymentCompleteHandler,
@@ -1300,7 +1305,7 @@ async function startServer() {
     });
 
     const devLoginHandler = async (req: express.Request, res: express.Response) => {
-      console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
+      serverLogger.info('Dev login attempt received', { email: req.body?.email });
       const { email, password } = req.body || {};
 
       const adminAuth = getAdminAuth();
@@ -1336,9 +1341,11 @@ async function startServer() {
         let customToken: string | null = null;
         try {
           customToken = await getAdminAuth()!.createCustomToken(match.uid, claims);
-          console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
+          serverLogger.info('Generated dev login custom token', { email: match.email, uid: match.uid });
         } catch (tokenErr) {
-          console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
+          serverLogger.warn('Dev login custom token signing unavailable; using direct devUser authentication', {
+            error: tokenErr instanceof Error ? tokenErr.message : String(tokenErr),
+          });
         }
 
         return res.json({
@@ -1353,7 +1360,7 @@ async function startServer() {
           }
         });
       } catch (err) {
-        console.error("[DEV_LOGIN_ERR]", err);
+        serverLogger.error('Dev login failed', { error: err });
         return sendSafeError(res, err);
       }
     };
@@ -1394,7 +1401,7 @@ async function startServer() {
         }
       }
 
-      console.log(`Processing GeoJSON for layer ${layerId}...`);
+      serverLogger.info('Processing GeoJSON layer', { layerId });
       const featureCount = geojson.features?.length || 0;
       
       await layerRef.update({
@@ -1405,7 +1412,7 @@ async function startServer() {
       
       res.json({ success: true, message: `Successfully processed ${featureCount} features.` });
     } catch (err) {
-      console.error("GEOJSON_PROCESS_ERROR", err);
+      serverLogger.error('GeoJSON processing failed', { error: err });
       sendSafeError(res, err);
     }
   });
@@ -1431,7 +1438,10 @@ async function startServer() {
       }
 
       const targetTenant = tenantId || callerTenantId;
-      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
+      serverLogger.info('Triggering vector tile recomputation', {
+        dataCollection,
+        tenantId: targetTenant,
+      });
       // In a real environment, this would call tippecanoe or a tile server API
       // Here we just simulate success
       setTimeout(async () => {
@@ -2385,7 +2395,9 @@ async function startServer() {
     if (!getAdminApp()) throw new Error("Firebase Admin not initialized");
     const db = getDb();
     
-    console.log(`[verifyOrProvisionUser] Checking existence of user ID '${targetUid}' across Firebase Auth, SQL, and Firestore...`);
+    serverLogger.info('Checking user existence across Firebase Auth, SQL, and Firestore', {
+      targetUid,
+    });
 
     // 1. Check if user already exists in Firebase Auth by UID, email, or alias
     let authUser: any = null;
@@ -2429,7 +2441,10 @@ async function startServer() {
 
       if (!authUser) {
         try {
-          console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${targetUid}' (${stub.email})...`);
+          serverLogger.info('Auto-creating missing Auth stub user', {
+            targetUid,
+            email: stub.email,
+          });
           // No password is minted: these stub accounts are only ever reached via
           // server-minted custom tokens (impersonation), never via password sign-in.
           // A static shared password would be a standing login credential.
@@ -2515,7 +2530,10 @@ async function startServer() {
               });
           }
         } catch (sqlErr) {
-          console.warn(`[verifyOrProvisionUser] SQL sync notice for '${targetUid}':`, sqlErr.message);
+          serverLogger.warn('SQL sync notice during user provisioning', {
+            targetUid,
+            error: sqlErr instanceof Error ? sqlErr.message : String(sqlErr),
+          });
         }
       }
 
@@ -2546,7 +2564,10 @@ async function startServer() {
             await db.collection('user_profiles').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
           }
         } catch (fsErr) {
-          console.warn(`[verifyOrProvisionUser] Firestore profile notice for '${targetUid}':`, fsErr.message);
+          serverLogger.warn('Firestore profile notice during user provisioning', {
+            targetUid,
+            error: fsErr instanceof Error ? fsErr.message : String(fsErr),
+          });
         }
       }
     }
@@ -4364,7 +4385,10 @@ async function startServer() {
         if (!response.ok) {
           const dataStr = JSON.stringify(data);
           if (dataStr.includes('API_KEY_HTTP_REFERRER_BLOCKED') || response.status === 403 || response.status === 400) {
-            console.warn(`[MAPS_AUTOCOMPLETE] Upstream ${response.status} — returning empty suggestions fallback (200):`, dataStr.slice(0,200));
+            serverLogger.warn('Maps Autocomplete upstream fallback triggered', {
+              status: response.status,
+              reason: dataStr.slice(0, 200),
+            });
             return res.status(200).json({ suggestions: [], fallback: true, reason: dataStr.slice(0,200) });
           }
         }
@@ -4737,7 +4761,7 @@ async function startServer() {
               }
             }
           } catch (e) {
-            console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
+            serverLogger.warn('Vector Tiles Firestore lookup error', { layerId, error: e });
           }
         }
 
@@ -4768,7 +4792,7 @@ async function startServer() {
       const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
       res.send(pbfBuffer);
     } catch (err) {
-      console.error('Vector Tile Error:', err);
+      serverLogger.error('Vector tile generation failed', { error: err });
       res.status(500).send('Tile generation failed');
     }
   });
@@ -5094,7 +5118,7 @@ async function startServer() {
       try {
         await session.transport.handleRequest(req, res, req.body);
       } catch (err: unknown) {
-        console.error('[MCP HTTP] Error processing POST for session', sessionId, err);
+        serverLogger.error('MCP HTTP POST request failed', { sessionId, error: err });
         if (!res.headersSent) {
           res.status(500).json({ error: 'Failed to process MCP request' });
         }
@@ -5181,7 +5205,7 @@ async function startServer() {
       if (transport) {
         void transport.close().catch(() => {});
       }
-      console.error('[MCP HTTP] Failed to initialize Streamable HTTP transport:', err);
+      serverLogger.error('MCP HTTP failed to initialize Streamable HTTP transport', { error: err });
       if (!res.headersSent) {
         res.status(500).json({ error: 'Failed to initialize MCP session' });
       }
@@ -5218,7 +5242,11 @@ async function startServer() {
     try {
       await session.transport.handleRequest(req, res);
     } catch (err: unknown) {
-      console.error(`[MCP HTTP] Error processing ${req.method} for session`, sessionId, err);
+      serverLogger.error('MCP HTTP session request failed', {
+        method: req.method,
+        sessionId,
+        error: err,
+      });
       if (!res.headersSent) {
         res.status(500).json({ error: 'Failed to process MCP session request' });
       }
@@ -5724,7 +5752,11 @@ async function startServer() {
       }
       const ref = await db.collection('pilot_interest').add(lead);
       // PII discipline: log the write, never the address it belongs to.
-      console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
+      serverLogger.info('Pilot interest lead recorded', {
+        intent,
+        source,
+        leadId: ref.id,
+      });
 
       res.json({ success: true, id: ref.id });
     } catch (err) {
@@ -5797,7 +5829,11 @@ async function startServer() {
 
       const ref = await db.collection('support_tickets').add(ticket);
       // PII discipline: log the ticket ID and category only, never email addresses or message bodies.
-      console.log(`[SUPPORT] ticket recorded id=${ref.id} category=${category} source=${source}`);
+      serverLogger.info('Support ticket recorded', {
+        ticketId: ref.id,
+        category,
+        source,
+      });
 
       res.status(201).json({
         success: true,
@@ -7817,10 +7853,10 @@ async function startServer() {
               expiresInMinutes: 60,
             });
           } catch (deliveryErr) {
-            console.error(
-              `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
-              deliveryErr?.message || deliveryErr
-            );
+            serverLogger.error('Commercial recovery email delivery failed', {
+              sealId: seal.id,
+              error: deliveryErr instanceof Error ? deliveryErr.message : deliveryErr,
+            });
           }
         }
       }
@@ -7994,7 +8030,10 @@ async function startServer() {
 
       const targetRole = isSuper ? (role || 'tenant_admin') : 'tenant_admin';
 
-      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${sanitizedTenantId}`);
+      serverLogger.info('Initializing server-side onboarding provisioning', {
+        uid,
+        tenantId: sanitizedTenantId,
+      });
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();
@@ -8052,7 +8091,7 @@ async function startServer() {
 
       // Commit the database updates with superadmin privileges
       await batch.commit();
-      console.log(`[API Onboard] Server-side database batch committed successfully for UID: ${uid}`);
+      serverLogger.info('Onboarding database batch committed', { uid });
 
       // Set custom claims which can be checked by firestore.rules
       const claims = { role: targetRole, tenantId: sanitizedTenantId };
@@ -8080,12 +8119,12 @@ async function startServer() {
           },
         });
       } catch (auditErr) {
-        console.warn('[API Onboard] Failed to record audit log:', auditErr);
+        serverLogger.warn('Failed to record onboarding audit log', { error: auditErr });
       }
 
       res.json({ success: true, message: "Onboarded successfully", tenantId: sanitizedTenantId, customToken });
     } catch (err) {
-      console.error("[API] Onboard error:", err);
+      serverLogger.error('Onboarding failed', { error: err });
       sendSafeError(res, err, { message: "Failed to onboard user" });
     }
   });
@@ -8117,7 +8156,7 @@ async function startServer() {
       const { httpStatus, body } = buildInvitePreviewResponse(invite);
       return res.status(httpStatus).json(body);
     } catch (err) {
-      console.error('[API Invite Preview Error]', err);
+      serverLogger.error('Invite preview failed', { error: err });
       return res.status(500).json({
         valid: false,
         status: 'invalid',
@@ -8143,7 +8182,7 @@ async function startServer() {
       const uid = decodedToken.uid;
       const cleanCode = inviteCode.trim().toUpperCase();
 
-      console.log(`[API Invite] Verifying token: ${cleanCode} for UID: ${uid}`);
+      serverLogger.info('Verifying invite token', { inviteCode: cleanCode, uid });
 
       // Invariant: Guard against silent rebinding: check caller's existing tenant in both users/{uid} and user_profiles/{uid}
       const [existingCallerSnap, existingProfileSnap] = await Promise.all([
@@ -8205,7 +8244,12 @@ async function startServer() {
 
       const { tenantId, tenantName, role } = invite;
 
-      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
+      serverLogger.info('Invite token validated; binding user to tenant', {
+        uid,
+        tenantId,
+        tenantName,
+        role,
+      });
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();
@@ -8264,7 +8308,7 @@ async function startServer() {
       }, { merge: true });
 
       await batch.commit();
-      console.log(`[API Invite] Database updates successfully committed for UID: ${uid}`);
+      serverLogger.info('Invite database updates committed', { uid });
 
       // Apply Custom Custom User Claims
       const claims = { role, tenantId };
@@ -9065,7 +9109,7 @@ async function startServer() {
 
     // Explicit block for dev leaks to prevent confusing 404s
     app.get(['/src/*splat', '/node_modules/*splat', '/@vite/*splat', '/@fs/*splat'], (req, res) => {
-      console.warn(`[WARN] Blocked dev-mode request: ${req.path}`);
+      serverLogger.warn('Blocked dev-mode request in production', { path: req.path });
       res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
     });
 

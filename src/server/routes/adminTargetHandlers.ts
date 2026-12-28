@@ -33,6 +33,8 @@
  *           404 on missing user (impersonate), 200 with customToken or resetLink on allow
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated console.* logging calls to centralized structured
+ *     JSON logging via src/server/logger.ts.
  *   - 2026-12-21: Created to enforce target-privilege checks in impersonateHandler
  *     and POST /api/admin/force-password-reset (CWE-269 privilege escalation fix).
  *
@@ -49,6 +51,9 @@ import {
   type TargetClaimsLike,
 } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { createServerLogger } from '../logger.ts';
+
+const adminTargetLogger = createServerLogger('admin-target');
 
 export interface TargetUserRecord {
   uid: string;
@@ -91,7 +96,10 @@ export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestH
       const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
 
       if (!isSuper && !isTenantAdmin) {
-        console.warn(`[IMPERSONATION] Rejected request from uid: ${adminUid}, role: ${role}`);
+        adminTargetLogger.warn('Rejected impersonation request from non-admin caller', {
+          adminUid,
+          role,
+        });
         const msg = deps.forbiddenRoleError
           ? deps.forbiddenRoleError(role)
           : `Only administrators can impersonate. Detected role: ${role}`;
@@ -107,10 +115,10 @@ export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestH
           targetUser = await deps.verifyOrProvisionUser(targetUid);
         } catch (verifyErr: unknown) {
           const msg = verifyErr instanceof Error ? verifyErr.message : String(verifyErr);
-          console.warn(
-            `[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`,
-            msg
-          );
+          adminTargetLogger.warn('verifyOrProvisionUser warning during impersonation', {
+            targetUid,
+            error: msg,
+          });
         }
       }
 
@@ -149,7 +157,7 @@ export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestH
 
       res.json({ customToken });
     } catch (err: unknown) {
-      console.error('[IMPERSONATION_ERROR]', err);
+      adminTargetLogger.error('Impersonation handler failed', { error: err });
       sendSafeError(res, err);
     }
   };
@@ -188,7 +196,7 @@ export function createForcePasswordResetHandler(
         message: 'Refresh tokens revoked and reset link generated',
       });
     } catch (err: unknown) {
-      console.error('Password Reset Error', err);
+      adminTargetLogger.error('Force password reset handler failed', { error: err });
       sendSafeError(res, err);
     }
   };
