@@ -43,6 +43,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link, useInRouterContext } from 'react-router';
 import {
   CreditCard,
   Check,
@@ -54,6 +55,7 @@ import {
   FileText,
   Calendar,
   ShieldAlert,
+  ArrowLeft,
   ArrowUpRight,
   ArrowDownRight,
   RotateCcw,
@@ -117,8 +119,46 @@ export interface BillingPlansTabProps {
   tenantName?: string;
   canManageBilling: boolean;
   billingReturnStatus?: 'success' | 'cancelled' | null;
+  highlightedPlan?: PlanTier | null;
+  returnErf?: string | null;
+  returnSuburb?: string | null;
+  upgradeSource?: string | null;
   onSubscriptionChanged?: () => void;
   getIdTokenOverride?: () => Promise<string>;
+}
+
+export function buildReturnToParcelUrl(erf: string, suburb?: string | null): string {
+  const params = new URLSearchParams();
+  const trimmedErf = erf.trim();
+  const trimmedSuburb = typeof suburb === 'string' ? suburb.trim() : '';
+  if (trimmedErf) {
+    params.set('erf', trimmedErf);
+  }
+  if (trimmedSuburb) {
+    params.set('suburb', trimmedSuburb);
+  }
+  const qs = params.toString();
+  return qs ? `/app/map?${qs}` : '/app/map';
+}
+
+function formatUpgradeSourceLabel(source?: string | null): string | null {
+  if (!source) return null;
+  switch (source) {
+    case 'landing_pricing':
+      return 'Pricing page';
+    case 'sectional-units':
+      return 'Sectional units roster';
+    case 'solar_sealed_report':
+      return 'Solar sealed report';
+    case 'permit_rights_matrix':
+      return 'Permit rights matrix';
+    case 'parcel_planning_blockers':
+      return 'Statutory blocker screening';
+    case 'omni_search':
+      return 'Parcel search';
+    default:
+      return null;
+  }
 }
 
 function formatDate(iso?: string | null): string {
@@ -161,9 +201,14 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   tenantName,
   canManageBilling,
   billingReturnStatus,
+  highlightedPlan = null,
+  returnErf = null,
+  returnSuburb = null,
+  upgradeSource = null,
   onSubscriptionChanged,
   getIdTokenOverride,
 }) => {
+  const inRouterContext = useInRouterContext();
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -450,6 +495,11 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
   const activePlanId: PlanTier = subscription?.planId || 'free';
   const activePlan = plans.find((p) => p.id === activePlanId) || plans[0];
+  const highlightedPlanDef = highlightedPlan
+    ? plans.find((p) => p.id === highlightedPlan) ?? null
+    : null;
+  const sourceLabel = formatUpgradeSourceLabel(upgradeSource);
+  const returnParcelUrl = returnErf ? buildReturnToParcelUrl(returnErf, returnSuburb) : null;
   const exportQuota = subscription?.exportQuota ?? activePlan.exportQuota;
   const exportsUsed = subscription?.exportsUsed ?? 0;
   const exportPct = exportQuota > 0 ? Math.min(100, Math.round((exportsUsed / exportQuota) * 100)) : 0;
@@ -482,6 +532,51 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           Refresh
         </Button>
       </div>
+
+      {/* Buyer intent context banner (selected plan & Return to Parcel) */}
+      {(highlightedPlanDef || returnParcelUrl) && (
+        <div
+          className="p-4 rounded-xl border border-primary-300 bg-primary-50/50 text-surface-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+          data-testid="billing-intent-banner"
+        >
+          <div className="space-y-0.5">
+            {highlightedPlanDef && (
+              <p className="font-semibold text-surface-900">
+                Selected plan: <span className="text-primary-700">{highlightedPlanDef.name}</span>
+                {sourceLabel ? <span className="font-normal text-surface-600"> · from {sourceLabel}</span> : null}
+              </p>
+            )}
+            {returnErf && (
+              <p className="text-surface-600">
+                Continuing upgrade for <strong className="text-surface-900">Erf {returnErf}</strong>
+                {returnSuburb ? <span> · {returnSuburb}</span> : null}
+                {!highlightedPlanDef && sourceLabel ? <span> · {sourceLabel}</span> : null}
+              </p>
+            )}
+          </div>
+          {returnParcelUrl && (
+            inRouterContext ? (
+              <Link
+                to={returnParcelUrl}
+                data-testid="return-to-parcel-link"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-primary-300 bg-surface-50 px-3.5 py-2 text-xs font-semibold text-primary-700 hover:bg-primary-100/60 transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                Return to Parcel
+              </Link>
+            ) : (
+              <a
+                href={returnParcelUrl}
+                data-testid="return-to-parcel-link"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-primary-300 bg-surface-50 px-3.5 py-2 text-xs font-semibold text-primary-700 hover:bg-primary-100/60 transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                Return to Parcel
+              </a>
+            )
+          )}
+        </div>
+      )}
 
       {/* Read-only member notice */}
       {!canManageBilling && (
@@ -665,6 +760,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {plans.map((plan) => {
             const isCurrent = plan.id === activePlanId;
+            const isHighlighted = Boolean(highlightedPlan && plan.id === highlightedPlan);
             const isPaid = plan.id !== 'free';
             const isLoadingThis = upgradingPlan === plan.id;
 
@@ -672,18 +768,29 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               <div
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
+                data-highlighted={isHighlighted ? 'true' : undefined}
                 className={`rounded-2xl border p-5 flex flex-col justify-between space-y-5 transition ${
-                  isCurrent
-                    ? 'border-primary-500 bg-primary-50/40 ring-1 ring-primary-500'
-                    : plan.popular
-                      ? 'border-primary-300 bg-surface-50 shadow-sm'
-                      : 'border-surface-200 bg-surface-50'
+                  isHighlighted
+                    ? 'border-primary-600 bg-primary-50/60 ring-2 ring-primary-500 shadow-md'
+                    : isCurrent
+                      ? 'border-primary-500 bg-primary-50/40 ring-1 ring-primary-500'
+                      : plan.popular
+                        ? 'border-primary-300 bg-surface-50 shadow-sm'
+                        : 'border-surface-200 bg-surface-50'
                 }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-surface-900">{plan.name}</h4>
-                    {plan.popular && !isCurrent && (
+                    {isHighlighted && !isCurrent && (
+                      <span
+                        data-testid={`plan-selected-badge-${plan.id}`}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-600 text-surface-50"
+                      >
+                        Selected
+                      </span>
+                    )}
+                    {plan.popular && !isCurrent && !isHighlighted && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
                         Popular
                       </span>

@@ -54,6 +54,20 @@ function parseDossierProfile(raw: string | null): DossierProfile {
   return raw === 'TIER_2_FEASIBILITY' || raw === 'TIER_1_FACTUAL' ? raw : 'TIER_1_FACTUAL';
 }
 
+export function buildCancelReturnToMapUrl(erfNumber: string, suburb: string): string {
+  const params = new URLSearchParams();
+  const trimmedErf = erfNumber.trim();
+  const trimmedSuburb = suburb.trim();
+  if (trimmedErf) {
+    params.set('erfNumber', trimmedErf);
+  }
+  if (trimmedSuburb) {
+    params.set('suburb', trimmedSuburb);
+  }
+  const qs = params.toString();
+  return qs ? `/app/map?${qs}` : '/app/map';
+}
+
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
     default: m.CommercialSnapshotCheckoutModal,
@@ -137,7 +151,7 @@ export const CommercialCancelPage: React.FC = () => {
             </button>
 
             <Link
-              to="/app/map"
+              to={buildCancelReturnToMapUrl(erfNumber, suburb)}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <CreditCard className="w-4 h-4 text-primary-400" aria-hidden="true" />

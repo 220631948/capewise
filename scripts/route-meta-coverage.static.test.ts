@@ -59,6 +59,7 @@ const NON_PAGE_COMPONENTS = new Set([
   'RequireAuth',
   'RequireRole',
   'Navigate',
+  'PreservingRedirect',
   'Outlet',
   'IndexRedirect',
   'AppIndexRedirect',

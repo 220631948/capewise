@@ -102,6 +102,7 @@ import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
 import { clearPersistedCompareItems } from '@/contexts/CompareContext';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
+import { clearBuyerIntent } from '@/utils/buyerIntent';
 import {
   areEffectiveAuthClaimsEqual,
   createVisibilityGatedRefreshController,
@@ -829,6 +830,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
     clearAllMapLocalState();
     clearPersistedCompareItems();
+    clearBuyerIntent();
     // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
     // (claims, prefs, activity, workspace snaps) from both storages. Theme
     // lives under `vite-ui-theme` and intentionally survives.

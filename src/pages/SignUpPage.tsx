@@ -66,8 +66,12 @@ import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
+  type ResolvedReturnDestination,
 } from '@/utils/returnPath';
+import {
+  consumeAuthReturnDestination,
+  peekAuthReturnDestination,
+} from '@/utils/buyerIntent';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -105,11 +109,18 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
-  const resolveTargetDestination = useCallback(
-    () => resolveInternalReturnDestination(location.state?.from),
-    [location.state],
+  const consumedDestinationRef = useRef<ResolvedReturnDestination | null>(null);
+  const resolveTargetDestination = useCallback(() => {
+    if (consumedDestinationRef.current) {
+      return consumedDestinationRef.current;
+    }
+    const target = consumeAuthReturnDestination(location.state?.from);
+    consumedDestinationRef.current = target;
+    return target;
+  }, [location.state]);
+  const isInviteClaimFlow = isInviteJoinReturnDestination(
+    peekAuthReturnDestination(location.state?.from, { fallback: '' }),
   );
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {

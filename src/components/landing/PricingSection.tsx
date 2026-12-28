@@ -70,6 +70,7 @@ import {
   listPublicPlans,
   type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
+import { recordBuyerIntentForAuth } from "@/utils/authNavigation";
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import("@/components/commercial/CommercialSnapshotCheckoutModal").then((m) => ({
@@ -317,6 +318,18 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                 <div>
                   <Link
                     to={cta.to}
+                    onClick={() => {
+                      if (!isAuthenticated || isBillingAdmin) {
+                        recordBuyerIntentForAuth({
+                          returnPath:
+                            plan.monthlyPriceZar === 0 && !isBillingAdmin
+                              ? "/app/map"
+                              : "/app/settings?tab=billing",
+                          plan: plan.id,
+                          source: "landing_pricing",
+                        });
+                      }
+                    }}
                     className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       isPopular
                         ? "bg-primary-600 text-surface-50 shadow-lg shadow-primary-600/20 hover:bg-primary-500"

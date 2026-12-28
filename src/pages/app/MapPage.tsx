@@ -1527,9 +1527,9 @@ export const MapPage = () => {
   const isPanelExpandedSyncRef = useRef(isPanelExpanded);
   isPanelExpandedSyncRef.current = isPanelExpanded;
 
-  // Synchronize URL search params (?erf, ?tab, ?importLayer) with MapPage state
+  // Synchronize URL search params (?erf / ?erfNumber, ?tab, ?importLayer) with MapPage state
   useEffect(() => {
-    const erfParam = searchParams.get('erf');
+    const erfParam = searchParams.get('erf') || searchParams.get('erfNumber');
     const tabParam = searchParams.get('tab');
     const locationParam = searchParams.get('location');
     const importLayerParam = searchParams.get('importLayer');

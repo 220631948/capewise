@@ -26,6 +26,7 @@
 
 import { useEffect } from 'react';
 import type { NavigateFunction } from 'react-router';
+import { navigateToAuthWithIntent } from '@/utils/authNavigation';
 
 export const COMMERCIAL_CHECKOUT_EVENT = 'capewise:open-commercial-checkout';
 
@@ -41,26 +42,55 @@ export interface CommercialCheckoutRoutingOptions {
   toast?: (payload: CommercialCheckoutToastPayload) => unknown;
 }
 
-export function buildCommercialCheckoutBillingUrl(rawDetail: unknown): string {
+function extractCommercialCheckoutDetail(rawDetail: unknown): {
+  erf: string | null;
+  suburb: string | null;
+  plan: string | null;
+  source: string;
+} {
   const detail =
     rawDetail && typeof rawDetail === 'object'
       ? (rawDetail as Record<string, unknown>)
       : null;
 
-  const params = new URLSearchParams({ tab: 'billing' });
-
+  let erf: string | null = null;
   const rawErf = detail?.erf;
   if (typeof rawErf === 'string' && rawErf.trim()) {
-    params.set('erf', rawErf.trim());
+    erf = rawErf.trim();
   } else if (typeof rawErf === 'number' && Number.isFinite(rawErf)) {
-    params.set('erf', String(rawErf));
+    erf = String(rawErf);
   }
+
+  const rawSuburb = detail?.suburb;
+  const suburb =
+    typeof rawSuburb === 'string' && rawSuburb.trim() ? rawSuburb.trim() : null;
+
+  const rawPlan = detail?.plan;
+  const plan =
+    typeof rawPlan === 'string' && rawPlan.trim() ? rawPlan.trim() : null;
 
   const rawFeature = detail?.feature;
   const source =
     typeof rawFeature === 'string' && rawFeature.trim()
       ? rawFeature.trim()
       : 'commercial_checkout';
+
+  return { erf, suburb, plan, source };
+}
+
+export function buildCommercialCheckoutBillingUrl(rawDetail: unknown): string {
+  const { erf, suburb, plan, source } = extractCommercialCheckoutDetail(rawDetail);
+  const params = new URLSearchParams({ tab: 'billing' });
+
+  if (erf) {
+    params.set('erf', erf);
+  }
+  if (suburb) {
+    params.set('suburb', suburb);
+  }
+  if (plan) {
+    params.set('plan', plan);
+  }
   params.set('source', source);
 
   return `/app/settings?${params.toString()}`;
@@ -75,8 +105,17 @@ export function useCommercialCheckoutRouting(
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOpenCommercialCheckout = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
       if (!isAuthenticated) {
-        navigate('/sign-up');
+        const extracted = extractCommercialCheckoutDetail(detail);
+        const target = buildCommercialCheckoutBillingUrl(detail);
+        navigateToAuthWithIntent(navigate, '/sign-up', {
+          returnPath: target,
+          plan: extracted.plan,
+          erf: extracted.erf,
+          suburb: extracted.suburb,
+          source: extracted.source,
+        });
         return;
       }
 
@@ -89,7 +128,7 @@ export function useCommercialCheckoutRouting(
         return;
       }
 
-      const target = buildCommercialCheckoutBillingUrl((event as CustomEvent<unknown>).detail);
+      const target = buildCommercialCheckoutBillingUrl(detail);
       navigate(target);
     };
     window.addEventListener(COMMERCIAL_CHECKOUT_EVENT, handleOpenCommercialCheckout);

@@ -74,8 +74,12 @@ import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'luci
 import { cn } from '@/lib/utils';
 import {
   isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
+  type ResolvedReturnDestination,
 } from '@/utils/returnPath';
+import {
+  consumeAuthReturnDestination,
+  peekAuthReturnDestination,
+} from '@/utils/buyerIntent';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -136,9 +140,14 @@ export const SignInPage = () => {
       ? error.code
       : '';
 
+  const consumedDestinationRef = useRef<ResolvedReturnDestination | null>(null);
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
+      const target =
+        consumedDestinationRef.current ??
+        consumeAuthReturnDestination(location.state?.from);
+      consumedDestinationRef.current = target;
+      navigate(target, { replace: true });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -195,7 +204,9 @@ export const SignInPage = () => {
     }
   };
 
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const isInviteClaimFlow = isInviteJoinReturnDestination(
+    peekAuthReturnDestination(location.state?.from, { fallback: '' }),
+  );
 
   const handleGoogleSignIn = () => {
     setError('');

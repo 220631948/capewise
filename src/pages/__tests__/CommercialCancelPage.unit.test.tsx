@@ -189,4 +189,30 @@ describe('CommercialCancelPage', () => {
       }
     );
   });
+
+  it('preserves erfNumber and suburb query parameters on the Return to Map link', async () => {
+    await withCancelPageDom(
+      '/commercial/cancel?erfNumber=1029&suburb=Sea+Point&profile=TIER_2_FEASIBILITY',
+      async ({ body }) => {
+        const returnLink = Array.from(body.querySelectorAll('a')).find((a) =>
+          a.textContent?.includes('Return to Map')
+        );
+        assert.ok(returnLink, 'Return to Map link must render');
+        assert.strictEqual(
+          returnLink.getAttribute('href'),
+          '/app/map?erfNumber=1029&suburb=Sea+Point'
+        );
+      }
+    );
+  });
+
+  it('links Return to Map to /app/map when erfNumber and suburb are absent', async () => {
+    await withCancelPageDom('/commercial/cancel', async ({ body }) => {
+      const returnLink = Array.from(body.querySelectorAll('a')).find((a) =>
+        a.textContent?.includes('Return to Map')
+      );
+      assert.ok(returnLink, 'Return to Map link must render');
+      assert.strictEqual(returnLink.getAttribute('href'), '/app/map');
+    });
+  });
 });

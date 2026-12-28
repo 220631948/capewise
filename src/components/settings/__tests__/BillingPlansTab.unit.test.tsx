@@ -330,4 +330,72 @@ describe('BillingPlansTab UI states', () => {
       }
     );
   });
+
+  it('highlights the selected plan and renders a Return to Parcel action when buyer intent context is provided', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 1,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        highlightedPlan: 'pro',
+        returnErf: '1029',
+        returnSuburb: 'Sea Point',
+        upgradeSource: 'sectional-units',
+      },
+      mockFetch,
+      async ({ container }) => {
+        const banner = container.querySelector('[data-testid="billing-intent-banner"]');
+        assert.ok(banner, 'buyer intent banner must render');
+        assert.match(banner.textContent || '', /Selected plan:\s*Pro/);
+        assert.match(banner.textContent || '', /Erf 1029/);
+        assert.match(banner.textContent || '', /Sea Point/);
+
+        const returnLink = container.querySelector(
+          '[data-testid="return-to-parcel-link"]'
+        ) as HTMLAnchorElement | null;
+        assert.ok(returnLink, 'Return to Parcel link must render');
+        assert.strictEqual(
+          returnLink.getAttribute('href'),
+          '/app/map?erf=1029&suburb=Sea+Point'
+        );
+
+        const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+        assert.strictEqual(proCard?.getAttribute('data-highlighted'), 'true');
+        assert.ok(
+          container.querySelector('[data-testid="plan-selected-badge-pro"]'),
+          'Pro card must show Selected badge'
+        );
+      }
+    );
+  });
 });

@@ -119,6 +119,8 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
+import { consumeBuyerIntent, normalizePlanTier } from '@/utils/buyerIntent';
+import type { PlanTier } from '@/services/billing/types';
 
 interface TenantSettingsPageProps {
   loadTenant?: typeof getTenant;
@@ -174,18 +176,29 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     typeof hasPermission === 'function' &&
     hasPermission('manage_billing');
 
+  const [pendingBuyerIntent] = useState(() => consumeBuyerIntent());
   const requestedTab = searchParams.get('tab');
   const billingReturnParam = searchParams.get('billing');
   const billingReturnStatus: 'success' | 'cancelled' | null =
     billingReturnParam === 'success' || billingReturnParam === 'cancelled'
       ? billingReturnParam
       : null;
+  const highlightedPlan: PlanTier | null =
+    normalizePlanTier(searchParams.get('plan')) ?? pendingBuyerIntent?.plan ?? null;
+  const returnErfParam = (searchParams.get('erf') || searchParams.get('erfNumber') || '').trim();
+  const returnErf: string | null = returnErfParam || pendingBuyerIntent?.erf || null;
+  const returnSuburbParam = (searchParams.get('suburb') || '').trim();
+  const returnSuburb: string | null = returnSuburbParam || pendingBuyerIntent?.suburb || null;
+  const upgradeSourceParam = (searchParams.get('source') || '').trim();
+  const upgradeSource: string | null = upgradeSourceParam || pendingBuyerIntent?.source || null;
+
   // Tab states & active setting values
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (requestedTab === 'billing') return 'billing';
     if (requestedTab && ['general', 'security', 'privacy', 'api', 'customization'].includes(requestedTab)) {
       return requestedTab;
     }
+    if (highlightedPlan || upgradeSource) return 'billing';
     return 'general';
   });
 
@@ -1758,6 +1771,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 tenantName={tenant?.name || orgName}
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
+                highlightedPlan={highlightedPlan}
+                returnErf={returnErf}
+                returnSuburb={returnSuburb}
+                upgradeSource={upgradeSource}
                 onSubscriptionChanged={async () => {
                   if (profile?.tenantId) {
                     const refreshed = await loadTenant(profile.tenantId);

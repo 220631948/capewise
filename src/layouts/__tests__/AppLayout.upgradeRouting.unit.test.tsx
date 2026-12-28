@@ -22,6 +22,7 @@ import {
   useCommercialCheckoutRouting,
   type CommercialCheckoutToastPayload,
 } from '@/layouts/useCommercialCheckoutRouting';
+import { readBuyerIntent } from '@/utils/buyerIntent';
 
 function LocationProbe() {
   const loc = useLocation();
@@ -239,6 +240,15 @@ describe('AppLayout commercial checkout routing', () => {
         const probe = container.querySelector('[data-testid="location-probe"]');
         assert.strictEqual(probe?.textContent, '/sign-up');
         assert.strictEqual(toasts.length, 0);
+
+        const intent = readBuyerIntent({ storage: dom.window.sessionStorage });
+        assert.ok(intent, 'guest paywall click must store buyer intent in sessionStorage');
+        assert.strictEqual(
+          intent.returnPath,
+          '/app/settings?tab=billing&erf=1029&source=sectional-units'
+        );
+        assert.strictEqual(intent.erf, '1029');
+        assert.strictEqual(intent.source, 'sectional-units');
       }
     );
   });

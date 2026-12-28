@@ -17,6 +17,7 @@ import { MemoryRouter } from 'react-router';
 import type { User } from 'firebase/auth';
 import { JSDOM } from 'jsdom';
 import { listPublicPlans } from '@/services/billing/planCatalog';
+import { readBuyerIntent } from '@/utils/buyerIntent';
 import type { PricingSectionProps } from '@/components/landing/PricingSection';
 
 async function withPricingDom(
@@ -181,6 +182,28 @@ describe('PricingSection', () => {
             'billing admin subscription card CTA must route to /app/settings?tab=billing'
           );
         }
+      }
+    );
+  });
+
+  it('persists buyer intent in sessionStorage when a logged-out visitor clicks a paid plan CTA', async () => {
+    await withPricingDom(
+      { authOverride: { user: null, role: null } },
+      async ({ dom, container }) => {
+        const proLink = container.querySelector(
+          '[data-testid="plan-card-pro"] a[href="/sign-up"]'
+        ) as HTMLAnchorElement | null;
+        assert.ok(proLink, 'Pro plan card must render a /sign-up CTA');
+
+        await act(async () => {
+          proLink.click();
+        });
+
+        const intent = readBuyerIntent({ storage: dom.window.sessionStorage });
+        assert.ok(intent, 'clicking Pro plan CTA must store buyer intent in sessionStorage');
+        assert.strictEqual(intent.returnPath, '/app/settings?tab=billing');
+        assert.strictEqual(intent.plan, 'pro');
+        assert.strictEqual(intent.source, 'landing_pricing');
       }
     );
   });
