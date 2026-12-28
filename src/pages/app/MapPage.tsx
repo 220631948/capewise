@@ -5228,9 +5228,11 @@ export const MapPage = () => {
               onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
             filterContent={
               <div className="p-3 bg-elevated">
-                <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading filters...</div>}>
-                  <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
+                <MapErrorBoundary fallbackTitle="Filters unavailable">
+                  <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading filters...</div>}>
+                    <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
+                  </Suspense>
+                </MapErrorBoundary>
               </div>
             }
             bookmarksContent={

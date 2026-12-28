@@ -20,21 +20,24 @@
  *   the service layer and presentation in the scorecard.
  *
  * KEY ELEMENTS:
- *   - RatesServicesScorecard component (props: className, onOpenRatesCalculator)
+ *   - RatesServicesScorecard component (props: className, onOpenRatesCalculator, optional standalone parcel/isLoading/error)
  *   - computation useMemo: computeValuationMatrix + computeCoctRates
  *
  * DEPENDENCIES:
  *   - SpatialComputationService, computeCoctRates (../../services/SpatialComputationService)
  *   - ANNEXURE6_FIXED_UTILITIES_VERIFIED (@/config/complianceFlags)
- *   - useSiteReport (@/hooks/useSiteReport), react-router (Link), lucide-react, cn
+ *   - useOptionalParcelDetail (@/contexts/ParcelDetailContext), react-router (Link), lucide-react, cn
  *
  * DATA FLOW:
  *   Input:
- *     parcel from useSiteReport; selectedYear state
+ *     parcel, isLoading, error from ParcelDetailContext (or optional standalone props); selectedYear state
  *   Output:
  *     FY2026/27 monthly rates and gated fixed-utility tiles (ZAR/month)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Migrated from useSiteReport() to ParcelDetailContext (with optional
+ *     standalone prop overrides), added active parcel ERF/suburb identification in the
+ *     header, and added explicit fail-closed error and insufficient-valuation states.
  *   - 2026-11-11 (Slice 1A): Integrated computeCoctRates() FY2026/27 post-SAPOA
  *     rates and ANNEXURE6_FIXED_UTILITIES_VERIFIED gating; collapsed duplicate
  *     FILE: header blocks.
@@ -56,28 +59,47 @@ import {
   ShieldAlert,
   Loader2,
   CalendarCheck,
-  Calculator
+  Calculator,
+  AlertTriangle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
-import { useSiteReport } from '@/hooks/useSiteReport';
+import {
+  useOptionalParcelDetail,
+  type ParcelDetailRecord,
+} from '@/contexts/ParcelDetailContext';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
   SpatialComputationService,
   computeCoctRates,
 } from '../../services/SpatialComputationService';
 
-interface RatesServicesScorecardProps {
+export interface RatesServicesScorecardProps {
   className?: string;
   onOpenRatesCalculator?: () => void;
+  /** Optional standalone overrides when mounted outside ParcelDetailProvider */
+  parcel?: ParcelDetailRecord | null;
+  isLoading?: boolean;
+  error?: string | null;
 }
 
 export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
   className,
   onOpenRatesCalculator,
+  parcel: propParcel,
+  isLoading: propIsLoading,
+  error: propError,
 }) => {
-  const { parcel, isLoading } = useSiteReport();
+  const detailContext = useOptionalParcelDetail();
+  const parcel = propParcel !== undefined ? propParcel : (detailContext?.parcel ?? null);
+  const isLoading = propIsLoading !== undefined ? propIsLoading : (detailContext?.isLoading ?? false);
+  const error = propError !== undefined ? propError : (detailContext?.error ?? null);
   const [selectedYear, setSelectedYear] = useState<string>('2026');
+
+  const erfLabel = parcel?.erfNumber ? `ERF ${parcel.erfNumber}` : null;
+  const suburbLabel =
+    parcel?.allotmentArea || parcel?.suburb || parcel?.properties?.Town_name || null;
+  const parcelContextLabel = [erfLabel, suburbLabel].filter(Boolean).join(' · ');
 
   // Compute statutory CoCT rates without synthetic valuation fallbacks
   const computation = useMemo(() => {
@@ -138,11 +160,58 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     );
   }
 
+  if (error) {
+    return (
+      <div
+        role="alert"
+        className={cn(
+          'p-6 border border-state-error-border bg-inverse/70 rounded-2xl text-center text-fg-inverse max-w-lg mx-auto space-y-3',
+          className
+        )}
+      >
+        <AlertTriangle className="w-6 h-6 text-state-error mx-auto" aria-hidden="true" />
+        <p className="text-xs font-semibold text-fg-inverse">Rates Scorecard Unavailable</p>
+        <p className="text-[11px] text-fg-secondary">{error}</p>
+        {onOpenRatesCalculator ? (
+          <button
+            type="button"
+            onClick={onOpenRatesCalculator}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-fg-inverse text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <Calculator className="w-3.5 h-3.5" aria-hidden />
+            <span>Open Rates Calculator</span>
+          </button>
+        ) : (
+          <Link
+            to="/rates"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-fg-inverse text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <Calculator className="w-3.5 h-3.5" aria-hidden />
+            <span>Open Rates Calculator</span>
+          </Link>
+        )}
+      </div>
+    );
+  }
+
   if (!parcel || !computation) {
     return (
-      <div className="p-6 border border-surface-800 bg-inverse/60 rounded-2xl text-center text-fg-inverse max-w-lg mx-auto space-y-3">
-        <Receipt className="w-6 h-6 text-fg-secondary mx-auto" />
+      <div
+        className={cn(
+          'p-6 border border-surface-800 bg-inverse/60 rounded-2xl text-center text-fg-inverse max-w-lg mx-auto space-y-3',
+          className
+        )}
+      >
+        <Receipt className="w-6 h-6 text-fg-secondary mx-auto" aria-hidden="true" />
         <p className="text-xs font-semibold">Insufficient Verified Valuation for Rates Scorecard</p>
+        {parcelContextLabel && (
+          <p
+            data-testid="rates-scorecard-parcel-id"
+            className="text-[11px] font-mono font-semibold text-primary-300"
+          >
+            {parcelContextLabel}
+          </p>
+        )}
         <p className="text-[11px] text-fg-secondary">
           Select a parcel with a verified GV2025 municipal value or model a custom valuation in the Rates Calculator.
         </p>
@@ -236,7 +305,19 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             <CalendarCheck className="w-3.5 h-3.5" />
           </div>
           <div className="text-left">
-            <h4 className="text-[11px] font-bold uppercase text-fg-inverse tracking-wide">CoCT Statutory Tariffs</h4>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="text-[11px] font-bold uppercase text-fg-inverse tracking-wide">
+                CoCT Statutory Tariffs
+              </h4>
+              {parcelContextLabel && (
+                <span
+                  data-testid="rates-scorecard-parcel-id"
+                  className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full border border-primary-700/60 bg-primary-950/50 text-primary-300"
+                >
+                  {parcelContextLabel}
+                </span>
+              )}
+            </div>
             <p className="text-[9px] text-fg-secondary">Tariffs shift dynamically on July 1st annually</p>
           </div>
         </div>
