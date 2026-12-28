@@ -43,6 +43,9 @@
  *   - 2026-12-21: Initial implementation of unified responsive HUD layout shell
  *     and slot primitives consuming --hud-top-inset, --hud-bottom-inset, and
  *     --hud-side-inset.
+ *   - 2026-12-27: Added 'bottom-left' to HudCornerZone and SLOT_BASE_CLASSES
+ *     so React HUD scale bars and attribution/navigation clusters share the same
+ *     safe-area layout shell with zero GIS vendor imports.
  *
  * AI AGENT NOTES:
  *   - NEVER import maplibre-gl, react-map-gl, or @turf/* here; PublicLayout/Landing
@@ -58,7 +61,7 @@ import type { OverlayZone } from '@/store/overlayRegistryStore';
 
 export type HudCornerZone = Extract<
   OverlayZone,
-  'top-left' | 'top-right' | 'bottom-center' | 'bottom-right'
+  'top-left' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right'
 >;
 
 export type HudSlotZone = HudCornerZone | 'bottom-sheet';
@@ -105,6 +108,8 @@ const SLOT_BASE_CLASSES: Record<HudCornerZone, string> = {
     'absolute top-[var(--hud-top-inset)] left-[var(--hud-side-inset)] pointer-events-auto flex flex-col items-start gap-2',
   'top-right':
     'absolute top-[var(--hud-top-inset)] right-[var(--hud-side-inset)] pointer-events-auto flex flex-col items-end gap-2',
+  'bottom-left':
+    'absolute bottom-[var(--hud-bottom-inset)] left-[var(--hud-side-inset)] pointer-events-auto flex flex-col items-start gap-2',
   'bottom-center':
     'absolute bottom-[var(--hud-bottom-inset)] inset-x-[var(--hud-side-inset)] pointer-events-none flex flex-col items-center justify-end',
   'bottom-right':

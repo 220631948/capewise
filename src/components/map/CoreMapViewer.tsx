@@ -37,15 +37,21 @@
  *   - Migrated from @vis.gl/react-google-maps to react-map-gl/maplibre
  *   - Single shared instance; avoid re-initialization on re-render.
  *   - Layer ordering must keep raster basemaps under vector overlays.
+ *   - 2026-12-27: Replaced native NavigationControl and default attribution
+ *     chrome with semantic-token React HUD controls inside ViewportHudShell.
  *
  * AI AGENT NOTES:
  *   - Use the map context to access the instance rather than re-creating it.
  * ============================================================
  */
 import React, { useEffect, useState } from 'react';
-import Map, { NavigationControl } from 'react-map-gl/maplibre';
+import Map from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { isWebGL2Available } from '@/utils/webgl';
+import { ViewportHudShell, ViewportHudSlot } from '@/components/ui/ViewportHudShell';
+import { MapAttributionHud, MapNavigationHud } from './MapHudControls';
+
+const CORE_MAP_FALLBACK_ATTRIBUTIONS: readonly string[] = ['© CARTO', '© OpenStreetMap contributors'];
 
 export interface CoreMapViewerProps {
   mapState: {
@@ -80,6 +86,7 @@ function CoreMapViewerInner({ mapState, onMapStateChange, geoJsonData }: CoreMap
   if (mapState.is3D && webglAvailable) {
     return (
       <Map
+        attributionControl={false}
         initialViewState={{
           latitude: mapState.center.lat,
           longitude: mapState.center.lng,
@@ -111,13 +118,23 @@ function CoreMapViewerInner({ mapState, onMapStateChange, geoJsonData }: CoreMap
           }
         }}
       >
-        <NavigationControl position="bottom-right" showCompass={true} showZoom={true} />
+        <ViewportHudShell ariaLabel="3D map navigation and attribution HUD">
+          <ViewportHudSlot zone="bottom-right">
+            <MapNavigationHud showZoom showCompass />
+            <MapAttributionHud
+              compact
+              fallbackAttributions={CORE_MAP_FALLBACK_ATTRIBUTIONS}
+              styleVersion={mapState.mapType}
+            />
+          </ViewportHudSlot>
+        </ViewportHudShell>
       </Map>
     );
   }
 
   return (
     <Map
+      attributionControl={false}
       initialViewState={{
         latitude: mapState.center.lat,
         longitude: mapState.center.lng,
@@ -149,7 +166,16 @@ function CoreMapViewerInner({ mapState, onMapStateChange, geoJsonData }: CoreMap
         }
       }}
     >
-      <NavigationControl position="bottom-right" showCompass={true} showZoom={true} />
+      <ViewportHudShell ariaLabel="Map navigation and attribution HUD">
+        <ViewportHudSlot zone="bottom-right">
+          <MapNavigationHud showZoom showCompass />
+          <MapAttributionHud
+            compact
+            fallbackAttributions={CORE_MAP_FALLBACK_ATTRIBUTIONS}
+            styleVersion={mapState.mapType}
+          />
+        </ViewportHudSlot>
+      </ViewportHudShell>
     </Map>
   );
 }

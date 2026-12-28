@@ -47,22 +47,28 @@ describe('ViewportHudShell & shared HUD safe-area tokens', () => {
     }
   });
 
-  it('defines shared safe-area tokens and fixes MapLibre attribution tiling in src/index.css', () => {
+  it('defines shared safe-area tokens, removes dead .maplibre-ctrl-group rules, and defines React HUD auto-fade & popup shell rules in src/index.css', () => {
     const css = fs.readFileSync(path.join(REPO_ROOT, 'src/index.css'), 'utf8');
     assert.match(css, /--hud-top-inset:\s*calc\(env\(safe-area-inset-top/);
     assert.match(css, /--hud-bottom-inset:\s*calc\(env\(safe-area-inset-bottom/);
     assert.match(css, /--hud-side-inset:\s*calc\(max\(env\(safe-area-inset-left/);
+    assert.doesNotMatch(css, /\.maplibre-ctrl-group\b/);
+    assert.match(css, /\.map-is-moving\s+\[data-hud-auto-fade="true"\]/);
+    assert.match(css, /\.capewise-map-popup\s+\.maplibregl-popup-content/);
     assert.match(
       css,
       /\.maplibregl-ctrl-attrib-button\s*\{[^}]*background-repeat:\s*no-repeat\s*!important;[^}]*background-position:\s*center\s*!important;/s,
     );
   });
 
-  it('renders ViewportHudShell and named slots with safe-area CSS token classes', () => {
+  it('renders ViewportHudShell and named slots (including bottom-left) with safe-area CSS token classes', () => {
     const html = renderToStaticMarkup(
       <ViewportHudShell positioning="absolute" ariaLabel="Test HUD">
         <ViewportHudSlot zone="top-right" dataOverlayId="controls">
           <button type="button">Zoom</button>
+        </ViewportHudSlot>
+        <ViewportHudSlot zone="bottom-left" dataOverlayId="scale">
+          <span>500 m</span>
         </ViewportHudSlot>
         <ViewportHudSlot zone="bottom-center" dataOverlayId="telemetry">
           <span>EPSG:4326</span>
@@ -74,6 +80,8 @@ describe('ViewportHudShell & shared HUD safe-area tokens', () => {
     assert.match(html, /data-hud-zone="top-right"/);
     assert.match(html, /top-\[var\(--hud-top-inset\)\]/);
     assert.match(html, /right-\[var\(--hud-side-inset\)\]/);
+    assert.match(html, /data-hud-zone="bottom-left"/);
+    assert.match(html, /left-\[var\(--hud-side-inset\)\]/);
     assert.match(html, /data-hud-zone="bottom-center"/);
     assert.match(html, /bottom-\[var\(--hud-bottom-inset\)\]/);
   });

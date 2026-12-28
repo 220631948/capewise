@@ -621,17 +621,24 @@
   left: 0;
 }
 
-.maplibre-ctrl-group {
-  @apply !border-none !shadow-xl !rounded-xl !bg-surface-50/90 !backdrop-blur-md !overflow-hidden transition-all duration-300 ease-in-out origin-center;
+/* Pan auto-fade for React HUD controls when the map wrapper is moving */
+.map-is-moving [data-hud-auto-fade="true"] {
+  opacity: 0.3;
+  transform: scale(0.95);
+  pointer-events: none;
 }
 
-.maplibre-ctrl-group button {
-  @apply !h-10 !w-10 !border-b !border-surface-100 last:!border-none;
+/* Headless MapLibre popup shell — preserves coordinate anchoring while React renders semantic chrome */
+.capewise-map-popup .maplibregl-popup-content {
+  background: transparent !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  color: inherit !important;
 }
 
-/* Auto-hide/shrink controls on map movement */
-.map-is-moving .maplibre-ctrl-group {
-  @apply opacity-30 scale-75 pointer-events-none;
+.capewise-map-popup .maplibregl-popup-tip {
+  display: none !important;
 }
 
 .dark {

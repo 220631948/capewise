@@ -151,16 +151,16 @@ const mobileBoxes = await measureHudBoxes(mobilePage, [
   ['GuestMapTip', 'aside[aria-label="Guest map getting started tip"]'],
   ['Discovery', 'button[aria-label="Open discovery panel"]'],
   ['UnifiedMapControlStack', '[data-overlay-id="map-controls"]'],
-  ['MapLibreAttribution', '.maplibregl-ctrl-bottom-right'],
+  ['MapAttributionHud', '[data-overlay-id="map-attribution-hud"]'],
 ]);
 
 assertNoPairwiseOverlaps('mobile-390x844', mobileBoxes, [
   ['GuestMapTip', 'Discovery'],
   ['GuestMapTip', 'UnifiedMapControlStack'],
-  ['GuestMapTip', 'MapLibreAttribution'],
+  ['GuestMapTip', 'MapAttributionHud'],
   ['Discovery', 'UnifiedMapControlStack'],
-  ['Discovery', 'MapLibreAttribution'],
-  ['UnifiedMapControlStack', 'MapLibreAttribution'],
+  ['Discovery', 'MapAttributionHud'],
+  ['UnifiedMapControlStack', 'MapAttributionHud'],
 ]);
 
 // Opening Discovery mobile sheet must yield GuestMapTip, and closing must restore it
@@ -187,7 +187,7 @@ const desktopBoxes = await measureHudBoxes(desktopPage, [
   ['UnifiedMapControlStack', '[data-overlay-id="map-controls"]'],
   ['RecentActivityPanel', '#open-recent-activities-btn'],
   ['OverviewMiniMap', 'button[aria-label="Maximize mini-map"], button[aria-label="Minimize mini-map"]', minimapCardResolver],
-  ['MapLibreAttribution', '.maplibregl-ctrl-bottom-right'],
+  ['MapAttributionHud', '[data-overlay-id="map-attribution-hud"]'],
   ['MapViewport', '[data-panel-id="map-viewport"]'],
 ]);
 
@@ -195,10 +195,10 @@ assertNoPairwiseOverlaps('desktop-1280x800', desktopBoxes, [
   ['GuestMapTip', 'RecentActivityPanel'],
   ['GuestMapTip', 'UnifiedMapControlStack'],
   ['GuestMapTip', 'OverviewMiniMap'],
-  ['GuestMapTip', 'MapLibreAttribution'],
-  ['OverviewMiniMap', 'MapLibreAttribution'],
+  ['GuestMapTip', 'MapAttributionHud'],
+  ['OverviewMiniMap', 'MapAttributionHud'],
   ['OverviewMiniMap', 'UnifiedMapControlStack'],
-  ['UnifiedMapControlStack', 'MapLibreAttribution'],
+  ['UnifiedMapControlStack', 'MapAttributionHud'],
 ]);
 
 if (desktopBoxes.GuestMapTip && desktopBoxes.MapViewport) {

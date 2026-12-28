@@ -116,6 +116,7 @@ export interface FeaturePopupProps {
 
 export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   popupInfo,
+  onClose,
   onBookmark,
   onOpenDrawer,
   onStartMeasure,
@@ -424,23 +425,34 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
   return (
     <>
-      <div data-overlay-id="feature-popup" className="flex flex-col w-[310px] sm:w-[360px] max-h-[80vh] sm:max-h-[540px] overflow-hidden -m-px rounded-2xl bg-elevated/90 backdrop-blur-md text-fg-primary shadow-2xl border border-border-default/70 pointer-events-auto">
+      <div data-overlay-id="feature-popup" className="flex flex-col w-[310px] sm:w-[360px] max-h-[80vh] sm:max-h-[540px] overflow-hidden rounded-2xl bg-elevated/95 backdrop-blur-md text-fg-primary shadow-2xl border border-border-control pointer-events-auto">
         {/* Header */}
-        <div className="bg-muted/80 border-b border-border-default/70 p-3.5 flex items-start justify-between shrink-0">
-          <div>
+        <div className="bg-muted/85 border-b border-border-default p-3.5 flex items-start justify-between gap-2 shrink-0">
+          <div className="min-w-0 flex-1">
             <h4 className="font-bold text-fg-primary capitalize leading-tight flex items-center gap-1.5 text-sm">
               <MapPin className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
-              {isDrawingAnnotation ? 'Map Annotation' : `ERF ${erfNo} — ${suburb}`}
+              <span className="truncate">{isDrawingAnnotation ? 'Map Annotation' : `ERF ${erfNo} — ${suburb}`}</span>
             </h4>
-            <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider mt-0.5 block">
+            <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider mt-0.5 block truncate">
                {isDrawingAnnotation ? popupInfo.feature.properties?.title : `Layer: ${layerName}`}
             </span>
           </div>
-          {zoningDetails && (
-            <span className="bg-primary-500/15 text-primary-700 dark:text-primary-300 border border-primary-500/35 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold tracking-wider shrink-0">
-              {zoningDetails.code}
-            </span>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {zoningDetails && (
+              <span className="bg-primary-500/15 text-primary-700 dark:text-primary-300 border border-primary-500/35 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold tracking-wider shrink-0">
+                {zoningDetails.code}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close parcel popup"
+              title="Close"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-control/60 bg-elevated text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
         
         <div className="flex-1 overflow-y-auto p-3.5 space-y-3 custom-scrollbar text-xs">
@@ -1164,13 +1176,21 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = (props) => {
       longitude={props.popupInfo.lngLat[0]}
       latitude={props.popupInfo.lngLat[1]}
       onClose={props.onClose}
+      closeButton={false}
       closeOnClick={false}
       focusAfterOpen={false}
-      offset={12}
-      className="z-[var(--z-dock,40)] !p-0"
+      offset={14}
+      className="capewise-map-popup z-[var(--z-dock,40)]"
       maxWidth="380px"
     >
-      <FeaturePopupContent {...props} />
+      <div className="relative" data-testid="semantic-map-popup-wrapper">
+        <FeaturePopupContent {...props} />
+        <span
+          aria-hidden="true"
+          data-testid="semantic-map-popup-pointer"
+          className="pointer-events-none absolute left-1/2 -bottom-1.5 h-3 w-3 -translate-x-1/2 rotate-45 border-r border-b border-border-control bg-elevated shadow-sm"
+        />
+      </div>
     </Popup>
   );
 };

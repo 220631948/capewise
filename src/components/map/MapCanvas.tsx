@@ -75,6 +75,9 @@
  *   - 2026-12-26: Gated MapCanvasStatusOverlay stuck-load interval on active loading
  *     layers, preserved statusByLayer object identity on no-op ticks, and paused ticks
  *     while document.hidden with an immediate visibilitychange recheck on return.
+ *   - 2026-12-27: Replaced native MapLibre NavigationControl, GeolocateControl,
+ *     FullscreenControl, and ScaleControl with semantic-token React HUD adapters
+ *     rendered through ViewportHudShell slots.
  *
  * AI AGENT NOTES:
  *   - Add new layers via registry — do not hard-code paint here beyond
@@ -84,11 +87,12 @@
  * ============================================================
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { NavigationControl, GeolocateControl, FullscreenControl, ScaleControl } from 'react-map-gl/maplibre';
 import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
+import { ViewportHudShell, ViewportHudSlot } from '@/components/ui/ViewportHudShell';
 import { getLayer } from '@/registry/mapLayerRegistry';
+import { MapNavigationHud, MapScaleBarHud } from './MapHudControls';
 
 // ============================================================
 // Hierarchy constants — document the expected mount order
@@ -121,6 +125,7 @@ export interface MapCanvasControlsProps {
   showScale?: boolean;
   showLocate?: boolean;
   onLocate?: () => void;
+  isMapMoving?: boolean;
   compact?: boolean;
   className?: string;
 }
@@ -130,23 +135,35 @@ export const MapCanvasControls = React.memo<MapCanvasControlsProps>(({
   showGeolocate = true,
   showFullscreen = true,
   showScale = true,
+  onLocate,
+  isMapMoving = false,
+  className,
 }) => {
+  const showRightCluster = showNavigation || showGeolocate || showFullscreen;
+  if (!showRightCluster && !showScale) {
+    return null;
+  }
+
   return (
-    <>
-      {showNavigation && (
-        <NavigationControl position="bottom-right" showCompass showZoom visualizePitch />
+    <ViewportHudShell ariaLabel="Map canvas controls" className={className}>
+      {showRightCluster && (
+        <ViewportHudSlot zone="bottom-right" className="mb-14">
+          <MapNavigationHud
+            showZoom={showNavigation}
+            showCompass={showNavigation}
+            showGeolocate={showGeolocate}
+            showFullscreen={showFullscreen}
+            onLocate={onLocate}
+            isMapMoving={isMapMoving}
+          />
+        </ViewportHudSlot>
       )}
-      {showGeolocate && (
-        <GeolocateControl
-          position="bottom-right"
-          trackUserLocation
-          showUserLocation
-          showAccuracyCircle
-        />
+      {showScale && (
+        <ViewportHudSlot zone="bottom-left" className="md:mb-5">
+          <MapScaleBarHud maxWidth={180} isMapMoving={isMapMoving} />
+        </ViewportHudSlot>
       )}
-      {showFullscreen && <FullscreenControl position="bottom-right" />}
-      {showScale && <ScaleControl position="bottom-left" maxWidth={180} unit="metric" />}
-    </>
+    </ViewportHudShell>
   );
 });
 
@@ -175,29 +192,32 @@ export const MapCanvasInlineControls: React.FC<{
     <div className="flex flex-col gap-1.5 rounded-2xl bg-elevated/95 border border-border-default shadow-xl backdrop-blur-md p-1.5">
       <div className="flex flex-col gap-1">
         <button
+          type="button"
           onClick={() => handleZoom(1)}
           aria-label="Zoom in"
           title="Zoom in"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <span className="text-lg font-mono leading-none">+</span>
         </button>
         <button
+          type="button"
           onClick={() => handleZoom(-1)}
           aria-label="Zoom out"
           title="Zoom out"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <span className="text-lg font-mono leading-none">−</span>
         </button>
       </div>
       <div className="h-px bg-muted mx-1" />
       <button
+        type="button"
         onClick={onResetNorth}
         aria-label={isTilted ? `Reset north, current ${Math.round(((bearing % 360) + 360) % 360)} degrees` : 'North is up'}
         title={isTilted ? `Reset north (${Math.round(((bearing % 360) + 360) % 360)}°)` : 'North is up'}
         className={cn(
-          'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors',
+          'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
           isTilted
             ? 'bg-primary-500/15 border-primary-500/40 text-primary-600 dark:text-primary-400 hover:bg-primary-500/20'
             : 'bg-elevated border-border-default text-fg-secondary hover:bg-muted'
@@ -207,20 +227,22 @@ export const MapCanvasInlineControls: React.FC<{
       </button>
       {onLocate && (
         <button
+          type="button"
           onClick={onLocate}
           aria-label="Locate me"
           title="Locate me"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <Crosshair className="h-4 w-4" />
         </button>
       )}
       {onToggleFullscreen && (
         <button
+          type="button"
           onClick={onToggleFullscreen}
           aria-label="Toggle fullscreen"
           title="Toggle fullscreen"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <Maximize2 className="h-4 w-4" />
         </button>

@@ -425,6 +425,8 @@ import {
 } from "@/services/ZoningEnvelopeMassingService";
 
 const MAP_VIEWPORT_STYLE: React.CSSProperties = { width: "100%", height: "100%" };
+const TERRAIN_FALLBACK_ATTRIBUTIONS: readonly string[] = ["© OpenTopoMap (CC-BY-SA)"];
+const ESRI_FALLBACK_ATTRIBUTIONS: readonly string[] = ["© Esri, Maxar, Earthstar Geographics"];
 
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import {
@@ -5529,6 +5531,13 @@ export const MapPage = () => {
                         bridge={mapRef.current}
                         id="map-canvas"
                         attributionControl={true}
+                        isMapMoving={isMapMoving}
+                        styleVersion={`${baseMap}:${mapTheme}`}
+                        fallbackAttributions={
+                          baseMap === 'terrain'
+                            ? TERRAIN_FALLBACK_ATTRIBUTIONS
+                            : ESRI_FALLBACK_ATTRIBUTIONS
+                        }
                         padding={dynamicCameraPadding}
                         preserveDrawingBuffer={true}
                         initialViewState={initialViewStateRef.current}
@@ -6910,7 +6919,13 @@ export const MapPage = () => {
                 </Suspense>
               )}
               <Suspense fallback={null}>
-                <MapCanvasControls showNavigation={false} showGeolocate={false} showFullscreen={false} showScale={!showGeoprocessing} />
+                <MapCanvasControls
+                  showNavigation={false}
+                  showGeolocate={false}
+                  showFullscreen={false}
+                  showScale={!showGeoprocessing}
+                  isMapMoving={isMapMoving}
+                />
               </Suspense>
             </Viewport>
                     </Suspense>

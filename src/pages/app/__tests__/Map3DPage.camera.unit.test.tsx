@@ -104,6 +104,9 @@ const MAP_STUB_LOADER =
               }
               return React.createElement('div', { 'data-testid': 'mock-attribution-control' });
             }
+            export function useMap() {
+              return {};
+            }
             export default MockMap;
           \`,
         };
@@ -219,8 +222,9 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 }
 
 async function renderMap3DPage(mount: DomHarness['mount']) {
-  const [{ Map3DPage, CAPE_TOWN_VIEWPOINTS }, { ProfileContext }, { WorkspaceContext }, { AuthContext }] =
+  const [{ MemoryRouter }, { Map3DPage, CAPE_TOWN_VIEWPOINTS }, { ProfileContext }, { WorkspaceContext }, { AuthContext }] =
     await Promise.all([
+      import('react-router'),
       import('../Map3DPage'),
       import('@/contexts/useProfile'),
       import('@/contexts/WorkspaceContext'),
@@ -269,15 +273,19 @@ async function renderMap3DPage(mount: DomHarness['mount']) {
 
   await mount(
     React.createElement(
-      AuthContext.Provider,
-      { value: authValue },
+      MemoryRouter,
+      { initialEntries: ['/app/map3d'] },
       React.createElement(
-        WorkspaceContext.Provider,
-        { value: workspaceValue },
+        AuthContext.Provider,
+        { value: authValue },
         React.createElement(
-          ProfileContext.Provider,
-          { value: profileValue },
-          React.createElement(Map3DPage)
+          WorkspaceContext.Provider,
+          { value: workspaceValue },
+          React.createElement(
+            ProfileContext.Provider,
+            { value: profileValue },
+            React.createElement(Map3DPage)
+          )
         )
       )
     )
@@ -287,17 +295,25 @@ async function renderMap3DPage(mount: DomHarness['mount']) {
 }
 
 describe('Map3DPage imperative MapRef camera transitions & attribution', () => {
-  it('mounts uncontrolled Map with attributionControl={false} and compact AttributionControl', async () => {
-    await withDom(async ({ mount, spy }) => {
+  it('mounts uncontrolled Map with attributionControl={false} and semantic React MapAttributionHud instead of native AttributionControl', async () => {
+    await withDom(async ({ container, mount, spy }) => {
       await renderMap3DPage(mount);
 
       assert.ok(spy.mapProps, 'Map component should mount when WebGL2 is available');
       assert.strictEqual(spy.mapProps.attributionControl, false);
       assert.strictEqual('pitch' in spy.mapProps, false, 'Map must not pass controlled pitch prop');
       assert.strictEqual('bearing' in spy.mapProps, false, 'Map must not pass controlled bearing prop');
-      assert.ok(spy.attributionProps, 'Explicit AttributionControl should be mounted');
-      assert.strictEqual(spy.attributionProps.compact, true);
-      assert.strictEqual(spy.attributionProps.position, 'bottom-right');
+      assert.strictEqual(spy.attributionProps, null, 'Native MapLibre AttributionControl must not be mounted');
+
+      const attributionHud = container.querySelector('[data-overlay-id="map-attribution-hud"]');
+      assert.ok(attributionHud, 'React MapAttributionHud should be mounted inside ViewportHudShell');
+      const toggleBtn = attributionHud.querySelector('button[aria-label="Show map attribution"]') as HTMLButtonElement | null;
+      assert.ok(toggleBtn, 'Compact React attribution toggle button should exist with accessible label');
+
+      await act(async () => {
+        toggleBtn.click();
+      });
+      assert.match(attributionHud.textContent ?? '', /Esri, Maxar, Earthstar Geographics/);
     });
   });
 

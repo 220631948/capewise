@@ -25,6 +25,8 @@
  * CHANGE NOTES:
  *   - 2026-10-30: MapLibre/CSS stay inside the dynamic chunk; named React
  *     wrappers are used instead of raw MapLibre constructors.
+ *   - 2026-12-27: Replaced native MapLibre AttributionControl with semantic-token
+ *     MapAttributionHud rendered through ViewportHudShell.
  * AI AGENT NOTES:
  *   - Do not statically import this module from MapPage or its eager helpers.
  *   - Keep the bridge attached through map load; do not flush intents on ref attach.
@@ -33,10 +35,12 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useCallback } from "react";
-import Map, { AttributionControl } from "react-map-gl/maplibre";
+import Map from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from "@/utils/maplibreConfig";
 import { cn } from "@/lib/utils";
+import { ViewportHudShell, ViewportHudSlot } from "@/components/ui/ViewportHudShell";
+import { MapAttributionHud } from "./MapHudControls";
 import type { MapRefBridge } from "./mapRefBridge";
 
 type MapViewportModuleProps = {
@@ -44,6 +48,9 @@ type MapViewportModuleProps = {
   className?: string;
   id?: string;
   attributionControl?: boolean;
+  isMapMoving?: boolean;
+  fallbackAttributions?: readonly string[];
+  styleVersion?: string | number;
   padding?: unknown;
   preserveDrawingBuffer?: boolean;
   initialViewState?: unknown;
@@ -71,6 +78,9 @@ const MapViewportModule = React.memo(function MapViewportModule({
   className,
   id,
   attributionControl = false,
+  isMapMoving = false,
+  fallbackAttributions,
+  styleVersion,
   padding,
   preserveDrawingBuffer = true,
   initialViewState,
@@ -128,11 +138,16 @@ const MapViewportModule = React.memo(function MapViewportModule({
         >
           {children}
           {attributionControl && (
-            <AttributionControl
-              position="bottom-right"
-              compact={false}
-              style={{ marginRight: "8px", marginBottom: "8px" }}
-            />
+            <ViewportHudShell ariaLabel="Map attribution HUD">
+              <ViewportHudSlot zone="bottom-right">
+                <MapAttributionHud
+                  compact={false}
+                  isMapMoving={isMapMoving}
+                  fallbackAttributions={fallbackAttributions}
+                  styleVersion={styleVersion}
+                />
+              </ViewportHudSlot>
+            </ViewportHudShell>
           )}
       </Map>
     </div>

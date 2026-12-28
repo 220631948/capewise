@@ -41,6 +41,7 @@
  *   - 2026-10-26: Replaced surface-950 with neutral tokens to prevent dark mode white inversion and enforce WCAG contrast.
  *   - 2026-12-21: Collapsed mobile explorer/hotspot cards into a bottom sheet (<640px) and removed duplicate native NavigationControl.
  *   - 2026-12-24: Switched camera transitions to imperative MapRef flyTo/easeTo, mounted explicit compact AttributionControl, and removed rigid hotspot list clipping.
+ *   - 2026-12-27: Replaced native MapLibre AttributionControl with semantic-token React MapAttributionHud inside ViewportHudShell.
  *
  * AI AGENT NOTES:
  *   - Uses MapLibre GL map instance; no Google Maps dependency.
@@ -48,7 +49,7 @@
  */
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { Link } from 'react-router';
-import Map, { type MapRef, AttributionControl } from 'react-map-gl/maplibre';
+import Map, { type MapRef } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -71,6 +72,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
 import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOverlay';
+import { MapAttributionHud } from '@/components/map/MapHudControls';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { ViewportHudShell, ViewportHudSlot, ViewportHudBottomSheet } from '@/components/ui/ViewportHudShell';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
@@ -93,6 +95,7 @@ const BASE_ZOOM = 14.5;
 const BASE_RANGE_METERS = 1500;
 const FLY_TO_DURATION_MS = 1200;
 const EASE_TO_DURATION_MS = 300;
+const MAP3D_FALLBACK_ATTRIBUTIONS: readonly string[] = ['© Esri, Maxar, Earthstar Geographics'];
 
 export function zoomToRangeMeters(zoom: number): number {
   return Math.round(BASE_RANGE_METERS * Math.pow(2, BASE_ZOOM - zoom));
@@ -178,6 +181,7 @@ export const Map3DPage: React.FC = () => {
   const [activeViewpoint, setActiveViewpoint] = useState<string | null>(null);
   const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
   const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
+  const [isMapMoving, setIsMapMoving] = useState(false);
   const [hasMoreHotspotsBelow, setHasMoreHotspotsBelow] = useState(false);
 
   const updateHotspotOverflow = useCallback(() => {
@@ -413,6 +417,7 @@ export const Map3DPage: React.FC = () => {
             style={{ width: '100%', height: '100%' }}
             mapStyle={mapStyle}
             maxPitch={85}
+            onMoveStart={() => setIsMapMoving(true)}
             onMove={(e) => {
               setCamera(prev => ({
                 ...prev,
@@ -423,9 +428,8 @@ export const Map3DPage: React.FC = () => {
                 range: zoomToRangeMeters(e.viewState.zoom),
               }));
             }}
-          >
-            <AttributionControl position="bottom-right" compact />
-          </Map>
+            onMoveEnd={() => setIsMapMoving(false)}
+          />
         )}
 
         <ViewportHudShell ariaLabel="3D Explorer HUD controls">
@@ -659,6 +663,16 @@ export const Map3DPage: React.FC = () => {
                 </div>
               </div>
             )}
+          </ViewportHudSlot>
+
+          <ViewportHudSlot zone="bottom-right" className="mb-[4.5rem] sm:mb-0">
+            <MapAttributionHud
+              compact
+              mapRef={mapRef}
+              isMapMoving={isMapMoving}
+              styleVersion={mapMode}
+              fallbackAttributions={MAP3D_FALLBACK_ATTRIBUTIONS}
+            />
           </ViewportHudSlot>
         </ViewportHudShell>
 
