@@ -489,7 +489,7 @@ export const AppLayout = () => {
           "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 z-20 transition-all flex-wrap py-1.5",
           showFullscreenElements
             ? "hidden"
-            : "flex min-h-14 sm:min-h-16"
+            : "flex min-h-14 sm:min-h-16 h-auto"
         )}>
           {/* Single brand mark: visible on mobile when drawer is closed, and on desktop only when CollapsibleSidebar is not mounted */}
           {!mobileMenuOpen && (
