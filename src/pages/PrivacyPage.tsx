@@ -53,6 +53,7 @@
 import React from 'react';
 import { Link } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { RETENTION_WINDOWS_DAYS } from '@/lib/retentionPolicy';
 import { Badge } from '@/components/ui/Badge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ShieldCheck, Mail, Clock, Trash2, ExternalLink, Link as LinkIcon } from 'lucide-react';
@@ -172,19 +173,25 @@ export const PrivacyPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Deletion */}
-        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6">
+        {/* Deletion & Data Subject Rights */}
+        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-4">
           <div className="flex items-start gap-3">
             <div className="w-8 h-8 rounded bg-state-error/20 flex items-center justify-center shrink-0 text-state-error">
               <Trash2 className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="font-semibold text-surface-200">Deleting your data</h3>
+            <div className="space-y-2">
+              <h3 className="font-semibold text-surface-200">Deleting, Exporting &amp; Controlling Your Data</h3>
               <p className="text-sm text-surface-300">
-                You can delete your account at any time from your profile settings. Account deletion removes your Firebase Auth profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. Parcel search history is session-only and does not survive sign-out.
+                You can delete your account at any time from your profile settings. Self-service account deletion removes your Firebase Auth profile, stored map preferences, saved projects, bookmarks, relational workspace records, and uploaded datasets in Azure Blob Storage, then signs you out. Parcel search history is session-only and does not survive sign-out.
+              </p>
+              <p className="text-sm text-surface-300">
+                From profile settings you can also download a structured JSON copy of your personal data under POPIA Section 23, or record a POPIA Section 11(3) processing objection to disable optional analytics and profiling telemetry.
+              </p>
+              <p className="text-xs text-surface-300">
+                Automated retention schedules purge transient records without manual intervention: support tickets expire after {RETENTION_WINDOWS_DAYS.supportTickets} days, organization invitations expire {RETENTION_WINDOWS_DAYS.tenantInvitesGrace} days after their expiry timestamp, import job logs and cache/diagnostic records expire after {RETENTION_WINDOWS_DAYS.importJobs} days, and temporary export blobs are deleted after {RETENTION_WINDOWS_DAYS.transientBlobs} days.
               </p>
               <p className="text-xs text-surface-300 mt-2">
-                If you need help deleting data, contact support or see <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">Support &amp; FAQ</Link>.
+                If you need help deleting or accessing data, contact support or see <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">Support &amp; FAQ</Link>.
               </p>
             </div>
           </div>

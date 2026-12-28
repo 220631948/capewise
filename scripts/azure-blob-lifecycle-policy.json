@@ -1,0 +1,40 @@
+{
+  "rules": [
+    {
+      "enabled": true,
+      "name": "purge-transient-temp-uploads-30d",
+      "type": "Lifecycle",
+      "definition": {
+        "actions": {
+          "baseBlob": {
+            "delete": {
+              "daysAfterModificationGreaterThan": 30
+            }
+          }
+        },
+        "filters": {
+          "blobTypes": ["blockBlob"],
+          "prefixMatch": ["app-uploads/temp/", "app-uploads/exports/"]
+        }
+      }
+    },
+    {
+      "enabled": true,
+      "name": "purge-deleted-staging-blobs-90d",
+      "type": "Lifecycle",
+      "definition": {
+        "actions": {
+          "baseBlob": {
+            "delete": {
+              "daysAfterModificationGreaterThan": 90
+            }
+          }
+        },
+        "filters": {
+          "blobTypes": ["blockBlob"],
+          "prefixMatch": ["app-uploads/deleted-staging/"]
+        }
+      }
+    }
+  ]
+}

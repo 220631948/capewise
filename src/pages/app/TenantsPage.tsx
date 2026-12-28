@@ -50,7 +50,7 @@
 import React, { useState, useEffect } from 'react';
 import { Building2, Search, Plus, Mail, RefreshCw, Edit2, Trash2 } from 'lucide-react';
 import { db } from '@/lib/firebase';
-import { collection, getDocs, serverTimestamp, doc, deleteDoc as firestoreDeleteDoc } from 'firebase/firestore';
+import { collection, getDocs, serverTimestamp, doc } from 'firebase/firestore';
 import { addDoc, updateDoc as firestoreUpdateDoc } from '@/lib/safeFirestore';
 import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -80,9 +80,10 @@ export const TenantsPage: React.FC = () => {
   const [editEmail, setEditEmail] = useState('');
   const [editTier, setEditTier] = useState('enterprise');
   const [updating, setUpdating] = useState(false);
-  const { isSuperAdmin } = useAuth();
+  const { user, isSuperAdmin } = useAuth();
   const { toast } = useToast();
   const [tenantToDelete, setTenantToDelete] = useState<any | null>(null);
+  const [deletingTenant, setDeletingTenant] = useState(false);
   const tenantIds = useActionLabelIds('tenant');
 
   const fetchTenants = async () => {
@@ -188,22 +189,37 @@ export const TenantsPage: React.FC = () => {
 
   const handleDeleteTenantConfirm = async () => {
     if (!tenantToDelete) return;
+    setDeletingTenant(true);
     try {
-      const tenantRef = doc(db, 'tenants', tenantToDelete.id);
-      await firestoreDeleteDoc(tenantRef);
+      const headers: Record<string, string> = {};
+      if (user && typeof user.getIdToken === 'function') {
+        const token = await user.getIdToken();
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+      }
+      const response = await fetch(`/api/admin/tenants/${encodeURIComponent(tenantToDelete.id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || 'Could not delete organization.');
+      }
       setTenants(prev => prev.filter(t => t.id !== tenantToDelete.id));
       toast({
         title: "Organization Deleted",
-        description: `Successfully deleted organization "${tenantToDelete.name}".`,
+        description: `Successfully deleted organization "${tenantToDelete.name}" and all associated workspace records.`,
         variant: "success",
       });
     } catch (err: any) {
       toast({
         title: "Deletion Failed",
-        description: err.message,
+        description: err?.message || 'Could not delete organization.',
         variant: "destructive",
       });
     } finally {
+      setDeletingTenant(false);
       setTenantToDelete(null);
     }
   };
@@ -530,12 +546,13 @@ export const TenantsPage: React.FC = () => {
       </Dialog>
       <ConfirmDialog
         open={!!tenantToDelete}
-        onOpenChange={(o) => !o && setTenantToDelete(null)}
+        onOpenChange={(o) => !o && !deletingTenant && setTenantToDelete(null)}
         onConfirm={handleDeleteTenantConfirm}
         title="Delete Organization"
-        description={`Are you sure you want to permanently delete organization "${tenantToDelete?.name}"? This is irreversible.`}
-        confirmText="Delete"
+        description={`Are you sure you want to permanently delete organization "${tenantToDelete?.name}" and all associated workspace documents, relational records, and storage files? This is irreversible.`}
+        confirmText={deletingTenant ? 'Deleting...' : 'Delete'}
         variant="destructive"
+        isLoading={deletingTenant}
       />
     </div>
   );

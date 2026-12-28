@@ -31,6 +31,8 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { Timestamp } from 'firebase-admin/firestore';
+import { RETENTION_WINDOWS_DAYS, computeExpiryDate } from '../../lib/retentionPolicy';
 import { isPersonalTenantIdForUser } from './inviteClaimHelpers';
 
 export type CanonicalRole = 'standard_user' | 'tenant_admin' | 'super_admin';
@@ -228,14 +230,19 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
     if (!this.db) return;
     const clean = invite.code.trim().toUpperCase();
     const docRef = this.db.collection('tenant_invites').doc(clean);
+    const expiresBase = invite.expiresAt ? new Date(invite.expiresAt) : new Date();
+    const ttlExpiresAt = Timestamp.fromDate(
+      computeExpiryDate(RETENTION_WINDOWS_DAYS.tenantInvitesGrace, expiresBase),
+    );
+    const inviteWithTtl = { ...invite, ttlExpiresAt };
     if (typeof docRef.create === 'function') {
-      await docRef.create(invite);
+      await docRef.create(inviteWithTtl);
     } else {
       const existing = await docRef.get();
       if (existing.exists) {
         throw new TenantInviteError('Invite code collision detected; retry creation', 'INVITE_CODE_COLLISION', 409);
       }
-      await docRef.set(invite);
+      await docRef.set(inviteWithTtl);
     }
   }
 

@@ -303,6 +303,22 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
+import { RETENTION_WINDOWS_DAYS, computeExpiryDate } from './src/lib/retentionPolicy.ts';
+import {
+  createAccountDeleteHandler,
+  createAdminRetentionPurgeHandler,
+  createAdminTenantDeleteHandler,
+  createPrivacyExportHandler,
+  createPrivacyObjectionGetHandler,
+  createPrivacyObjectionPutHandler,
+} from './src/server/routes/dsrRoutes.ts';
+import {
+  createAzureBlobAdapter,
+  createDrizzleSqlAdapter,
+  type DsrAuthLike,
+  type DsrFirestoreLike,
+  type DsrServiceDeps,
+} from './src/server/services/dsrService.ts';
 import {
   createMockPaymentCompleteHandler,
   isMockPaymentCompleteEnabled,
@@ -370,7 +386,7 @@ registerServerProcessErrorHandlers({
 import http from 'http';
 import express from "express";
 import path from "path";
-import { FieldValue, FieldPath } from 'firebase-admin/firestore';
+import { FieldValue, FieldPath, Timestamp } from 'firebase-admin/firestore';
 import {
   adminApp,
   type FirebaseAdminConfig,
@@ -5785,6 +5801,7 @@ async function startServer() {
         uid,
         status: 'open',
         createdAt: FieldValue.serverTimestamp(),
+        ttlExpiresAt: Timestamp.fromDate(computeExpiryDate(RETENTION_WINDOWS_DAYS.supportTickets)),
       };
 
       const db = getDb();
@@ -5809,6 +5826,93 @@ async function startServer() {
       planningError(res, err);
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Unified Multi-Store DSR (POPIA s23 / s11(3) / Account & Tenant Erasure)
+  // & Automated Retention Endpoints
+  // ---------------------------------------------------------------------------
+  const dsrLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    message: {
+      success: false,
+      error: 'Too many privacy or account requests. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  const dsrServiceDeps: DsrServiceDeps = {
+    getDb: () => getDb() as unknown as DsrFirestoreLike | null,
+    getAuth: () => {
+      const adminAuth = getAdminAuth();
+      if (!adminAuth) return null;
+      const adapter: DsrAuthLike = {
+        async getUser(uid: string) {
+          try {
+            const record = await adminAuth.getUser(uid);
+            return {
+              uid: record.uid,
+              email: record.email ?? null,
+              displayName: record.displayName ?? null,
+              emailVerified: Boolean(record.emailVerified),
+              creationTime: record.metadata?.creationTime ?? null,
+              lastSignInTime: record.metadata?.lastSignInTime ?? null,
+            };
+          } catch {
+            return null;
+          }
+        },
+        deleteUser: (uid: string) => adminAuth.deleteUser(uid),
+        revokeRefreshTokens: (uid: string) => adminAuth.revokeRefreshTokens(uid),
+      };
+      return adapter;
+    },
+    sql: createDrizzleSqlAdapter(),
+    blob: createAzureBlobAdapter(getAzureStorageConfig, loadAzureBlobSdk),
+  };
+
+  app.delete(
+    '/api/account',
+    dsrLimiter,
+    requireAuth({ structuredErrors: true }),
+    createAccountDeleteHandler(dsrServiceDeps),
+  );
+
+  app.get(
+    '/api/privacy/export',
+    dsrLimiter,
+    requireAuth({ structuredErrors: true }),
+    createPrivacyExportHandler(dsrServiceDeps),
+  );
+
+  app.get(
+    '/api/privacy/objection',
+    dsrLimiter,
+    requireAuth({ structuredErrors: true }),
+    createPrivacyObjectionGetHandler(dsrServiceDeps),
+  );
+
+  app.put(
+    '/api/privacy/objection',
+    dsrLimiter,
+    requireAuth({ structuredErrors: true }),
+    createPrivacyObjectionPutHandler(dsrServiceDeps),
+  );
+
+  app.delete(
+    '/api/admin/tenants/:tenantId',
+    dsrLimiter,
+    adminRequireRole(['super_admin']),
+    createAdminTenantDeleteHandler(dsrServiceDeps),
+  );
+
+  app.post(
+    '/api/admin/retention/purge',
+    dsrLimiter,
+    adminRequireRole(['super_admin']),
+    createAdminRetentionPurgeHandler(dsrServiceDeps),
+  );
 
   // ---------------------------------------------------------------------------
   // Unified Server-Side Planning Workspace API

@@ -83,7 +83,11 @@ import {
   Trash2,
   CheckCircle2,
   AlertTriangle,
+  Download,
+  ShieldOff,
 } from 'lucide-react';
+import { downloadBlob } from '@/utils/blobDownload';
+import { setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
 import {
   CRITICAL_LAYER_COUNT,
@@ -139,13 +143,130 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
 
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
-  const [deletionTicketId, setDeletionTicketId] = useState<string | null>(null);
+  const [deletionActionId, setDeletionActionId] = useState<string | null>(null);
   const [deletionError, setDeletionError] = useState('');
 
+  const [isExportingData, setIsExportingData] = useState(false);
+  const [exportStatus, setExportStatus] = useState('');
+  const [exportError, setExportError] = useState('');
+
+  const [processingObjected, setProcessingObjected] = useState<boolean>(
+    Boolean((profile as { processingObjection?: boolean } | null)?.processingObjection),
+  );
+  const [isUpdatingObjection, setIsUpdatingObjection] = useState(false);
+  const [objectionStatus, setObjectionStatus] = useState('');
+  const [objectionError, setObjectionError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const loadObjectionState = async () => {
+      if (!user || typeof user.getIdToken !== 'function') return;
+      try {
+        const token = await user.getIdToken();
+        if (!token || !active) return;
+        const response = await fetch('/api/privacy/objection', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok || !active) return;
+        const payload = await response.json().catch(() => null);
+        if (active && payload && typeof payload.objected === 'boolean') {
+          setProcessingObjected(payload.objected);
+          if (payload.objected) {
+            setAnalyticsConsent(false);
+          }
+        }
+      } catch {
+        // Non-blocking: preserve profile-derived or default objection state.
+      }
+    };
+    void loadObjectionState();
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const getAuthHeaders = async (): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (user && typeof user.getIdToken === 'function') {
+      const token = await user.getIdToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    }
+    return headers;
+  };
+
+  const handleExportPersonalData = async () => {
+    setIsExportingData(true);
+    setExportError('');
+    setExportStatus('');
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch('/api/privacy/export', {
+        method: 'GET',
+        headers,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload?.error || 'Could not export your personal data.');
+      }
+      const rawJson = await response.text();
+      const dateSlug = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([rawJson], { type: 'application/json;charset=utf-8' });
+      downloadBlob(blob, `capewise-popia-s23-export-${dateSlug}.json`);
+      setExportStatus('Your POPIA Section 23 personal data export has been downloaded.');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Could not export your personal data.';
+      setExportError(
+        message === 'Failed to fetch'
+          ? 'Could not reach the server. Check your connection and try again.'
+          : message,
+      );
+    } finally {
+      setIsExportingData(false);
+    }
+  };
+
+  const handleToggleProcessingObjection = async (nextObjected: boolean) => {
+    setIsUpdatingObjection(true);
+    setObjectionError('');
+    setObjectionStatus('');
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch('/api/privacy/objection', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ objected: nextObjected }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || 'Could not update processing objection preference.');
+      }
+      setProcessingObjected(nextObjected);
+      if (nextObjected) {
+        setAnalyticsConsent(false);
+        setObjectionStatus('Processing objection recorded under POPIA Section 11(3). Optional analytics are disabled.');
+      } else {
+        setObjectionStatus('Processing objection withdrawn. Optional analytics remain off until explicitly enabled.');
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Could not update processing objection preference.';
+      setObjectionError(
+        message === 'Failed to fetch'
+          ? 'Could not reach the server. Check your connection and try again.'
+          : message,
+      );
+    } finally {
+      setIsUpdatingObjection(false);
+    }
+  };
+
   const handleConfirmAccountDeletion = async () => {
-    const accountEmail = user?.email?.trim();
-    if (!accountEmail) {
-      setDeletionError('Your account does not have an email address on file. Use the support page instead.');
+    if (!user) {
+      setDeletionError('You must be signed in to delete your account.');
       setIsDeleteDialogOpen(false);
       return;
     }
@@ -154,43 +275,33 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
     setDeletionError('');
 
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (user && typeof user.getIdToken === 'function') {
-        try {
-          const token = await user.getIdToken();
-          if (token) {
-            headers.Authorization = `Bearer ${token}`;
-          }
-        } catch {
-          // Continue with email-identified ticket if token refresh fails.
-        }
-      }
-
-      const response = await fetch('/api/support/tickets', {
-        method: 'POST',
+      const headers = await getAuthHeaders();
+      const response = await fetch('/api/account', {
+        method: 'DELETE',
         headers,
-        body: JSON.stringify({
-          email: accountEmail,
-          category: 'account_deletion',
-          message: 'Account deletion request submitted from profile settings.',
-          source: 'profile_settings',
-        }),
+        body: JSON.stringify({ confirm: true }),
       });
 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload?.error || 'Could not submit account deletion request.');
+        if (payload?.code === 'REAUTHENTICATION_REQUIRED') {
+          throw new Error(
+            payload.error ||
+              'Recent authentication is required to delete your account. Please sign out, sign back in, and retry.',
+          );
+        }
+        throw new Error(payload?.error || 'Could not complete account deletion.');
       }
 
-      setDeletionTicketId(String(payload.referenceId || payload.id || ''));
+      setDeletionActionId(String(payload.actionId || 'completed'));
       setIsDeleteDialogOpen(false);
-    } catch (err: any) {
+      await logout();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Could not complete account deletion.';
       setDeletionError(
-        err?.message === 'Failed to fetch'
+        message === 'Failed to fetch'
           ? 'Could not reach the server. Check your connection and try again.'
-          : err?.message || 'Could not submit account deletion request.',
+          : message,
       );
       setIsDeleteDialogOpen(false);
     } finally {
@@ -775,36 +886,94 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-surface-900">
             <HelpCircle className="h-5 w-5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-            Support &amp; Data Requests
+            Privacy Rights &amp; Account Deletion (POPIA)
           </CardTitle>
           <CardDescription className="text-surface-600">
-            Contact CapeWise support, report parcel data issues, or submit a POPIA, PAIA, or account deletion request.
+            Exercise your POPIA Section 23 access rights, object to optional processing under Section 11(3), or permanently delete your account.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-5">
           <p className="text-sm text-surface-700 leading-relaxed">
-            Account deletion removes your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. See{' '}
+            Self-service account deletion permanently removes your authentication account, stored map preferences, saved projects, bookmarks, relational records, and uploaded datasets. See{' '}
             <Link
               to="/privacy"
               className="text-primary-600 dark:text-primary-400 hover:underline underline-offset-4 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xs"
             >
               Privacy &amp; Your Data
             </Link>{' '}
-            for full details.
+            for full details and retention schedules.
           </p>
 
-          {deletionTicketId && (
+          {/* POPIA Section 11(3) Processing Objection */}
+          <div className="rounded-lg border border-surface-200 bg-surface-100/70 p-4 space-y-3">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <label
+                  htmlFor="popia-processing-objection"
+                  className="flex items-center gap-2 text-sm font-semibold text-surface-900 cursor-pointer"
+                >
+                  <ShieldOff className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+                  Object to optional processing (POPIA Section 11(3))
+                </label>
+                <p className="text-xs text-surface-600 leading-relaxed">
+                  Disables optional analytics and profiling telemetry and records a compliance audit entry.
+                </p>
+              </div>
+              <Checkbox
+                id="popia-processing-objection"
+                aria-label="Object to optional processing (POPIA Section 11(3))"
+                checked={processingObjected}
+                disabled={isUpdatingObjection}
+                onCheckedChange={(checked) => {
+                  void handleToggleProcessingObjection(checked === true);
+                }}
+              />
+            </div>
+
+            {objectionStatus && (
+              <p role="status" className="text-xs text-state-success font-medium">
+                {objectionStatus}
+              </p>
+            )}
+            {objectionError && (
+              <p role="alert" className="text-xs text-state-error font-medium">
+                {objectionError}
+              </p>
+            )}
+          </div>
+
+          {exportStatus && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-lg border border-state-success/40 bg-surface-100 p-4 text-sm text-surface-900"
+            >
+              <CheckCircle2 className="h-5 w-5 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{exportStatus}</span>
+            </div>
+          )}
+
+          {exportError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-lg border border-state-error/50 bg-surface-100 p-4 text-sm text-state-error"
+            >
+              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{exportError}</span>
+            </div>
+          )}
+
+          {deletionActionId && (
             <div
               role="status"
               className="flex items-start gap-2.5 rounded-lg border border-state-success/40 bg-surface-100 p-4 text-sm text-surface-900"
             >
               <CheckCircle2 className="h-5 w-5 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <p className="font-semibold">Account deletion request recorded</p>
+                <p className="font-semibold">Account deleted</p>
                 <p className="text-surface-700">
-                  Reference ID:{' '}
+                  Confirmation ID:{' '}
                   <span className="font-mono font-semibold text-primary-600 dark:text-primary-400">
-                    {deletionTicketId}
+                    {deletionActionId}
                   </span>
                 </p>
               </div>
@@ -822,6 +991,17 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
           )}
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleExportPersonalData}
+              disabled={isExportingData}
+              className="min-h-[44px] flex items-center gap-2 cursor-pointer"
+            >
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {isExportingData ? 'Preparing Export...' : 'Download My Data (POPIA s23)'}
+            </Button>
+
             <Link
               to="/support"
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-surface-300 bg-surface-100 px-4 py-2 text-sm font-medium text-surface-900 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -838,7 +1018,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
               className="min-h-[44px] flex items-center gap-2 border-state-error/50 text-state-error hover:bg-state-error/10 cursor-pointer"
             >
               <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Request Account Deletion
+              {isSubmittingDeletion ? 'Deleting Account...' : 'Delete My Account'}
             </Button>
           </div>
         </CardContent>
@@ -847,9 +1027,9 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       <ConfirmDialog
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}
-        title="Request account deletion?"
-        description="This submits an account deletion request for your signed-in email address to remove your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets."
-        confirmText="Submit deletion request"
+        title="Permanently delete your account?"
+        description="This immediately and permanently deletes your authentication account, stored map preferences, saved projects, bookmarks, relational records, and uploaded datasets. This action cannot be undone."
+        confirmText="Delete my account"
         cancelText="Cancel"
         variant="destructive"
         isLoading={isSubmittingDeletion}

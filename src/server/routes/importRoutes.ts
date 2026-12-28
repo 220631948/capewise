@@ -71,7 +71,8 @@ import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
 import { z } from 'zod';
 import type { App } from 'firebase-admin/app';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { RETENTION_WINDOWS_DAYS, computeExpiryDate } from '../../lib/retentionPolicy.ts';
 import {
   enrichCsvBatch,
   enrichGisFeaturesBatch,
@@ -320,6 +321,7 @@ async function persistImportJobToFirestore(
 ): Promise<void> {
   const jobDocRef = db.collection('import_jobs').doc(job.jobId);
   const chunks = chunkEnrichedRows(job.enrichedRows);
+  const ttlExpiresAt = Timestamp.fromDate(computeExpiryDate(RETENTION_WINDOWS_DAYS.importJobs));
 
   // Persist chunked rows subcollection first so readers never see a parent doc with missing chunks.
   for (let start = 0; start < chunks.length; start += FIRESTORE_BATCH_LIMIT) {
@@ -334,6 +336,7 @@ async function persistImportJobToFirestore(
         tenantId: job.tenantId,
         rowsJson: JSON.stringify(chunkRows),
         createdAt: FieldValue.serverTimestamp(),
+        ttlExpiresAt,
       });
     });
     await batch.commit();
@@ -359,6 +362,7 @@ async function persistImportJobToFirestore(
     updatedAt: job.updatedAt,
     createdAtServer: FieldValue.serverTimestamp(),
     updatedAtServer: FieldValue.serverTimestamp(),
+    ttlExpiresAt,
   });
 }
 
