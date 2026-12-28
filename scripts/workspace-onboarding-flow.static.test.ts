@@ -104,10 +104,10 @@ test('Requirement 6: TenantAuthGuard renders WorkspaceOnboardingModal inline whi
   assert.match(code, /<Navigate\s+to="\/sign-in"\s+state=\{\{\s*from:\s*location\s*\}\}\s+replace/);
 });
 
-test('Requirement 4: server.ts mounts POST /api/workspace/auto-provision with requireAuth() and autoProvisionLimiter', () => {
+test('Requirement 4: server.ts mounts POST /api/workspace/auto-provision with autoProvisionLimiter before requireAuth()', () => {
   const rawServer = readFileSync(join(root, 'server.ts'), 'utf8');
   assert.match(
     rawServer,
-    /app\.post\(\s*['"]\/api\/workspace\/auto-provision['"]\s*,\s*requireAuth\(\)\s*,\s*autoProvisionLimiter/,
+    /app\.post\(\s*['"]\/api\/workspace\/auto-provision['"]\s*,\s*autoProvisionLimiter\s*,\s*requireAuth\(\)/,
   );
 });

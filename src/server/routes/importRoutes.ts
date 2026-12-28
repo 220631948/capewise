@@ -90,6 +90,7 @@ import {
   type NormalizedGisFeature,
   type SupportedGisFormat,
 } from '../services/gisUploadService.ts';
+import { createRateLimitStore } from '../rateLimit/distributedRateLimitStore.ts';
 
 const MAX_ROWS_PER_IMPORT = 500;
 const FIRESTORE_BATCH_LIMIT = 400;
@@ -414,6 +415,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     max: deps.gisUploadRateLimitMax ?? 20,
     standardHeaders: true,
     legacyHeaders: false,
+    store: createRateLimitStore('gis-upload-tenant'),
     keyGenerator: (req: Request) => {
       const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
       return authContext?.identity?.tenantId || authContext?.identity?.uid || 'anonymous';

@@ -702,25 +702,107 @@ import {
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
+import { resolveTrustProxySetting } from './src/server/rateLimit/trustProxy.ts';
+import { createRateLimitStore } from './src/server/rateLimit/distributedRateLimitStore.ts';
+import { createTenantUserKeyGenerator } from './src/server/rateLimit/rateLimitKey.ts';
+
+const RATE_LIMIT_API_BASELINE_MAX = (() => {
+  const parsed = Number.parseInt(process.env.RATE_LIMIT_API_BASELINE_MAX || '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 600;
+})();
+
+const apiBaselineLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: RATE_LIMIT_API_BASELINE_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.path === '/health',
+  store: createRateLimitStore('api-baseline'),
+  message: { success: false, error: "Too many API requests, please try again later.", code: "RATE_LIMITED" },
+  validate: { xForwardedForHeader: false },
+});
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 200, // limit each IP to 200 requests per windowMs
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('impersonate'),
   message: { error: "Too many impersonation requests, please try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
+  validate: { xForwardedForHeader: false },
 });
 
 const geminiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('gemini'),
   message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
+  validate: { xForwardedForHeader: false },
+});
+
+const aiTenantLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30, // per verified tenant + user quota independent of shared office NAT IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('ai-tenant'),
+  keyGenerator: createTenantUserKeyGenerator('ai'),
+  message: { error: "Too many AI analysis requests for this workspace user, please try again later.", code: "RATE_LIMITED", isQuotaExceeded: true },
+  validate: { xForwardedForHeader: false },
+});
+
+const dossierPreAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('dossier-preauth'),
+  message: { success: false, error: "Too many property dossier requests, try again later.", code: "RATE_LIMITED" },
+  validate: { xForwardedForHeader: false },
+});
+
+const dossierTenantLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('dossier-tenant'),
+  keyGenerator: createTenantUserKeyGenerator('dossier'),
+  message: { success: false, error: "Too many property dossier requests for this workspace user, try again later.", code: "RATE_LIMITED" },
+  validate: { xForwardedForHeader: false },
+});
+
+const computePreAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('compute-preauth'),
+  message: { success: false, error: "Too many spatial compute requests, try again later.", code: "RATE_LIMITED" },
+  validate: { xForwardedForHeader: false },
+});
+
+const computeTenantLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('compute-tenant'),
+  keyGenerator: createTenantUserKeyGenerator('compute'),
+  message: { success: false, error: "Too many spatial compute requests for this workspace user, try again later.", code: "RATE_LIMITED" },
+  validate: { xForwardedForHeader: false },
+});
+
+const paymentWebhookLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('payment-webhook'),
+  message: { success: false, error: "Too many payment webhook requests, try again later.", code: "RATE_LIMITED" },
+  validate: { xForwardedForHeader: false },
 });
 
 const proxyLimiter = rateLimit({
@@ -730,68 +812,103 @@ const proxyLimiter = rateLimit({
   // SSRF allowlist/DNS guard remains the security control; this limiter only
   // shapes load, and 300/min still bounds it.
   max: 300, // 300 requests per minute
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('proxy'),
   message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
+  validate: { xForwardedForHeader: false },
 });
 
 // Rate limiters for previously unprotected endpoints (M7)
 const cctCadastreLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('cct-cadastre'),
   message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
+  validate: { xForwardedForHeader: false },
 });
 
 const searchLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('search'),
   message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
+  validate: { xForwardedForHeader: false },
 });
 
 const adminBootstrapLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('admin-bootstrap'),
   message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
+  validate: { xForwardedForHeader: false },
 });
 
 const adminWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('admin-write'),
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
+  validate: { xForwardedForHeader: false },
+});
+
+const adminMutationTenantLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('admin-mutation-tenant'),
+  keyGenerator: createTenantUserKeyGenerator('admin-mutation'),
+  message: { success: false, error: "Too many admin mutation requests for this workspace user, try again later.", code: "RATE_LIMITED" },
+  validate: { xForwardedForHeader: false },
 });
 
 const tenantBrandingReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('tenant-branding-read'),
   message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
+  validate: { xForwardedForHeader: false },
 });
 
 const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('register-tenant'),
   message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
+  validate: { xForwardedForHeader: false },
 });
 
 const autoProvisionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('auto-provision'),
   message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
+  validate: { xForwardedForHeader: false },
 });
 
 const invitePreviewLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('invite-preview'),
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
+  validate: { xForwardedForHeader: false },
 });
 
 const billingLimiter = rateLimit({
@@ -799,8 +916,9 @@ const billingLimiter = rateLimit({
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
+  store: createRateLimitStore('billing'),
   message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
+  validate: { xForwardedForHeader: false },
 });
 
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
@@ -809,11 +927,11 @@ const billingLimiter = rateLimit({
 const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRateLimitStore('pmtiles-descriptor'),
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
+  validate: { xForwardedForHeader: false },
 });
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
@@ -833,6 +951,8 @@ if (typeof setInterval !== 'undefined') {
 
 async function startServer() {
   const app = express();
+  const trustProxySetting = resolveTrustProxySetting(process.env);
+  app.set('trust proxy', trustProxySetting);
   const isProduction = process.env.NODE_ENV === 'production';
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
@@ -1131,6 +1251,7 @@ async function startServer() {
     port: PORT,
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
+  app.use('/api', apiBaselineLimiter);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -1296,7 +1417,9 @@ async function startServer() {
       max: 20,
       standardHeaders: true,
       legacyHeaders: false,
+      store: createRateLimitStore('dev-login'),
       message: { error: 'Too many dev-login attempts. Try again later.' },
+      validate: { xForwardedForHeader: false },
     });
 
     const devLoginHandler = async (req: express.Request, res: express.Response) => {
@@ -1363,7 +1486,7 @@ async function startServer() {
   }
 
   // Proxy Routes
-  app.post('/api/process-geojson', requireAuth(), async (req, res) => {
+  app.post('/api/process-geojson', computePreAuthLimiter, requireAuth(), computeTenantLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -1410,7 +1533,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
+  app.post('/api/recompute-tiles', computePreAuthLimiter, requireAuth(), computeTenantLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -1739,17 +1862,17 @@ async function startServer() {
 
   app.post('/api/gemini', geminiLimiter, createGeminiHandler(geminiRouteDeps));
 
-  app.post('/api/spatial-analyze', requireAuth(), createSpatialAnalyzeHandler(geminiRouteDeps));
+  app.post('/api/spatial-analyze', geminiLimiter, requireAuth(), aiTenantLimiter, createSpatialAnalyzeHandler(geminiRouteDeps));
 
   // Google Maps Platform Proxies limits
   const mapsLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 100, // 100 requests per minute
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore('maps'),
     message: { error: "Too many requests to Google Maps proxy." },
-    validate: { 
-      trustProxy: false,
-      forwardedHeader: false
-    }
+    validate: { xForwardedForHeader: false },
   });
 
   registerPlacesRoutes(app, { getDb, getAdminAuth, mapsLimiter });
@@ -1758,8 +1881,11 @@ async function startServer() {
   const geocodeLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore('geocode'),
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
+    validate: { xForwardedForHeader: false },
   });
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
@@ -1768,8 +1894,11 @@ async function startServer() {
   const importLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore('import'),
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
+    validate: { xForwardedForHeader: false },
   });
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
@@ -1948,7 +2077,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/audit-log', requireAuth(), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/audit-log', adminWriteLimiter, requireAuth(), adminMutationTenantLimiter, async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const body = (req.body ?? {}) as Record<string, unknown>;
 
@@ -2082,7 +2211,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/invites', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), adminMutationTenantLimiter, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -2144,7 +2273,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.get('/api/admin/invites', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requester = {
       role: identity.role || 'standard_user',
@@ -2164,7 +2293,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/admin/invites/:code', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.delete('/api/admin/invites/:code', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), adminMutationTenantLimiter, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -2621,7 +2750,9 @@ async function startServer() {
       max: 5,
       standardHeaders: true,
       legacyHeaders: false,
+      store: createRateLimitStore('dev-seed'),
       message: { error: 'Too many bootstrap attempts. Try again later.' },
+      validate: { xForwardedForHeader: false },
     });
 
     app.post('/api/auth/seed-if-empty', devSeedLimiter, async (req, res) => {
@@ -2689,7 +2820,7 @@ async function startServer() {
   }
 
 
-  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/create-user', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), adminMutationTenantLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2751,7 +2882,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), adminMutationTenantLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2821,7 +2952,7 @@ async function startServer() {
     generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
+  app.post('/api/admin/force-password-reset', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), adminMutationTenantLimiter, forcePasswordResetHandler);
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
   app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
@@ -3049,7 +3180,7 @@ async function startServer() {
   });
 
   // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
-  app.post("/api/billing/webhook", async (req, res) => {
+  app.post("/api/billing/webhook", paymentWebhookLimiter, async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -3843,7 +3974,7 @@ async function startServer() {
   // GEOSPATIAL INTELLIGENCE & CONTEXT DOSSIER ENDPOINTS (GEV Integration)
   // -------------------------------------------------------------------------
 
-  app.post('/api/context/property-dossier', requireAuth(), async (req, res) => {
+  app.post('/api/context/property-dossier', dossierPreAuthLimiter, requireAuth(), dossierTenantLimiter, async (req, res) => {
     try {
       const { erfNumber, coordinates, address, suburb, zoningCode, marketValuationZar } = req.body;
 
@@ -5010,11 +5141,11 @@ async function startServer() {
   const mcpLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore('mcp'),
     message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
+    validate: { xForwardedForHeader: false },
   });
 
   const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
@@ -5281,11 +5412,11 @@ async function startServer() {
   const azureStorageLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 200, // limit each IP to 200 requests per windowMs
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore('azure-storage'),
     message: { error: 'Too many storage requests, please try again later.' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
+    validate: { xForwardedForHeader: false },
   });
 
   type AzureStorageConfig = { connectionString: string; account: string; container: string };
@@ -5458,8 +5589,8 @@ async function startServer() {
     getAdminApp: () => adminApp,
   };
   app.get('/api/keys', requireAuth(), createListApiKeysHandler(apiKeysDeps));
-  app.post('/api/keys', requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
-  app.delete('/api/keys/:id', requireAuth(), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
+  app.post('/api/keys', adminWriteLimiter, requireAuth(), adminMutationTenantLimiter, createCreateApiKeyHandler(apiKeysDeps));
+  app.delete('/api/keys/:id', adminWriteLimiter, requireAuth(), adminMutationTenantLimiter, createRevokeApiKeyHandler(apiKeysDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
@@ -5517,7 +5648,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', registerTenantLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
@@ -5589,8 +5720,8 @@ async function startServer() {
 
   app.post(
     '/api/provision-personal-workspace',
-    requireAuth(),
     registerTenantLimiter,
+    requireAuth(),
     createProvisionPersonalWorkspaceHandler({
       getDb,
       getAdminAuth,
@@ -5599,8 +5730,8 @@ async function startServer() {
 
   app.post(
     '/api/workspace/auto-provision',
-    requireAuth(),
     autoProvisionLimiter,
+    requireAuth(),
     createAutoProvisionWorkspaceHandler({
       getDb,
       getAdminAuth,
@@ -5621,8 +5752,11 @@ async function startServer() {
   const planningLimiter = rateLimit({
     windowMs: 1 * 60 * 1000,
     max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore('planning'),
     message: { success: false, error: "Too many planning requests, try again later.", code: "RATE_LIMITED" },
-    validate: { trustProxy: false, forwardedHeader: false }
+    validate: { xForwardedForHeader: false },
   });
 
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
@@ -5738,12 +5872,15 @@ async function startServer() {
   const supportLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore('support'),
     message: {
       success: false,
       error: 'Too many support requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
+    validate: { xForwardedForHeader: false },
   });
 
   app.post('/api/support/tickets', supportLimiter, async (req, res) => {
@@ -7395,7 +7532,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', paymentWebhookLimiter, async (req, res) => {
     try {
       const rawBody = req.body || {};
       const headers = req.headers as Record<string, any>;
@@ -7740,11 +7877,14 @@ async function startServer() {
   const commercialRecoveryLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore('commercial-recovery'),
     message: {
       error: 'Too many recovery requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
+    validate: { xForwardedForHeader: false },
   });
   const recoveryEmailRateLimiter = new RecoveryEmailRateLimiter({
     windowMs: 15 * 60 * 1000,
@@ -8127,7 +8267,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/invite/validate', requireAuth(), async (req, res) => {
+  app.post('/api/invite/validate', invitePreviewLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -8345,7 +8485,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/add-member', requireAuth(), async (req, res) => {
+  app.post('/api/add-member', adminWriteLimiter, requireAuth(), adminMutationTenantLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
@@ -8490,7 +8630,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/user/permissions', requireAuth(), async (req, res) => {
+  app.post('/api/user/permissions', adminWriteLimiter, requireAuth(), adminMutationTenantLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
