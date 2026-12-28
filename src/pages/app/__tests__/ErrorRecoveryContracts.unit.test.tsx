@@ -49,6 +49,7 @@ import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { MemoryRouter } from 'react-router';
+import { AuthProvider } from '@/contexts/AuthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { useToast } from '@/components/ui/useToast';
@@ -769,9 +770,11 @@ describe('Workspace error recovery contracts', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/import']}>
-          <ConnectionHealthProvider>
-            <ImportPage pollIntervalMs={5} maxPollAttempts={1} />
-          </ConnectionHealthProvider>
+          <AuthProvider>
+            <ConnectionHealthProvider>
+              <ImportPage pollIntervalMs={5} maxPollAttempts={1} />
+            </ConnectionHealthProvider>
+          </AuthProvider>
         </MemoryRouter>,
       );
     });
@@ -894,9 +897,11 @@ describe('Workspace error recovery contracts', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/import']}>
-          <ConnectionHealthProvider>
-            <ImportPage pollIntervalMs={5} maxPollAttempts={3} />
-          </ConnectionHealthProvider>
+          <AuthProvider>
+            <ConnectionHealthProvider>
+              <ImportPage pollIntervalMs={5} maxPollAttempts={3} />
+            </ConnectionHealthProvider>
+          </AuthProvider>
         </MemoryRouter>,
       );
     });

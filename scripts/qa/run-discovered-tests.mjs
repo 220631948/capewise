@@ -145,20 +145,12 @@ export const QUARANTINED_TESTS = new Map([
     'Pre-existing failure on master (flags 6 raw `error: err.message` lines in server.ts and earthEngineRoutes.ts); tracked for dedicated error-redaction remediation rather than weakening security assertions.',
   ],
   [
-    'scripts/qa/verify-focus-reveal-and-tooltips.test.mjs',
-    'Pre-existing failure on master (src/layouts/AppRouteShell.tsx no longer renders <TooltipProvider>); tracked for dedicated tooltip-provider remediation rather than weakening assertions.',
-  ],
-  [
     'src/components/map/__tests__/FilterPanel.unit.test.tsx',
     'Pre-existing failure on master (activeCount badge and parcel-type click assertions drifted from FilterPanel.tsx while unwired from CI); tracked for dedicated remediation.',
   ],
   [
     'src/components/map/drawer/__tests__/drawerLazyImportDiscipline.test.ts',
     'Pre-existing failure on master (src/pages/app/ParcelDetailPage.tsx statically imports @/services/dossierPdfService); tracked for dedicated lazy-import remediation rather than weakening perf assertions.',
-  ],
-  [
-    'src/components/ui/__tests__/AccessibleReorderResizeIntegrations.unit.test.tsx',
-    'Pre-existing failure on master (ui barrel export type mismatch and TasksPage no longer renders ReorderControls); tracked for dedicated accessibility remediation.',
   ],
   [
     'src/components/ui/__tests__/TooltipAccessibility.unit.test.tsx',
@@ -173,20 +165,12 @@ export const QUARANTINED_TESTS = new Map([
     'Pre-existing failure on master (URL search-param round-trip returns [] instead of [Commercial, Industrial]); tracked for dedicated filter-engine remediation.',
   ],
   [
-    'src/pages/app/__tests__/ErrorRecoveryContracts.unit.test.tsx',
-    'Pre-existing failure on master (BillingPlansTab renders empty state on invoice error and ImportPage requires AuthProvider via useProjects); tracked for dedicated error-recovery remediation.',
-  ],
-  [
     'src/pages/app/__tests__/Map3DPage.camera.unit.test.tsx',
     'Pre-existing failure on master (Map3DPage renders react-router Link without Router context in unit harness); tracked for dedicated test-harness remediation.',
   ],
   [
     'src/pages/app/__tests__/MapPageFocusErfGuard.unit.test.ts',
     'Pre-existing failure on master (MapPage.tsx refactored !state?.targetCoordinates && !state?.queryErfNumber guard); tracked for dedicated MapPage guard remediation.',
-  ],
-  [
-    'src/pages/app/__tests__/ParcelDetailActionsAndSuburbs.unit.test.ts',
-    'Pre-existing failure on master (src/App.tsx no longer defines projects/new route); tracked for dedicated route-contract remediation.',
   ],
   [
     'src/pages/app/map/__tests__/mapChromeConsolidation.unit.test.tsx',

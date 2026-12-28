@@ -254,11 +254,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       }
 
       if (canManageBilling) {
-        const invRes = await fetch('/api/billing/invoices', { headers });
-        if (invRes.ok) {
-          const invPayload = await invRes.json().catch(() => ({}));
-          setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
-        }
+        await loadInvoices(headers);
       } else {
         setInvoices([]);
       }
@@ -268,7 +264,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       setLoading(false);
       setInvoicesLoading(false);
     }
-  }, [canManageBilling, tenantId, resolveAuthHeaders]);
+  }, [canManageBilling, tenantId, resolveAuthHeaders, loadInvoices]);
 
   useEffect(() => {
     loadBillingData();

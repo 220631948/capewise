@@ -56,6 +56,7 @@ import { CompareProvider } from '@/contexts/CompareContext';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
 import { DestructiveActionProvider } from '@/contexts/DestructiveActionContext';
+import { TooltipProvider } from '@/components/ui/Tooltip';
 import { AppLayout } from '@/layouts/AppLayout';
 
 export const AppRouteShell: React.FC = () => {
@@ -88,7 +89,9 @@ export const AppRouteShell: React.FC = () => {
             <EnvironmentalProvider>
               <ImpersonationProvider>
                 <DestructiveActionProvider>
-                  <AppLayout />
+                  <TooltipProvider delayDuration={200} disableHoverableContent={false}>
+                    <AppLayout />
+                  </TooltipProvider>
                 </DestructiveActionProvider>
               </ImpersonationProvider>
             </EnvironmentalProvider>

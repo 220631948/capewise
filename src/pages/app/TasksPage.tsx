@@ -44,7 +44,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
-import { Button, Card, IconButton, Input, Textarea, Badge } from '@/components/ui';
+import { Button, Card, IconButton, Input, Textarea, Badge, ReorderControls } from '@/components/ui';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -281,6 +281,16 @@ const SortableTaskItem = ({
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </div>
+
+        <ReorderControls
+          itemLabel={task.title}
+          orientation="vertical"
+          position={position}
+          total={total}
+          onMovePrev={onMovePrev}
+          onMoveNext={onMoveNext}
+          className="shrink-0"
+        />
         
         <motion.button
            onClick={toggleStatus}

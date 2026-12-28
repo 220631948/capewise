@@ -64,7 +64,7 @@
  * ============================================================
  */
 
-import React, { useState, useId, useMemo, useEffect, useContext } from 'react';
+import React, { useState, useId, useMemo, useEffect, useContext, useRef } from 'react';
 import { Table, TableHead } from '@/components/ui/Table';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -167,6 +167,8 @@ export const ValuationAppealsPage: React.FC = () => {
 
   const urlProjectId = searchParams.get('projectId')?.trim() || '';
   const urlDossierId = searchParams.get('dossierId')?.trim() || '';
+  const erfQueryParam = searchParams.get('erf')?.trim() || '';
+  const lastLoadedErfParamRef = useRef<string | null>(null);
 
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     urlProjectId || workspace?.activeProject?.id || 'proj-default-workspace'
@@ -227,6 +229,15 @@ export const ValuationAppealsPage: React.FC = () => {
       }),
     },
   });
+
+  // Load parcel automatically when navigated with /app/appeals?erf=<erfNumber>
+  useEffect(() => {
+    if (!erfQueryParam || (urlProjectId && urlDossierId)) return;
+    if (lastLoadedErfParamRef.current === erfQueryParam) return;
+    lastLoadedErfParamRef.current = erfQueryParam;
+    setSearchQuery(erfQueryParam);
+    void resolveErf(erfQueryParam);
+  }, [erfQueryParam, urlProjectId, urlDossierId, resolveErf, setSearchQuery]);
 
   // Hydrate saved valuation appeal dossier when navigated with ?projectId=...&dossierId=...
   useEffect(() => {
