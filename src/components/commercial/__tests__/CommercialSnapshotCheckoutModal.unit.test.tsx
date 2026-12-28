@@ -393,4 +393,60 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /independent verification/i);
     });
   });
+
+  it('handles 503 PSP_NOT_CONFIGURED as non-retryable and links to /pilot with erf and suburb context', async () => {
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({ found: true, erfNumber: '1029', suburb: 'Gardens', sg26Code: 'C01600000000102900000' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        return new Response(
+          JSON.stringify({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+      const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+      const suburbInput = rootNode.querySelector('#checkout-suburb') as HTMLInputElement;
+      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+      const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+
+      await act(async () => {
+        setInputValue(dom, erfInput, '1029');
+        setInputValue(dom, suburbInput, 'Gardens');
+        setInputValue(dom, emailInput, 'buyer@example.com');
+        ackCheckbox.click();
+      });
+
+      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      const alertEl = rootNode.querySelector('[role="alert"]');
+      assert.ok(alertEl, 'PSP_NOT_CONFIGURED must render an error alert');
+      assert.match(alertEl.textContent || '', /not configured/i);
+      assert.strictEqual(
+        findButtonByText(rootNode, 'Try again'),
+        undefined,
+        'PSP_NOT_CONFIGURED must hide the Try again button'
+      );
+
+      const pilotLink = alertEl.querySelector('a[href^="/pilot"]') as HTMLAnchorElement | null;
+      assert.ok(pilotLink, 'PSP_NOT_CONFIGURED alert must render a /pilot fallback link');
+      const parsed = new URL(pilotLink.getAttribute('href')!, 'http://localhost');
+      assert.strictEqual(parsed.pathname, '/pilot');
+      assert.strictEqual(parsed.searchParams.get('intent'), 'single_dossier');
+      assert.strictEqual(parsed.searchParams.get('source'), 'checkout_fallback');
+      assert.strictEqual(parsed.searchParams.get('erf'), '1029');
+      assert.strictEqual(parsed.searchParams.get('suburb'), 'Gardens');
+    });
+  });
 });

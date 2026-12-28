@@ -34,6 +34,7 @@
  *     Typed inspect-point records consumed by scene components
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Aligned Valuation Core inspect point stat/label with FY2026/27 post-SAPOA uniform rating factors.
  *   - 2026-09-05: created from TerrainHeroMap data (split so the SVG
  *     fallback never pulls maplibre-gl into its bundle).
  *
@@ -81,8 +82,8 @@ export const HERO_INSPECT_POINTS: HeroInspectPoint[] = [
       "Densest assessment cluster in the demonstration dataset. CapeWise lines up zoning, " +
       "erf extent and municipal rate factors band by band, and states which source each " +
       "figure came from so you can check it.",
-    stat: "FY2025",
-    statLabel: "rate factors computed from this product's FY2025 band table — advisory",
+    stat: "FY2026/27",
+    statLabel: "post-SAPOA uniform rating factors — advisory",
   },
   {
     id: "khayelitsha-corridor",

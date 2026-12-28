@@ -40,6 +40,8 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Handled 503 PSP_NOT_CONFIGURED as non-retryable with a /pilot fallback link
+ *     preserving entered erf and suburb context.
  *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
  *     rendered error alerts whenever error is non-null (including INVALID_BUYER_EMAIL),
  *     reserved Try again for transient/session/download failures, replaced copy-pasted
@@ -242,6 +244,17 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
+          if (errorData?.code === 'PSP_NOT_CONFIGURED') {
+            setState('error');
+            setError({
+              message:
+                'Online PayFast checkout is not configured on this server yet. Submit a manual dossier request and we will follow up by email.',
+              code: 'PSP_NOT_CONFIGURED',
+              retryable: false,
+            });
+            setIsLoading(false);
+            return;
+          }
           throw new Error(errorData.error || `Checkout failed: ${response.status}`);
         }
 
@@ -426,6 +439,17 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   if (!isOpen) return null;
 
   const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
+  const pilotFallbackParams = new URLSearchParams({
+    intent: 'single_dossier',
+    source: 'checkout_fallback',
+  });
+  if (erfNumber.trim()) {
+    pilotFallbackParams.set('erf', erfNumber.trim());
+  }
+  if (selectedSuburb.trim()) {
+    pilotFallbackParams.set('suburb', selectedSuburb.trim());
+  }
+  const pilotFallbackHref = `/pilot?${pilotFallbackParams.toString()}`;
   const showTryAgainButton =
     Boolean(error?.retryable) &&
     Boolean(error && !INPUT_EDITABLE_ERROR_CODES.has(error.code));
@@ -478,6 +502,13 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       className="inline-flex items-center min-h-[44px] mt-2 px-3 rounded-lg border border-surface-300 bg-surface-50 text-xs font-semibold text-primary-600 hover:bg-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       Recover expired report link
+                    </a>
+                  ) : error.code === 'PSP_NOT_CONFIGURED' ? (
+                    <a
+                      href={pilotFallbackHref}
+                      className="inline-flex items-center min-h-[44px] mt-2 px-3 rounded-lg border border-surface-300 bg-surface-50 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:bg-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      Request dossier manually
                     </a>
                   ) : showTryAgainButton ? (
                     <Button

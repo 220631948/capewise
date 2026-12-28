@@ -2,13 +2,10 @@
  * ============================================================
  * FILE: src/pages/PilotInterestPage.tsx
  * PURPOSE:
- *   Public dossier-request and pilot-interest form. Until a payment provider is
- *   configured and one payment has succeeded end to end, CapeWise cannot sell a
- *   self-serve dossier checkout: every checkout session currently terminates in
- *   PSP_NOT_CONFIGURED and every issued download still 404s. This page is the
- *   honest replacement — it captures the same qualified intent (email, intent,
- *   optional parcel reference) into a leads collection so a human can reply,
- *   without pretending a purchase flow exists.
+ *   Public dossier-request and pilot-interest form for manual concierge
+ *   dossier requests, team pilot onboarding, or fallback when self-serve
+ *   PayFast checkout is unavailable. Captures qualified intent (email, intent,
+ *   optional parcel reference) into a leads collection so a human can reply.
  *
  * RESPONSIBILITIES:
  *   - Collect a valid email address and a selected intent from a logged-out visitor
@@ -35,12 +32,14 @@
  *   - @/hooks/useRouteMeta
  *
  * DATA FLOW:
- *   Input: optional query params (intent, erf, source) plus user-entered email,
+ *   Input: optional query params (intent, erf, suburb, source) plus user-entered email,
  *     intent, erf number, suburb and note.
  *   Output: POST /api/leads/interest (rate-limited, guest-reachable); on success
  *     renders a confirmation that names the reply channel (email) and nothing else.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Aligned copy for manual concierge / team pilot onboarding alongside
+ *     self-serve checkout and added suburb query parameter hydration.
  *   - 2026-11-28 (growth/reliability loop C8): introduced alongside the
  *     PricingSection CTA repoint. The R199 entry price stays real and visible on
  *     the landing page; this page is what "request" actually means until the PSP
@@ -112,7 +111,7 @@ export const PilotInterestPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [intent, setIntent] = useState<string>(() => resolveInitialIntent(searchParams.get('intent')));
   const [erfNumber, setErfNumber] = useState<string>(() => (searchParams.get('erf') ?? '').trim());
-  const [suburb, setSuburb] = useState('');
+  const [suburb, setSuburb] = useState<string>(() => (searchParams.get('suburb') ?? '').trim());
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<Status>('idle');
   const [errorMessage, setErrorMessage] = useState('');
@@ -182,9 +181,10 @@ export const PilotInterestPage: React.FC = () => {
             Request a dossier
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-            Online checkout is not live yet. Leave an email address and we will confirm your request
-            by email before any payment is arranged. Rate figures in every report are advisory and
-            must be confirmed against the current municipal valuation roll.
+            Use this form for manual concierge dossier requests, team pilot onboarding, or when
+            self-serve checkout is unavailable. Leave an email address and we will confirm your
+            request by email before any payment is arranged. Rate figures in every report are
+            advisory and must be confirmed against the current municipal valuation roll.
           </p>
         </header>
 

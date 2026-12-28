@@ -177,4 +177,43 @@ describe('PilotInterestPage', () => {
       }
     );
   });
+
+  it('hydrates suburb from query params and aligns copy with self-serve checkout', async () => {
+    await withPilotDom(
+      '/pilot?intent=single_dossier&erf=1029&suburb=Gardens&source=checkout_fallback',
+      async ({ dom, container, fetchCalls }) => {
+        const text = container.textContent ?? '';
+        assert.ok(
+          !text.includes('Online checkout is not live yet'),
+          '/pilot must not claim online checkout is not live yet'
+        );
+        assert.match(
+          text,
+          /manual concierge dossier requests, team pilot onboarding/i,
+          '/pilot must describe manual concierge and team pilot onboarding'
+        );
+
+        const erfInput = container.querySelector('#pilot-erf') as HTMLInputElement | null;
+        const suburbInput = container.querySelector('#pilot-suburb') as HTMLInputElement | null;
+        const emailInput = container.querySelector('#pilot-email') as HTMLInputElement | null;
+        const form = container.querySelector('form') as HTMLFormElement | null;
+
+        assert.strictEqual(erfInput?.value, '1029');
+        assert.strictEqual(suburbInput?.value, 'Gardens');
+        assert.ok(emailInput && form);
+
+        await act(async () => {
+          setInputValue(dom, emailInput, 'buyer@example.com');
+        });
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        assert.strictEqual(fetchCalls.length, 1);
+        assert.strictEqual(fetchCalls[0].body.erfNumber, '1029');
+        assert.strictEqual(fetchCalls[0].body.suburb, 'Gardens');
+        assert.strictEqual(fetchCalls[0].body.source, 'checkout_fallback');
+      }
+    );
+  });
 });

@@ -12,6 +12,8 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import React, { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import type { User } from 'firebase/auth';
@@ -181,7 +183,38 @@ describe('PricingSection', () => {
             'billing admin subscription card CTA must route to /app/settings?tab=billing'
           );
         }
+        // Trust footer badge must align with FY2026/27 post-SAPOA uniform rating factors
+        const text = container.textContent ?? '';
+        assert.ok(
+          text.includes('FY2026/27 post-SAPOA uniform rating factors'),
+          'PricingSection trust footer must cite FY2026/27 post-SAPOA uniform rating factors'
+        );
+        assert.ok(
+          !text.includes('FY2025'),
+          'PricingSection trust footer must not cite stale FY2025 band tables'
+        );
       }
+    );
+  });
+
+  it('keeps Landing.tsx pricing divider aligned with both free guest access and paid ZAR plans', () => {
+    const landingPath = join(
+      new URL(import.meta.url).pathname,
+      '..',
+      '..',
+      '..',
+      '..',
+      'pages',
+      'Landing.tsx'
+    );
+    const landingSrc = readFileSync(landingPath, 'utf8');
+    assert.ok(
+      !landingSrc.includes('Workspace Access · Free Self-Service & Guest Map'),
+      'Landing.tsx divider must not label PricingSection as free-only'
+    );
+    assert.ok(
+      landingSrc.includes('ZAR Plans') && landingSrc.includes('Guest Map'),
+      'Landing.tsx divider must reflect both free guest access and paid ZAR plans'
     );
   });
 });

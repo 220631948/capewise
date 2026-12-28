@@ -22,6 +22,8 @@
  *   - EPSG:4326 verified coordinates only
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Guarded Act IV gardensRate against null and failed dynamic imports,
+ *     switched calculation to FY2026/27 computeCoctRates(), and aligned FY2026/27 copy.
  *   - 2026-10-28: Realigned inspect point card title to h2 (DEFECT-A11Y-001) to eliminate heading hierarchy skip under HeroCopy h1.
  *   - 2026-12-21: Adjusted mobile top/bottom safe-zone padding and desktop bottom clearance for InteractionHUD and A11yManager.
  * ============================================================
@@ -42,13 +44,15 @@ import {
 } from 'lucide-react';
 import { HeroCopy } from '../HeroCopy';
 import { HERO_INSPECT_POINTS } from '../heroInspectPoints';
-import type { ValuationMatrixResult } from '@/types/spatial';
+import type { ComputeCoctRatesResult } from '@/services/SpatialComputationService';
 import type { CinematicCameraPose } from './cinematicTypes';
 
 export interface SceneOverlaysProps {
   progress: number;
   onWaypointSelect?: (pose: CinematicCameraPose) => void;
   reduceMotion?: boolean;
+  /** Optional loader override for deterministic unit testing of async rate states. */
+  loadGardensRate?: () => Promise<Pick<ComputeCoctRatesResult, 'monthlyRatesZar'>>;
 }
 
 const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
@@ -125,6 +129,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   progress,
   onWaypointSelect,
   reduceMotion = false,
+  loadGardensRate,
 }) => {
   const [activePointId, setActivePointId] = React.useState<string | null>(null);
   const activePoint = React.useMemo(
@@ -145,18 +150,32 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   // Advisory Gardens Erf 1029 rate calculation. PERF-landing (2026-10-15):
   // SpatialComputationService (and its @turf/* graph) loads async so the
   // 371 kB turf vendor chunk never blocks the landing LCP. Canonical
-  // delegation preserved — the figure still comes from coctFY2025().
-  const [gardensRate, setGardensRate] = React.useState<ValuationMatrixResult | null>(null);
+  // delegation preserved — the figure comes from computeCoctRates() (FY2026/27).
+  const [gardensRate, setGardensRate] = React.useState<
+    Pick<ComputeCoctRatesResult, 'monthlyRatesZar'> | null
+  >(null);
+  const [gardensRateFailed, setGardensRateFailed] = React.useState(false);
   React.useEffect(() => {
     let cancelled = false;
-    void import('@/services/SpatialComputationService').then(({ coctFY2025: coctFY2025Impl }) => {
-      if (cancelled) return;
-      setGardensRate(coctFY2025Impl(4850000, 'GR1'));
-    });
+    const loader =
+      loadGardensRate ??
+      (() =>
+        import('@/services/SpatialComputationService').then(({ computeCoctRates }) =>
+          computeCoctRates({ marketValueZar: 4850000, category: 'residential' })
+        ));
+    void loader()
+      .then((result) => {
+        if (cancelled) return;
+        setGardensRate(result);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setGardensRateFailed(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadGardensRate]);
 
   return (
     <div
@@ -266,8 +285,9 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                   </div>
                   <div className="text-sm text-surface-200">{activePoint.statLabel}</div>
                   <div className="mt-1 text-[11px] italic text-surface-400">
-                    Illustrative overlay on public data. Figures are advisory estimates from this
-                    product&apos;s FY2025 band table — verify against the CoCT Valuation Roll.
+                    Illustrative overlay on public data. Figures are advisory estimates under CoCT
+                    FY2026/27 post-SAPOA uniform rating factors — verify against the CoCT Valuation
+                    Roll.
                   </div>
                 </div>
                 <LiveFiguresButton pointId={activePoint.id} />
@@ -409,7 +429,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             <p className="mt-2 text-sm leading-relaxed text-surface-200">
               The camera settles over Erf 1029 (Gardens), establishing a real 500m geodesic buffer
               to screen transport nodes, civic amenities, and municipal property rates under the
-              statutory CoCT FY2025 tariff formula.
+              CoCT FY2026/27 post-SAPOA uniform rating factors.
             </p>
 
             <div className="mt-4 rounded-2xl border border-surface-50/10 bg-surface-900/80 p-4">
@@ -425,15 +445,23 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               </div>
               <div className="flex items-center justify-between pt-2.5">
                 <span className="text-xs text-surface-300">Modeled Monthly Rates</span>
-                <span className="font-mono text-sm font-bold text-state-success">
-                  R {gardensRate.monthlyPropertyRatesZar.toFixed(2)}/mo
-                </span>
+                {gardensRate ? (
+                  <span className="font-mono text-sm font-bold text-state-success">
+                    R {gardensRate.monthlyRatesZar.toFixed(2)}/mo
+                  </span>
+                ) : gardensRateFailed ? (
+                  <span className="font-mono text-xs font-semibold text-state-warning">
+                    Unavailable — see /rates
+                  </span>
+                ) : (
+                  <span className="font-mono text-xs text-surface-300">Calculating…</span>
+                )}
               </div>
             </div>
 
             <p className="mt-3 text-[11px] italic text-surface-400">
-              Figures model CoCT FY2025 residential band tariffs. Verify against the formal City
-              Valuation Roll.
+              Figures model CoCT FY2026/27 post-SAPOA uniform residential rating factors (including
+              the R 620,000 statutory exemption). Verify against the formal City Valuation Roll.
             </p>
           </motion.div>
         )}

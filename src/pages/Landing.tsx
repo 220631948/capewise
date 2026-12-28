@@ -403,7 +403,7 @@ export const LandingPage: React.FC = () => {
 
         <SectionBoundary label="Workspace & Access Paths">
           <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Workspace Access · Free Self-Service & Guest Map" />
+            <SectionDivider label="Pricing & Access · Guest Map, Instant Dossiers & ZAR Plans" />
           </div>
           <PricingSection />
         </SectionBoundary>

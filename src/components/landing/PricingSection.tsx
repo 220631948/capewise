@@ -36,6 +36,7 @@
  *   Output: Rendered guest checkout card + monthly ZAR subscription cards
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Aligned trust footer tariff badge with FY2026/27 post-SAPOA uniform rating factors.
  *   - 2026-12-24: Published canonical ZAR monthly plans (Pilot Free, Pro R299/mo,
  *     Team R660/mo, Enterprise R1,990/mo) from listPublicPlans() with role-aware
  *     routing (/app/settings?tab=billing for billing admins, /sign-up for guests)
@@ -337,7 +338,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
 
         {/* Trust footer */}
         <div className="mt-12 flex flex-wrap items-center justify-center gap-4">
-          <GeoBadge label="FY2025 bands (this product's own table)" variant="open" />
+          <GeoBadge label="FY2026/27 post-SAPOA uniform rating factors" variant="open" />
           <GeoBadge label="EPSG:4326 · WGS84" variant="crs" />
           <GeoBadge label="SHA-256 report fingerprint" variant="tier" />
         </div>
