@@ -795,6 +795,13 @@ const autoProvisionLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const onboardLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { success: false, error: "Too many onboarding attempts, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 const invitePreviewLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
@@ -7922,7 +7929,7 @@ async function startServer() {
     createValuationAppealPacketHandler(valuationAppealPacketDeps)
   );
 
-  app.post('/api/onboard', requireAuth(), async (req, res) => {
+  app.post('/api/onboard', onboardLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     const adminAuth = getAdminAuth();
     if (!getAdminApp() || !db || !adminAuth) return res.status(500).json({error: 'Firebase Admin not initialized'});
@@ -7956,7 +7963,7 @@ async function startServer() {
         return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin role" });
       }
 
-      console.log(`[API Onboard] Initializing secure server-side transactional provisioning flow for UID: ${uid} linking to Tenant: ${sanitizedTenantId}`);
+      console.log(`[API Onboard] Initializing secure server-side transactional provisioning flow for UID: ${uid}`);
 
       const result = await provisionOnboardTx(db, {
         uid,
