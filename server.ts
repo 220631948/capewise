@@ -64,6 +64,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (Turf v7 intersect + SpatialJobService): extracted /api/spatial/*
+ *     handlers into src/server/routes/spatialRoutes.ts backed by
+ *     src/services/spatial/spatialOperations.ts (Turf v7 FeatureCollection intersect
+ *     and recursive EPSG:4326 GeoJSON validation) and tenant-isolated
+ *     src/services/spatial/SpatialJobService.ts, adding GET /api/spatial/jobs/:jobId
+ *     and decoupling async spatial jobs from PermitwiseJobService SG26 validation.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -404,12 +410,14 @@ import {
   validateCheckoutRedirectUrl,
 } from './src/server/http/checkoutUrls.ts';
 
-// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
-// re-exports, used server-side for spatial buffer/intersection/distance APIs.
-import intersect from '@turf/intersect';
-import booleanIntersects from '@turf/boolean-intersects';
-import distance from '@turf/distance';
-import { point as turfPoint } from '@turf/helpers';
+import {
+  createSpatialBufferHandler,
+  createSpatialIntersectHandler,
+  createSpatialDistanceHandler,
+  createSpatialBufferJobHandler,
+  createSpatialIntersectJobHandler,
+  createSpatialJobStatusHandler,
+} from './src/server/routes/spatialRoutes.ts';
 import { 
   syncUser, 
   getPropertyNotes, 
@@ -428,7 +436,6 @@ import { ParcelPotentialService } from './src/services/planning/ParcelPotentialS
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
 import { handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
-import { getBufferPolygon } from './src/services/spatialAnalysisBus.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
@@ -5951,214 +5958,28 @@ async function startServer() {
   // quick operations; async job variants live under /api/spatial/jobs/*.
   // ---------------------------------------------------------------------------
 
-  const spatialProvenance = () => ({
-    source: 'capewise-spatial-engine',
-    provider: 'capewise',
-    retrievedAt: new Date().toISOString(),
-    crs: 'EPSG:4326',
-    confidence: 1.0,
-    limitation: 'Deterministic Turf.js buffer/intersection/distance; metric buffer projects EPSG:4326 -> EPSG:3857 then reprojects (Web Mercator distance distortion at extreme latitudes). Results are advisory, not statutory.',
-  });
-
-  // Validate a [lng, lat] pair per EPSG:4326 contract with Null-Island rejection.
-  const assertSpatialCoord = (coord: unknown, label: string): [number, number] => {
-    if (!Array.isArray(coord) || coord.length !== 2) {
-      const err: Error & { status?: number; code?: string } = new Error(`${label} must be a [longitude, latitude] pair`);
-      err.status = 400;
-      err.code = 'INVALID_COORDINATES';
-      throw err;
-    }
-    const [lng, lat] = coord as [number, number];
-    if (typeof lng !== 'number' || typeof lat !== 'number' || !Number.isFinite(lng) || !Number.isFinite(lat)) {
-      const err: Error & { status?: number; code?: string } = new Error(`${label} must contain finite numbers`);
-      err.status = 400;
-      err.code = 'INVALID_COORDINATES';
-      throw err;
-    }
-    if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) {
-      const err: Error & { status?: number; code?: string } = new Error(`Null-Island [0,0] rejected for ${label}`);
-      err.status = 400;
-      err.code = 'NULL_ISLAND_REJECTED';
-      throw err;
-    }
-    if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-      const err: Error & { status?: number; code?: string } = new Error(`${label} [${lng}, ${lat}] violates EPSG:4326 bounds`);
-      err.status = 400;
-      err.code = 'OUT_OF_BOUNDS';
-      throw err;
-    }
-    return [lng, lat];
-  };
-
   // POST /api/spatial/buffer — compute a radial buffer polygon around a center point
-  app.post('/api/spatial/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    try {
-      const { identity } = (req as any).auth;
-      const callerTenant = identity.tenantId || null;
-      const { center, radiusMeters, steps } = req.body || {};
-      const [lng, lat] = assertSpatialCoord(center, 'center');
-      if (!Number.isFinite(radiusMeters) || radiusMeters <= 0) {
-        return res.status(400).json({ error: 'radiusMeters must be > 0', code: 'INVALID_RADIUS' });
-      }
-      if (radiusMeters > 50000) {
-        return res.status(400).json({ error: 'radiusMeters must be <= 50000 (50 km)', code: 'RADIUS_TOO_LARGE' });
-      }
-      const bufferFeature = getBufferPolygon([lng, lat], radiusMeters, { steps: steps ?? 64, units: 'meters' });
-      if (!bufferFeature) {
-        return res.status(500).json({ error: 'Buffer generation failed', code: 'BUFFER_FAILED' });
-      }
-      res.json({
-        feature: bufferFeature,
-        center: [lng, lat],
-        radiusMeters,
-        crs: 'EPSG:4326',
-        tenantId: callerTenant,
-        provenance: spatialProvenance(),
-      });
-    } catch (err) {
-      const status = err.status || 500;
-      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer failed' }), code: err.code || 'BUFFER_ERROR' });
-    }
-  });
+  app.post('/api/spatial/buffer', planningLimiter, requireAuth({ structuredErrors: true }), createSpatialBufferHandler());
 
   // POST /api/spatial/intersect — true geometry intersection between two features
-  app.post('/api/spatial/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    try {
-      const { identity } = (req as any).auth;
-      const callerTenant = identity.tenantId || null;
-      const { feature1, feature2 } = req.body || {};
-      if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
-        return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
-      }
-      const validateGeom = (geom: Record<string, unknown>, label: string) => {
-        if (geom.type === 'Point') assertSpatialCoord(geom.coordinates, `${label} coordinates`);
-        if (geom.type === 'MultiPoint') (geom.coordinates as unknown[]).forEach((c: unknown) => assertSpatialCoord(c, `${label} coordinates`));
-      };
-      validateGeom(feature1.geometry, 'feature1');
-      validateGeom(feature2.geometry, 'feature2');
-
-      const intersects = booleanIntersects(feature1 as unknown as GeoJSON.Feature, feature2 as unknown as GeoJSON.Feature);
-      let resultFeature: GeoJSON.Feature | null = null;
-      if (intersects) {
-        try {
-          resultFeature = (intersect as any)(feature1, feature2) as unknown as GeoJSON.Feature;
-        } catch {
-          // intersect may return null for degenerate cases
-        }
-      }
-      res.json({
-        intersects,
-        feature: resultFeature,
-        crs: 'EPSG:4326',
-        tenantId: callerTenant,
-        provenance: spatialProvenance(),
-      });
-    } catch (err) {
-      const status = err.status || 500;
-      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Intersect failed' }), code: err.code || 'INTERSECT_ERROR' });
-    }
-  });
+  app.post('/api/spatial/intersect', planningLimiter, requireAuth({ structuredErrors: true }), createSpatialIntersectHandler());
 
   // POST /api/spatial/distance — distance between two [lng, lat] points in meters
-  app.post('/api/spatial/distance', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    try {
-      const { identity } = (req as any).auth;
-      const callerTenant = identity.tenantId || null;
-      const { point1, point2 } = req.body || {};
-      const [lng1, lat1] = assertSpatialCoord(point1, 'point1');
-      const [lng2, lat2] = assertSpatialCoord(point2, 'point2');
-      const distKm = distance(turfPoint([lng1, lat1]), turfPoint([lng2, lat2]));
-      const distanceMeters = distKm * 1000;
-      res.json({
-        point1: [lng1, lat1],
-        point2: [lng2, lat2],
-        distanceMeters,
-        distanceKilometers: distKm,
-        crs: 'EPSG:4326',
-        tenantId: callerTenant,
-        provenance: spatialProvenance(),
-      });
-    } catch (err) {
-      const status = err.status || 500;
-      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Distance failed' }), code: err.code || 'DISTANCE_ERROR' });
-    }
-  });
+  app.post('/api/spatial/distance', planningLimiter, requireAuth({ structuredErrors: true }), createSpatialDistanceHandler());
 
   // ---------------------------------------------------------------------------
-  // P2: Spatial async job endpoints (buffer / intersect) — enqueue jobs that
-  // clients poll via GET /api/permitwise/jobs/:jobId (existing route, tenant-isolated).
-  // Reuses PermitwiseJobService for bounded execution, de-duplication, retries,
-  // and stalled-job recovery.
+  // P2: Spatial async job endpoints (buffer / intersect / status polling)
+  // Backed by dedicated, tenant-isolated SpatialJobService (no SG26 keys).
   // ---------------------------------------------------------------------------
 
   // POST /api/spatial/jobs/buffer — enqueue async buffer job
-  app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    try {
-      const { identity } = (req as any).auth;
-      const tenantId = identity.tenantId || null;
-      const userId = (req as any).auth.decodedToken.uid;
-      const { center, radiusMeters, steps, force } = req.body || {};
-      if (!center || !Array.isArray(center) || center.length !== 2) {
-        return res.status(400).json({ error: 'center [longitude, latitude] is required', code: 'MISSING_CENTER' });
-      }
-      if (!Number.isFinite(radiusMeters) || radiusMeters <= 0 || radiusMeters > 50000) {
-        return res.status(400).json({ error: 'radiusMeters must be > 0 and <= 50000', code: 'INVALID_RADIUS' });
-      }
-      assertSpatialCoord(center, 'center');
-
-      const proposal: Record<string, unknown> = {
-        operation: 'buffer',
-        center,
-        radiusMeters,
-        steps: steps ?? 64,
-      };
-      const result = await PermitwiseJobService.enqueueJob(
-        { tenantId, userId, sg26: 'spatial-buffer-' + crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26), proposal, force: Boolean(force) },
-        {}
-      );
-      res.status(202).json({
-        ...result,
-        operation: 'buffer',
-        crs: 'EPSG:4326',
-        provenance: spatialProvenance(),
-      });
-    } catch (err) {
-      const status = err.status || 500;
-      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
-    }
-  });
+  app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), createSpatialBufferJobHandler());
 
   // POST /api/spatial/jobs/intersect — enqueue async intersect job
-  app.post('/api/spatial/jobs/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    try {
-      const { identity } = (req as any).auth;
-      const tenantId = identity.tenantId || null;
-      const userId = (req as any).auth.decodedToken.uid;
-      const { feature1, feature2, force } = req.body || {};
-      if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
-        return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
-      }
+  app.post('/api/spatial/jobs/intersect', planningLimiter, requireAuth({ structuredErrors: true }), createSpatialIntersectJobHandler());
 
-      const proposal: Record<string, unknown> = {
-        operation: 'intersect',
-        feature1,
-        feature2,
-      };
-      const result = await PermitwiseJobService.enqueueJob(
-        { tenantId, userId, sg26: 'spatial-intersect-' + crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26), proposal, force: Boolean(force) },
-        {}
-      );
-      res.status(202).json({
-        ...result,
-        operation: 'intersect',
-        crs: 'EPSG:4326',
-        provenance: spatialProvenance(),
-      });
-    } catch (err) {
-      const status = err.status || 500;
-      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Intersect job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
-    }
-  });
+  // GET /api/spatial/jobs/:jobId — poll tenant-isolated async spatial job status
+  app.get('/api/spatial/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), createSpatialJobStatusHandler());
 
   // 3. 15-Minute-City Accessibility API (Feature 3)
   app.get('/api/planning/accessibility/:id', planningLimiter, requireAuth(), async (req, res) => {
