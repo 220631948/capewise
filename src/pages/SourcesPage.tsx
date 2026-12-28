@@ -41,6 +41,8 @@
  *     0→142px once the header laid out and scored 0.845 of this page's CLS (desktop 0.910→0.0015).
  *   - 2026-12-26 WCAG 1.4.10: Main container padding updated to `px-4 sm:px-8` and
  *     spotlight action buttons wrapped with `flex-wrap` for 320px reflow and SC 1.4.12 text spacing.
+ *   - 2026-12-28: Derived ProvenanceCard isLive from source.verificationStatus === 'verified-integration'
+ *     across all four catalog sections instead of hardcoding false.
  *   - No leading directive; header inserted at top of file
  *
  * AI AGENT NOTES:
@@ -298,7 +300,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         detailTo={`/sources/${source.id}`}
-                        isLive={false}
+                        isLive={source.verificationStatus === 'verified-integration'}
                         className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
                     </motion.div>
@@ -343,7 +345,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         detailTo={`/sources/${source.id}`}
-                        isLive={false}
+                        isLive={source.verificationStatus === 'verified-integration'}
                         className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
                     </motion.div>
@@ -388,7 +390,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         detailTo={`/sources/${source.id}`}
-                        isLive={false}
+                        isLive={source.verificationStatus === 'verified-integration'}
                         className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
                     </motion.div>
@@ -433,7 +435,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         detailTo={`/sources/${source.id}`}
-                        isLive={false}
+                        isLive={source.verificationStatus === 'verified-integration'}
                         className="h-full opacity-80 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-surface-800/80 bg-surface-900/40 hover:border-state-error/30"
                       />
                     </motion.div>

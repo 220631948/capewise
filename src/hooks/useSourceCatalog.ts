@@ -35,6 +35,8 @@
  *   - Seed catalog covers Google Maps Platform, CCT open data, WCGP, OSM,
  *     Open-Meteo, SANBI, and registry/market references
  *   - Firestore failures keep the seed list and warn in console
+ *   - 2026-12-28: Added optional mapLayerIds string array to SourceRecord and
+ *     populated canonical layer IDs on verified sources for /app/map?layers= launch.
  *
  * AI AGENT NOTES:
  *   - verificationStatus values: verified-integration, pending-integration,
@@ -60,6 +62,7 @@ export interface SourceRecord {
   isPublic: boolean;
   purposeDesc: string;
   verificationStatus?: 'verified-integration' | 'pending-integration' | 'metadata-only';
+  mapLayerIds?: string[];
 }
 
 // Fallback seed data so the UI remains robust regardless of Firestore being seeded.
@@ -114,7 +117,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Primary Energy Intel',
     isPublic: true,
     purposeDesc: 'Highly granular rooftop solar potential and environmental intelligence.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['solar_potential']
   },
   {
     id: 'cct_open_data_portal',
@@ -127,7 +131,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Authoritative public municipal data catalog for spatial base layers.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['erf_boundaries', 'zoning_dms']
   },
   {
     id: 'cct_zoning',
@@ -140,7 +145,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Zoning layer reference to determine permissible land uses.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['zoning_dms']
   },
   {
     id: 'cct_land_parcels',
@@ -153,7 +159,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Cadastre/parcel layer reference for geographical boundaries.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['erf_boundaries']
   },
   {
     id: 'wcgp-cadastre-vector',
@@ -166,7 +173,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Province-wide cadastral and contextual layers.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['erf_boundaries']
   },
   {
     id: 'wcgp-zoning',
@@ -179,7 +187,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Authoritative',
     isPublic: true,
     purposeDesc: 'Province-wide zoning information.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['zoning_dms']
   },
   {
     id: 'osm_overpass_transit_amenities',
@@ -192,7 +201,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Real-Time Transit',
     isPublic: true,
     purposeDesc: 'Client-side Overpass QL bounding box spatial query stream for railway stations, transit hubs, and public amenities.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['train_stations', 'myciti_routes']
   },
   {
     id: 'open_meteo_flood_risk',
@@ -205,7 +215,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Environmental Intel',
     isPublic: true,
     purposeDesc: 'Captures centroid coordinates of active property polygons on-the-fly to calculate real-time precipitation, moisture vectors, and flash-flood index ratings.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['flood-risk']
   },
   {
     id: 'sanbi_bgis_biodiversity',
@@ -218,7 +229,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Critical Biodiversity Overlay',
     isPublic: true,
     purposeDesc: 'WMS Raster Tile Source integrating high-performance biodiversity buffers and ecological protection scheme rules natively with the client map canvas.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['environmental_hazards']
   },
   {
     id: 'coct_municipal_infrastructure',
@@ -231,7 +243,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Proxied Infrastructure',
     isPublic: true,
     purposeDesc: 'Proxied ArcGIS REST FeatureServer queries serving cached spatial collections to client symbol maps, dodging municipal CORS blocks and system timeouts.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['infrastructure_overlay', 'health_care']
   },
   {
     id: 'wcg_spatial_portal_facilities',
@@ -244,7 +257,8 @@ export const VERIFIED_SOURCES: SourceRecord[] = [
     qualityBadge: 'Provincial Facility Clusters',
     isPublic: true,
     purposeDesc: 'Server-side aggregated, client-side clustered diagnostic facility points compiled via Web Feature Service responses for extreme rendering fidelity.',
-    verificationStatus: 'verified-integration'
+    verificationStatus: 'verified-integration',
+    mapLayerIds: ['schools', 'health_care']
   },
   {
     id: 'deeds_registration',

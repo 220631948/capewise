@@ -45,6 +45,7 @@
  *   - Accessibility: role/aria-live status attributes; contrast gated by the OPT-016 public-route probe
  *     (149-node dark-theme defect class, see docs/performance/03-ACCESSIBILITY-AUDIT.md §11), not by blanket ratio claims.
  *   - Micro-UX & Accessibility (2026-10-03): Contextual icons per variant (CheckCircle2 for success, AlertTriangle for warning, Info for info) and role/aria-live status attributes for screen readers.
+ *   - 2026-12-28: Made fallback description variant-aware so warning and error banners never default to claiming verified sources are live.
  *
  * AI AGENT NOTES:
  *   - Validation path assumes 4 required schema fields; keep in sync with the validator
@@ -211,6 +212,15 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
     }
   }
 
+  const fallbackDescription =
+    source?.status === 'pending-integration'
+      ? 'Integration pending commercial approval.'
+      : activeVariant === 'error'
+        ? 'This dataset is currently unavailable. Please verify connectivity or try again later.'
+        : activeVariant === 'warning'
+          ? 'This source is metadata-only or pending integration and is not yet live in the interactive map.'
+          : 'Verified sources are live. Application is performing normally. Data coverage has been expanded province-wide across the Western Cape.';
+
   return (
     <div
       role={activeVariant === 'error' ? 'alert' : 'status'}
@@ -245,7 +255,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
         <div className="leading-tight text-current opacity-90">
           {status || description || (
             <span className="block italic">
-               {source?.status === 'pending-integration' ? "Integration pending commercial approval." : "Verified sources are live. Application is performing normally. Data coverage has been expanded province-wide across the Western Cape."}
+              {fallbackDescription}
             </span>
           )}
         </div>

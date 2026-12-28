@@ -75,6 +75,9 @@
  *     `role="status"` box, and the not-found state is unchanged.
  *   - No leading directive; header inserted at top of file
  *   - 2026-09-04 UI/UX: loading state exposes role=status for assistive tech.
+ *   - 2026-12-28: Aligned non-verified DataStatusBanner copy, gated non-ingestion
+ *     limitation bullet by verificationStatus, and added Open on Map CTA for
+ *     verified-integration sources linking to /app/map?layers=... (or /app/map).
  *
  * AI AGENT NOTES:
  *   - Handles the not-found case with a graceful empty state
@@ -86,7 +89,7 @@
  * ============================================================
  */
 import React from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { Link, useParams, useNavigate } from 'react-router';
 import { ArrowLeft, ExternalLink, ShieldCheck, Database, Calendar, Map } from 'lucide-react';
 import { useSourceCatalog } from '@/hooks/useSourceCatalog';
 import { Button, SourceBadge, DataFreshnessPill } from '@/components/ui';
@@ -123,6 +126,16 @@ export const SourceDetailPage = () => {
       );
    }
 
+   const isVerified = source.verificationStatus === 'verified-integration';
+   const isPending = source.verificationStatus === 'pending-integration';
+   const validLayerIds = Array.isArray(source.mapLayerIds)
+      ? source.mapLayerIds.map((id) => id.trim()).filter(Boolean)
+      : [];
+   const mapHref =
+      validLayerIds.length > 0
+         ? `/app/map?layers=${validLayerIds.map((id) => encodeURIComponent(id)).join(',')}`
+         : '/app/map';
+
    return (
       <div className="bg-surface-950 min-h-full text-surface-100 pb-24">
          <div className="bg-surface-900/60 border-b border-surface-800/80 py-12 px-8 backdrop-blur-xl">
@@ -137,8 +150,17 @@ export const SourceDetailPage = () => {
                      <h1 className="text-3xl md:text-4xl font-bold text-white tracking-tight">{source.name}</h1>
                      <p className="text-surface-300 text-lg font-light leading-relaxed">{source.purposeDesc}</p>
                      
-                     <div className="pt-2 flex items-center gap-4">
-                        <DataFreshnessPill isLive={source.verificationStatus === 'verified-integration'} status={source.verificationStatus} />
+                     <div className="pt-2 flex flex-wrap items-center gap-4">
+                        <DataFreshnessPill isLive={isVerified} status={source.verificationStatus} />
+                        {isVerified && (
+                           <Link
+                              to={mapHref}
+                              className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-500 text-surface-50 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                           >
+                              <Map className="h-4 w-4" aria-hidden="true" />
+                              Open on Map
+                           </Link>
+                        )}
                         <a href={source.websiteUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-state-error hover:text-state-error font-medium flex items-center gap-1.5 transition-colors">
                            Official Documentation <ExternalLink className="h-3.5 w-3.5" />
                         </a>
@@ -149,14 +171,24 @@ export const SourceDetailPage = () => {
          </div>
 
          <div className="max-w-4xl mx-auto px-8 py-12 space-y-10">
-            {source.verificationStatus === 'verified-integration' ? (
+            {isVerified ? (
               <DataStatusBanner 
                 variant="success" 
                 title="System Status" 
                 description="Verified sources are live. Application is performing normally." 
               />
+            ) : isPending ? (
+              <DataStatusBanner
+                variant="warning"
+                title="Pending Integration"
+                description="This source is pending commercial or technical integration and does not currently stream live records to the map."
+              />
             ) : (
-              <DataStatusBanner variant="warning" />
+              <DataStatusBanner
+                variant="warning"
+                title="Metadata Only"
+                description="This entry is tracked for provenance and reference only. Live records are not ingested into the interactive map."
+              />
             )}
             
             <section className="bg-surface-900/40 p-8 rounded-2xl border border-surface-800/80 backdrop-blur-md">
@@ -211,7 +243,13 @@ export const SourceDetailPage = () => {
                      What it does NOT provide
                   </h3>
                   <ul className="text-sm text-surface-200 space-y-3 list-disc list-inside leading-relaxed font-light">
-                     <li>Currently ingests 0 live records.</li>
+                     {!isVerified && (
+                        <li>
+                           {isPending
+                              ? 'Pending integration — live records are not yet ingested into the map workspace.'
+                              : 'Metadata-only catalog entry — live records are not ingested into the map workspace.'}
+                        </li>
+                     )}
                      <li>We do not estimate boundaries that are missing here.</li>
                      <li>We do not clean dirty official title deeds dynamically.</li>
                      <li>All analytical outputs require final legal cross-checking.</li>

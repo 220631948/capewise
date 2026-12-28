@@ -41,6 +41,9 @@
  *   - 2026-12-26 WCAG 1.4.10: Added min-w-0 flex-1 to header and metadata flex
  *     children, flex-wrap on heading, and replaced truncate with break-words on
  *     Coverage / Category so metadata reflows cleanly at 320px and 1280px.
+ *   - 2026-12-28: Aligned getStatusBanner and getIntegrationLabel with explicit
+ *     status-specific title/description props for verified-integration,
+ *     pending-integration, and metadata-only records.
  *
  * AI AGENT NOTES:
  *   - Sync integration labels with SourceBadge/DataStatusBanner semantics
@@ -66,14 +69,44 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
     if (isLive) return 'Currently Active';
     if (source.verificationStatus === 'verified-integration') return 'Verified System Integration';
     if (source.verificationStatus === 'pending-integration') return 'Pending System Integration';
-    if (source.verificationStatus === 'metadata-only') return 'Metadata Only / Registry';
-    return 'Pending System Integration';
+    return 'Metadata Only / Registry';
   };
 
   const getStatusBanner = () => {
-    if (isLive) return <DataStatusBanner variant="success" />;
-    if (source.verificationStatus === 'verified-integration') return <DataStatusBanner variant="info" title="System Status" description="Verified sources are live. Application is performing normally." />;
-    return <DataStatusBanner variant="warning" />;
+    if (isLive) {
+      return (
+        <DataStatusBanner
+          variant="success"
+          title="Live Integration"
+          description="Verified live source connected to the interactive map."
+        />
+      );
+    }
+    if (source.verificationStatus === 'verified-integration') {
+      return (
+        <DataStatusBanner
+          variant="info"
+          title="Verified Integration"
+          description="Verified source available for live map queries."
+        />
+      );
+    }
+    if (source.verificationStatus === 'pending-integration') {
+      return (
+        <DataStatusBanner
+          variant="warning"
+          title="Pending Integration"
+          description="Integration is pending commercial or technical onboarding. Live map records are not yet ingested."
+        />
+      );
+    }
+    return (
+      <DataStatusBanner
+        variant="warning"
+        title="Metadata Only"
+        description="Catalog reference only. Live records are not ingested into the interactive map."
+      />
+    );
   };
 
   return (
