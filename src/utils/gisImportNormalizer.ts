@@ -65,6 +65,12 @@ import {
   isWithinWgs84Bounds,
 } from './coordinateGuards';
 import { autoDetectColumnMapping, type CsvRow } from './csvImportUtils';
+import {
+  CrsError,
+  resolveWktCrs,
+  reprojectPositionToWgs84,
+  type ResolvedWktCrs,
+} from '../shared/spatial/crsEngine';
 
 export type GisFileFormat = 'geojson' | 'kml' | 'kmz' | 'shapefile';
 
@@ -101,6 +107,8 @@ export interface DetectedPrjCrs {
   scaleFactor?: number;
   falseEasting?: number;
   falseNorthing?: number;
+  resolved?: ResolvedWktCrs;
+  errorReason?: string;
 }
 
 export interface NormalizedGisOverlayResult {
@@ -304,241 +312,152 @@ export async function extractZipEntries(buffer: ArrayBuffer): Promise<Map<string
 
 // ============================================================================
 // Coordinate Reference System (.prj) detection & South African reprojection
+// Delegated to the shared isomorphic proj4 engine (src/shared/spatial/crsEngine.ts).
 // ============================================================================
-
-const WGS84_A = 6378137.0;
-const WGS84_F = 1 / 298.257223563;
-const WGS84_E2 = 2 * WGS84_F - WGS84_F * WGS84_F;
-const WGS84_EP2 = WGS84_E2 / (1 - WGS84_E2);
-
-function extractWktParam(wkt: string, paramName: string): number | null {
-  const escaped = paramName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`PARAMETER\\s*\\[\\s*["']${escaped}["']\\s*,\\s*([+-]?\\d+(?:\\.\\d+)?)`, 'i');
-  const match = wkt.match(re);
-  if (!match) return null;
-  const val = Number(match[1]);
-  return Number.isFinite(val) ? val : null;
-}
-
-function extractWktPrimaryName(wkt: string): string {
-  const projMatch = wkt.match(/PROJCS\s*\[\s*["']([^"']+)["']/i);
-  if (projMatch) return projMatch[1];
-  const gcsMatch = wkt.match(/GEOGCS\s*\[\s*["']([^"']+)["']/i);
-  if (gcsMatch) return gcsMatch[1];
-  return 'Unknown CRS';
-}
 
 /**
  * Inspect an ESRI WKT `.prj` definition and classify whether it is WGS84,
  * a supported South African / Web Mercator projection that can be reprojected
- * accurately in the browser, or an unsupported CRS.
+ * via the shared proj4 engine, or an unsupported/ambiguous CRS.
  */
 export function detectPrjCrs(prjText: string | null | undefined): DetectedPrjCrs {
-  if (!prjText || !prjText.trim()) {
-    return { kind: 'wgs84', label: 'WGS84 (EPSG:4326)' };
-  }
-
-  const wkt = prjText.trim();
-  const upper = wkt.toUpperCase();
-  const primaryName = extractWktPrimaryName(wkt);
-  const isProjected = /\bPROJCS\s*\[/i.test(wkt);
-
-  // Geographic CRS (unprojected)
-  if (!isProjected) {
-    if (
-      upper.includes('WGS_1984') ||
-      upper.includes('WGS 84') ||
-      upper.includes('WGS84') ||
-      upper.includes('4326')
-    ) {
-      return { kind: 'wgs84', label: 'WGS84 (EPSG:4326)' };
-    }
-    if (upper.includes('HARTEBEESTHOEK') || upper.includes('4148')) {
-      return { kind: 'wgs84', label: 'Hartebeesthoek94 Geographic (EPSG:4148 / WGS84-compatible)' };
-    }
-    return { kind: 'unsupported', label: primaryName };
-  }
-
-  // Web Mercator (EPSG:3857 / 900913)
-  if (
-    upper.includes('3857') ||
-    upper.includes('900913') ||
-    upper.includes('WEB_MERCATOR') ||
-    upper.includes('PSEUDO_MERCATOR') ||
-    upper.includes('MERCATOR_AUXILIARY_SPHERE')
-  ) {
-    return { kind: 'web-mercator', label: 'Web Mercator (EPSG:3857)' };
-  }
-
-  // Hartebeesthoek94 Lo17..Lo33 (EPSG:2046..2055, Cape Town = Lo19 / EPSG:2048)
-  const isHartebeesthoek =
-    upper.includes('HARTEBEESTHOEK') ||
-    /LO\s*[_-]?\s*(15|17|19|21|23|25|27|29|31|33)\b/.test(upper) ||
-    /\b204[6-9]\b|\b205[0-5]\b/.test(upper);
-
-  if (isHartebeesthoek && upper.includes('TRANSVERSE_MERCATOR')) {
-    let centralMeridian = extractWktParam(wkt, 'central_meridian');
-    if (centralMeridian === null) {
-      const loMatch = upper.match(/LO\s*[_-]?\s*(15|17|19|21|23|25|27|29|31|33)\b/);
-      if (loMatch) centralMeridian = Number(loMatch[1]);
-    }
-    if (centralMeridian !== null && centralMeridian >= 15 && centralMeridian <= 33) {
-      const southOrientated =
-        upper.includes('SOUTH_ORIENTATED') ||
-        upper.includes('SOUTH_ORIENTED') ||
-        /AXIS\s*\[\s*["']WEST["']/i.test(wkt) ||
-        /AXIS\s*\[\s*["']Y["']\s*,\s*WEST/i.test(wkt);
-      const scaleFactor = extractWktParam(wkt, 'scale_factor') ?? 1.0;
-      const falseEasting = extractWktParam(wkt, 'false_easting') ?? 0;
-      const falseNorthing = extractWktParam(wkt, 'false_northing') ?? 0;
-
+  try {
+    const resolved = resolveWktCrs(prjText);
+    return {
+      kind: resolved.kind,
+      label: resolved.label,
+      centralMeridian: resolved.centralMeridian,
+      southOrientated: resolved.southOriented,
+      scaleFactor: resolved.scaleFactor,
+      falseEasting: resolved.falseEasting,
+      falseNorthing: resolved.falseNorthing,
+      resolved,
+    };
+  } catch (err: unknown) {
+    if (err instanceof CrsError) {
+      const crsName =
+        typeof err.details?.crsName === 'string' && err.details.crsName.trim()
+          ? err.details.crsName
+          : 'Unknown CRS';
       return {
-        kind: 'hartebeesthoek94-lo',
-        label: `Hartebeesthoek94 Lo${centralMeridian}${southOrientated ? ' (South-Orientated)' : ''}`,
-        centralMeridian,
-        southOrientated,
-        scaleFactor,
-        falseEasting,
-        falseNorthing,
+        kind: 'unsupported',
+        label: crsName,
+        errorReason: err.message,
       };
     }
+    throw err;
   }
+}
 
-  // WGS84 UTM South zones covering South Africa (33S–36S; Cape Town = 34S / EPSG:32734)
-  const utmMatch = upper.match(/UTM[\s_]*ZONE[\s_]*(3[3-6])S/);
-  if (
-    utmMatch &&
-    (upper.includes('WGS_1984') || upper.includes('WGS 84') || upper.includes('WGS84'))
-  ) {
-    const zone = Number(utmMatch[1]);
-    const centralMeridian = extractWktParam(wkt, 'central_meridian') ?? (zone - 1) * 6 - 180 + 3;
+function toResolvedCrs(crs: DetectedPrjCrs): ResolvedWktCrs {
+  if (crs.resolved) return crs.resolved;
+
+  if (crs.kind === 'wgs84') {
+    return {
+      kind: 'wgs84',
+      name: crs.label,
+      label: crs.label,
+      epsg: 'EPSG:4326',
+      reprojected: false,
+      southOriented: false,
+      axisOrder: 'enu',
+      proj4Def: 'EPSG:4326',
+    };
+  }
+  if (crs.kind === 'web-mercator') {
+    return {
+      kind: 'web-mercator',
+      name: crs.label,
+      label: crs.label,
+      epsg: 'EPSG:3857',
+      reprojected: true,
+      southOriented: false,
+      axisOrder: 'enu',
+      proj4Def: 'EPSG:3857',
+    };
+  }
+  if (crs.kind === 'hartebeesthoek94-lo') {
+    const cm = crs.centralMeridian ?? 19;
+    const sf = crs.scaleFactor ?? 1.0;
+    const fe = crs.falseEasting ?? 0;
+    const fn = crs.falseNorthing ?? 0;
+    const southOriented = Boolean(crs.southOrientated);
+    return {
+      kind: 'hartebeesthoek94-lo',
+      name: crs.label,
+      label: crs.label,
+      epsg: null,
+      reprojected: true,
+      southOriented,
+      axisOrder: southOriented ? 'wsu' : 'enu',
+      centralMeridian: cm,
+      latitudeOfOrigin: 0,
+      scaleFactor: sf,
+      falseEasting: fe,
+      falseNorthing: fn,
+      proj4Def: `+proj=tmerc +lat_0=0 +lon_0=${cm} +k=${sf} +x_0=${fe} +y_0=${fn} +ellps=WGS84 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs +type=crs`,
+    };
+  }
+  if (crs.kind === 'utm-south') {
+    const cm = crs.centralMeridian ?? 21;
+    const sf = crs.scaleFactor ?? 0.9996;
+    const fe = crs.falseEasting ?? 500000;
+    const fn = crs.falseNorthing ?? 10000000;
     return {
       kind: 'utm-south',
-      label: `WGS84 UTM Zone ${zone}S (EPSG:327${zone})`,
-      centralMeridian,
-      southOrientated: false,
-      scaleFactor: extractWktParam(wkt, 'scale_factor') ?? 0.9996,
-      falseEasting: extractWktParam(wkt, 'false_easting') ?? 500000,
-      falseNorthing: extractWktParam(wkt, 'false_northing') ?? 10000000,
+      name: crs.label,
+      label: crs.label,
+      epsg: null,
+      reprojected: true,
+      southOriented: false,
+      axisOrder: 'enu',
+      centralMeridian: cm,
+      latitudeOfOrigin: 0,
+      scaleFactor: sf,
+      falseEasting: fe,
+      falseNorthing: fn,
+      proj4Def: `+proj=tmerc +lat_0=0 +lon_0=${cm} +k=${sf} +x_0=${fe} +y_0=${fn} +datum=WGS84 +units=m +no_defs +type=crs`,
     };
   }
 
-  return { kind: 'unsupported', label: primaryName };
-}
-
-/**
- * Exact inverse Transverse Mercator projection on the WGS84 ellipsoid
- * (Snyder / PROJ series, sub-millimeter accuracy across South African Lo & UTM zones).
- */
-function inverseTransverseMercatorWgs84(
-  easting: number,
-  northing: number,
-  centralMeridianDeg: number,
-  scaleFactor: number,
-  falseEasting: number,
-  falseNorthing: number,
-): [number, number] {
-  const x = easting - falseEasting;
-  const y = northing - falseNorthing;
-
-  const e2 = WGS84_E2;
-  const e4 = e2 * e2;
-  const e6 = e4 * e2;
-  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
-
-  const M = y / scaleFactor;
-  const mu = M / (WGS84_A * (1 - e2 / 4 - (3 * e4) / 64 - (5 * e6) / 256));
-
-  const phi1 =
-    mu +
-    ((3 * e1) / 2 - (27 * Math.pow(e1, 3)) / 32) * Math.sin(2 * mu) +
-    ((21 * e1 * e1) / 16 - (55 * Math.pow(e1, 4)) / 32) * Math.sin(4 * mu) +
-    ((151 * Math.pow(e1, 3)) / 96) * Math.sin(6 * mu) +
-    ((1097 * Math.pow(e1, 4)) / 512) * Math.sin(8 * mu);
-
-  const sinPhi1 = Math.sin(phi1);
-  const cosPhi1 = Math.cos(phi1);
-  const tanPhi1 = Math.tan(phi1);
-
-  const N1 = WGS84_A / Math.sqrt(1 - e2 * sinPhi1 * sinPhi1);
-  const T1 = tanPhi1 * tanPhi1;
-  const C1 = WGS84_EP2 * cosPhi1 * cosPhi1;
-  const R1 = (WGS84_A * (1 - e2)) / Math.pow(1 - e2 * sinPhi1 * sinPhi1, 1.5);
-  const D = x / (N1 * scaleFactor);
-
-  const D2 = D * D;
-  const D3 = D2 * D;
-  const D4 = D2 * D2;
-  const D5 = D4 * D;
-  const D6 = D4 * D2;
-
-  const latRad =
-    phi1 -
-    ((N1 * tanPhi1) / R1) *
-      (D2 / 2 -
-        ((5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * WGS84_EP2) * D4) / 24 +
-        ((61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * WGS84_EP2 - 3 * C1 * C1) * D6) / 720);
-
-  const lonRad =
-    (centralMeridianDeg * Math.PI) / 180 +
-    (D -
-      ((1 + 2 * T1 + C1) * D3) / 6 +
-      ((5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * WGS84_EP2 + 24 * T1 * T1) * D5) / 120) /
-      cosPhi1;
-
-  return [(lonRad * 180) / Math.PI, (latRad * 180) / Math.PI];
+  throw new GisImportError(
+    'UNSUPPORTED_CRS',
+    crs.errorReason ??
+      `Unsupported projection "${crs.label}". Export the Shapefile in WGS84 (EPSG:4326) or Hartebeesthoek94 Lo19 (EPSG:2048) from QGIS or ArcGIS and retry.`,
+  );
 }
 
 export function reprojectCoordinateToWgs84(
   coord: [number, number],
   crs: DetectedPrjCrs,
-): [number, number] {
-  const [x, y] = coord;
-  if (crs.kind === 'wgs84') return [x, y];
-
-  if (crs.kind === 'web-mercator') {
-    const lng = (x / WGS84_A) * (180 / Math.PI);
-    const lat = (2 * Math.atan(Math.exp(y / WGS84_A)) - Math.PI / 2) * (180 / Math.PI);
-    return [lng, lat];
+): [number, number];
+export function reprojectCoordinateToWgs84(
+  coord: readonly number[],
+  crs: DetectedPrjCrs,
+): number[];
+export function reprojectCoordinateToWgs84(
+  coord: readonly number[],
+  crs: DetectedPrjCrs,
+): number[] {
+  const resolved = toResolvedCrs(crs);
+  try {
+    return reprojectPositionToWgs84(coord, resolved);
+  } catch (err: unknown) {
+    if (err instanceof CrsError) {
+      if (err.code === 'UNSUPPORTED_CRS' || err.code === 'AMBIGUOUS_CRS') {
+        throw new GisImportError('UNSUPPORTED_CRS', err.message, { cause: err });
+      }
+      throw new GisImportError('INVALID_COORDINATES', err.message, { cause: err });
+    }
+    throw err;
   }
-
-  if (crs.kind === 'hartebeesthoek94-lo') {
-    const cm = crs.centralMeridian ?? 19;
-    const fe = crs.falseEasting ?? 0;
-    const fn = crs.falseNorthing ?? 0;
-    const sf = crs.scaleFactor ?? 1.0;
-    // South-orientated Lo (EPSG:2048) has +X Westing and +Y Southing.
-    // Negating both axes converts to standard Easting/Northing Transverse Mercator.
-    const easting = crs.southOrientated ? -x : x;
-    const northing = crs.southOrientated ? -y : y;
-    return inverseTransverseMercatorWgs84(easting, northing, cm, sf, fe, fn);
-  }
-
-  if (crs.kind === 'utm-south') {
-    return inverseTransverseMercatorWgs84(
-      x,
-      y,
-      crs.centralMeridian ?? 21,
-      crs.scaleFactor ?? 0.9996,
-      crs.falseEasting ?? 500000,
-      crs.falseNorthing ?? 10000000,
-    );
-  }
-
-  throw new GisImportError(
-    'UNSUPPORTED_CRS',
-    `Unsupported projection "${crs.label}". Export the Shapefile in WGS84 (EPSG:4326) or Hartebeesthoek94 Lo19 (EPSG:2048) from QGIS or ArcGIS and retry.`,
-  );
 }
 
 function mapGeometryCoordinates(
   geom: GeoJSON.Geometry,
-  fn: (coord: [number, number]) => [number, number],
+  fn: (coord: number[]) => number[],
 ): GeoJSON.Geometry {
-  const transformPos = (pos: number[]): number[] => {
-    const [lng, lat] = fn([pos[0], pos[1]]);
-    return [lng, lat];
-  };
+  const transformPos = (pos: number[]): number[] => fn(pos);
 
   switch (geom.type) {
     case 'Point':

@@ -35,7 +35,9 @@
  *   - COCT_VALUATION_BANDS: default band list aliasing the '2025' set.
  *   - SpatialComputationService.calculateValuation / computeValuationMatrix:
  *     band resolution, rate factor selection by zoning, rebate handling.
- *   - SpatialComputationService.toEPSG3857 / toEPSG4326: projection math.
+ *   - SpatialComputationService.toEPSG32734 / fromEPSG32734: WGS84 UTM 34S metric projection.
+ *   - SpatialComputationService.toHartebeesthoekLo / fromHartebeesthoekLo: SA Lo zone projection.
+ *   - SpatialComputationService.toEPSG3857 / toEPSG4326: map-tile/viewport projection math only.
  *   - SpatialComputationService.validateGeometry: structural + kinks checks.
  *   - SpatialComputationService.computeComparableRanking / rankComparables:
  *     comparable scoring and normalization of heterogeneous inputs.
@@ -136,6 +138,16 @@ import {
   COCT_ANNEXURE6_2026_27_METER_CHARGES,
   type CoctWaterMeterSizeMm,
 } from '../components/property/coctUtilityTariffs';
+import {
+  wgs84ToUtm34S,
+  utm34SToWgs84,
+  wgs84ToLo,
+  loToWgs84,
+  wgs84ToWebMercator,
+  webMercatorToWgs84,
+  type LoCoordinates,
+  type SouthAfricanLoMeridian,
+} from '../shared/spatial/crsEngine';
 
 export type { CoctWaterMeterSizeMm };
 export type CoctRatesCategory = 'residential' | 'commercial' | 'industrial';
@@ -478,28 +490,63 @@ export class SpatialComputationService {
   }
 
   /**
-   * Transforms a standard latitude & longitude (WGS84 EPSG:4326) coordinate pair
-   * into a projected Spherical Mercator planar (EPSG:3857) XY projection in meters.
+   * Transforms WGS84 [longitude, latitude] (EPSG:4326) to conformal metric
+   * coordinates in WGS84 UTM Zone 34S (EPSG:32734) [easting, northing] metres.
+   * Use this (or `toHartebeesthoekLo`) for area, distance, and buffer calculations.
    */
-  static toEPSG3857(lng: number, lat: number): ProjectedXY {
-    if (lng < -180 || lng > 180 || lat < -85.0511 || lat > 85.0511) {
-      throw new Error(`Coordinates [Lng: ${lng}, Lat: ${lat}] fall outside valid projection boundaries.`);
-    }
-    const x = (lng * 20037508.34) / 180;
-    let y = Math.log(Math.tan(((90 + lat) * Math.PI) / 360)) / (Math.PI / 180);
-    y = (y * 20037508.34) / 180;
-    return [x, y];
+  static toEPSG32734(lng: number, lat: number): ProjectedXY {
+    return wgs84ToUtm34S(lng, lat);
   }
 
   /**
-   * Projects a Spherical Mercator coordinate pair in meters (EPSG:3857 coordinates) 
-   * back to geographic latitude & longitude ellipsoid parameters (WGS84 EPSG:4326).
+   * Transforms WGS84 UTM Zone 34S (EPSG:32734) [easting, northing] metres
+   * back to WGS84 [longitude, latitude] (EPSG:4326).
+   */
+  static fromEPSG32734(easting: number, northing: number): LngLatTuple {
+    return utm34SToWgs84(easting, northing);
+  }
+
+  /**
+   * Transforms WGS84 [longitude, latitude] (EPSG:4326) to South African
+   * Hartebeesthoek94 Lo zone coordinates (default Lo19 / EPSG:2048).
+   */
+  static toHartebeesthoekLo(
+    lng: number,
+    lat: number,
+    centralMeridian: SouthAfricanLoMeridian = 19,
+  ): LoCoordinates {
+    return wgs84ToLo(lng, lat, centralMeridian);
+  }
+
+  /**
+   * Transforms South African Hartebeesthoek94 Lo zone coordinates
+   * (Westing Y, Southing X in metres) back to WGS84 [longitude, latitude].
+   */
+  static fromHartebeesthoekLo(
+    y: number,
+    x: number,
+    centralMeridian: SouthAfricanLoMeridian = 19,
+  ): LngLatTuple {
+    return loToWgs84(y, x, centralMeridian);
+  }
+
+  /**
+   * Transforms a standard latitude & longitude (WGS84 EPSG:4326) coordinate pair
+   * into Spherical Mercator (EPSG:3857) XY coordinates in metres.
+   * RESTRICTED TO MAP-TILE AND VIEWPORT MATH ONLY — never use for area,
+   * distance, or buffer calculations (use `toEPSG32734` or `toHartebeesthoekLo`).
+   */
+  static toEPSG3857(lng: number, lat: number): ProjectedXY {
+    return wgs84ToWebMercator(lng, lat);
+  }
+
+  /**
+   * Projects a Spherical Mercator coordinate pair in metres (EPSG:3857)
+   * back to geographic longitude & latitude (WGS84 EPSG:4326).
+   * RESTRICTED TO MAP-TILE AND VIEWPORT MATH ONLY.
    */
   static toEPSG4326(x: number, y: number): LngLatTuple {
-    const lng = (x * 180) / 20037508.34;
-    let lat = (y * 180) / 20037508.34;
-    lat = (360 / Math.PI) * Math.atan(Math.exp((lat * Math.PI) / 180)) - 90;
-    return [lng, lat];
+    return webMercatorToWgs84(x, y);
   }
 
   /**

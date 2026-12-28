@@ -35,8 +35,8 @@
  * DEPENDENCIES:
  *   - adm-zip (archive extraction with entry-level security checks)
  *   - shapefile (pure JS .shp + .dbf reader)
- *   - proj4 (WKT / PROJ CRS reprojection)
  *   - fast-xml-parser (XXE-disabled KML XML parsing)
+ *   - ../../shared/spatial/crsEngine.ts (unified proj4 CRS & WKT axis resolution)
  *   - ../../services/SpatialComputationService.ts (topology validation)
  *   - ../../utils/coordinateGuards.ts (Null Island & WGS84 bounds)
  *   - ../../utils/csvImportUtils.ts (autoDetectColumnMapping)
@@ -47,23 +47,28 @@
  *     invalid feature report, attribute headers, suggested mapping, preview)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced direct proj4 WKT parsing and heuristic rawY > 0
+ *     sign flipping with shared crsEngine.ts (explicit axis-order metadata,
+ *     Z/M coordinate preservation, fail-closed on ambiguous/unsupported CRS).
  *   - 2026-12-26: Initial implementation of server-side multi-format GIS
  *     upload, security validation, and South African CRS reprojection.
  *
  * AI AGENT NOTES:
  *   - Always reject Null Island [0,0], out-of-range WGS84 coords, and
  *     self-intersecting geometries before persistence.
- *   - proj4 ignores +axis=wsu on Transverse_Mercator_South_Orientated;
- *     South-Oriented Lo coordinates (positive Y in South Africa) are
- *     explicitly negated to North-Oriented tmerc before inverse projection.
+ *   - Never use coordinate-sign heuristics to infer axis orientation;
+ *     delegate all WKT/CRS resolution to src/shared/spatial/crsEngine.ts.
  * ============================================================
  */
 
 import AdmZip from 'adm-zip';
 import { XMLParser } from 'fast-xml-parser';
-import proj4 from 'proj4';
 import * as shapefile from 'shapefile';
 import { SpatialComputationService } from '../../services/SpatialComputationService.ts';
+import {
+  CrsError,
+  createWktToWgs84Transformer,
+} from '../../shared/spatial/crsEngine.ts';
 import {
   NULL_ISLAND_EPSILON_EXACT,
   isValidLngLat,
@@ -315,7 +320,13 @@ function parseKmlCoordinatesString(raw: unknown): number[][] {
   for (const tuple of tuples) {
     const parts = tuple.split(',').map((p) => Number(p.trim()));
     if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-      coords.push([parts[0], parts[1]]);
+      const pos: number[] = [parts[0], parts[1]];
+      for (let i = 2; i < parts.length; i += 1) {
+        if (Number.isFinite(parts[i])) {
+          pos.push(parts[i]);
+        }
+      }
+      coords.push(pos);
     }
   }
   return coords;
@@ -326,7 +337,7 @@ function ensureClosedRing(ring: number[][]): number[][] {
   const first = ring[0];
   const last = ring[ring.length - 1];
   if (first[0] !== last[0] || first[1] !== last[1]) {
-    return [...ring, [first[0], first[1]]];
+    return [...ring, [...first]];
   }
   return ring;
 }
@@ -515,165 +526,50 @@ export function parseKmlToFeatures(kmlXml: string): GeoJSON.Feature[] {
 
 interface CrsTransformer {
   crs: GisCrsInfo;
-  transform: (coord: number[]) => [number, number];
-}
-
-function extractWktParam(prjText: string, paramName: string): number | null {
-  const regex = new RegExp(`PARAMETER\\s*\\[\\s*"${paramName}"\\s*,\\s*([-+]?\\d+(?:\\.\\d+)?)`, 'i');
-  const match = prjText.match(regex);
-  if (!match) return null;
-  const num = Number(match[1]);
-  return Number.isFinite(num) ? num : null;
-}
-
-function extractWktName(prjText: string): string {
-  const match = prjText.match(/(?:PROJCS|GEOGCS)\s*\[\s*"([^"]+)"/i);
-  return match?.[1]?.trim() || 'Unknown CRS';
-}
-
-function extractWktEpsg(prjText: string): string | null {
-  const matches = [...prjText.matchAll(/AUTHORITY\s*\[\s*"EPSG"\s*,\s*"(\d+)"\s*\]/gi)];
-  if (matches.length === 0) return null;
-  // The outermost AUTHORITY (last in WKT1) identifies the overall CRS.
-  const code = matches[matches.length - 1][1];
-  return code ? `EPSG:${code}` : null;
+  transform: (coord: number[]) => number[];
 }
 
 /**
- * Build a coordinate transformer from a Shapefile .prj WKT string to EPSG:4326.
- * Explicitly handles South African Hartebeesthoek94 Lo zones (including
- * Transverse_Mercator_South_Orientated / EPSG:2046-2055) because proj4js
- * ignores +axis=wsu on south-oriented Transverse Mercator definitions.
+ * Build a coordinate transformer from a Shapefile .prj WKT string to EPSG:4326
+ * via the shared isomorphic proj4 engine (`src/shared/spatial/crsEngine.ts`).
+ * Resolves axis orientation strictly from explicit CRS/WKT metadata (never
+ * coordinate-sign heuristics), preserves Z/M dimensions, and fails closed on
+ * ambiguous or unsupported projections.
  */
 export function detectAndCreateCrsTransformer(prjText: string | null | undefined): CrsTransformer {
-  if (!prjText || !prjText.trim()) {
-    return {
-      crs: { name: 'WGS 84 (assumed EPSG:4326)', epsg: 'EPSG:4326', reprojected: false, southOriented: false },
-      transform: (coord) => [coord[0], coord[1]],
-    };
-  }
-
-  const trimmed = prjText.trim();
-  const crsName = extractWktName(trimmed);
-  const epsg = extractWktEpsg(trimmed);
-
-  // Already geographic WGS84 / Hartebeesthoek94 geographic degrees (EPSG:4326 / EPSG:4148)
-  const isProjected = /PROJCS\s*\[/i.test(trimmed);
-  if (
-    !isProjected &&
-    (/WGS[_\s-]?84|WGS[_\s-]?1984|4326|Hartebeesthoek/i.test(trimmed) || epsg === 'EPSG:4326' || epsg === 'EPSG:4148')
-  ) {
-    return {
-      crs: {
-        name: crsName || 'WGS 84',
-        epsg: epsg ?? 'EPSG:4326',
-        reprojected: false,
-        southOriented: false,
-      },
-      transform: (coord) => [coord[0], coord[1]],
-    };
-  }
-
-  // Detect South African Transverse Mercator South-Oriented (Hartebeesthoek94 Lo15-Lo33 / EPSG:2046-2055)
-  const isSouthOriented =
-    /Transverse_Mercator_South_Orientated/i.test(trimmed) ||
-    /AXIS\s*\[\s*"Westing"\s*,\s*WEST\s*\]/i.test(trimmed) ||
-    /AXIS\s*\[\s*"Southing"\s*,\s*SOUTH\s*\]/i.test(trimmed) ||
-    (epsg !== null && /^EPSG:20(4[6-9]|5[0-5])$/.test(epsg));
-
-  if (isSouthOriented) {
-    const lon0 = extractWktParam(trimmed, 'Central_Meridian') ??
-      extractWktParam(trimmed, 'central_meridian') ??
-      inferLoCentralMeridian(crsName, epsg);
-    const lat0 = extractWktParam(trimmed, 'Latitude_Of_Origin') ??
-      extractWktParam(trimmed, 'latitude_of_origin') ?? 0;
-    const k0 = extractWktParam(trimmed, 'Scale_Factor') ??
-      extractWktParam(trimmed, 'scale_factor') ?? 1;
-    const x0 = extractWktParam(trimmed, 'False_Easting') ??
-      extractWktParam(trimmed, 'false_easting') ?? 0;
-    const y0 = extractWktParam(trimmed, 'False_Northing') ??
-      extractWktParam(trimmed, 'false_northing') ?? 0;
-
-    if (lon0 !== null) {
-      const tmercDef = `+proj=tmerc +lat_0=${lat0} +lon_0=${lon0} +k=${k0} +x_0=${x0} +y_0=${y0} +ellps=WGS84 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs`;
-      const converter = proj4(tmercDef, 'EPSG:4326');
-      return {
-        crs: {
-          name: crsName,
-          epsg: epsg ?? (lon0 === 19 ? 'EPSG:2048' : null),
-          reprojected: true,
-          southOriented: true,
-        },
-        transform: (coord) => {
-          const rawX = coord[0];
-          const rawY = coord[1];
-          // South-Oriented Lo coordinates in South Africa have positive Y (~2.4M..3.9M m South).
-          // Negate into North-Oriented tmerc before inverse projection; if already negative Y
-          // (North-Oriented export tagged with South_Orientated WKT), pass through directly.
-          const enuX = rawY > 0 ? 2 * x0 - rawX : rawX;
-          const enuY = rawY > 0 ? 2 * y0 - rawY : rawY;
-          const [lng, lat] = converter.forward([enuX, enuY]);
-          return [lng, lat];
-        },
-      };
-    }
-  }
-
-  // Generic WKT reprojection via proj4
   try {
-    const converter = proj4(trimmed, 'EPSG:4326');
+    const { crs, transform } = createWktToWgs84Transformer(prjText);
     return {
       crs: {
-        name: crsName,
-        epsg,
-        reprojected: true,
-        southOriented: false,
+        name: crs.name,
+        epsg: crs.epsg,
+        reprojected: crs.reprojected,
+        southOriented: crs.southOriented,
       },
-      transform: (coord) => {
-        const [lng, lat] = converter.forward([coord[0], coord[1]]);
-        return [lng, lat];
-      },
+      transform: (coord) => transform(coord),
     };
   } catch (err: unknown) {
+    if (err instanceof CrsError) {
+      const code = err.code === 'AMBIGUOUS_CRS' ? 'AMBIGUOUS_CRS' : 'UNSUPPORTED_CRS';
+      throw new GisUploadValidationError(code, err.message, 400, {
+        crsCode: err.code,
+        ...(err.details ?? {}),
+      });
+    }
     const detail = err instanceof Error ? err.message : 'Unsupported CRS definition';
     throw new GisUploadValidationError(
       'UNSUPPORTED_CRS',
-      `Unsupported coordinate system in .prj file ("${crsName}"): ${detail}. Export in WGS84 (EPSG:4326) or Hartebeesthoek94 Lo19 (EPSG:2048).`,
+      `Unsupported coordinate system in .prj file: ${detail}. Export in WGS84 (EPSG:4326) or Hartebeesthoek94 Lo19 (EPSG:2048).`,
       400,
-      { crsName, epsg },
     );
   }
 }
 
-function inferLoCentralMeridian(crsName: string, epsg: string | null): number | null {
-  const nameMatch = crsName.match(/Lo\s*(\d{2})/i);
-  if (nameMatch) {
-    const num = Number(nameMatch[1]);
-    if (Number.isFinite(num) && num >= 15 && num <= 33) return num;
-  }
-  if (epsg) {
-    const epsgMap: Record<string, number> = {
-      'EPSG:2046': 15,
-      'EPSG:2047': 17,
-      'EPSG:2048': 19,
-      'EPSG:2049': 21,
-      'EPSG:2050': 23,
-      'EPSG:2051': 25,
-      'EPSG:2052': 27,
-      'EPSG:2053': 29,
-      'EPSG:2054': 31,
-      'EPSG:2055': 33,
-    };
-    if (epsgMap[epsg] !== undefined) return epsgMap[epsg];
-  }
-  return null;
-}
-
 function transformGeometryCoords(
   geometry: GeoJSON.Geometry,
-  transform: (coord: number[]) => [number, number],
+  transform: (coord: number[]) => number[],
 ): GeoJSON.Geometry {
-  const mapCoord = (c: number[]): [number, number] => transform(c);
+  const mapCoord = (c: number[]): number[] => transform(c);
 
   switch (geometry.type) {
     case 'Point':
