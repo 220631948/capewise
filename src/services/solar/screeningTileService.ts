@@ -32,13 +32,15 @@
  *   - Open Buildings integration placeholder: roof area estimated from suburb
  *     centroid buffer until Open Buildings footprints are integrated (D-08).
  *   - OQ1 pending: PMTiles vs vector tiles format decision.
+ *   - 2026-12-28: Switched ACTIVE_TARIFF to import COCT_RESIDENTIAL_HOME_USER directly
+ *     instead of indexing TARIFF_PLANS_REGISTRY by a hardcoded fiscal-year ID.
  */
 
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type express from 'express';
 import { fetchPvgisTmy, type TmyDataset } from './pvgisAdapter';
-import { TARIFF_PLANS_REGISTRY } from './tariffPlanStore';
+import { COCT_RESIDENTIAL_HOME_USER } from './tariffPlanStore';
 import { resolveSolarProviderKey } from './solarProviderKey';
 import { safeErrorMessage } from '../../server/http/sendSafeError.ts';
 
@@ -91,7 +93,7 @@ const CAPE_TOWN_SUBURB_CENTROIDS: readonly SuburbCentroidEntry[] = [
   { suburbId: 'stellenbosch', suburbName: 'Stellenbosch', centroid: [18.8602, -33.9361], estimatedRoofAreaM2: 11000, referenceStation: { lat: -34.0757, lon: 18.8433 } },
 ] as const;
 
-const ACTIVE_TARIFF = TARIFF_PLANS_REGISTRY['coct-residential-home-user-2024-2025'];
+const ACTIVE_TARIFF = COCT_RESIDENTIAL_HOME_USER;
 const TILE_VERSION = '2026-11-12-v1';
 
 let cachedScreeningSnapshot: ScreeningMetricsSnapshot | null = null;
