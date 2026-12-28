@@ -1,0 +1,36 @@
+# ============================================================
+# FILE: .github/codeql/codeql-config.yml
+# PURPOSE:
+#   Custom CodeQL configuration for CapeWise JavaScript/TypeScript
+#   SAST scanning. Excludes non-production artifacts, generated
+#   reports, archived scripts, QA harnesses, and test suites while
+#   keeping all production source roots (`src/`, `server.ts`,
+#   `functions/src/`) strictly in scan scope.
+#
+# RESPONSIBILITIES:
+#   - Define `paths-ignore` exclusions for non-production directories
+#   - Preserve full CodeQL coverage of production application code
+#
+# ARCHITECTURE ROLE:
+#   Consumed by `.github/workflows/codeql.yml` (`github/codeql-action/init`)
+#   and validated on every PR by `scripts/qa/verify-codeql-hygiene.mjs`.
+#
+# DEPENDENCIES:
+#   - Tracked under `.gitignore` via `!.github/**/*.yml`
+#
+# CHANGE NOTES:
+#   - 2026-12-28: Initial config excluding non-production reports,
+#     archived scripts, E2E suites, QA harnesses, and test files.
+# ============================================================
+
+name: "CapeWise CodeQL Config"
+
+paths-ignore:
+  - "artifacts/**"
+  - "docs/**"
+  - "e2e-verification/**"
+  - "scripts/archive/**"
+  - "scripts/qa/**"
+  - "scripts/**/*.test.*"
+  - "fixtures/**"
+  - "qa_artifacts/**"

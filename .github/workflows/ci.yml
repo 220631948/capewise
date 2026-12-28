@@ -19,7 +19,7 @@
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, codeql-hygiene, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
@@ -71,6 +71,8 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-28: added fail-closed CodeQL config & artifact hygiene gate
+#     (npm run qa:codeql-hygiene) to security-compliance.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -237,6 +239,12 @@ jobs:
       # or legacy branch references across live instruction surfaces and templates.
       - name: Verify CI gate and documentation parity
         run: npm run qa:ci-parity
+
+      # CodeQL config integrity & artifact hygiene: validates `.github/codeql/codeql-config.yml`
+      # (ensuring production roots `src/`, `server.ts`, and `functions/src/` remain in scan scope)
+      # and blocks tracked generated HTML reports under `artifacts/` or `docs/performance/`.
+      - name: Verify CodeQL config and artifact hygiene
+        run: npm run qa:codeql-hygiene
 
       - name: Verify VITE_ secret names
         run: npm run security:env-names

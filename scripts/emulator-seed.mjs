@@ -565,9 +565,9 @@ async function main() {
   console.log("═══════════════════════════════════════");
   console.log("✅ Seed complete!");
   console.log();
-  console.log("Test accounts (login at http://localhost:5000):");
+  console.log("Test accounts (login at http://localhost:5000; passwords from DEV_TEST_*_PASSWORD / SEED_USER_PASSWORD env vars):");
   for (const u of USERS) {
-    console.log(`   ${u.email} / ${u.password}  [${u.role}]`);
+    console.log(`   ${u.email}  [${u.role}]`);
   }
   console.log();
   console.log("Firestore data:");
