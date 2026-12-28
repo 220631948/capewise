@@ -53,6 +53,9 @@ import {
 import { assessPermissions } from '../src/services/solar/solarPermissionsService';
 import { TariffStalenessMonitor, checkTariffStaleness } from '../src/services/solar/tariffStalenessMonitor';
 import { generateDossierPdf } from '../src/services/solar/solarDossierPdfService';
+import { computeArtifactDigest } from '../src/services/reports/ReportSealEngine';
+import { verifyArtifactIntegrity } from '../src/services/reports/ReportSealStore';
+import zlib from 'node:zlib';
 import {
   COCT_RESIDENTIAL_HOME_USER,
   COCT_COMMERCIAL_SMALL_TOU,
@@ -360,7 +363,7 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       assert.equal(magic, '%PDF-', 'sealed PDF magic bytes must be present');
     });
 
-    test('sealed tier with store db saves the seal record', async () => {
+    test('sealed tier with store db saves the seal record with caller tenantId and embedded seal code', async () => {
       const dossier = buildDossier(PILOT_FIXTURES[2]);
       const saved: any[] = [];
       const fakeDb = {
@@ -373,11 +376,41 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       const result = await generateDossierPdf(dossier, {
         tier: 'SEALED',
         sealStoreDb: fakeDb,
+        tenantId: 'tenant-solar-pilot',
         generatedByUserId: 'user-1',
       });
       assert.equal(saved.length, 1, 'seal record must be saved to store');
       assert.equal(saved[0].shortCode, result.sealRecord?.shortCode);
       assert.equal(saved[0].pdfBinarySha256, result.sealRecord?.pdfBinarySha256);
+      assert.equal(saved[0].tenantId, 'tenant-solar-pilot', 'must record caller tenantId instead of manifest.siteId');
+      assert.notEqual(saved[0].tenantId, dossier.manifest.siteId);
+      assert.equal(saved[0].pdfBinarySha256, computeArtifactDigest(result.pdfBytes));
+      assert.equal(verifyArtifactIntegrity(saved[0], result.pdfBytes).status, 'verified');
+
+      // Verify pre-generated seal shortCode is embedded in the rendered PDF streams
+      const latin1 = Buffer.from(result.pdfBytes).toString('latin1');
+      const parts: string[] = [latin1];
+      const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+      let match: RegExpExecArray | null;
+      while ((match = streamRegex.exec(latin1)) !== null) {
+        let streamText: string;
+        try {
+          streamText = zlib.inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1');
+        } catch {
+          streamText = match[1];
+        }
+        parts.push(streamText);
+        parts.push(
+          streamText.replace(/<([0-9A-Fa-f]{4,})>/g, (_m, hex: string) =>
+            Buffer.from(hex, 'hex').toString('latin1')
+          )
+        );
+      }
+      const pdfText = parts.join('\n');
+      assert.ok(
+        pdfText.includes(`Seal Short Code: ${result.sealRecord.shortCode}`),
+        'pre-generated seal shortCode must be rendered into the PDF bytes'
+      );
     });
   });
 

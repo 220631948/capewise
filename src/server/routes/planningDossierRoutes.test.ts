@@ -40,6 +40,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 import express from 'express';
 import type { Server } from 'node:http';
 import {
@@ -48,6 +49,9 @@ import {
 } from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { computeArtifactDigest } from '../../services/reports/ReportSealEngine.ts';
+import { verifyArtifactIntegrity } from '../../services/reports/ReportSealStore.ts';
+import type { ReportSealRecord } from '../../services/reports/types.ts';
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -239,10 +243,39 @@ test('permitwise dossier compile enforces strict payload validation', async () =
   assert.equal((await mismatch.json() as any).code, 'SG26_MISMATCH');
 });
 
-test('dossier generate applies Enterprise white-label branding and falls back cleanly on unreachable logo URL', async () => {
+function extractPdfTextStreams(pdfBuffer: Buffer): string {
+  const latin1 = pdfBuffer.toString('latin1');
+  const chunks: string[] = [latin1];
+  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  let match: RegExpExecArray | null;
+  while ((match = streamRegex.exec(latin1)) !== null) {
+    const rawStream = Buffer.from(match[1], 'latin1');
+    let text: string;
+    try {
+      text = zlib.inflateSync(rawStream).toString('latin1');
+    } catch {
+      text = match[1];
+    }
+    chunks.push(text);
+    chunks.push(
+      text.replace(/<([0-9A-Fa-f]{4,})>/g, (_m, hex: string) =>
+        Buffer.from(hex, 'hex').toString('latin1')
+      )
+    );
+  }
+  return chunks.join('\n');
+}
+
+test('dossier generate applies Enterprise white-label branding, saves pdfBinarySha256, and omits TENANT: tenantId', async () => {
+  const savedSeals: ReportSealRecord[] = [];
   const brandedDb = {
     collection: (col: string) => ({
       doc: (id: string) => ({
+        set: async (data: ReportSealRecord) => {
+          if (col === 'report_seals') {
+            savedSeals.push(data);
+          }
+        },
         get: async () => {
           if (col === 'tenants' && id === 'ent-tenant') {
             return {
@@ -327,8 +360,80 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     assert.equal(json.success, true);
     assert.match(json.filename, /^knight_frank_cape_town_dossier_erf_2048_.*\.pdf$/);
     assert.match(json.sha256Digest, /^[0-9a-f]{64}$/);
-    const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
+    const pdfBuf = Buffer.from(json.pdfBase64, 'base64');
+    const pdf = pdfBuf.toString('latin1');
     assert.ok(pdf.startsWith('%PDF-'), 'branded PDF must still generate when logo URL is unreachable');
+
+    // Verify pdfBinarySha256 was persisted and matches exact PDF bytes
+    assert.equal(savedSeals.length, 1, 'report seal must be persisted to Firestore');
+    const expectedBinarySha = computeArtifactDigest(pdfBuf);
+    assert.equal(savedSeals[0].pdfBinarySha256, expectedBinarySha);
+    assert.equal(verifyArtifactIntegrity(savedSeals[0], pdfBuf).status, 'verified');
+
+    // Verify white-labeled PDF omits internal tenantId and stamps agency display name
+    const pdfStreams = extractPdfTextStreams(pdfBuf);
+    assert.equal(pdfStreams.includes('TENANT: ent-tenant'), false, 'white-labeled PDF must omit TENANT: tenantId');
+    assert.equal(pdfStreams.includes('ent-tenant'), false, 'white-labeled PDF must not leak internal tenantId');
+    assert.ok(pdfStreams.includes('ISSUER: Knight Frank Cape Town'), 'white-labeled PDF must display agency name');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('dossier generate returns HTTP 503 when Firestore seal persistence fails', async () => {
+  const failingDb = {
+    collection: (col: string) => ({
+      doc: (_id: string) => ({
+        set: async () => {
+          if (col === 'report_seals') {
+            throw new Error('FIRESTORE_WRITE_FAILED');
+          }
+        },
+        get: async () => ({ exists: false, data: () => undefined }),
+        collection: () => ({
+          doc: () => ({ get: async () => ({ exists: false, data: () => undefined }) }),
+        }),
+      }),
+    }),
+  };
+
+  const failingApp = express();
+  failingApp.use(express.json());
+  failingApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => failingDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'fail-tenant' }),
+    verificationLedger: new Map<string, unknown>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = failingApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '3001', suburb: 'Claremont', zoningCode: 'SR1', valuationZar: 4000000 }),
+    });
+    assert.equal(res.status, 503);
+    const json = (await res.json()) as { success?: boolean; code?: string };
+    assert.equal(json.success, false);
+    assert.equal(json.code, 'SEAL_PERSISTENCE_FAILED');
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

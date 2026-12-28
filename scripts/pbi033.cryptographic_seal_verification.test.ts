@@ -313,6 +313,61 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     assert.strictEqual(responseBody.shortCode, 'CW-A1B2C3D4');
   });
 
+  await t.test('9.5. Dual-Mode Verification: Legacy Seal Missing pdfBinarySha256 Returns unregistered on Binary Checks', async () => {
+    const legacyRecord = { ...MOCK_SEAL_RECORD };
+    delete (legacyRecord as any).pdfBinarySha256;
+
+    const mockDeps: ReportVerificationDeps = {
+      getSeal: async () => legacyRecord,
+    };
+
+    // 1. POST /artifact -> status: 'unregistered' (never 'tampered' and never 'verified')
+    let postStatus = 200;
+    let postBody: any = null;
+    await handleArtifactVerification(
+      { params: { sealId: 'CW-A1B2C3D4' }, body: { artifactSha256: SAMPLE_PDF_SHA256 } } as any,
+      {
+        status(code: number) { postStatus = code; return this; },
+        json(body: any) { postBody = body; return this; },
+      } as any,
+      mockDeps
+    );
+    assert.strictEqual(postStatus, 200);
+    assert.strictEqual(postBody.status, 'unregistered');
+    assert.strictEqual(postBody.artifactVerified, false);
+    assert.ok(postBody.attestationText.includes('canonical metadata verification'));
+
+    // 2. GET ?artifactSha256=... -> status: 'unregistered'
+    let getArtifactStatus = 200;
+    let getArtifactBody: any = null;
+    await handleReportVerification(
+      { params: { sealId: 'CW-A1B2C3D4' }, query: { artifactSha256: SAMPLE_PDF_SHA256 } } as any,
+      {
+        status(code: number) { getArtifactStatus = code; return this; },
+        json(body: any) { getArtifactBody = body; return this; },
+      } as any,
+      mockDeps
+    );
+    assert.strictEqual(getArtifactStatus, 200);
+    assert.strictEqual(getArtifactBody.status, 'unregistered');
+    assert.strictEqual(getArtifactBody.artifactVerified, false);
+
+    // 3. Metadata-only GET (no artifactSha256) still verifies canonical metadata
+    let getMetaStatus = 200;
+    let getMetaBody: any = null;
+    await handleReportVerification(
+      { params: { sealId: 'CW-A1B2C3D4' }, query: {} } as any,
+      {
+        status(code: number) { getMetaStatus = code; return this; },
+        json(body: any) { getMetaBody = body; return this; },
+      } as any,
+      mockDeps
+    );
+    assert.strictEqual(getMetaStatus, 200);
+    assert.strictEqual(getMetaBody.status, 'verified');
+    assert.strictEqual(getMetaBody.artifactVerified, undefined);
+  });
+
   await t.test('10. server.ts Route Mounting & Security Contracts', () => {
     const serverSrc = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
 

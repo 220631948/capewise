@@ -225,6 +225,7 @@ export async function fulfillAndStoreSealedDossier(
   const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
 
   const canonicalObj = {
+    dossierProfile: params.profile,
     erfNumber: dossierPayload.property.erfNumber,
     allotmentArea: dossierPayload.property.suburb,
     valuationZar: dossierPayload.municipalRates.valuationZar ?? 0,

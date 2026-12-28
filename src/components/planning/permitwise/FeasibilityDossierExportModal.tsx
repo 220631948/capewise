@@ -304,11 +304,25 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         throw new Error(String(json?.error || `Registration failed (HTTP ${resp.status})`));
       }
 
+      const sealId = String(json.sealId || dossier.legalAndProvenance.cryptographicSealSha256);
       const shortCode = String(json.shortCode || dossier.legalAndProvenance.shortCode);
       const verificationPath = String(json.verificationPath || `/api/reports/verify/${shortCode}`);
       setSealInfo({ shortCode, verificationPath });
       setSealState('registered');
+      dossier.legalAndProvenance.cryptographicSealSha256 = sealId;
       dossier.legalAndProvenance.shortCode = shortCode;
+      setDossier((prev) =>
+        prev
+          ? {
+              ...prev,
+              legalAndProvenance: {
+                ...prev.legalAndProvenance,
+                cryptographicSealSha256: sealId,
+                shortCode,
+              },
+            }
+          : prev
+      );
       return shortCode;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Seal registration failed.';

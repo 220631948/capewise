@@ -480,7 +480,13 @@ import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
-import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
+import {
+  computeArtifactDigest,
+  deriveShortCode,
+  createReportSealRecord,
+} from "./src/services/reports/ReportSealEngine.ts";
+import { buildDossierPdfFromPayload } from './src/services/dossierPdfService.ts';
+import { resolveServerTenantBranding } from './src/services/branding/enterpriseEligibility.ts';
 import {
   SubscriptionStore,
   sanitizeSubscriptionForClient,
@@ -6566,8 +6572,12 @@ async function startServer() {
   app.get('/api/planning/dossier/verify/:sha256', planningLimiter, async (req, res) => {
     try {
       const digest = String(req.params.sha256 || '').toLowerCase().trim();
-      if (!digest || digest.length < 8) {
-        return res.status(400).json({ success: false, error: 'Valid SHA-256 digest parameter required', code: 'INVALID_DIGEST' });
+      if (!digest || digest.length < 16 || !/^[0-9a-f]{16,64}$/.test(digest)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Valid SHA-256 hex digest (minimum 16 characters) required',
+          code: 'INVALID_DIGEST',
+        });
       }
 
       // Check bounded O(1) ledger first, then fall back to Firestore ReportSealStore
@@ -6587,6 +6597,17 @@ async function startServer() {
         });
       }
 
+      // Public verification contract: strip internal tenantId and user PII before serialization
+      let sanitizedMetadata: Record<string, unknown> | undefined;
+      if (match.metadata && typeof match.metadata === 'object' && !Array.isArray(match.metadata)) {
+        const {
+          tenantId: _tenantId,
+          generatedByUserId: _generatedByUserId,
+          ...publicMetadata
+        } = match.metadata as Record<string, unknown>;
+        sanitizedMetadata = publicMetadata;
+      }
+
       res.json({
         status: 'valid',
         sha256Digest: match.sha256Digest,
@@ -6594,7 +6615,7 @@ async function startServer() {
         verifiedAt: new Date().toISOString(),
         payloadFingerprint: match.sha256Digest.slice(0, 16),
         attestationText: 'Cryptographically verified against immutable ledger',
-        metadata: match.metadata
+        metadata: sanitizedMetadata
       });
     } catch (err) {
       planningError(res, err);
@@ -6813,12 +6834,37 @@ async function startServer() {
         generatedByUserId: (req as any).auth?.identity?.uid,
         expiresAt: null,
       });
+
+      const sealedPayload = {
+        ...payload,
+        legalAndProvenance: {
+          ...payload.legalAndProvenance,
+          cryptographicSealSha256: sealRecord.id,
+          shortCode: sealRecord.shortCode,
+        },
+      };
+      const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
+      const pdfBytes = await buildDossierPdfFromPayload(sealedPayload, {
+        branding: resolvedBranding,
+      });
+      const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
+      sealRecord.pdfBinarySha256 = pdfBinarySha256;
+
       const sealStore = new ReportSealStore({ db });
-      await sealStore.saveSeal(sealRecord);
+      try {
+        await sealStore.saveSeal(sealRecord);
+      } catch (sealErr) {
+        console.warn('[SEAL] Failed to persist PermitWise report seal to Firestore:', sealErr);
+        return res.status(503).json({
+          error: 'Failed to persist cryptographic report seal. Please retry.',
+          code: 'SEAL_PERSISTENCE_FAILED',
+        });
+      }
       res.json({
         status: 'sealed',
         sealId: sealRecord.id,
         shortCode: sealRecord.shortCode,
+        pdfBinarySha256,
         verificationPath: `/api/reports/verify/${sealRecord.shortCode}`,
         dossierProfile: String(payload.dossierProfile || ''),
       });
@@ -7670,8 +7716,8 @@ async function startServer() {
         });
       }
 
-      // Verify token's sealId matches the requested sealId
-      if (verification.sealId && verification.sealId !== sealId) {
+      // Verify token's sealId is non-empty and matches the requested sealId
+      if (!verification.sealId || !verification.sealId.trim() || verification.sealId !== sealId) {
         return res.status(403).json({
           error: 'Token seal mismatch',
           code: 'TOKEN_SEAL_MISMATCH',

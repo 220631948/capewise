@@ -33,6 +33,7 @@ import {
   resolvePaymentProvider,
 } from '../src/services/commercial/PaymentGatewayService.ts';
 import { ReportSealStore } from '../src/services/reports/ReportSealStore.ts';
+import { sanitizePublicVerification } from '../src/services/reports/ReportVerificationService.ts';
 
 const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..');
 
@@ -280,6 +281,15 @@ describe('3. Sealed PDF Generation, Seal Ledger Persistence & Azure Blob Deliver
 
     const integrity = await sealStore.verifyArtifactIntegrity(storedSeal, fetched.pdfBytes);
     assert.equal(integrity.status, 'verified');
+
+    // Verify canonicalJson includes dossierProfile so ReportVerificationService reports TIER_1_FACTUAL accurately
+    const parsedCanonical = JSON.parse(storedSeal.canonicalJson);
+    assert.equal(parsedCanonical.dossierProfile, 'TIER_1_FACTUAL');
+    const publicVerification = sanitizePublicVerification(storedSeal, integrity, {
+      artifactSha256: fulfilled.pdfBinarySha256,
+    });
+    assert.equal(publicVerification.profileType, 'TIER_1_FACTUAL');
+    assert.equal(publicVerification.artifactVerified, true);
 
     // Verify concierge fulfillment can issue a valid token for the same sealed PDF
     const gateway = new PaymentGatewayService({

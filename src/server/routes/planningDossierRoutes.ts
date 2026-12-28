@@ -68,7 +68,7 @@ import {
 } from '../../services/branding/pdfBrandingAdapter.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
-import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import { computeArtifactDigest, deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -215,7 +215,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       page.drawRectangle({ x: margin, y: cursorY - 58, width: 595 - margin * 2, height: 58, color: cardBg, borderColor: border, borderWidth: 1 });
       drawText('IMMUTABLE CRYPTOGRAPHIC VERIFICATION SEAL (SHA-256)', margin + 12, cursorY - 14, 7.5, primary, fontBold);
       drawText(`DIGEST: ${sha256Digest}`, margin + 12, cursorY - 27, 6.5, surface900, fontMono);
-      drawText(`ATTESTATION: VERIFIED AUTHENTIC · ISSUED AT: ${timestamp} · TENANT: ${tenantId}`, margin + 12, cursorY - 40, 6, successColor, fontBold);
+      drawText(`ATTESTATION: VERIFIED AUTHENTIC · ISSUED AT: ${timestamp} · ISSUER: ${agencyDisplayName}`, margin + 12, cursorY - 40, 6, successColor, fontBold);
       drawText(`Verify integrity: /api/planning/dossier/verify/${sha256Digest.slice(0, 16)}...`, margin + 12, cursorY - 50, 5.5, surface500, fontMono);
       cursorY -= 72;
 
@@ -290,6 +290,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       drawText(`${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER (SHA-256: ${sha256Digest.slice(0, 16)}...)  ·  PAGE 1 OF 1`, margin, 10, 6, rgb(0.8, 0.84, 0.88), fontMono);
 
       const pdfBytes = await pdfDoc.save();
+      const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
       const filename = buildBrandedFilename(
         resolvedBranding,
@@ -322,15 +323,25 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             expiresAt: null,
             reportType: "due_diligence_dossier",
             canonicalJson,
+            pdfBinarySha256,
           });
-
-          // Deduct subscription quota once unless super_admin or unlocked via per-parcel token
-          if ((req as any).auth?.identity?.role !== "super_admin" && !(req as any).isTokenEntitled) {
-            const subStore = new SubscriptionStore({ db });
-            await subStore.recordExportUsage(tenantId);
-          }
         } catch (sealErr) {
           console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
+          return res.status(503).json({
+            success: false,
+            error: 'Failed to persist cryptographic report seal. Please retry.',
+            code: 'SEAL_PERSISTENCE_FAILED',
+          });
+        }
+
+        // Deduct subscription quota once unless super_admin or unlocked via per-parcel token
+        if ((req as any).auth?.identity?.role !== "super_admin" && !(req as any).isTokenEntitled) {
+          try {
+            const subStore = new SubscriptionStore({ db });
+            await subStore.recordExportUsage(tenantId);
+          } catch (usageErr) {
+            console.warn("[SEAL] Failed to record export usage:", usageErr);
+          }
         }
       }
 

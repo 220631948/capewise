@@ -218,7 +218,11 @@ export async function buildDossierPdfFromPayload(
   pdfDoc.setTitle(`${titlePrefix} - Erf ${payload.property.erfNumber} ${payload.property.suburb}`);
   pdfDoc.setAuthor(resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise Spatial Intelligence Engine');
   pdfDoc.setSubject(`Property Intelligence Report: Erf ${payload.property.erfNumber} [${payload.legalAndProvenance.shortCode}]`);
-  pdfDoc.setCreationDate(new Date(payload.generatedAt));
+  const generatedDate = new Date(payload.generatedAt);
+  if (!Number.isNaN(generatedDate.getTime())) {
+    pdfDoc.setCreationDate(generatedDate);
+    pdfDoc.setModificationDate(generatedDate);
+  }
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
