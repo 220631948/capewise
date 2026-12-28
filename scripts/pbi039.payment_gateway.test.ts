@@ -22,6 +22,7 @@ import {
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
   isValidOrderLookupToken,
+  parseSingleParcelBillingWebhookPayload,
   resolvePaymentProvider,
   type CreateCheckoutParams,
   type WebhookPayload,
@@ -804,6 +805,167 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_1234'), false);
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
+    });
+  });
+
+  describe('PayFast custom_str1 through custom_str5 mapping', () => {
+    test('26. createCheckoutSession embeds uid in custom_str5 and covers it in PayFast MD5 signature', async () => {
+      const passphrase = 'test_passphrase_secret';
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      const session = await pfGateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'signedin@example.com',
+        uid: 'uid_signed_in_42',
+        sg26: 'C01600010005544300000',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      const checkoutUrl = new URL(session.checkoutUrl);
+      assert.equal(checkoutUrl.searchParams.get('custom_str1'), '55443');
+      assert.equal(checkoutUrl.searchParams.get('custom_str2'), 'Claremont');
+      assert.equal(checkoutUrl.searchParams.get('custom_str3'), 'TIER_2_FEASIBILITY');
+      assert.equal(checkoutUrl.searchParams.get('custom_str4'), 'C01600010005544300000');
+      assert.equal(checkoutUrl.searchParams.get('custom_str5'), 'uid_signed_in_42');
+
+      // Recompute MD5 signature excluding signature param and verify it matches
+      const providedSig = checkoutUrl.searchParams.get('signature');
+      assert.ok(providedSig && /^[0-9a-f]{32}$/.test(providedSig));
+      const unsignedParams = new URLSearchParams(checkoutUrl.searchParams);
+      unsignedParams.delete('signature');
+      const expectedSig = crypto
+        .createHash('md5')
+        .update(`${unsignedParams.toString()}&passphrase=${encodeURIComponent(passphrase.trim())}`)
+        .digest('hex');
+      assert.equal(providedSig, expectedSig);
+    });
+
+    test('27. guest checkout without uid omits custom_str5 and keeps PayFast MD5 signature valid', async () => {
+      const passphrase = 'test_passphrase_secret';
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      for (const guestUid of [undefined, '', '   ']) {
+        const session = await pfGateway.createCheckoutSession({
+          profile: 'TIER_1_FACTUAL',
+          erfNumber: '1029',
+          suburb: 'Camps Bay',
+          buyerEmail: 'guest@example.com',
+          uid: guestUid,
+          sg26: 'C01600010000102900000',
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        });
+
+        const checkoutUrl = new URL(session.checkoutUrl);
+        assert.equal(checkoutUrl.searchParams.has('custom_str5'), false);
+        assert.equal(checkoutUrl.searchParams.get('custom_str4'), 'C01600010000102900000');
+
+        const providedSig = checkoutUrl.searchParams.get('signature');
+        const unsignedParams = new URLSearchParams(checkoutUrl.searchParams);
+        unsignedParams.delete('signature');
+        const expectedSig = crypto
+          .createHash('md5')
+          .update(`${unsignedParams.toString()}&passphrase=${encodeURIComponent(passphrase.trim())}`)
+          .digest('hex');
+        assert.equal(providedSig, expectedSig);
+      }
+    });
+
+    test('28. signed-in PayFast checkout roundtrip persists real uid/sg26 and unlocks checkEntitlement', async () => {
+      const passphrase = 'test_passphrase_secret';
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      const uid = 'uid_roundtrip_buyer_99';
+      const sg26 = 'C01600010008888800000';
+      const session = await pfGateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '88888',
+        suburb: 'Constantia',
+        buyerEmail: 'roundtrip@example.com',
+        uid,
+        sg26,
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      const checkoutUrl = new URL(session.checkoutUrl);
+      const itnFields: Record<string, string> = {
+        m_payment_id: checkoutUrl.searchParams.get('m_payment_id') || '',
+        pf_payment_id: '99887766',
+        payment_status: 'COMPLETE',
+        item_name: checkoutUrl.searchParams.get('item_name') || '',
+        amount_gross: checkoutUrl.searchParams.get('amount') || '450.00',
+        email_address: checkoutUrl.searchParams.get('email_address') || '',
+        custom_str1: checkoutUrl.searchParams.get('custom_str1') || '',
+        custom_str2: checkoutUrl.searchParams.get('custom_str2') || '',
+        custom_str3: checkoutUrl.searchParams.get('custom_str3') || '',
+        custom_str4: checkoutUrl.searchParams.get('custom_str4') || '',
+        custom_str5: checkoutUrl.searchParams.get('custom_str5') || '',
+      };
+      const itnParamString =
+        Object.keys(itnFields)
+          .map((k) => `${k}=${encodeURIComponent(itnFields[k].trim()).replace(/%20/g, '+')}`)
+          .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim()).replace(/%20/g, '+')}`;
+      const itnSignature = crypto.createHash('md5').update(itnParamString).digest('hex');
+
+      assert.equal(
+        await pfGateway.verifyWebhookSignature({}, { ...itnFields, signature: itnSignature }),
+        true
+      );
+
+      const parsedWebhook = parseSingleParcelBillingWebhookPayload(itnFields);
+      const processResult = await pfGateway.processWebhookPayment(parsedWebhook);
+      assert.equal(processResult.success, true);
+
+      const stored = mockDbState[`commercial_transactions/${itnFields.m_payment_id}`];
+      assert.equal(stored.uid, uid);
+      assert.equal(stored.sg26, sg26);
+      assert.equal(stored.erfNumber, '88888');
+      assert.equal(stored.suburb, 'Constantia');
+      assert.equal(stored.profile, 'TIER_2_FEASIBILITY');
+
+      const entitlement = await pfGateway.checkEntitlement({
+        uid,
+        buyerEmail: 'roundtrip@example.com',
+        sg26,
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(entitlement.entitled, true);
+      assert.ok(entitlement.token);
+      assert.equal(entitlement.orderId, itnFields.m_payment_id);
     });
   });
 });

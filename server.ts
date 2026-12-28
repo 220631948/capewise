@@ -517,6 +517,7 @@ import {
   MockPaymentProvider,
   buildPaymentGatewayService,
   isValidOrderLookupToken,
+  parseSingleParcelBillingWebhookPayload,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -3123,30 +3124,13 @@ async function startServer() {
         });
       }
 
-      const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
-      const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
-      const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
-      const custom_str1 = payload.custom_str1 || payload.uid;
-      const custom_str2 = payload.custom_str2 || payload.sg26;
-      const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
+      const webhookPayload = parseSingleParcelBillingWebhookPayload(payload);
 
       // A Firestore transaction never rejects when the backend is unreachable — it
       // never settles, so the webhook would hang with no response at all. Bound
       // the dependency call and answer 503 instead of hanging.
       const result = await Promise.race([
-        paymentService.processWebhookPayment({
-          pspReference,
-          sessionId: payload.sessionId || pspReference,
-          amountZar,
-          status: status as any,
-          buyerEmail,
-          uid: custom_str1,
-          sg26: custom_str2,
-          erfNumber: payload.item_name || 'Parcel',
-          suburb: 'Cape Town',
-          profile: custom_str3 as DossierProfile,
-        }),
+        paymentService.processWebhookPayment(webhookPayload),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
         ),

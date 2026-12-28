@@ -31,6 +31,11 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27 (PayFast custom_str1-5 alignment): added optional customStr5 and
+ *     customFields.uid to CreateProviderSessionParams, passed params.uid from
+ *     createCheckoutSession into custom_str5 before MD5 signing (omitted for guest
+ *     checkouts), and exported parseSingleParcelBillingWebhookPayload so
+ *     POST /api/billing/webhook maps custom_str1..custom_str5 consistently.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -200,13 +205,76 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    uid?: string;
   };
   subscription?: PaymentSessionSubscriptionOptions;
+}
+
+function readNonEmptyWebhookField(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed.length > 0) return trimmed;
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
+      return String(value);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Parse a single-parcel PayFast ITN or direct JSON billing webhook payload into
+ * a normalized WebhookPayload.
+ *
+ * PayFast single-parcel custom field mapping:
+ * - custom_str1: erfNumber
+ * - custom_str2: suburb
+ * - custom_str3: profile
+ * - custom_str4: sg26
+ * - custom_str5: uid (omitted for guest or pre-deploy in-flight sessions)
+ */
+export function parseSingleParcelBillingWebhookPayload(
+  payload: Record<string, unknown>
+): WebhookPayload {
+  const pspReference =
+    readNonEmptyWebhookField(payload.m_payment_id, payload.pspReference, payload.pf_payment_id) ||
+    `pf_${Date.now()}`;
+  const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
+  const status = (
+    payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE'
+      ? 'COMPLETE'
+      : payload.status || 'FAILED'
+  ) as WebhookPayload['status'];
+  const buyerEmail =
+    readNonEmptyWebhookField(payload.email_address, payload.buyerEmail) || 'buyer@example.com';
+
+  const erfNumber =
+    readNonEmptyWebhookField(payload.custom_str1, payload.erfNumber, payload.item_name) || 'Parcel';
+  const suburb = readNonEmptyWebhookField(payload.custom_str2, payload.suburb) || 'Cape Town';
+  const profile = (
+    readNonEmptyWebhookField(payload.custom_str3, payload.profile) || 'TIER_1_FACTUAL'
+  ) as DossierProfile;
+  const sg26 = readNonEmptyWebhookField(payload.custom_str4, payload.sg26);
+  const uid = readNonEmptyWebhookField(payload.custom_str5, payload.uid);
+
+  return {
+    pspReference,
+    sessionId: readNonEmptyWebhookField(payload.sessionId) || pspReference,
+    amountZar,
+    status,
+    buyerEmail,
+    uid,
+    sg26,
+    erfNumber,
+    suburb,
+    profile,
+  };
 }
 
 const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
@@ -619,11 +687,13 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 = (params.customStr5 ?? params.customFields?.uid)?.trim();
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5;
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -1008,6 +1078,7 @@ export class PaymentGatewayService {
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        uid: params.uid,
       },
     });
 
