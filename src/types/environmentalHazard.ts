@@ -151,6 +151,9 @@ export const ENVIRONMENTAL_DISCLAIMERS = {
 
   NULL_ISLAND_NOTICE:
     'Coordinates outside valid EPSG:4326 bounds or uninitialized [0, 0]. Environmental hazard status could not be evaluated.',
+
+  DATA_UNAVAILABLE_NOTICE:
+    'Environmental hazard dataset is unavailable, unconfigured, or returned zero hazard zones. Spatial floodline and coastal setback status is Unverified / Unknown and must not be treated as clear.',
 } as const;
 
 /**

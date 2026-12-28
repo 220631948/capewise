@@ -46,12 +46,28 @@ DECLARE
     v_eval_pt GEOMETRY;
     v_eval_pt_utm GEOMETRY;
 BEGIN
-    -- Guard against Null Island [0,0]
-    IF p_lng = 0.0 AND p_lat = 0.0 THEN
+    -- Guard against NULL, NaN, out-of-range, and Null Island epsilon 1e-4
+    IF p_lng IS NULL OR p_lat IS NULL
+       OR p_lng = 'NaN'::DOUBLE PRECISION OR p_lat = 'NaN'::DOUBLE PRECISION
+       OR p_lng < -180.0 OR p_lng > 180.0
+       OR p_lat < -90.0 OR p_lat > 90.0
+       OR (ABS(p_lng) < 1e-4 AND ABS(p_lat) < 1e-4)
+    THEN
         RETURN QUERY SELECT 
             'UNKNOWN'::VARCHAR(32), NULL::VARCHAR(64), NULL::VARCHAR(32), 
             NULL::INTEGER, NULL::VARCHAR(255), NULL::VARCHAR(64), 
-            -1.0::DOUBLE PRECISION, FALSE, 'Invalid Null Island coordinates [0,0]'::TEXT;
+            -1.0::DOUBLE PRECISION, FALSE,
+            'Coordinates outside valid EPSG:4326 bounds or uninitialized [0, 0]. Environmental hazard status could not be evaluated.'::TEXT;
+        RETURN;
+    END IF;
+
+    -- Fail-closed guard: empty hazard table must return UNKNOWN, never NO_MAPPED_INTERSECTION
+    IF NOT EXISTS (SELECT 1 FROM public.planning_environmental_hazard_zones LIMIT 1) THEN
+        RETURN QUERY SELECT 
+            'UNKNOWN'::VARCHAR(32), NULL::VARCHAR(64), NULL::VARCHAR(32), 
+            NULL::INTEGER, NULL::VARCHAR(255), NULL::VARCHAR(64), 
+            -1.0::DOUBLE PRECISION, FALSE,
+            'Environmental hazard dataset is unavailable or empty. Spatial floodline and coastal setback status is unverified.'::TEXT;
         RETURN;
     END IF;
 
@@ -87,6 +103,7 @@ BEGIN
     END IF;
 
     -- 2. Check 100m metric buffer proximity via UTM Zone 34S (EPSG:32734)
+    -- Apply HAZARD_PRECEDENCE first and metric distance second (aligned with EnvironmentalHazardService)
     RETURN QUERY
     SELECT 
         'BUFFER_PROXIMITY'::VARCHAR(32) AS verdict,
@@ -100,15 +117,15 @@ BEGIN
         h.regulatory_notice AS statutory_notice
     FROM public.planning_environmental_hazard_zones h
     WHERE ST_DWithin(v_eval_pt_utm, ST_Transform(h.geom, 32734), 100.0)
-    ORDER BY ST_Distance(v_eval_pt_utm, ST_Transform(h.geom, 32734)) ASC,
-             CASE h.hazard_type
+    ORDER BY CASE h.hazard_type
                  WHEN 'coastal_setback_25yr' THEN 1
                  WHEN 'coastal_setback_100yr' THEN 2
                  WHEN 'flood_1_100' THEN 3
                  WHEN 'flood_1_50' THEN 4
                  WHEN 'hwm_buffer_100m' THEN 5
                  ELSE 99
-             END ASC
+             END ASC,
+             ST_Distance(v_eval_pt_utm, ST_Transform(h.geom, 32734)) ASC
     LIMIT 1;
 
     IF FOUND THEN

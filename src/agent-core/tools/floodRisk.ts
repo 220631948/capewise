@@ -63,6 +63,11 @@ import type {
   ToolResult,
 } from '../types';
 import { haversineKilometersLngLat } from '../../utils/haversine';
+import { EnvironmentalHazardService } from '../../services/spatial/EnvironmentalHazardService';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  isNullIsland,
+} from '../../utils/coordinateGuards';
 
 export interface FloodRiskInput {
   center: LngLat;
@@ -75,9 +80,16 @@ export type FloodVerdict =
   | 'NO_MAPPED_INTERSECTION'
   | 'UNKNOWN';
 
+export type FloodVulnerabilityIndex =
+  | 'LOW'
+  | 'MODERATE'
+  | 'ELEVATED'
+  | 'HIGH'
+  | 'UNVERIFIED';
+
 export interface FloodRiskOutput {
   verdict: FloodVerdict;
-  floodVulnerabilityIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
+  floodVulnerabilityIndex: FloodVulnerabilityIndex;
   distanceToCoastKm: number | null;
   distanceToCapeFlatsKm: number | null;
   contributingFactors: string[];
@@ -85,16 +97,16 @@ export interface FloodRiskOutput {
   advisory: string;
 }
 
-// Approximate Cape Town coastline reference points ([lng, lat]).
-const COASTLINE_POINTS: LngLat[] = [
+// Cape Town coastline reference points ([lng, lat] EPSG:4326).
+export const COASTLINE_POINTS: LngLat[] = [
   [18.4157, -33.9137], // Table Bay / Woodbridge Island
-  [18.4241, -33.9059], // Table Bay / Durbanville coast
+  [18.4241, -33.9059], // Table Bay / Milnerton coast
   [18.4667, -33.9249], // Table Bay / Salt River mouth area
-  [18.4833, -33.9500], // False Bay / Muizenberg
-  [18.4200, -34.0500], // False Bay / Strandfontein
+  [18.4718, -34.1088], // False Bay / Muizenberg Beach
+  [18.5608, -34.0846], // False Bay / Strandfontein Pavilion
   [18.3500, -33.9500], // Atlantic / Sea Point
   [18.3900, -34.0000], // Atlantic / Camps Bay
-  [18.4300, -34.1000], // False Bay / Gordon's Bay area
+  [18.8673, -34.1650], // False Bay / Gordon's Bay Main Beach
 ];
 
 // Approximate Cape Flats low-lying catchment centroid ([lng, lat]).
@@ -138,7 +150,7 @@ function classifyVerdict(
   return 'NO_MAPPED_INTERSECTION';
 }
 
-function floodIndexFromVerdict(verdict: FloodVerdict): 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' {
+export function floodIndexFromVerdict(verdict: FloodVerdict): FloodVulnerabilityIndex {
   switch (verdict) {
     case 'HAZARD_INTERSECTS':
       return 'HIGH';
@@ -147,7 +159,7 @@ function floodIndexFromVerdict(verdict: FloodVerdict): 'LOW' | 'MODERATE' | 'ELE
     case 'NO_MAPPED_INTERSECTION':
       return 'MODERATE';
     case 'UNKNOWN':
-      return 'LOW';
+      return 'UNVERIFIED';
   }
 }
 
@@ -187,7 +199,7 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
         `center out of range: lng ${lon} ([-180,180]), lat ${lat} ([-90,90])`
       );
     }
-    if (lon === 0 && lat === 0) {
+    if (isNullIsland(lon, lat, NULL_ISLAND_EPSILON_1E4)) {
       throw new Error(
         'Null-Island guardrail: refusing flood assessment centered on [0,0]'
       );
@@ -199,15 +211,51 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
     const distToCoastKm = distanceToNearestCoast(center);
     const distToCapeFlatsKm = distanceToCapeFlats(center);
 
-    const verdict = classifyVerdict(
+    // Delegate canonical statutory polygon screening to EnvironmentalHazardService (zero external egress)
+    const statutoryResult = EnvironmentalHazardService.evaluateCoordinate(center);
+    const heuristicVerdict = classifyVerdict(
       distToCoastKm,
       distToCapeFlatsKm,
       includeCoastalSetback
     );
+
+    let verdict: FloodVerdict;
+    if (statutoryResult.verdict === 'UNKNOWN') {
+      verdict = 'UNKNOWN';
+    } else if (statutoryResult.verdict === 'HAZARD_INTERSECTS') {
+      const isCoastalOnly = statutoryResult.allHazards.every(
+        (h) => h.category === 'COASTAL_SETBACK' || h.category === 'HIGH_WATER_MARK'
+      );
+      verdict =
+        !includeCoastalSetback && isCoastalOnly
+          ? heuristicVerdict
+          : 'HAZARD_INTERSECTS';
+    } else if (statutoryResult.verdict === 'BUFFER_PROXIMITY') {
+      verdict =
+        heuristicVerdict === 'HAZARD_INTERSECTS'
+          ? 'HAZARD_INTERSECTS'
+          : 'BUFFER_PROXIMITY';
+    } else {
+      verdict = heuristicVerdict;
+    }
+
     const floodVulnerabilityIndex = floodIndexFromVerdict(verdict);
 
     const contributingFactors: string[] = [];
     const recommendations: string[] = [];
+
+    if (statutoryResult.verdict === 'UNKNOWN') {
+      contributingFactors.push(
+        'Statutory environmental hazard dataset unavailable or unverified'
+      );
+      recommendations.push(
+        'Verify floodline and coastal setback status manually with City of Cape Town GIS before relying on this screening'
+      );
+    } else if (statutoryResult.primaryHazard) {
+      contributingFactors.push(
+        `Statutory hazard polygon: ${statutoryResult.primaryHazard.watercourseOrReach} (${statutoryResult.primaryHazard.hazardType})`
+      );
+    }
 
     if (includeCoastalSetback && distToCoastKm !== null) {
       contributingFactors.push(
@@ -249,8 +297,10 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
     );
 
     const advisory =
-      verdict === 'HAZARD_INTERSECTS'
-        ? 'Indicative pre-screen: parcel is within or adjacent to a coastal setback zone — elevated flood/erosion exposure; not an authoritative flood certificate. Verify with municipal floodline data.'
+      verdict === 'UNKNOWN'
+        ? 'Indicative pre-screen: spatial environmental hazard data is unverified / unavailable — do not assume this parcel is outside a floodline; not an authoritative flood certificate.'
+        : verdict === 'HAZARD_INTERSECTS'
+        ? 'Indicative pre-screen: parcel intersects or lies adjacent to a statutory floodline or coastal setback zone — elevated flood/erosion exposure; not an authoritative flood certificate. Verify with municipal floodline data.'
         : verdict === 'BUFFER_PROXIMITY'
         ? 'Indicative pre-screen: parcel is near a low-lying or coastal area — moderate flood exposure; not an authoritative flood certificate. Confirm with official flood data.'
         : 'Indicative pre-screen: no significant flood or coastal proximity factors detected at screening resolution; not an authoritative flood certificate. Still verify with official municipal floodline data before relying on this result.';

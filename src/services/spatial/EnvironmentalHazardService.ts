@@ -61,7 +61,10 @@ import {
   HAZARD_CITATIONS,
   ENVIRONMENTAL_DISCLAIMERS,
 } from '@/types/environmentalHazard';
-import { EnvironmentalHazardRepository } from './EnvironmentalHazardRepository';
+import {
+  EnvironmentalHazardRepository,
+  type PostGISEvaluationRow,
+} from './EnvironmentalHazardRepository';
 import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
@@ -75,13 +78,117 @@ export { isValidSg26 };
  * Acute wave action & erosion (25yr) takes priority over 100yr sea level rise,
  * which takes priority over 1:100 regional floodlines, etc.
  */
-const HAZARD_PRECEDENCE: Record<HazardType, number> = {
+export const HAZARD_PRECEDENCE: Record<HazardType, number> = {
   coastal_setback_25yr: 1,
   coastal_setback_100yr: 2,
   flood_1_100: 3,
   flood_1_50: 4,
   hwm_buffer_100m: 5,
 };
+
+function buildUnavailableResult(evaluatedAt: string): EnvironmentalHazardResult {
+  return {
+    verdict: 'UNKNOWN',
+    hazardIntersects: false,
+    bufferProximity: false,
+    primaryHazard: null,
+    allHazards: [],
+    nearestDistanceMeters: -1,
+    statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.DATA_UNAVAILABLE_NOTICE,
+    citations: [],
+    evaluatedAt,
+  };
+}
+
+function mapPostGISRowToResult(
+  row: PostGISEvaluationRow,
+  evaluatedAt: string
+): EnvironmentalHazardResult {
+  if (row.verdict === 'UNKNOWN') {
+    return {
+      verdict: 'UNKNOWN',
+      hazardIntersects: false,
+      bufferProximity: false,
+      primaryHazard: null,
+      allHazards: [],
+      nearestDistanceMeters: -1,
+      statutoryNotice:
+        row.statutory_notice || ENVIRONMENTAL_DISCLAIMERS.DATA_UNAVAILABLE_NOTICE,
+      citations: [],
+      evaluatedAt,
+    };
+  }
+
+  if (row.verdict === 'NO_MAPPED_INTERSECTION') {
+    const dist =
+      typeof row.distance_meters === 'number' && Number.isFinite(row.distance_meters)
+        ? Math.max(101, Math.round(row.distance_meters))
+        : 9999;
+    return {
+      verdict: 'NO_MAPPED_INTERSECTION',
+      hazardIntersects: false,
+      bufferProximity: false,
+      primaryHazard: null,
+      allHazards: [],
+      nearestDistanceMeters: dist,
+      statutoryNotice:
+        row.statutory_notice || ENVIRONMENTAL_DISCLAIMERS.NO_MAPPED_INTERSECTION_CAVEAT,
+      citations: [HAZARD_CITATIONS.flood_1_100, HAZARD_CITATIONS.coastal_setback_25yr],
+      evaluatedAt,
+    };
+  }
+
+  const hazardType = row.hazard_type;
+  if (!hazardType || !(hazardType in HAZARD_CITATIONS)) {
+    return buildUnavailableResult(evaluatedAt);
+  }
+
+  const citation = HAZARD_CITATIONS[hazardType];
+  const category =
+    hazardType === 'flood_1_50' || hazardType === 'flood_1_100'
+      ? 'RIVERINE_FLOOD'
+      : hazardType === 'hwm_buffer_100m'
+        ? 'HIGH_WATER_MARK'
+        : 'COASTAL_SETBACK';
+  const isIntersect = row.verdict === 'HAZARD_INTERSECTS';
+  const distanceMeters = isIntersect
+    ? 0
+    : Math.max(
+        1,
+        Math.round(
+          typeof row.distance_meters === 'number' && Number.isFinite(row.distance_meters)
+            ? row.distance_meters
+            : 1
+        )
+      );
+
+  const primary: HazardIntersectionDetail = {
+    hazardId: row.hazard_id ?? `postgis-${hazardType}`,
+    hazardType,
+    category,
+    recurrenceIntervalYears: row.recurrence_interval,
+    watercourseOrReach: row.watercourse_or_reach ?? 'City of Cape Town Mapped Hazard Zone',
+    distanceMeters,
+    developmentRestricted: Boolean(row.development_restricted),
+    citation,
+  };
+
+  return {
+    verdict: row.verdict,
+    hazardIntersects: isIntersect,
+    bufferProximity: row.verdict === 'BUFFER_PROXIMITY',
+    primaryHazard: primary,
+    allHazards: [primary],
+    nearestDistanceMeters: distanceMeters,
+    statutoryNotice:
+      row.statutory_notice ||
+      (isIntersect
+        ? `${ENVIRONMENTAL_DISCLAIMERS.HAZARD_INTERSECTS_NOTICE} [${primary.watercourseOrReach} - ${primary.citation.statute}].`
+        : `${ENVIRONMENTAL_DISCLAIMERS.BUFFER_PROXIMITY_NOTICE} [Nearest hazard: ${primary.watercourseOrReach} at ${primary.distanceMeters}m].`),
+    citations: [citation],
+    evaluatedAt,
+  };
+}
 
 export class EnvironmentalHazardService implements IEnvironmentalHazardService {
   private repository: EnvironmentalHazardRepository;
@@ -119,8 +226,15 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
     const [lng, lat] = coords;
 
     try {
+      if (!this.repository.isConfigured()) {
+        return buildUnavailableResult(evaluatedAt);
+      }
+
       const evalPt = point([lng, lat]);
       const hazardFeatures = this.repository.getAllHazards();
+      if (hazardFeatures.length === 0) {
+        return buildUnavailableResult(evaluatedAt);
+      }
 
       const intersectingHazards: HazardIntersectionDetail[] = [];
       const proximalHazards: HazardIntersectionDetail[] = [];
@@ -251,7 +365,14 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
     }
 
     try {
+      if (!this.repository.isConfigured()) {
+        return buildUnavailableResult(new Date().toISOString());
+      }
+
       const hazardFeatures = this.repository.getAllHazards();
+      if (hazardFeatures.length === 0) {
+        return buildUnavailableResult(new Date().toISOString());
+      }
       const intersectingHazards: HazardIntersectionDetail[] = [];
       const proximalHazards: HazardIntersectionDetail[] = [];
       let minDistanceMeters = Infinity;
@@ -410,21 +531,62 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
   }
 
   /**
+   * Evaluates a coordinate directly against PostGIS function
+   * public.evaluate_parcel_environmental_hazards(lng, lat).
+   * Fails closed with verdict 'UNKNOWN' whenever PostGIS is unconfigured,
+   * unreachable, or returns zero rows.
+   */
+  public async evaluateCoordinateFromPostGIS(
+    lngLat: [number, number] | { lat: number; lng: number } | null | undefined
+  ): Promise<EnvironmentalHazardResult> {
+    const evaluatedAt = new Date().toISOString();
+    const coords = extractValidLngLat(lngLat, NULL_ISLAND_EPSILON_1E4);
+
+    if (!coords) {
+      return {
+        verdict: 'UNKNOWN',
+        hazardIntersects: false,
+        bufferProximity: false,
+        primaryHazard: null,
+        allHazards: [],
+        nearestDistanceMeters: -1,
+        statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.NULL_ISLAND_NOTICE,
+        citations: [],
+        evaluatedAt,
+      };
+    }
+
+    const [lng, lat] = coords;
+    const row = await this.repository.evaluateCoordinateViaPostGIS(lng, lat);
+    if (!row) {
+      return buildUnavailableResult(evaluatedAt);
+    }
+
+    return mapPostGISRowToResult(row, evaluatedAt);
+  }
+
+  /**
    * Adapts an EnvironmentalHazardResult to StatutoryHardBlockerService subScreeners format.
+   * Preserves UNKNOWN verdicts and includes flood_1_50 hazards so downstream screeners
+   * never treat missing data or 1:50-year floodplains as clear.
    */
   public static toBlockerContext(result: EnvironmentalHazardResult): {
-    verdict: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION';
-    hazardTypes: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
+    verdict: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION' | 'UNKNOWN';
+    hazardTypes: Array<'100YR_FLOOD' | '50YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
   } {
-    const hazardTypes: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> = [];
+    const hazardTypeSet = new Set<
+      '100YR_FLOOD' | '50YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'
+    >();
 
     for (const h of result.allHazards) {
       if (h.hazardType === 'flood_1_100') {
-        hazardTypes.push('100YR_FLOOD');
+        hazardTypeSet.add('100YR_FLOOD');
+      } else if (h.hazardType === 'flood_1_50') {
+        hazardTypeSet.add('50YR_FLOOD');
       } else if (h.hazardType === 'coastal_setback_25yr') {
-        hazardTypes.push('COASTAL_HIGH_HAZARD');
+        hazardTypeSet.add('COASTAL_HIGH_HAZARD');
       } else if (h.hazardType === 'coastal_setback_100yr' || h.hazardType === 'hwm_buffer_100m') {
-        hazardTypes.push('COASTAL_CPZ');
+        hazardTypeSet.add('COASTAL_CPZ');
       }
     }
 
@@ -433,11 +595,13 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         ? 'HAZARD_INTERSECTS'
         : result.verdict === 'BUFFER_PROXIMITY'
           ? 'BUFFER_PROXIMITY'
-          : 'NO_MAPPED_INTERSECTION';
+          : result.verdict === 'NO_MAPPED_INTERSECTION'
+            ? 'NO_MAPPED_INTERSECTION'
+            : 'UNKNOWN';
 
     return {
       verdict,
-      hazardTypes,
+      hazardTypes: Array.from(hazardTypeSet),
     };
   }
 }
@@ -623,7 +787,9 @@ export async function handleEnvironmentalHazardRequest(
   const service = deps?.service ?? new EnvironmentalHazardService();
   const evaluation = parcelGeometry
     ? service.evaluateParcelGeometry(parcelGeometry)
-    : service.evaluateCoordinate(coords);
+    : !deps?.service && EnvironmentalHazardRepository.getInstance().isPostGISConfigured()
+      ? await service.evaluateCoordinateFromPostGIS(coords)
+      : service.evaluateCoordinate(coords);
 
   res.status(200).json(evaluation);
 }

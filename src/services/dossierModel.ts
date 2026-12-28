@@ -85,6 +85,8 @@ import {
   NULL_ISLAND_EPSILON_1E3,
   isValidLngLat,
 } from '@/utils/coordinateGuards';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import type { EnvironmentalHazardVerdict } from '@/types/environmentalHazard';
 
 export type DossierRiskTrend = 'High' | 'Moderate' | 'Low' | 'unknown';
 
@@ -97,7 +99,7 @@ export interface DossierHistoryPoint {
 
 export interface DossierDataQuality {
   valuation: 'official' | 'unknown';
-  risk: 'derived-flood-flag' | 'unknown';
+  risk: 'statutory-hazard' | 'derived-flood-flag' | 'unknown';
   coast: 'measured' | 'unknown';
   history: 'official-anchored' | 'unavailable';
 }
@@ -110,6 +112,7 @@ export interface DossierModel {
   areaSqm: number | null;
   riskScore: number | null;
   riskTrend: DossierRiskTrend;
+  environmentalHazardVerdict: EnvironmentalHazardVerdict;
   distanceToCoastKm: number | null;
   history: DossierHistoryPoint[];
   dataQuality: DossierDataQuality;
@@ -216,7 +219,6 @@ function readExplicitSeries(source: any): { year: number; value: number }[] | nu
  * distances, or rates anywhere on this path.
  */
 export function buildDossierModel(properties: any, lngLat: [number, number]): DossierModel {
-  void lngLat;
   const source = properties && typeof properties === 'object' ? properties : {};
 
   const erfNumber = asDisplayString(
@@ -236,13 +238,31 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
   const areaSqm = firstFiniteNumber(source, AREA_KEYS);
   const distanceToCoastKm = firstFiniteNumber(source, COAST_DISTANCE_KEYS);
 
-  // The ONLY permitted risk signal: flood-flag derivation. Anything else —
-  // including ERF digits — must not influence risk.
+  // Canonical statutory hazard evaluation via EnvironmentalHazardService.
+  const hazardEval = EnvironmentalHazardService.evaluateCoordinate(lngLat);
   const zoningText = zoningCode === 'N/A' ? '' : zoningCode;
-  const isFloodFlag =
+  const isLegacyFloodFlag =
     zoningText.includes('OS') || source.floodRisk === 'High';
-  const riskScore = isFloodFlag ? FLOOD_FLAG_RISK_SCORE : null;
-  const riskTrend: DossierRiskTrend = isFloodFlag ? 'High' : 'unknown';
+  const hasStatutoryIntersect = hazardEval.verdict === 'HAZARD_INTERSECTS';
+  const hasStatutoryProximity = hazardEval.verdict === 'BUFFER_PROXIMITY';
+
+  let riskScore: number | null = null;
+  let riskTrend: DossierRiskTrend = 'unknown';
+  let riskQuality: DossierDataQuality['risk'] = 'unknown';
+
+  if (hasStatutoryIntersect) {
+    riskScore = FLOOD_FLAG_RISK_SCORE;
+    riskTrend = 'High';
+    riskQuality = 'statutory-hazard';
+  } else if (isLegacyFloodFlag) {
+    riskScore = FLOOD_FLAG_RISK_SCORE;
+    riskTrend = 'High';
+    riskQuality = 'derived-flood-flag';
+  } else if (hasStatutoryProximity) {
+    riskScore = 55;
+    riskTrend = 'Moderate';
+    riskQuality = 'statutory-hazard';
+  }
 
   // History is emitted ONLY when anchored to a genuine official value.
   let history: DossierHistoryPoint[] = [];
@@ -281,11 +301,12 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
     areaSqm,
     riskScore,
     riskTrend,
+    environmentalHazardVerdict: hazardEval.verdict,
     distanceToCoastKm,
     history,
     dataQuality: {
       valuation: officialValueZar !== null ? 'official' : 'unknown',
-      risk: isFloodFlag ? 'derived-flood-flag' : 'unknown',
+      risk: riskQuality,
       coast: distanceToCoastKm !== null ? 'measured' : 'unknown',
       history:
         officialValueZar !== null && history.length > 0

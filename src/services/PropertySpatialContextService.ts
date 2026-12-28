@@ -59,6 +59,8 @@
 import type { DataLifecycleState } from '@/services/DataGovernor';
 import { GeospatialProviderRegistry } from '@/services/geospatialProviders/GeospatialProviderRegistry';
 import { coctFY2025 } from '@/services/SpatialComputationService';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import type { EnvironmentalHazardVerdict } from '@/types/environmentalHazard';
 import type { OpenMeteoWeatherObservation } from '@/services/geospatialProviders/OpenMeteoWeatherProvider';
 import type { PropertyFireRiskSummary } from '@/services/geospatialProviders/FirmsFireProvider';
 import type { PropertySeismicRiskSummary } from '@/services/geospatialProviders/UsgsSeismicProvider';
@@ -96,7 +98,8 @@ export interface PropertySpatialDossier {
     fireRisk: PropertyFireRiskSummary | null;
     seismicRisk: PropertySeismicRiskSummary | null;
     earthObservation: PropertyEarthObservationSummary | null;
-    floodVulnerabilityIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
+    floodVulnerabilityIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'UNVERIFIED';
+    environmentalHazardVerdict?: EnvironmentalHazardVerdict;
   };
   transportAccessibility: PropertyTransitSummary | null;
   compositeIntelligence: {
@@ -187,8 +190,9 @@ export class PropertySpatialContextService {
     const eoData = eoRes.status === 'fulfilled' ? eoRes.value.data : null;
     const eoState = eoRes.status === 'fulfilled' ? eoRes.value.state : 'UNAVAILABLE';
 
-    // 3. Compute Flood Vulnerability Index from precipitation and Cape Flats low-lying wetland baseline
-    let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' = 'LOW';
+    // 3. Compute Flood Vulnerability Index anchored to canonical EnvironmentalHazardService verdict
+    const hazardEval = EnvironmentalHazardService.evaluateCoordinate([lon, lat]);
+    let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'UNVERIFIED' = 'UNVERIFIED';
     const subLower = suburb.toLowerCase();
     const isKnownLowLyingCatchment =
       subLower.includes('cafda') ||
@@ -198,15 +202,24 @@ export class PropertySpatialContextService {
       subLower.includes('wetton') ||
       subLower.includes('philippi');
 
-    if (weatherData && weatherData.precipitationMm > 15) {
+    if (hazardEval.verdict === 'HAZARD_INTERSECTS') {
       floodIndex = 'HIGH';
-    } else if (weatherData && weatherData.precipitationMm > 5) {
-      floodIndex = isKnownLowLyingCatchment ? 'HIGH' : 'ELEVATED';
-    } else if (weatherData && weatherData.precipitationMm > 1) {
-      floodIndex = isKnownLowLyingCatchment ? 'ELEVATED' : 'MODERATE';
-    } else if (isKnownLowLyingCatchment) {
-      // Baseline seasonal high-water-table / stormwater detention context
-      floodIndex = 'MODERATE';
+    } else if (hazardEval.verdict === 'BUFFER_PROXIMITY') {
+      floodIndex = 'ELEVATED';
+    } else if (hazardEval.verdict === 'UNKNOWN') {
+      floodIndex = 'UNVERIFIED';
+    } else {
+      // NO_MAPPED_INTERSECTION: modulate by live precipitation and Cape Flats low-lying baseline
+      floodIndex = 'LOW';
+      if (weatherData && weatherData.precipitationMm > 15) {
+        floodIndex = 'HIGH';
+      } else if (weatherData && weatherData.precipitationMm > 5) {
+        floodIndex = isKnownLowLyingCatchment ? 'HIGH' : 'ELEVATED';
+      } else if (weatherData && weatherData.precipitationMm > 1) {
+        floodIndex = isKnownLowLyingCatchment ? 'ELEVATED' : 'MODERATE';
+      } else if (isKnownLowLyingCatchment) {
+        floodIndex = 'MODERATE';
+      }
     }
 
     // 4. Derive opportunities and risk flags
@@ -243,7 +256,13 @@ export class PropertySpatialContextService {
     if (fireData && (fireData.wuiRiskTier === 'HIGH' || fireData.wuiRiskTier === 'EXTREME')) {
       riskFlags.push(`Wildfire Hazard: Situated in elevated ${fireData.wuiRiskTier} urban-wildland interface risk zone.`);
     }
-    if (floodIndex === 'HIGH' || floodIndex === 'ELEVATED') {
+    if (hazardEval.verdict === 'HAZARD_INTERSECTS' && hazardEval.primaryHazard) {
+      riskFlags.push(`Statutory Environmental Hazard: Parcel intersects ${hazardEval.primaryHazard.watercourseOrReach} (${hazardEval.primaryHazard.hazardType}).`);
+    } else if (hazardEval.verdict === 'BUFFER_PROXIMITY' && hazardEval.primaryHazard) {
+      riskFlags.push(`Environmental Hazard Proximity: Within ${hazardEval.primaryHazard.distanceMeters}m of ${hazardEval.primaryHazard.watercourseOrReach}.`);
+    } else if (hazardEval.verdict === 'UNKNOWN') {
+      riskFlags.push('Environmental Hazard Status Unverified: Statutory floodline and coastal setback data unavailable.');
+    } else if (floodIndex === 'HIGH' || floodIndex === 'ELEVATED') {
       riskFlags.push(`Precipitation Vulnerability: Active rainfall (${weatherData?.precipitationMm ?? 0}mm) indicates storm-water drainage vigilance.`);
     }
     if (seismicData && seismicData.nearestFaultDistanceEstimateKm < 15) {
@@ -342,7 +361,8 @@ export class PropertySpatialContextService {
         fireRisk: fireData,
         seismicRisk: seismicData,
         earthObservation: eoData,
-        floodVulnerabilityIndex: floodIndex
+        floodVulnerabilityIndex: floodIndex,
+        environmentalHazardVerdict: hazardEval.verdict,
       },
       transportAccessibility: transportData,
       compositeIntelligence: {

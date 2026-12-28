@@ -66,13 +66,17 @@ import {
 } from 'lucide-react';
 import {
   evaluateFloodAndWaterTableRisk,
-  type FloodAndWaterTableRiskResult
+  type FloodAndWaterTableRiskResult,
+  type FloodHazardStatus,
 } from '@/services/riskService';
+import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { cn } from '@/lib/utils';
 
 export interface FloodWaterTableRiskCardProps {
   /** Pre-evaluated flood & water table risk result */
   risk?: FloodAndWaterTableRiskResult | null;
+  /** Canonical statutory hazard evaluation from EnvironmentalHazardService */
+  hazardAssessment?: EnvironmentalHazardResult | null;
   /** Selected property feature (used if risk is not directly passed) */
   feature?: any;
   /** Elevation in metres above sea level */
@@ -83,6 +87,7 @@ export interface FloodWaterTableRiskCardProps {
 
 export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = ({
   risk: propRisk,
+  hazardAssessment,
   feature,
   elevationM,
   className
@@ -97,11 +102,11 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       ? elevationM
       : (typeof featAny.elevationM === 'number' ? featAny.elevationM : null);
 
-    const isFlood = Boolean(
-      feature.floodHazardArea ||
-      featAny.floodHazardArea ||
-      (featAny.properties as Record<string, unknown> | undefined)?.FLOOD_HAZARD
-    );
+    const rawFlood =
+      feature.floodHazardArea ??
+      featAny.floodHazardArea ??
+      (featAny.properties as Record<string, unknown> | undefined)?.FLOOD_HAZARD;
+    const floodFlag: boolean | null = typeof rawFlood === 'boolean' ? rawFlood : null;
 
     const lng = feature.center?.lng ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : undefined);
     const lat = feature.center?.lat ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : undefined);
@@ -109,10 +114,14 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       ? [lng, lat]
       : null;
 
-    return evaluateFloodAndWaterTableRisk(sub, elevation, isFlood, coords);
-  }, [propRisk, feature, elevationM]);
+    return evaluateFloodAndWaterTableRisk(sub, elevation, floodFlag, coords, hazardAssessment);
+  }, [propRisk, hazardAssessment, feature, elevationM]);
 
   if (!risk) return null;
+
+  const floodStatus: FloodHazardStatus =
+    risk.floodHazardStatus ??
+    (risk.isFloodHazardArea ? 'INTERSECTS' : 'UNKNOWN');
 
   const getTierColor = (tier: string) => {
     switch (tier) {
@@ -122,8 +131,10 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
         return 'bg-state-error/10 text-state-error border-state-error/25';
       case 'Moderate':
         return 'bg-state-warning/15 text-state-warning border-state-warning/30';
+      case 'Unverified':
+        return 'bg-muted text-fg-secondary border-border-default';
       default:
-        return 'bg-state-success/15 text-state-success border-state-success/30';
+        return 'bg-muted text-fg-primary border-border-default';
     }
   };
 
@@ -158,7 +169,9 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             getTierColor(risk.floodRiskTier)
           )}
         >
-          {risk.floodRiskTier} Risk Tier
+          {risk.floodRiskTier === 'Unverified'
+            ? 'Unverified / Unknown'
+            : `${risk.floodRiskTier} Risk Tier`}
         </span>
       </div>
 
@@ -207,14 +220,30 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
           </span>
           <span className={cn(
             'text-xs font-bold block',
-            risk.isFloodHazardArea
+            floodStatus === 'INTERSECTS'
               ? 'text-state-error'
-              : 'text-state-success'
+              : floodStatus === 'BUFFER_PROXIMITY'
+                ? 'text-state-warning'
+                : floodStatus === 'OUTSIDE_MAPPED'
+                  ? 'text-fg-primary'
+                  : 'text-fg-secondary'
           )}>
-            {risk.isFloodHazardArea ? '1:50 / 1:100yr Line' : 'Outside Floodline'}
+            {floodStatus === 'INTERSECTS'
+              ? '1:50 / 1:100yr Line'
+              : floodStatus === 'BUFFER_PROXIMITY'
+                ? '100m Hazard Buffer'
+                : floodStatus === 'OUTSIDE_MAPPED'
+                  ? 'No Mapped Intersection'
+                  : 'Unverified / Unknown'}
           </span>
           <span className="text-[10px] text-surface-400 block mt-0.5">
-            {risk.isFloodHazardArea ? 'Statutory attenuation active' : 'Standard drainage profile'}
+            {floodStatus === 'INTERSECTS'
+              ? 'Statutory attenuation active'
+              : floodStatus === 'BUFFER_PROXIMITY'
+                ? 'Heightened stormwater review'
+                : floodStatus === 'OUTSIDE_MAPPED'
+                  ? 'Caveat: unmapped drainage may apply'
+                  : 'Spatial hazard data unavailable'}
           </span>
         </div>
       </div>
