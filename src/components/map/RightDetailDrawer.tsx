@@ -67,6 +67,7 @@ import {
   Layers,
   MapPin,
   Flag,
+  Loader2,
 } from 'lucide-react';
 import { buildSupportUrl } from '@/lib/supportTickets';
 import { Button } from '@/components/ui/Button';
@@ -102,6 +103,10 @@ import { useTransactionAnomalies } from '@/hooks/useTransactionAnomalies';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
+import {
+  resolveParcelExportLngLat,
+  usePropertyPdfExport,
+} from '@/hooks/usePropertyPdfExport';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
@@ -619,33 +624,19 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     }
   }, [feature?.geometry, isDrawing]);
 
+  const { exportPropertyPdf, isExporting: isExportingPdf } = usePropertyPdfExport();
+
   // Secondary Action Handlers
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = () => {
     if (!feature) return;
     const featAny = feature as any;
-    const rawLng = feature.center?.lng ?? featAny.centroidLng;
-    const rawLat = feature.center?.lat ?? featAny.centroidLat;
-    if (
-      typeof rawLng !== 'number' ||
-      typeof rawLat !== 'number' ||
-      !Number.isFinite(rawLng) ||
-      !Number.isFinite(rawLat) ||
-      (rawLng === 0 && rawLat === 0)
-    ) {
-      toast({
-        title: "Missing verified parcel coordinates",
-        description: "Centroid coordinates are unavailable for generating a geospatial PDF report.",
-        variant: "destructive",
-      });
-      return;
-    }
-    const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
-    await generatePropertyPDFReport({
+    void exportPropertyPdf({
       erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
       suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
       zoningCode: String(feature.zoning || 'N/A'),
-      officialValue: feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
-      lngLat: [rawLng, rawLat],
+      officialValue:
+        feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
+      lngLat: resolveParcelExportLngLat(feature),
       areaSqm: featAny.extentSqm || featAny.areaSqm || null,
       properties: feature as Record<string, any>,
     });
@@ -810,9 +801,23 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       <span>View Sample PDF (Sea Point Example)</span>
                     </a>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Download className="h-4 w-4 text-fg-secondary" />
-                    <span>Quick Preview PDF</span>
+                  <DropdownMenuItem
+                    onClick={handleDownloadPdf}
+                    disabled={isExportingPdf}
+                    aria-busy={isExportingPdf || undefined}
+                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    {isExportingPdf ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin text-fg-secondary" aria-hidden="true" />
+                        <span>Exporting PDF...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-4 w-4 text-fg-secondary" />
+                        <span>Quick Preview PDF</span>
+                      </>
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate(`/app/parcel/${feature.id}`)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <ExternalLink className="h-4 w-4 text-primary-600 dark:text-primary-400" />

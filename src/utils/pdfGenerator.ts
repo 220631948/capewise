@@ -42,6 +42,9 @@
  *   - Image embedding is optional; street-view first, static-thumbnail second, placeholder last.
  *   - 2026-09-22 (CW-PAR-004-ENH): cadastral static-thumbnail fallback when WebGL/street
  *     imagery unavailable; EPSG:4326 bbox derived from lngLat with Null-Island guard.
+ *   - 2026-12-28: Migrated buildPropertyPDFReportBytes to shared pdfTextLayout
+ *     (sanitizePdfText, truncateText, wrapTextLines) and coordinateGuards
+ *     (isValidLngLat, NULL_ISLAND_EPSILON_EXACT), allowing nullable lngLat.
  *
  * AI AGENT NOTES:
  *   - Imagery chain: JPEG embed, PNG embed, static-thumbnail PNG, then placeholder box.
@@ -71,15 +74,21 @@ import type {
 } from '@/services/branding/types';
 import {
   sanitizePdfText,
+  truncateText,
+  wrapTextLines,
   type SanitizePdfTextOptions,
 } from '@/services/pdf/pdfTextLayout';
+import {
+  isValidLngLat,
+  NULL_ISLAND_EPSILON_EXACT,
+} from '@/utils/coordinateGuards';
 
 export interface PropertyPDFData {
   erfNumber: string;
   suburb: string;
   zoningCode: string;
   officialValue?: number | null;
-  lngLat: [number, number];
+  lngLat: [number, number] | null;
   areaSqm?: number | null;
   layerName?: string;
   properties?: Record<string, any>;
@@ -132,8 +141,13 @@ export async function buildPropertyPDFReportBytes(
       : await fetchActiveTenantBranding();
 
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(`${resolvedBranding.displayName} - ERF ${data.erfNumber} Property Report`);
-  pdfDoc.setAuthor(resolvedBranding.displayName);
+  const safeErfNumber = sanitizePdfText(data.erfNumber) || 'N/A';
+  const safeSuburb = sanitizePdfText(data.suburb) || 'Cape Town Metro';
+  const safeBrandName = sanitizePdfText(resolvedBranding.displayName) || 'CapeWise';
+  const safeBrandUpper = sanitizePdfText(resolvedBranding.displayNameUpper) || safeBrandName.toUpperCase();
+
+  pdfDoc.setTitle(`${safeBrandName} - ERF ${safeErfNumber} Property Report`);
+  pdfDoc.setAuthor(safeBrandName);
 
   const page = pdfDoc.addPage([595.28, 841.89]); // A4 dimensions in points (72 dpi)
   const { width, height } = page.getSize();
@@ -156,7 +170,22 @@ export async function buildPropertyPDFReportBytes(
   const colorBorder = rgb(0.85, 0.88, 0.92);
 
   const margin = 40;
+  const contentWidth = width - margin * 2;
+  const col1X = margin + 15;
+  const col2X = margin + 280;
+  const cardRightX = width - margin - 15;
+  const cardInnerWidth = cardRightX - col1X;
+  const col1Width = col2X - col1X - 12;
+  const col2Width = cardRightX - col2X;
   let cursorY = height - margin;
+
+  // Validate coordinates once using canonical EPSG:4326 + Null-Island guard
+  const validLngLat: [number, number] | null =
+    Array.isArray(data.lngLat) &&
+    data.lngLat.length >= 2 &&
+    isValidLngLat(data.lngLat[0], data.lngLat[1], NULL_ISLAND_EPSILON_EXACT)
+      ? [data.lngLat[0], data.lngLat[1]]
+      : null;
 
   // 1. Header Bar & Brand Banner
   page.drawRectangle({
@@ -182,7 +211,19 @@ export async function buildPropertyPDFReportBytes(
     headerTextX = margin + embeddedLogo.width + 12;
   }
 
-  page.drawText(resolvedBranding.displayNameUpper, {
+  const currentDate = sanitizePdfText(
+    new Date().toLocaleDateString('en-ZA', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    })
+  );
+  const dateText = truncateText(`Date: ${currentDate}`, fontCourier, 9, 145);
+  const dateTextWidth = fontCourier.widthOfTextAtSize(dateText, 9);
+  const dateX = width - margin - dateTextWidth;
+  const headerMaxWidth = Math.max(80, dateX - headerTextX - 12);
+
+  page.drawText(truncateText(safeBrandUpper, fontHelveticaBold, 14, headerMaxWidth), {
     x: headerTextX,
     y: height - 35,
     size: 14,
@@ -190,22 +231,19 @@ export async function buildPropertyPDFReportBytes(
     color: rgb(1, 1, 1),
   });
 
-  page.drawText('STATUTORY VALUATION & PROPERTY DOSSIER', {
-    x: headerTextX,
-    y: height - 50,
-    size: 8,
-    font: fontHelvetica,
-    color: rgb(0.88, 0.95, 1),
-  });
+  page.drawText(
+    truncateText('STATUTORY VALUATION & PROPERTY DOSSIER', fontHelvetica, 8, headerMaxWidth),
+    {
+      x: headerTextX,
+      y: height - 50,
+      size: 8,
+      font: fontHelvetica,
+      color: rgb(0.88, 0.95, 1),
+    }
+  );
 
-  const currentDate = new Date().toLocaleDateString('en-ZA', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
-
-  page.drawText(`Date: ${currentDate}`, {
-    x: width - margin - 120,
+  page.drawText(dateText, {
+    x: dateX,
     y: height - 42,
     size: 9,
     font: fontCourier,
@@ -215,21 +253,27 @@ export async function buildPropertyPDFReportBytes(
   cursorY = height - 80;
 
   // 2. Erf & Property Title Header
-  page.drawText(`PROPERTY SUMMARY: ERF ${data.erfNumber}`, {
-    x: margin,
-    y: cursorY,
-    size: 16,
-    font: fontHelveticaBold,
-    color: colorSecondary,
-  });
+  page.drawText(
+    truncateText(`PROPERTY SUMMARY: ERF ${safeErfNumber}`, fontHelveticaBold, 16, contentWidth),
+    {
+      x: margin,
+      y: cursorY,
+      size: 16,
+      font: fontHelveticaBold,
+      color: colorSecondary,
+    }
+  );
 
-  page.drawText(`Location: ${data.suburb}, City of Cape Town Metro`, {
-    x: margin,
-    y: cursorY - 16,
-    size: 10,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+  page.drawText(
+    truncateText(`Location: ${safeSuburb}, City of Cape Town Metro`, fontHelvetica, 10, contentWidth),
+    {
+      x: margin,
+      y: cursorY - 16,
+      size: 10,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    }
+  );
 
   cursorY -= 40;
 
@@ -237,17 +281,14 @@ export async function buildPropertyPDFReportBytes(
   page.drawRectangle({
     x: margin,
     y: cursorY - 70,
-    width: width - (margin * 2),
+    width: contentWidth,
     height: 70,
     color: colorCardBg,
     borderColor: colorBorder,
     borderWidth: 1,
   });
 
-  const col1X = margin + 15;
-  const col2X = margin + 280;
-
-  page.drawText('CADASTRAL IDENTIFIERS', {
+  page.drawText(truncateText('CADASTRAL IDENTIFIERS', fontHelveticaBold, 9, col1Width), {
     x: col1X,
     y: cursorY - 18,
     size: 9,
@@ -255,7 +296,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorPrimary,
   });
 
-  page.drawText(`ERF Number: ${data.erfNumber}`, {
+  page.drawText(truncateText(`ERF Number: ${safeErfNumber}`, fontHelvetica, 10, col1Width), {
     x: col1X,
     y: cursorY - 35,
     size: 10,
@@ -263,7 +304,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`Suburb / Allotment: ${data.suburb}`, {
+  page.drawText(truncateText(`Suburb / Allotment: ${safeSuburb}`, fontHelvetica, 10, col1Width), {
     x: col1X,
     y: cursorY - 52,
     size: 10,
@@ -271,7 +312,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText('SPATIAL PARAMETERS', {
+  page.drawText(truncateText('SPATIAL PARAMETERS', fontHelveticaBold, 9, col2Width), {
     x: col2X,
     y: cursorY - 18,
     size: 9,
@@ -279,8 +320,10 @@ export async function buildPropertyPDFReportBytes(
     color: colorPrimary,
   });
 
-  const areaStr = data.areaSqm ? `${Number(data.areaSqm).toFixed(1)} m²` : 'N/A';
-  page.drawText(`Extent Area: ${areaStr}`, {
+  const numericArea =
+    data.areaSqm !== null && data.areaSqm !== undefined ? Number(data.areaSqm) : Number.NaN;
+  const areaStr = Number.isFinite(numericArea) && numericArea > 0 ? `${numericArea.toFixed(1)} m²` : 'N/A';
+  page.drawText(truncateText(`Extent Area: ${areaStr}`, fontHelvetica, 10, col2Width), {
     x: col2X,
     y: cursorY - 35,
     size: 10,
@@ -288,7 +331,10 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`WGS84 Lng/Lat: ${data.lngLat[0].toFixed(5)}, ${data.lngLat[1].toFixed(5)}`, {
+  const cadastralCoordsText = validLngLat
+    ? `WGS84 Lng/Lat: ${validLngLat[0].toFixed(5)}, ${validLngLat[1].toFixed(5)}`
+    : 'WGS84 Lng/Lat: Coordinates unavailable';
+  page.drawText(truncateText(cadastralCoordsText, fontCourier, 9, col2Width), {
     x: col2X,
     y: cursorY - 52,
     size: 9,
@@ -301,183 +347,244 @@ export async function buildPropertyPDFReportBytes(
   // 4. Statutory Zoning Section
   const zoningDetails = getZoningDetails(data.zoningCode);
 
-  page.drawText('STATUTORY ZONING & SCHEME RESTRICTIONS (CoCT DMS)', {
-    x: margin,
-    y: cursorY,
-    size: 12,
-    font: fontHelveticaBold,
-    color: colorSecondary,
-  });
+  page.drawText(
+    truncateText('STATUTORY ZONING & SCHEME RESTRICTIONS (CoCT DMS)', fontHelveticaBold, 12, contentWidth),
+    {
+      x: margin,
+      y: cursorY,
+      size: 12,
+      font: fontHelveticaBold,
+      color: colorSecondary,
+    }
+  );
 
   cursorY -= 15;
 
   page.drawRectangle({
     x: margin,
     y: cursorY - 110,
-    width: width - (margin * 2),
+    width: contentWidth,
     height: 110,
     color: colorCardBg,
     borderColor: colorBorder,
     borderWidth: 1,
   });
 
-  page.drawText(`Zoning Scheme Code: ${zoningDetails.code}`, {
-    x: col1X,
-    y: cursorY - 18,
-    size: 10,
-    font: fontHelveticaBold,
-    color: colorPrimary,
-  });
+  page.drawText(
+    truncateText(`Zoning Scheme Code: ${zoningDetails.code}`, fontHelveticaBold, 10, cardInnerWidth),
+    {
+      x: col1X,
+      y: cursorY - 18,
+      size: 10,
+      font: fontHelveticaBold,
+      color: colorPrimary,
+    }
+  );
 
-  page.drawText(`Zoning Description: ${zoningDetails.name}`, {
-    x: col1X,
-    y: cursorY - 33,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+  page.drawText(
+    truncateText(`Zoning Description: ${zoningDetails.name}`, fontHelvetica, 9, cardInnerWidth),
+    {
+      x: col1X,
+      y: cursorY - 33,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    }
+  );
 
-  page.drawText(`Category: ${zoningDetails.category}`, {
-    x: col1X,
-    y: cursorY - 48,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+  page.drawText(
+    truncateText(`Category: ${zoningDetails.category}`, fontHelvetica, 9, cardInnerWidth),
+    {
+      x: col1X,
+      y: cursorY - 48,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    }
+  );
 
   // Grid of parameters
-  page.drawText(`Max Building Height: ${zoningDetails.maxHeight}`, {
-    x: col1X,
-    y: cursorY - 68,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+  page.drawText(
+    truncateText(`Max Building Height: ${zoningDetails.maxHeight}`, fontHelvetica, 9, col1Width),
+    {
+      x: col1X,
+      y: cursorY - 68,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    }
+  );
 
-  page.drawText(`Floor Factor (FAR): ${zoningDetails.far}`, {
-    x: col1X,
-    y: cursorY - 83,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+  page.drawText(
+    truncateText(`Floor Factor (FAR): ${zoningDetails.far}`, fontHelvetica, 9, col1Width),
+    {
+      x: col1X,
+      y: cursorY - 83,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    }
+  );
 
-  page.drawText(`Max Site Coverage: ${zoningDetails.maxCoverage}`, {
-    x: col2X,
-    y: cursorY - 68,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+  page.drawText(
+    truncateText(`Max Site Coverage: ${zoningDetails.maxCoverage}`, fontHelvetica, 9, col2Width),
+    {
+      x: col2X,
+      y: cursorY - 68,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    }
+  );
 
-  page.drawText(`Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`, {
-    x: col1X,
-    y: cursorY - 98,
-    size: 8.5,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+  page.drawText(
+    truncateText(
+      `Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`,
+      fontHelvetica,
+      8.5,
+      cardInnerWidth
+    ),
+    {
+      x: col1X,
+      y: cursorY - 98,
+      size: 8.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    }
+  );
 
   cursorY -= 130;
 
   // 5. Valuation Metrics & Trends
-  page.drawText('MUNICIPAL VALUATION & HISTORICAL TRENDS', {
-    x: margin,
-    y: cursorY,
-    size: 12,
-    font: fontHelveticaBold,
-    color: colorSecondary,
-  });
+  page.drawText(
+    truncateText('MUNICIPAL VALUATION & HISTORICAL TRENDS', fontHelveticaBold, 12, contentWidth),
+    {
+      x: margin,
+      y: cursorY,
+      size: 12,
+      font: fontHelveticaBold,
+      color: colorSecondary,
+    }
+  );
 
   cursorY -= 15;
 
   const valuation = resolvePdfValuation(data.officialValue);
   const formattedVal =
     valuation.kind === 'official'
-      ? formatZar(valuation.value)
-      : 'Unknown — insufficient data';
+      ? sanitizePdfText(formatZar(valuation.value))
+      : sanitizePdfText('Unknown — insufficient data');
 
   page.drawRectangle({
     x: margin,
     y: cursorY - 100,
-    width: width - (margin * 2),
+    width: contentWidth,
     height: 100,
     color: colorCardBg,
     borderColor: colorBorder,
     borderWidth: 1,
   });
 
-  page.drawText(`Current Official Base Valuation: ${formattedVal}`, {
-    x: col1X,
-    y: cursorY - 20,
-    size: 11,
-    font: fontHelveticaBold,
-    color: colorPrimary,
-  });
+  page.drawText(
+    truncateText(`Current Official Base Valuation: ${formattedVal}`, fontHelveticaBold, 11, cardInnerWidth),
+    {
+      x: col1X,
+      y: cursorY - 20,
+      size: 11,
+      font: fontHelveticaBold,
+      color: colorPrimary,
+    }
+  );
 
   if (valuation.kind === 'official') {
-    page.drawText('6-Year Estimated Valuation Trajectory (illustrative):', {
-      x: col1X,
-      y: cursorY - 38,
-      size: 9,
-      font: fontHelveticaBold,
-      color: colorTextDark,
-    });
+    page.drawText(
+      truncateText('6-Year Estimated Valuation Trajectory (illustrative):', fontHelveticaBold, 9, cardInnerWidth),
+      {
+        x: col1X,
+        y: cursorY - 38,
+        size: 9,
+        font: fontHelveticaBold,
+        color: colorTextDark,
+      }
+    );
 
     const trajectory = buildIllustrativeTrajectory(valuation.value);
+    const trajectoryColWidth = 80;
     trajectory.forEach((point, idx) => {
-      const valStr = formatZar(point.value);
-      const yrX = col1X + (idx * 80);
-      page.drawText(`${point.year}:`, { x: yrX, y: cursorY - 55, size: 8, font: fontHelveticaBold, color: colorTextMuted });
-      page.drawText(valStr, { x: yrX, y: cursorY - 68, size: 7.5, font: fontCourier, color: colorTextDark });
+      const valStr = truncateText(formatZar(point.value), fontCourier, 7.5, trajectoryColWidth - 4);
+      const yrX = col1X + idx * trajectoryColWidth;
+      page.drawText(truncateText(`${point.year}:`, fontHelveticaBold, 8, trajectoryColWidth - 4), {
+        x: yrX,
+        y: cursorY - 55,
+        size: 8,
+        font: fontHelveticaBold,
+        color: colorTextMuted,
+      });
+      page.drawText(valStr, {
+        x: yrX,
+        y: cursorY - 68,
+        size: 7.5,
+        font: fontCourier,
+        color: colorTextDark,
+      });
     });
 
-    page.drawText('Trajectory illustrative only; base value from supplied official record.', {
-      x: col1X,
-      y: cursorY - 90,
-      size: 7.5,
-      font: fontHelvetica,
-      color: colorTextMuted,
-    });
+    page.drawText(
+      truncateText(
+        'Trajectory illustrative only; base value from supplied official record.',
+        fontHelvetica,
+        7.5,
+        cardInnerWidth
+      ),
+      {
+        x: col1X,
+        y: cursorY - 90,
+        size: 7.5,
+        font: fontHelvetica,
+        color: colorTextMuted,
+      }
+    );
   } else {
-    page.drawText('Official valuation: Unknown — insufficient data. No trajectory available.', {
-      x: col1X,
-      y: cursorY - 38,
-      size: 9,
-      font: fontHelvetica,
-      color: colorTextMuted,
-    });
+    page.drawText(
+      truncateText(
+        'Official valuation: Unknown — insufficient data. No trajectory available.',
+        fontHelvetica,
+        9,
+        cardInnerWidth
+      ),
+      {
+        x: col1X,
+        y: cursorY - 38,
+        size: 9,
+        font: fontHelvetica,
+        color: colorTextMuted,
+      }
+    );
   }
 
   cursorY -= 120;
 
   // 6. Associated Ground View Imagery Section
-  page.drawText('ASSOCIATED GROUND-LEVEL EYE VIEW & FRONTAGE', {
-    x: margin,
-    y: cursorY,
-    size: 12,
-    font: fontHelveticaBold,
-    color: colorSecondary,
-  });
+  page.drawText(
+    truncateText('ASSOCIATED GROUND-LEVEL EYE VIEW & FRONTAGE', fontHelveticaBold, 12, contentWidth),
+    {
+      x: margin,
+      y: cursorY,
+      size: 12,
+      font: fontHelveticaBold,
+      color: colorSecondary,
+    }
+  );
 
   cursorY -= 15;
 
-  const imgBoxWidth = width - (margin * 2);
+  const imgBoxWidth = contentWidth;
   const imgBoxHeight = 150;
 
   // Imagery chain: Street View static first, cadastral static-thumbnail second.
-  // Null-Island guardrail: reject [0,0] and out-of-range EPSG:4326 before fetch.
+  // Null-Island guardrail: reject missing, [0,0], and out-of-range EPSG:4326 before fetch.
   let imageEmbedded = false;
   let staticOverviewUsed = false;
-  const [lng, lat] = data.lngLat;
-  const coordsValid =
-    Number.isFinite(lng) &&
-    Number.isFinite(lat) &&
-    !(lng === 0 && lat === 0) &&
-    lng >= -180 &&
-    lng <= 180 &&
-    lat >= -90 &&
-    lat <= 90;
 
   async function embedImageBytes(imageBytes: ArrayBuffer): Promise<boolean> {
     let embeddedImage;
@@ -500,7 +607,8 @@ export async function buildPropertyPDFReportBytes(
     return true;
   }
 
-  if (coordsValid) {
+  if (validLngLat) {
+    const [lng, lat] = validLngLat;
     try {
       const staticUrl = `${window.location.origin}/api/streetview/static?lat=${lat}&lng=${lng}&size=600x300`;
       const imageRes = await fetchWithAuthRetry(staticUrl);
@@ -510,34 +618,42 @@ export async function buildPropertyPDFReportBytes(
     } catch {
       imageEmbedded = false;
     }
-  }
 
-  if (!imageEmbedded && coordsValid) {
-    try {
-      const dLng = 0.005;
-      const dLat = 0.0035;
-      const bbox = `${lng - dLng},${lat - dLat},${lng + dLng},${lat + dLat}`;
-      const thumbUrl =
-        `${window.location.origin}/api/map/static-thumbnail` +
-        `?bbox=${encodeURIComponent(bbox)}&width=600&height=300&label=${encodeURIComponent(`ERF ${data.erfNumber}`)}`;
-      const thumbRes = await fetch(thumbUrl);
-      if (thumbRes.ok) {
-        imageEmbedded = await embedImageBytes(await thumbRes.arrayBuffer());
-        staticOverviewUsed = imageEmbedded;
+    if (!imageEmbedded) {
+      try {
+        const dLng = 0.005;
+        const dLat = 0.0035;
+        const bbox = `${lng - dLng},${lat - dLat},${lng + dLng},${lat + dLat}`;
+        const thumbUrl =
+          `${window.location.origin}/api/map/static-thumbnail` +
+          `?bbox=${encodeURIComponent(bbox)}&width=600&height=300&label=${encodeURIComponent(`ERF ${safeErfNumber}`)}`;
+        const thumbRes = await fetch(thumbUrl);
+        if (thumbRes.ok) {
+          imageEmbedded = await embedImageBytes(await thumbRes.arrayBuffer());
+          staticOverviewUsed = imageEmbedded;
+        }
+      } catch {
+        imageEmbedded = false;
       }
-    } catch {
-      imageEmbedded = false;
     }
   }
 
   if (staticOverviewUsed) {
-    page.drawText('Static cadastral overview (WebGL/street imagery unavailable)', {
-      x: margin,
-      y: cursorY - imgBoxHeight - 10,
-      size: 7.5,
-      font: fontHelvetica,
-      color: colorTextMuted,
-    });
+    page.drawText(
+      truncateText(
+        'Static cadastral overview (WebGL/street imagery unavailable)',
+        fontHelvetica,
+        7.5,
+        contentWidth
+      ),
+      {
+        x: margin,
+        y: cursorY - imgBoxHeight - 10,
+        size: 7.5,
+        font: fontHelvetica,
+        color: colorTextMuted,
+      }
+    );
   }
 
   if (!imageEmbedded) {
@@ -552,35 +668,72 @@ export async function buildPropertyPDFReportBytes(
       borderWidth: 1,
     });
 
-    page.drawText('GROUND-LEVEL PARCEL FRONTAGE PANORAMA', {
-      x: margin + (imgBoxWidth / 2) - 120,
-      y: cursorY - (imgBoxHeight / 2) + 10,
+    const placeholderTitle = truncateText(
+      'GROUND-LEVEL PARCEL FRONTAGE PANORAMA',
+      fontHelveticaBold,
+      10,
+      imgBoxWidth - 20
+    );
+    const placeholderTitleWidth = fontHelveticaBold.widthOfTextAtSize(placeholderTitle, 10);
+    page.drawText(placeholderTitle, {
+      x: margin + (imgBoxWidth - placeholderTitleWidth) / 2,
+      y: cursorY - imgBoxHeight / 2 + 10,
       size: 10,
       font: fontHelveticaBold,
       color: colorPrimary,
     });
 
-    page.drawText(`Coordinates: Latitude ${data.lngLat[1].toFixed(6)}°, Longitude ${data.lngLat[0].toFixed(6)}°`, {
-      x: margin + (imgBoxWidth / 2) - 140,
-      y: cursorY - (imgBoxHeight / 2) - 10,
+    const placeholderCoordsText = validLngLat
+      ? `Coordinates: Latitude ${validLngLat[1].toFixed(6)}°, Longitude ${validLngLat[0].toFixed(6)}°`
+      : 'Coordinates unavailable';
+    const safePlaceholderCoords = truncateText(
+      placeholderCoordsText,
+      fontCourier,
+      9,
+      imgBoxWidth - 20
+    );
+    const placeholderCoordsWidth = fontCourier.widthOfTextAtSize(safePlaceholderCoords, 9);
+    page.drawText(safePlaceholderCoords, {
+      x: margin + (imgBoxWidth - placeholderCoordsWidth) / 2,
+      y: cursorY - imgBoxHeight / 2 - 10,
       size: 9,
       font: fontCourier,
       color: colorTextMuted,
     });
   }
 
-  cursorY -= (imgBoxHeight + 20);
+  cursorY -= imgBoxHeight + 20;
 
   // 7. Disclaimer & Watermark Footer
+  const disclaimerLines = resolvedBranding.customDisclaimer
+    ? wrapTextLines(resolvedBranding.customDisclaimer, fontHelvetica, 6.5, contentWidth, 2)
+    : [];
+  const dividerY = disclaimerLines.length > 1 ? 56 : 48;
+
   page.drawLine({
-    start: { x: margin, y: 48 },
-    end: { x: width - margin, y: 48 },
+    start: { x: margin, y: dividerY },
+    end: { x: width - margin, y: dividerY },
     thickness: 0.5,
     color: colorBorder,
   });
 
-  if (resolvedBranding.customDisclaimer) {
-    page.drawText(resolvedBranding.customDisclaimer.slice(0, 110), {
+  if (disclaimerLines.length === 1) {
+    page.drawText(disclaimerLines[0], {
+      x: margin,
+      y: 36,
+      size: 6.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+  } else if (disclaimerLines.length >= 2) {
+    page.drawText(disclaimerLines[0], {
+      x: margin,
+      y: 45,
+      size: 6.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+    page.drawText(disclaimerLines[1], {
       x: margin,
       y: 36,
       size: 6.5,
@@ -589,17 +742,29 @@ export async function buildPropertyPDFReportBytes(
     });
   }
 
-  page.drawText(`${resolvedBranding.displayName} — City of Cape Town Statutory Property Record`, {
-    x: margin,
-    y: 25,
-    size: 7.5,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+  const pageLabel = 'Page 1 of 1';
+  const pageLabelWidth = fontHelvetica.widthOfTextAtSize(pageLabel, 7.5);
+  const footerMaxWidth = Math.max(120, contentWidth - pageLabelWidth - 12);
 
-  page.drawText(`Page 1 of 1`, {
-    x: width - margin - 45,
-    y: 25,
+  page.drawText(
+    truncateText(
+      `${safeBrandName} — City of Cape Town Statutory Property Record`,
+      fontHelvetica,
+      7.5,
+      footerMaxWidth
+    ),
+    {
+      x: margin,
+      y: 23,
+      size: 7.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    }
+  );
+
+  page.drawText(pageLabel, {
+    x: width - margin - pageLabelWidth,
+    y: 23,
     size: 7.5,
     font: fontHelvetica,
     color: colorTextMuted,
@@ -608,8 +773,8 @@ export async function buildPropertyPDFReportBytes(
   const pdfBytes = await pdfDoc.save();
   const filename = buildBrandedFilename(
     resolvedBranding,
-    `ERF_${data.erfNumber}_Property_Report.pdf`,
-    { defaultFilename: `CapeWise_ERF_${data.erfNumber}_Property_Report.pdf` }
+    `ERF_${safeErfNumber}_Property_Report.pdf`,
+    { defaultFilename: `CapeWise_ERF_${safeErfNumber}_Property_Report.pdf` }
   );
   return { pdfBytes, filename, branding: resolvedBranding };
 }

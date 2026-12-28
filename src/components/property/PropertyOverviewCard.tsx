@@ -75,6 +75,7 @@ import {
   Plus,
   Scale,
   FileDown,
+  Loader2,
   Compass,
 } from 'lucide-react';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
@@ -95,6 +96,7 @@ export interface PropertyOverviewCardProps {
   onAddDeal?: () => void;
   onAskAI?: () => void;
   onGenerateReport?: () => void;
+  isExporting?: boolean;
   onCompare?: () => void;
   isComparing?: boolean;
   coctRatesResult?: ValuationMatrixResult | {
@@ -111,6 +113,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
   onAddDeal,
   onAskAI,
   onGenerateReport,
+  isExporting = false,
   onCompare,
   isComparing = false,
   coctRatesResult,
@@ -664,11 +667,22 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
           <button
             type="button"
             onClick={onGenerateReport}
+            disabled={isExporting}
+            aria-busy={isExporting || undefined}
             aria-describedby={`${idPrefix}-report-desc`}
-            className="min-h-[44px] px-3 py-2 rounded-lg border border-border-default bg-muted hover:bg-muted text-fg-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-border-default bg-muted hover:bg-muted text-fg-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <FileDown className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
-            <span>Export Report</span>
+            {isExporting ? (
+              <>
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-fg-secondary" aria-hidden="true" />
+                <span>Exporting...</span>
+              </>
+            ) : (
+              <>
+                <FileDown className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
+                <span>Export Report</span>
+              </>
+            )}
           </button>
 
           <button

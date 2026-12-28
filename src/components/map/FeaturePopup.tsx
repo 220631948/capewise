@@ -68,6 +68,7 @@ import { formatZarCompact } from '@/utils/formatters';
 import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 import type { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import type { PropertyPDFData } from '@/utils/pdfGenerator';
+import { usePropertyPdfExport } from '@/hooks/usePropertyPdfExport';
 import {
   buildCadastralThumbnailUrl,
   DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
@@ -128,7 +129,9 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 }) => {
   const { token: streetViewMediaToken, loading: streetViewMediaTokenLoading } =
     useMapsMediaToken('streetview:static');
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const { exportPropertyPdf, isExporting: isGeneratingPdf } = usePropertyPdfExport({
+    onExport: onGeneratePdf,
+  });
   const [showStreetViewModal, setShowStreetViewModal] = useState(false);
   const [svHeading, setSvHeading] = useState(0);
   const [svPitch, setSvPitch] = useState(0);
@@ -389,30 +392,17 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   const domainMin = Math.max(0, Math.floor(yMin - yPadding));
   const domainMax = Math.ceil(yMax + yPadding);
 
-  const handleDownloadPdf = async () => {
-    try {
-      setIsGeneratingPdf(true);
-      const pdfPayload: PropertyPDFData = {
-        erfNumber: String(erfNo),
-        suburb: String(suburb),
-        zoningCode: String(zoningRaw || zoningDetails?.code || 'N/A'),
-        officialValue: verifiedOfficialValue,
-        lngLat: popupInfo.lngLat,
-        areaSqm: props.SHAPE_Area || props.Shape_Area || null,
-        layerName: layerName,
-        properties: props,
-      };
-      if (onGeneratePdf) {
-        await onGeneratePdf(pdfPayload);
-      } else {
-        const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
-        await generatePropertyPDFReport(pdfPayload);
-      }
-    } catch (err) {
-      console.error('PDF generation error:', err);
-    } finally {
-      setIsGeneratingPdf(false);
-    }
+  const handleDownloadPdf = () => {
+    void exportPropertyPdf({
+      erfNumber: String(erfNo),
+      suburb: String(suburb),
+      zoningCode: String(zoningRaw || zoningDetails?.code || 'N/A'),
+      officialValue: verifiedOfficialValue,
+      lngLat: popupInfo.lngLat,
+      areaSqm: props.SHAPE_Area || props.Shape_Area || null,
+      layerName: layerName,
+      properties: props,
+    });
   };
 
   const imageryActionLabel =
@@ -954,6 +944,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               <button 
                 onClick={handleDownloadPdf}
                 disabled={isGeneratingPdf}
+                aria-busy={isGeneratingPdf || undefined}
                 className="flex-1 min-h-[44px] bg-state-success/10 border border-state-success/30 text-state-success text-xs px-2.5 py-2 rounded-xl hover:bg-state-success/20 font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-50 min-w-[110px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Generate & Download PDF Summary Report"
               >

@@ -79,6 +79,10 @@ import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
 import { useToast } from '@/components/ui/useToast';
+import {
+  resolveParcelExportLngLat,
+  usePropertyPdfExport,
+} from '@/hooks/usePropertyPdfExport';
 import type { DrawerTabComponentProps } from './types';
 
 export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
@@ -95,6 +99,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   const { toast } = useToast();
+  const { exportPropertyPdf, isExporting } = usePropertyPdfExport();
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   return (
     <div className={cn("space-y-4", className)}>
@@ -120,26 +125,21 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             detail: { query: `Analyze ERF ${feature.erfNumber || feature.id} in ${feature.allotmentArea || (feature as any).suburb || "Cape Town"} for zoning bulk and statutory rates` }
           }));
         }}
-        onGenerateReport={async () => {
-          if (feature) {
-            const featAny = feature as any;
-            const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
-            await generatePropertyPDFReport({
-              erfNumber: String(feature.erfNumber || feature.id || "N/A"),
-              suburb: String(featAny.suburb || feature.allotmentArea || "Cape Town Metro"),
-              zoningCode: String(feature.zoning || "N/A"),
-              officialValue: feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
-              lngLat: [feature.center?.lng || featAny.centroidLng || 18.4241, feature.center?.lat || featAny.centroidLat || -33.9249],
-              areaSqm: featAny.extentSqm || featAny.areaSqm || null,
-              properties: feature as Record<string, any>,
-            });
-            toast({
-              title: "Report generated",
-              description: `PDF summary ready for ${erfLabel}.`,
-              variant: "default",
-            });
-          }
+        onGenerateReport={() => {
+          if (!feature) return;
+          const featAny = feature as any;
+          void exportPropertyPdf({
+            erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
+            suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
+            zoningCode: String(feature.zoning || 'N/A'),
+            officialValue:
+              feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
+            lngLat: resolveParcelExportLngLat(feature),
+            areaSqm: featAny.extentSqm || featAny.areaSqm || null,
+            properties: feature as Record<string, any>,
+          });
         }}
+        isExporting={isExporting}
         onCompare={handleCompareClick}
         isComparing={feature ? isComparing(feature.id) : false}
         coctRatesResult={coctRatesResult}
