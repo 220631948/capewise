@@ -79,7 +79,7 @@
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
-import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2 } from 'lucide-react';
+import { Map as MapIcon, Globe, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2 } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
   DropdownMenu,
@@ -344,6 +344,22 @@ const ParcelDetailPageContent = () => {
     navigate(`/app/appeals?erf=${encodeURIComponent(erf)}`);
   };
 
+  const handleViewIn3DExplorer = () => {
+    if (isParcelActionDisabled || !parcelData) return;
+    const erf = String(parcelData.erfNumber || '').trim();
+    const query = erf ? `?erf=${encodeURIComponent(erf)}` : '';
+    const hasValidCenter = isValidCoordinate(parcelData.center?.lat, parcelData.center?.lng);
+    navigate(`/app/map3d${query}`, {
+      state: buildParcelFocusHandoff({
+        parcel: parcelData,
+        isVerifiedDemoFixture: typeof parcelData.id === 'string' && parcelData.id.startsWith('wcgp-'),
+        ...(hasValidCenter
+          ? { targetCoordinates: [parcelData.center.lng, parcelData.center.lat] as [number, number] }
+          : {}),
+      }),
+    });
+  };
+
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
     setIsDownloadingDossier(true);
@@ -573,6 +589,15 @@ const ParcelDetailPageContent = () => {
                   </DropdownMenu>
                 </div>
               )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleViewIn3DExplorer}
+                disabled={isParcelActionDisabled}
+              >
+                <Globe className="w-4 h-4 mr-2" aria-hidden="true" />
+                View in 3D Explorer
+              </Button>
               <Button 
                 variant={isComparing(parcelId!) ? "secondary" : "outline"} 
                 size="sm" 

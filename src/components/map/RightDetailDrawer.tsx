@@ -27,6 +27,9 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added optional onOpenIn3DExplorer callback prop with a
+ *     "View in 3D Explorer" button in the single-parcel header bar and
+ *     secondary actions dropdown.
  *   - 2026-12-26: Added dedicated onLaunchSiteAssembly prop for multi-parcel mode
  *     (decoupled from single-parcel onAddCurrentFeatureToAssembly) and preserved
  *     valid subtab identifiers (e.g. 'assembly') in tabContext so DealsTab opens
@@ -67,7 +70,9 @@ import {
   Layers,
   MapPin,
   Flag,
+  Globe,
 } from 'lucide-react';
+import { buildParcelFocusHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
 import { buildSupportUrl } from '@/lib/supportTickets';
 import { Button } from '@/components/ui/Button';
 import {
@@ -193,6 +198,7 @@ export interface RightDetailDrawerProps {
     category?: 'residential' | 'commercial' | 'industrial';
     label?: string;
   }) => void;
+  onOpenIn3DExplorer?: (parcel: ParcelRecord) => void;
   isActive?: boolean;
   isInert?: boolean;
 }
@@ -225,6 +231,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   activeTab: externalActiveTab,
   onTabChange,
   onOpenRatesCalculator,
+  onOpenIn3DExplorer,
   isActive = true,
   isInert = false,
 }) => {
@@ -233,6 +240,24 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalTab;
   const normalizedActiveTab = normalizeDrawerTab(activeTab);
   const isDrawing = Boolean(feature?.properties?.isDrawing);
+
+  const handleOpenIn3DExplorer = useCallback(() => {
+    if (!feature) return;
+    if (onOpenIn3DExplorer) {
+      onOpenIn3DExplorer(feature);
+      return;
+    }
+    const erf = String(feature.erfNumber || '').trim();
+    const query = erf ? `?erf=${encodeURIComponent(erf)}` : '';
+    const targetCoordinates = extractValidLngLat(feature.center);
+    navigate(`/app/map3d${query}`, {
+      state: buildParcelFocusHandoff({
+        parcel: feature,
+        isVerifiedDemoFixture: typeof feature.id === 'string' && feature.id.startsWith('wcgp-'),
+        ...(targetCoordinates ? { targetCoordinates } : {}),
+      }),
+    });
+  }, [feature, navigate, onOpenIn3DExplorer]);
   const hasSectionalScheme = Boolean(
     (feature as any)?.sectionalScheme || (feature as any)?.properties?.sectionalScheme,
   );
@@ -766,6 +791,18 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         <>
           {!isDrawing && feature && (
             <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleOpenIn3DExplorer}
+                className="min-h-[44px] min-w-[44px] text-xs font-semibold flex items-center gap-1.5 px-2.5 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                title="View in 3D Explorer"
+                aria-label="View in 3D Explorer"
+              >
+                <Globe className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+                <span className="hidden xl:inline truncate">3D Explorer</span>
+              </Button>
               {/* Primary CTA: Commercial Snapshot / Dossier Export */}
               <Button
                 type="button"
@@ -813,6 +850,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Download className="h-4 w-4 text-fg-secondary" />
                     <span>Quick Preview PDF</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleOpenIn3DExplorer} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <Globe className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    <span>View in 3D Explorer</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate(`/app/parcel/${feature.id}`)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <ExternalLink className="h-4 w-4 text-primary-600 dark:text-primary-400" />

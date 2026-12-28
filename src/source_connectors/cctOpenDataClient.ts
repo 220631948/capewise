@@ -890,6 +890,8 @@ export interface ResolvedStatutoryParcel {
   /** EPSG:4326 [longitude, latitude], guaranteed non-Null-Island. */
   coordinates: [number, number];
   center: { lng: number; lat: number };
+  /** Optional WGS84 parcel boundary geometry when available from the source feature. */
+  geometry?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
   provenance: StatutoryParcelProvenance;
   isDemoFixture: boolean;
   sourceLabel: string;
@@ -992,6 +994,10 @@ export async function resolveParcelByErf(
           : null,
       coordinates: [tier2Hit.center.lng, tier2Hit.center.lat],
       center: { lng: tier2Hit.center.lng, lat: tier2Hit.center.lat },
+      geometry:
+        Array.isArray(tier2Hit.coordinates) && tier2Hit.coordinates.length > 0
+          ? { type: 'Polygon', coordinates: tier2Hit.coordinates }
+          : null,
       provenance: CADASTRE_PARCELS_STORE_PROVENANCE,
       isDemoFixture: true,
       sourceLabel: 'CapeWise Demo Fixture Cadastre (Non-Authoritative)',
@@ -1035,6 +1041,11 @@ export async function resolveParcelByErf(
       municipalValuationZar: null,
       coordinates: coords,
       center: { lng: coords[0], lat: coords[1] },
+      geometry:
+        feature.geometry &&
+        (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')
+          ? (feature.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon)
+          : null,
       provenance: 'live-cadastre',
       isDemoFixture: false,
       sourceLabel: 'City of Cape Town Open Data Portal (Live Cadastre)',

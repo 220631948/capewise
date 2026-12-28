@@ -499,6 +499,7 @@ import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegist
 import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import {
+  buildParcelFocusHandoff,
   extractValidLngLat,
 } from "@/lib/mapNavigationState";
 import { getViewportBBox } from "@/utils/getViewportBBox";
@@ -1776,6 +1777,19 @@ export const MapPage = () => {
     setIs3dEnvelopeActive(active);
     setEnvelopeScenario(scenario);
   }, [setEnvelopeScenario, setIs3dEnvelopeActive]);
+
+  const handleOpenIn3DExplorer = useCallback((parcel: ParcelRecord) => {
+    const erf = String(parcel.erfNumber || '').trim();
+    const query = erf ? `?erf=${encodeURIComponent(erf)}` : '';
+    const targetCoordinates = extractValidLngLat(parcel.center);
+    navigate(`/app/map3d${query}`, {
+      state: buildParcelFocusHandoff({
+        parcel,
+        isVerifiedDemoFixture: typeof parcel.id === 'string' && parcel.id.startsWith('wcgp-'),
+        ...(targetCoordinates ? { targetCoordinates } : {}),
+      }),
+    });
+  }, [navigate]);
 
   const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
     const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
@@ -7492,6 +7506,7 @@ export const MapPage = () => {
                 isActive={activeMajorOverlay === 'right-drawer'}
                 isInert={false}
                 onOpenRatesCalculator={openRatesCalculator}
+                onOpenIn3DExplorer={handleOpenIn3DExplorer}
               />
             ) : null}
             </div>
