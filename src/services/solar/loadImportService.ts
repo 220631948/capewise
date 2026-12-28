@@ -34,6 +34,8 @@
  *   - Authored for PBI-049 (FEAT-SOL-001 S4).
  *   - Enforces Decision D-12: pure in-memory transformation, zero disk or database writes.
  *   - Energy conservation verified during sub-hourly to hourly aggregation.
+ *   - Preserves Africa/Johannesburg (SAST, UTC+2) timestamps and calendar fields;
+ *     naive CSV timestamps without an explicit offset are interpreted as SAST (+02:00).
  *
  * AI AGENT NOTES:
  *   - Never log or store raw customer CSV contents (POPIA / privacy guard).
@@ -57,6 +59,65 @@ interface RawDataPoint {
   date: Date;
   isoTimestamp: string;
   value: number;
+}
+
+const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
+const EXPLICIT_TZ_SUFFIX_RE = /(?:[Zz]|[+-]\d{2}:?\d{2})$/;
+const NAIVE_DATETIME_RE =
+  /^(\d{4})[-/](\d{2})[-/](\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?$/;
+const NAIVE_DATE_ONLY_RE = /^(\d{4})[-/](\d{2})[-/](\d{2})$/;
+
+function parseSastAwareTimestamp(raw: string): Date {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return new Date(NaN);
+  }
+  if (EXPLICIT_TZ_SUFFIX_RE.test(trimmed)) {
+    return new Date(trimmed);
+  }
+  const dtMatch = NAIVE_DATETIME_RE.exec(trimmed);
+  if (dtMatch) {
+    const [, year, month, day, hour, minute, second = '00', frac = ''] = dtMatch;
+    return new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}${frac}+02:00`);
+  }
+  const dateMatch = NAIVE_DATE_ONLY_RE.exec(trimmed);
+  if (dateMatch) {
+    const [, year, month, day] = dateMatch;
+    return new Date(`${year}-${month}-${day}T00:00:00+02:00`);
+  }
+  return new Date(trimmed);
+}
+
+function getSastParts(date: Date): {
+  year: number;
+  month: number;
+  day: number;
+  hourOfDay: number;
+  minute: number;
+  second: number;
+  dayOfWeek: number;
+} {
+  const sast = new Date(date.getTime() + SAST_OFFSET_MS);
+  return {
+    year: sast.getUTCFullYear(),
+    month: sast.getUTCMonth() + 1,
+    day: sast.getUTCDate(),
+    hourOfDay: sast.getUTCHours(),
+    minute: sast.getUTCMinutes(),
+    second: sast.getUTCSeconds(),
+    dayOfWeek: sast.getUTCDay(),
+  };
+}
+
+function formatSastIso(date: Date): string {
+  const p = getSastParts(date);
+  const yyyy = String(p.year).padStart(4, '0');
+  const mm = String(p.month).padStart(2, '0');
+  const dd = String(p.day).padStart(2, '0');
+  const hh = String(p.hourOfDay).padStart(2, '0');
+  const mi = String(p.minute).padStart(2, '0');
+  const ss = String(p.second).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}+02:00`;
 }
 
 export class LoadImportService {
@@ -194,8 +255,8 @@ export class LoadImportService {
       const rawTimestampStr = cols[timestampColIndex];
       const rawConsumptionStr = cols[consumptionColIndex];
 
-      // Parse timestamp
-      const parsedDate = new Date(rawTimestampStr);
+      // Parse timestamp (naive timestamps without offset are interpreted as SAST +02:00)
+      const parsedDate = parseSastAwareTimestamp(rawTimestampStr);
       if (isNaN(parsedDate.getTime())) {
         errors.push({
           row: rowNumber,
@@ -257,7 +318,7 @@ export class LoadImportService {
       rawPoints.push({
         row: rowNumber,
         date: parsedDate,
-        isoTimestamp: parsedDate.toISOString(),
+        isoTimestamp: formatSastIso(parsedDate),
         value: consumptionValue,
       });
     }
@@ -329,18 +390,18 @@ export class LoadImportService {
     if (resolutionMinutes === 60) {
       return rawPoints.map((p) => {
         const kwh = intervalUnit === 'KW' ? p.value : p.value;
-        const d = p.date;
+        const sast = getSastParts(p.date);
         return {
           timestamp: p.isoTimestamp,
-          hourOfDay: d.getUTCHours(),
-          dayOfWeek: d.getUTCDay(),
-          month: d.getUTCMonth() + 1,
+          hourOfDay: sast.hourOfDay,
+          dayOfWeek: sast.dayOfWeek,
+          month: sast.month,
           consumptionKwh: Number(kwh.toFixed(4)),
         };
       });
     }
 
-    // Group sub-hourly intervals by hourly bucket (floor to hour)
+    // Group sub-hourly intervals by hourly bucket (floor to hour in SAST)
     const hourlyBuckets = new Map<
       string,
       {
@@ -350,9 +411,9 @@ export class LoadImportService {
     >();
 
     for (const p of rawPoints) {
-      const d = new Date(p.date.getTime());
-      d.setUTCMinutes(0, 0, 0);
-      const bucketKey = d.toISOString();
+      const flooredMs = Math.floor(p.date.getTime() / 3600000) * 3600000;
+      const d = new Date(flooredMs);
+      const bucketKey = formatSastIso(d);
 
       let bucket = hourlyBuckets.get(bucketKey);
       if (!bucket) {
@@ -369,12 +430,12 @@ export class LoadImportService {
           ? bucket.subPoints.reduce((acc, kw) => acc + kw * (resolutionMinutes / 60), 0)
           : bucket.subPoints.reduce((acc, kwh) => acc + kwh, 0);
 
-      const d = bucket.date;
+      const sast = getSastParts(bucket.date);
       intervals.push({
         timestamp,
-        hourOfDay: d.getUTCHours(),
-        dayOfWeek: d.getUTCDay(),
-        month: d.getUTCMonth() + 1,
+        hourOfDay: sast.hourOfDay,
+        dayOfWeek: sast.dayOfWeek,
+        month: sast.month,
         consumptionKwh: Number(totalKwh.toFixed(4)),
       });
     }

@@ -37,6 +37,8 @@
  *   - Authored for PBI-048 (FEAT-SOL-001 S3).
  *   - Supports both causal dispatch and perfect-foresight ceiling calculations.
  *   - Enforces D-24: applicableDistributor remains null when distributor is unconfirmed.
+ *   - Added optional backupReserveSocPercent on BatterySpec and intervalDurationHours
+ *     on RunDispatchSimulationInput for load-shedding reserve and sub-hourly scaling.
  *
  * AI AGENT NOTES:
  *   - Per-interval energy conservation must hold: total inflow == total outflow.
@@ -88,6 +90,7 @@ export interface BatterySpec {
   minSocPercent: number; // e.g. 10 (10%)
   maxSocPercent: number; // e.g. 95 (95%)
   initialSocPercent: number; // e.g. 50 (50%)
+  backupReserveSocPercent?: number; // Optional load-shedding reserve floor (e.g. 20 for 20%)
 }
 
 export interface PvSystemSpec {
@@ -159,6 +162,7 @@ export interface RunDispatchSimulationInput {
   tariffPlan: TariffPlan;
   mode: DispatchMode;
   seed?: number;
+  intervalDurationHours?: number; // Default: 1 (hourly). E.g. 0.5 for 30-min intervals.
 }
 
 export interface TwoBranchComparisonResult {

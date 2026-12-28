@@ -60,6 +60,7 @@ export interface CompareBranchesOptions {
   battery?: BatterySpec;
   tariffClass?: CustomerTariffClass;
   seed?: number;
+  intervalDurationHours?: number;
 }
 
 export interface ComputeBenchmarkResult {
@@ -77,7 +78,15 @@ export class TwoBranchComparisonService {
    */
   public static compareBranches(options: CompareBranchesOptions): TwoBranchComparisonResult {
     const startTime = Date.now();
-    const { siteId, intervals, pv, battery, tariffClass = 'RESIDENTIAL', seed = 42 } = options;
+    const {
+      siteId,
+      intervals,
+      pv,
+      battery,
+      tariffClass = 'RESIDENTIAL',
+      seed = 42,
+      intervalDurationHours,
+    } = options;
 
     if (!intervals || intervals.length === 0) {
       throw new Error('TwoBranchComparisonService: Cannot compare branches with empty intervals.');
@@ -94,6 +103,7 @@ export class TwoBranchComparisonService {
       tariffPlan: coctPlan,
       mode: 'CAUSAL',
       seed,
+      intervalDurationHours,
     });
 
     const coctForesight = SolarDispatchEngine.runSimulation({
@@ -103,6 +113,7 @@ export class TwoBranchComparisonService {
       tariffPlan: coctPlan,
       mode: 'PERFECT_FORESIGHT',
       seed,
+      intervalDurationHours,
     });
 
     // Eskom Branch
@@ -113,6 +124,7 @@ export class TwoBranchComparisonService {
       tariffPlan: eskomPlan,
       mode: 'CAUSAL',
       seed,
+      intervalDurationHours,
     });
 
     const eskomForesight = SolarDispatchEngine.runSimulation({
@@ -122,6 +134,7 @@ export class TwoBranchComparisonService {
       tariffPlan: eskomPlan,
       mode: 'PERFECT_FORESIGHT',
       seed,
+      intervalDurationHours,
     });
 
     const duration = Date.now() - startTime;

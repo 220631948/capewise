@@ -290,3 +290,251 @@ describe('PBI-048 — Two-Branch Comparison & Compute Benchmark', () => {
     );
   });
 });
+
+describe('PBI-048 — 24h Rolling DP Foresight, SOC, Reserve & Interval Scaling', () => {
+  const defaultPv: PvSystemSpec = {
+    systemCapacityKwp: 5.0,
+    derateFactor: 0.85,
+  };
+
+  const defaultBattery: BatterySpec = {
+    capacityKwh: 10.0,
+    maxContinuousPowerKw: 5.0,
+    roundTripEfficiency: 0.9,
+    minSocPercent: 10,
+    maxSocPercent: 95,
+    initialSocPercent: 50,
+  };
+
+  it('11. S4: PERFECT_FORESIGHT achieves strictly lower net cost and higher savings than CAUSAL on CoCT & Eskom TOU', () => {
+    const annualIntervals = TwoBranchComparisonService.generateSyntheticAnnualSeries();
+
+    for (const plan of [COCT_COMMERCIAL_SMALL_TOU, ESKOM_DIRECT_COMMERCIAL_MINIFLEX]) {
+      const causal = SolarDispatchEngine.runSimulation({
+        intervals: annualIntervals,
+        pv: defaultPv,
+        battery: defaultBattery,
+        tariffPlan: plan,
+        mode: 'CAUSAL',
+      });
+      const foresight = SolarDispatchEngine.runSimulation({
+        intervals: annualIntervals,
+        pv: defaultPv,
+        battery: defaultBattery,
+        tariffPlan: plan,
+        mode: 'PERFECT_FORESIGHT',
+      });
+
+      assert.ok(
+        foresight.summary.netEnergyCostZar < causal.summary.netEnergyCostZar,
+        `${plan.id}: foresight net cost (${foresight.summary.netEnergyCostZar}) must be strictly lower than causal (${causal.summary.netEnergyCostZar})`
+      );
+      assert.ok(
+        foresight.summary.totalSavingsZar > causal.summary.totalSavingsZar,
+        `${plan.id}: foresight savings (${foresight.summary.totalSavingsZar}) must be strictly higher than causal (${causal.summary.totalSavingsZar})`
+      );
+      assert.ok(
+        foresight.summary.maxEnergyConservationDeltaKwh < 1e-6,
+        `${plan.id}: foresight conservation delta must be < 1e-6`
+      );
+      assert.ok(
+        foresight.summary.selfConsumptionPercent >= 0 && foresight.summary.selfConsumptionPercent <= 100,
+        `${plan.id}: selfConsumptionPercent (${foresight.summary.selfConsumptionPercent}) must stay in [0, 100]`
+      );
+
+      // Verify exportApproved === false rule holds in PERFECT_FORESIGHT
+      if (!plan.exportApproved) {
+        assert.equal(foresight.summary.totalPvExportKwh, 0);
+        assert.equal(foresight.summary.totalExportRevenueZar, 0);
+        assert.ok(foresight.records.every((r) => r.pvExportKwh === 0 && r.gridExportRevenueZar === 0));
+      }
+    }
+  });
+
+  it('12. enables OFF_PEAK gridToBatteryKwh arbitrage and accounts for it in grid import/cost without inflating self-consumption', () => {
+    // Winter weekday (July Tuesday): no PV, constant load across off-peak and peak hours
+    const intervals: IntervalDispatchInput[] = [];
+    for (let h = 0; h < 24; h++) {
+      intervals.push({
+        timestamp: `2025-07-01T${String(h).padStart(2, '0')}:00:00+02:00`,
+        hourOfDay: h,
+        dayOfWeek: 2,
+        month: 7,
+        pvYieldKwh: 0,
+        loadKwh: 2.0,
+      });
+    }
+
+    const foresight = SolarDispatchEngine.runSimulation({
+      intervals,
+      pv: defaultPv,
+      battery: { ...defaultBattery, initialSocPercent: 10 },
+      tariffPlan: COCT_COMMERCIAL_SMALL_TOU,
+      mode: 'PERFECT_FORESIGHT',
+    });
+
+    const offPeakGridCharges = foresight.records.filter(
+      (r) => r.touPeriod === 'OFF_PEAK' && r.gridToBatteryKwh > 0
+    );
+    assert.ok(
+      offPeakGridCharges.length > 0,
+      'Foresight DP must charge from grid during OFF_PEAK when TOU spread exceeds round-trip loss'
+    );
+
+    // Verify grid import and cost include gridToBatteryKwh
+    const expectedImport = foresight.records.reduce(
+      (sum, r) => sum + r.gridToLoadKwh + r.gridToBatteryKwh,
+      0
+    );
+    assert.ok(
+      Math.abs(foresight.summary.totalGridImportKwh - expectedImport) < 0.05,
+      'totalGridImportKwh must include both gridToLoad and gridToBattery'
+    );
+
+    const expectedCost = foresight.records.reduce(
+      (sum, r) => sum + (r.gridToLoadKwh + r.gridToBatteryKwh) * r.gridImportRateZarPerKwh,
+      0
+    );
+    assert.ok(
+      Math.abs(foresight.summary.actualGridCostZar - expectedCost) < 0.05,
+      'actualGridCostZar must include gridToBattery charging cost'
+    );
+
+    // Zero PV -> self-consumption must remain 0% despite grid-to-battery arbitrage discharge
+    assert.equal(foresight.summary.selfConsumptionKwh, 0);
+    assert.equal(foresight.summary.selfConsumptionPercent, 0);
+    assert.ok(foresight.summary.maxEnergyConservationDeltaKwh < 1e-6);
+  });
+
+  it('13. S6: honors explicit initialSocPercent: 0 and keeps selfConsumptionPercent within [0, 100]', () => {
+    const zeroPvIntervals: IntervalDispatchInput[] = [
+      { timestamp: '2025-07-01T18:00:00+02:00', hourOfDay: 18, dayOfWeek: 2, month: 7, pvYieldKwh: 0, loadKwh: 3.0 },
+    ];
+
+    for (const mode of ['CAUSAL', 'PERFECT_FORESIGHT'] as const) {
+      const res = SolarDispatchEngine.runSimulation({
+        intervals: zeroPvIntervals,
+        pv: defaultPv,
+        battery: { ...defaultBattery, initialSocPercent: 0 },
+        tariffPlan: COCT_COMMERCIAL_SMALL_TOU,
+        mode,
+      });
+
+      assert.equal(res.records[0].batterySocKwh, 0, `${mode}: initialSocPercent 0 must start at 0 kWh`);
+      assert.equal(res.records[0].batteryToLoadKwh, 0, `${mode}: must discharge 0 kWh when starting at 0% SOC with 0 PV`);
+      assert.equal(res.records[0].gridToLoadKwh, 3.0);
+      assert.equal(res.summary.selfConsumptionPercent, 0);
+    }
+
+    // Even with a pre-charged 90% battery and tiny PV yield, self-consumption must never exceed 100%
+    const smallPvIntervals: IntervalDispatchInput[] = [
+      { timestamp: '2025-07-01T18:00:00+02:00', hourOfDay: 18, dayOfWeek: 2, month: 7, pvYieldKwh: 1.0, loadKwh: 5.0 },
+    ];
+    const precharged = SolarDispatchEngine.runSimulation({
+      intervals: smallPvIntervals,
+      pv: { systemCapacityKwp: 5.0, derateFactor: 1.0 },
+      battery: { ...defaultBattery, initialSocPercent: 90 },
+      tariffPlan: COCT_COMMERCIAL_SMALL_TOU,
+      mode: 'CAUSAL',
+    });
+
+    assert.ok(
+      precharged.summary.selfConsumptionPercent <= 100,
+      `selfConsumptionPercent (${precharged.summary.selfConsumptionPercent}%) must never exceed 100%`
+    );
+    assert.equal(precharged.summary.selfConsumptionPercent, 100);
+  });
+
+  it('14. scales battery power limits and fixed daily charges by intervalDurationHours: 0.5', () => {
+    const halfHourIntervals: IntervalDispatchInput[] = Array.from({ length: 48 }, (_, idx) => {
+      const hourOfDay = Math.floor(idx / 2);
+      const min = idx % 2 === 0 ? '00' : '30';
+      return {
+        timestamp: `2025-07-01T${String(hourOfDay).padStart(2, '0')}:${min}:00+02:00`,
+        hourOfDay,
+        dayOfWeek: 2,
+        month: 7,
+        pvYieldKwh: hourOfDay >= 10 && hourOfDay <= 14 ? 4.0 : 0.0,
+        loadKwh: hourOfDay >= 17 && hourOfDay <= 20 ? 4.0 : 0.5,
+      };
+    });
+
+    const battery5kw: BatterySpec = {
+      capacityKwh: 20.0,
+      maxContinuousPowerKw: 5.0,
+      roundTripEfficiency: 0.9,
+      minSocPercent: 10,
+      maxSocPercent: 95,
+      initialSocPercent: 50,
+    };
+
+    for (const mode of ['CAUSAL', 'PERFECT_FORESIGHT'] as const) {
+      const resHalf = SolarDispatchEngine.runSimulation({
+        intervals: halfHourIntervals,
+        pv: { systemCapacityKwp: 10.0, derateFactor: 1.0 },
+        battery: battery5kw,
+        tariffPlan: COCT_COMMERCIAL_SMALL_TOU,
+        mode,
+        intervalDurationHours: 0.5,
+      });
+
+      // Max charge or discharge per 30-min interval must not exceed 5.0 kW * 0.5 h = 2.5 kWh
+      for (const rec of resHalf.records) {
+        assert.ok(
+          rec.pvToBatteryKwh + rec.gridToBatteryKwh <= 2.5 + 1e-3,
+          `${mode}: 30-min charge (${rec.pvToBatteryKwh + rec.gridToBatteryKwh}) must not exceed 2.5 kWh`
+        );
+        assert.ok(
+          rec.batteryToLoadKwh <= 2.5 + 1e-3,
+          `${mode}: 30-min discharge (${rec.batteryToLoadKwh}) must not exceed 2.5 kWh`
+        );
+      }
+
+      // 48 intervals * 0.5 hours = 24 hours = 1 day of fixed daily charges
+      assert.equal(
+        resHalf.summary.fixedDailyChargesTotalZar,
+        COCT_COMMERCIAL_SMALL_TOU.fixedDailyChargeZar,
+        `${mode}: 48 half-hour intervals must bill exactly 1 day of fixed daily charges`
+      );
+    }
+  });
+
+  it('15. enforces backupReserveSocPercent floor in both CAUSAL and PERFECT_FORESIGHT modes', () => {
+    const heavyLoadDay: IntervalDispatchInput[] = Array.from({ length: 24 }, (_, h) => ({
+      timestamp: `2025-07-01T${String(h).padStart(2, '0')}:00:00+02:00`,
+      hourOfDay: h,
+      dayOfWeek: 2,
+      month: 7,
+      pvYieldKwh: 0,
+      loadKwh: 4.0,
+    }));
+
+    const batteryWithReserve: BatterySpec = {
+      capacityKwh: 10.0,
+      maxContinuousPowerKw: 5.0,
+      roundTripEfficiency: 0.9,
+      minSocPercent: 10,
+      backupReserveSocPercent: 20,
+      maxSocPercent: 95,
+      initialSocPercent: 50,
+    };
+
+    for (const mode of ['CAUSAL', 'PERFECT_FORESIGHT'] as const) {
+      const res = SolarDispatchEngine.runSimulation({
+        intervals: heavyLoadDay,
+        pv: defaultPv,
+        battery: batteryWithReserve,
+        tariffPlan: COCT_COMMERCIAL_SMALL_TOU,
+        mode,
+      });
+
+      for (const rec of res.records) {
+        assert.ok(
+          rec.batterySocPercent >= 20 - 0.01,
+          `${mode}: SOC (${rec.batterySocPercent}%) must never discharge below backupReserveSocPercent (20%)`
+        );
+      }
+      assert.ok(res.summary.maxEnergyConservationDeltaKwh < 1e-6);
+    }
+  });
+});

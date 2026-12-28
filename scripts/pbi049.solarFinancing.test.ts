@@ -49,6 +49,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LoadImportService } from '../src/services/solar/loadImportService.ts';
 import { SolarFinancingEngine } from '../src/services/solar/solarFinancingEngine.ts';
+import {
+  COCT_COMMERCIAL_SMALL_TOU,
+  resolveActiveEnergyRate,
+} from '../src/services/solar/tariffPlanStore.ts';
 import { SolarFinancingInput } from '../src/types/solarFinancing.ts';
 
 test('PBI-049: Load Import — Clean 8760 Hourly Series', () => {
@@ -312,4 +316,90 @@ test('PBI-049: Decision D-12 Data Minimization & Privacy Verification', () => {
     false,
     'Returned derived intervals must strip all customer metadata and private notes'
   );
+});
+
+test('PBI-049: S5 — Load Import preserves SAST (UTC+2) hourOfDay, dayOfWeek, month & PEAK TOU alignment', () => {
+  // 2025-07-01 is a Tuesday (dayOfWeek = 2, High Demand Winter month = 7)
+  // 07:00 and 18:00 SAST are both PEAK on COCT_COMMERCIAL_SMALL_TOU
+  const csv60 = `timestamp,kwh
+2025-07-01T00:00:00+02:00,1.0
+2025-07-01T07:00:00+02:00,3.5
+2025-07-01T18:00:00+02:00,4.2`;
+
+  const res60 = LoadImportService.parseLoadCsv(csv60);
+  assert.equal(res60.valid, true);
+  assert.equal(res60.intervals.length, 3);
+
+  // Midnight SAST must stay July 1 Tuesday (not shift back to June 30 Monday in UTC)
+  assert.equal(res60.intervals[0].timestamp, '2025-07-01T00:00:00+02:00');
+  assert.equal(res60.intervals[0].hourOfDay, 0);
+  assert.equal(res60.intervals[0].dayOfWeek, 2);
+  assert.equal(res60.intervals[0].month, 7);
+
+  // 07:00 and 18:00 SAST must emit hourOfDay 7 and 18 and resolve to PEAK
+  assert.equal(res60.intervals[1].timestamp, '2025-07-01T07:00:00+02:00');
+  assert.equal(res60.intervals[1].hourOfDay, 7);
+  assert.equal(
+    resolveActiveEnergyRate(
+      COCT_COMMERCIAL_SMALL_TOU,
+      res60.intervals[1].month,
+      res60.intervals[1].dayOfWeek,
+      res60.intervals[1].hourOfDay
+    ).touPeriod,
+    'PEAK'
+  );
+
+  assert.equal(res60.intervals[2].timestamp, '2025-07-01T18:00:00+02:00');
+  assert.equal(res60.intervals[2].hourOfDay, 18);
+  assert.equal(
+    resolveActiveEnergyRate(
+      COCT_COMMERCIAL_SMALL_TOU,
+      res60.intervals[2].month,
+      res60.intervals[2].dayOfWeek,
+      res60.intervals[2].hourOfDay
+    ).touPeriod,
+    'PEAK'
+  );
+
+  // Naive timestamps without offset must be interpreted as SAST (+02:00)
+  const csvNaive = `timestamp,kwh
+2025-07-01 07:00:00,2.5
+2025-07-01T18:00:00,3.5`;
+  const resNaive = LoadImportService.parseLoadCsv(csvNaive);
+  assert.equal(resNaive.valid, true);
+  assert.equal(resNaive.intervals[0].timestamp, '2025-07-01T07:00:00+02:00');
+  assert.equal(resNaive.intervals[0].hourOfDay, 7);
+  assert.equal(resNaive.intervals[1].timestamp, '2025-07-01T18:00:00+02:00');
+  assert.equal(resNaive.intervals[1].hourOfDay, 18);
+
+  // 30-minute SAST CSV preserves SAST bucket timestamp, hourOfDay, dayOfWeek, month
+  const csv30 = `timestamp,kwh
+2025-07-01T07:00:00+02:00,1.5
+2025-07-01T07:30:00+02:00,2.0
+2025-07-01T18:00:00+02:00,2.2
+2025-07-01T18:30:00+02:00,2.3`;
+  const res30 = LoadImportService.parseLoadCsv(csv30);
+  assert.equal(res30.valid, true);
+  assert.equal(res30.intervals.length, 2);
+  assert.equal(res30.intervals[0].timestamp, '2025-07-01T07:00:00+02:00');
+  assert.equal(res30.intervals[0].hourOfDay, 7);
+  assert.equal(res30.intervals[0].consumptionKwh, 3.5);
+  assert.equal(res30.intervals[1].timestamp, '2025-07-01T18:00:00+02:00');
+  assert.equal(res30.intervals[1].hourOfDay, 18);
+  assert.equal(res30.intervals[1].consumptionKwh, 4.5);
+
+  // 15-minute naive SAST CSV preserves SAST bucket timestamp and hourOfDay
+  const csv15 = `timestamp,kwh
+2025-07-01 07:00:00,0.5
+2025-07-01 07:15:00,0.5
+2025-07-01 07:30:00,0.5
+2025-07-01 07:45:00,0.5`;
+  const res15 = LoadImportService.parseLoadCsv(csv15);
+  assert.equal(res15.valid, true);
+  assert.equal(res15.intervals.length, 1);
+  assert.equal(res15.intervals[0].timestamp, '2025-07-01T07:00:00+02:00');
+  assert.equal(res15.intervals[0].hourOfDay, 7);
+  assert.equal(res15.intervals[0].dayOfWeek, 2);
+  assert.equal(res15.intervals[0].month, 7);
+  assert.equal(res15.intervals[0].consumptionKwh, 2.0);
 });
