@@ -86,3 +86,35 @@ test('WildfireRiskCard renders loading state gracefully', () => {
 
   assert.ok(html.includes('animate-pulse'));
 });
+
+test('WildfireRiskCard renders UNAVAILABLE assessment with dashes and no low-risk badge', () => {
+  const unavailableAssessment: EnvironmentalRiskResult = {
+    parcelSg26: 'C01600000000012300000',
+    wildfireRiskScore: null,
+    riskTier: 'UNAVAILABLE',
+    nearestFireDistanceMeters: null,
+    activeFiresWithin10km: null,
+    historicalFiresWithin5km: null,
+    activeHotspots: [],
+    wuiDistanceMeters: null,
+    dataAvailability: 'unavailable',
+    unavailableReason: 'upstream_error',
+    provenance: {
+      source: 'NASA FIRMS',
+      evidenceTier: 'Tier 1',
+      attribution: 'NASA FIRMS (EOSDIS) / CSIR AFIS',
+      queriedAt: '2026-11-07T10:00:00Z',
+      queryWindowHours: 72,
+      endpoint: 'https://firms.modaps.eosdis.nasa.gov/api/area/csv/[REDACTED]/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/3',
+    },
+  };
+
+  const html = renderToStaticMarkup(
+    React.createElement(WildfireRiskCard, { assessment: unavailableAssessment })
+  );
+
+  assert.ok(html.includes('DATA CURRENTLY UNAVAILABLE'));
+  assert.strictEqual(html.includes('NO ACTIVE MAPPED INCIDENTS'), false);
+  assert.strictEqual(html.includes('None active within 10 km'), false);
+  assert.strictEqual(html.includes('0 fires'), false);
+});

@@ -205,7 +205,7 @@ test('EnvironmentTab clears wildfireAssessment on parcel switch, aborts prior fe
 
   const prevFetch = globalThis.fetch;
   const wildfireSignals: AbortSignal[] = [];
-  let wildfireMode: 'high' | 'fail' = 'high';
+  let wildfireMode: 'high' | 'fail' | 'unavailable502' = 'high';
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -214,12 +214,36 @@ test('EnvironmentTab clears wildfireAssessment on parcel switch, aborts prior fe
       if (wildfireMode === 'fail') {
         return new Response(null, { status: 500 });
       }
+      if (wildfireMode === 'unavailable502') {
+        return new Response(
+          JSON.stringify({
+            code: 'UPSTREAM_UNAVAILABLE',
+            message: 'NASA FIRMS evidence is currently unavailable; no fire data was inferred.',
+            data: {
+              parcelSg26: 'C01600070000100400000',
+              wildfireRiskScore: null,
+              riskTier: 'UNAVAILABLE',
+              nearestFireDistanceMeters: null,
+              activeFiresWithin10km: null,
+              historicalFiresWithin5km: null,
+              activeHotspots: [],
+              wuiDistanceMeters: null,
+              dataAvailability: 'unavailable',
+              unavailableReason: 'upstream_error',
+            },
+          }),
+          { status: 502, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       return new Response(
         JSON.stringify({
-          riskTier: 'HIGH',
-          activeFiresWithin10km: 3,
-          historicalFiresWithin5km: 12,
-          nearestFireDistanceMeters: 850,
+          data: {
+            riskTier: 'HIGH',
+            dataAvailability: 'available',
+            activeFiresWithin10km: 3,
+            historicalFiresWithin5km: 12,
+            nearestFireDistanceMeters: 850,
+          },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
@@ -348,6 +372,27 @@ test('EnvironmentTab clears wildfireAssessment on parcel switch, aborts prior fe
     assert.ok(
       container.textContent?.includes('DATA CURRENTLY UNAVAILABLE'),
       'Failed wildfire fetch must show unavailable state',
+    );
+
+    // Switch to Parcel D whose wildfire request returns HTTP 502 with { data: unavailable } envelope
+    wildfireMode = 'unavailable502';
+    await act(async () => {
+      root.render(
+        renderEnvTab({
+          id: 'parcel-D',
+          sg26: 'C01600070000100400000',
+          erfNumber: '1004',
+          center: { lat: -33.94, lng: 18.44 },
+        }),
+      );
+    });
+    assert.ok(
+      container.textContent?.includes('DATA CURRENTLY UNAVAILABLE'),
+      'HTTP 502 unavailable envelope must render DATA CURRENTLY UNAVAILABLE',
+    );
+    assert.ok(
+      !container.textContent?.includes('NO ACTIVE MAPPED INCIDENTS'),
+      'HTTP 502 unavailable envelope must never render a low-risk badge',
     );
   } finally {
     globalThis.fetch = prevFetch;

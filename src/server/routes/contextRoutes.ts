@@ -56,6 +56,11 @@
  */
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
+import {
+  FirmsClientError,
+  fetchFirmsHotspots,
+  toFirmsFeatureCollection,
+} from '../../services/environmental/firmsClient.ts';
 import type { RequestHandler } from 'express';
 
 export interface StacObservationProvider {
@@ -236,68 +241,35 @@ export function createAirQualityHandler(): RequestHandler {
 export function createFiresHandler(): RequestHandler {
   return async (_req, res) => {
     try {
-      const firmsKey = process.env.FIRMS_MAP_KEY;
-      if (!firmsKey) {
-        // Return structured keyless monitoring payload (no active fires reported without key)
-        return res.json({
-          type: "FeatureCollection",
-          features: [],
-          provenance: {
-            source: "NASA EOSDIS FIRMS",
-            status: "keyless_baseline_monitoring",
-            note: "Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream."
-          }
-        });
-      }
-
-      // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
-      const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
-      const response = await fetch(url);
-      if (!response.ok) {
-        return res.json({ type: "FeatureCollection", features: [] });
-      }
-
-      const csvText = await response.text();
-      const lines = csvText.trim().split(/\r?\n/);
-      const features: any[] = [];
-
-      if (lines.length > 1) {
-        const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
-        const latIdx = headers.indexOf('latitude');
-        const lonIdx = headers.indexOf('longitude');
-        const brightIdx = headers.indexOf('bright_ti4') !== -1 ? headers.indexOf('bright_ti4') : headers.indexOf('brightness');
-        const confIdx = headers.indexOf('confidence');
-
-        if (latIdx >= 0 && lonIdx >= 0) {
-          for (let i = 1; i < lines.length; i++) {
-            const cols = lines[i].split(',').map(c => c.trim());
-            if (cols.length > Math.max(latIdx, lonIdx)) {
-              const fLat = parseFloat(cols[latIdx]);
-              const fLon = parseFloat(cols[lonIdx]);
-              if (!isNaN(fLat) && !isNaN(fLon) && Number.isFinite(fLat) && Number.isFinite(fLon)) {
-                features.push({
-                  type: "Feature",
-                  geometry: {
-                    type: "Point",
-                    coordinates: [fLon, fLat]
-                  },
-                  properties: {
-                    brightness: brightIdx >= 0 ? parseFloat(cols[brightIdx]) : 320,
-                    confidence: confIdx >= 0 ? cols[confIdx] : 'nominal',
-                    satellite: 'VIIRS_NOAA20'
-                  }
-                });
-              }
-            }
-          }
-        }
-      }
-
+      const { detections } = await fetchFirmsHotspots();
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
-      return res.json({ type: "FeatureCollection", features });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err), features: [] });
+      return res.json(toFirmsFeatureCollection(detections));
+    } catch (err: unknown) {
+      const reason = err instanceof FirmsClientError ? err.reason : 'upstream_error';
+      const note =
+        reason === 'missing_api_key'
+          ? 'Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream.'
+          : undefined;
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'no-store');
+      return res.status(503).json({
+        status: 'unavailable',
+        reason,
+        error: safeErrorMessage(err, {
+          status: 503,
+          message: 'NASA FIRMS live fire feed is currently unavailable.',
+        }),
+        type: 'FeatureCollection',
+        features: [],
+        provenance: {
+          source: 'NASA EOSDIS FIRMS',
+          status: 'unavailable',
+          reason,
+          ...(note ? { note } : {}),
+        },
+        retrievedAt: new Date().toISOString(),
+      });
     }
   };
 }

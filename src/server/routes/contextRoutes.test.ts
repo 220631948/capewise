@@ -454,30 +454,33 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
 // FIRMS
 // ---------------------------------------------------------------------------
 
-test('fires returns the keyless baseline FeatureCollection and contacts no upstream', async () => {
+test('fires returns HTTP 503 unavailable when FIRMS_MAP_KEY is missing and contacts no upstream', async () => {
   delete process.env.FIRMS_MAP_KEY;
   await start(unusedProvider);
   const calls = stubHandlerFetch([{ json: {} }]);
 
   const res = await client('/api/context/fires');
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
   const body: any = await res.json();
+  assert.equal(body.status, 'unavailable');
+  assert.equal(body.reason, 'missing_api_key');
   assert.equal(body.type, 'FeatureCollection');
   assert.deepEqual(body.features, []);
   assert.equal(body.provenance.source, 'NASA EOSDIS FIRMS');
-  assert.equal(body.provenance.status, 'keyless_baseline_monitoring');
+  assert.equal(body.provenance.status, 'unavailable');
   assert.equal(calls.length, 0, 'no FIRMS key must mean no upstream call');
 });
 
-test('fires parses VIIRS CSV into Point features with [lon, lat] order', async () => {
+test('fires parses VIIRS CSV into Point features with [lon, lat] order and acquisition/brightness fields', async () => {
   process.env.FIRMS_MAP_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
     const csv = [
-      'latitude,longitude,bright_ti4,confidence',
-      '-33.90,18.40,305.2,high',
-      '-34.10,19.20,280.0,nominal',
-      'bad,row,1,2',
+      'latitude,longitude,bright_ti4,acq_date,acq_time,confidence,satellite',
+      '-33.90,18.40,305.2,2026-11-05,0830,high,N20',
+      '-34.10,19.20,280.0,2026-11-05,945,nominal,',
+      'bad,row,1,2026-11-05,0800,low,N20',
     ].join('\n');
     const calls = stubHandlerFetch([{ text: csv }]);
 
@@ -492,22 +495,36 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order', async (
     const body: any = await res.json();
     assert.equal(body.features.length, 2, 'the malformed row must be skipped');
     assert.deepEqual(body.features[0].geometry.coordinates, [18.40, -33.90], 'Point coordinates must be [lon, lat]');
+    assert.equal(body.features[0].properties.acq_date, '2026-11-05');
+    assert.equal(body.features[0].properties.acq_time, '0830');
+    assert.equal(body.features[0].properties.acq_datetime, '2026-11-05T08:30:00.000Z');
+    assert.equal(body.features[0].properties.bright_ti4, 305.2);
     assert.equal(body.features[0].properties.brightness, 305.2);
+    assert.equal(body.features[0].properties.brightnessKelvin, 305.2);
     assert.equal(body.features[0].properties.confidence, 'high');
-    assert.equal(body.features[0].properties.satellite, 'VIIRS_NOAA20');
+    assert.equal(body.features[0].properties.satellite, 'N20');
+
+    assert.equal(body.features[1].properties.acq_time, '0945');
+    assert.equal(body.features[1].properties.acq_datetime, '2026-11-05T09:45:00.000Z');
+    assert.equal(body.features[1].properties.satellite, 'VIIRS_NOAA20');
   } finally {
     delete process.env.FIRMS_MAP_KEY;
   }
 });
 
-test('fires degrades to an empty FeatureCollection when FIRMS is unreachable', async () => {
+test('fires fails closed with HTTP 503 when FIRMS is unreachable', async () => {
   process.env.FIRMS_MAP_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
     stubHandlerFetch([{ status: 403, text: 'forbidden' }]);
     const res = await client('/api/context/fires');
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { type: 'FeatureCollection', features: [] });
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const body: any = await res.json();
+    assert.equal(body.status, 'unavailable');
+    assert.equal(body.reason, 'upstream_error');
+    assert.equal(body.type, 'FeatureCollection');
+    assert.deepEqual(body.features, []);
   } finally {
     delete process.env.FIRMS_MAP_KEY;
   }

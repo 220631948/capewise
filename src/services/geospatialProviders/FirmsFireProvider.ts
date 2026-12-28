@@ -58,6 +58,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { parseFirmsAcquisitionDatetime } from '@/services/environmental/firmsClient';
 import { haversineKilometers } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
@@ -191,7 +192,7 @@ export class FirmsFireProvider implements GeospatialDataProvider {
 
         return {
           activeFireCountRegional: hotspots.length,
-          nearestFireDistanceKm: nearestDistKm ? Math.round(nearestDistKm * 10) / 10 : null,
+          nearestFireDistanceKm: nearestDistKm !== null ? Math.round(nearestDistKm * 10) / 10 : null,
           nearestFireCoordinates: nearestCoords,
           wuiRiskTier: riskTier,
           seasonalContext: isFireSeason
@@ -210,48 +211,79 @@ export class FirmsFireProvider implements GeospatialDataProvider {
   }
 
   /**
-   * Fetches active VIIRS hotspots from server proxy or keyless public feed.
+   * Fetches active VIIRS hotspots from the server-brokered FIRMS endpoint.
+   * Throws on missing configuration, upstream errors, or invalid payloads so
+   * DataGovernor propagates explicit UNAVAILABLE states instead of empty lists.
    */
   public async fetchActiveHotspots(): Promise<FireHotspotRecord[]> {
-    try {
-      let targetUrl = '/api/context/fires';
-      if (typeof window === 'undefined') {
-        // No loopback fallback: server-side context lookups require an explicit base.
-        // A missing base throws into the fail-soft handler below, which returns baseline
-        // seasonal monitoring rather than silently querying a developer machine.
-        const apiBase = process.env.API_BASE_URL || process.env.VITE_API_BASE_URL || '';
-        if (!apiBase) {
-          throw new Error('[FirmsFireProvider] API_BASE_URL is not configured; skipping server-side hotspot fetch.');
-        }
-        targetUrl = `${apiBase}/api/context/fires`;
+    let targetUrl = '/api/context/fires';
+    if (typeof window === 'undefined') {
+      const apiBase = process.env.API_BASE_URL || process.env.VITE_API_BASE_URL || '';
+      if (!apiBase) {
+        throw new Error('[FirmsFireProvider] API_BASE_URL is not configured; cannot fetch FIRMS hotspots.');
       }
-
-      const res = await fetch(targetUrl);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.features)) {
-          return data.features
-            .filter((f: any) =>
-              Array.isArray(f.geometry?.coordinates) &&
-              f.geometry.coordinates.length >= 2 &&
-              Number.isFinite(f.geometry.coordinates[0]) &&
-              Number.isFinite(f.geometry.coordinates[1])
-            )
-            .map((f: any, idx: number) => ({
-              id: f.id || `hotspot_${idx}`,
-              coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
-              brightnessKelvin: f.properties?.brightness || 320,
-              confidence: f.properties?.confidence || 'nominal',
-              acquisitionDate: f.properties?.acq_date || new Date().toISOString(),
-              satellite: f.properties?.satellite || 'VIIRS'
-            }));
-        }
-      }
-    } catch {
-      // Fail-soft: continue to return baseline seasonal monitoring
+      targetUrl = `${apiBase}/api/context/fires`;
     }
 
-    // Return empty list if no active hotspots detected in region
-    return [];
+    const res = await fetch(targetUrl);
+    if (!res.ok) {
+      throw new Error(`[FirmsFireProvider] FIRMS upstream unavailable (HTTP ${res.status}).`);
+    }
+
+    const data = await res.json();
+    if (!data || !Array.isArray(data.features)) {
+      throw new Error('[FirmsFireProvider] Invalid FIRMS GeoJSON response: missing features array.');
+    }
+
+    const hotspots: FireHotspotRecord[] = [];
+    for (let idx = 0; idx < data.features.length; idx++) {
+      const f = data.features[idx];
+      const coords = f?.geometry?.coordinates;
+      if (
+        !Array.isArray(coords) ||
+        coords.length < 2 ||
+        !Number.isFinite(coords[0]) ||
+        !Number.isFinite(coords[1])
+      ) {
+        continue;
+      }
+
+      const lon = Number(coords[0]);
+      const lat = Number(coords[1]);
+      if (
+        lon < -180 ||
+        lon > 180 ||
+        lat < -90 ||
+        lat > 90 ||
+        (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001)
+      ) {
+        continue;
+      }
+
+      const props = f.properties ?? {};
+      const { acqDatetime } = parseFirmsAcquisitionDatetime(
+        props.acq_date ?? props.acquisitionDate,
+        props.acq_time,
+        props.acq_datetime,
+      );
+      if (!acqDatetime) {
+        continue;
+      }
+
+      const rawBrightness =
+        props.bright_ti4 ?? props.brightnessKelvin ?? props.brightness;
+      const brightnessNum = Number(rawBrightness);
+
+      hotspots.push({
+        id: f.id || `hotspot_${idx}`,
+        coordinates: [lon, lat],
+        brightnessKelvin: Number.isFinite(brightnessNum) ? brightnessNum : 320,
+        confidence: props.confidence || 'nominal',
+        acquisitionDate: acqDatetime,
+        satellite: props.satellite || 'VIIRS',
+      });
+    }
+
+    return hotspots;
   }
 }

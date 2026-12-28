@@ -61,6 +61,7 @@ import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
 import { AirQualityPanel } from '@/components/env/AirQualityPanel';
 import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { cn } from '@/lib/utils';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { DrawerTabComponentProps } from './types';
 
 export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
@@ -133,15 +134,22 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       deps: [sg26Code, wildfireLng, wildfireLat],
       fetcher: async (signal) => {
         if (!wildfireCoords || !sg26Code) return null;
-        const res = await fetch('/api/environmental/risk', {
+        const res = await fetchWithAuthRetry('/api/environmental/risk', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ parcelSg26: String(sg26Code), coordinates: wildfireCoords }),
           signal,
         });
-        if (!res.ok) return null;
-        const data = (await res.json()) as EnvironmentalRiskResult | null;
-        return data && typeof data === 'object' ? data : null;
+        if (!res.ok && res.status !== 502 && res.status !== 504) return null;
+        let payload: unknown;
+        try {
+          payload = await res.json();
+        } catch {
+          return null;
+        }
+        if (!payload || typeof payload !== 'object') return null;
+        const envelope = payload as { data?: EnvironmentalRiskResult | null };
+        return envelope.data && typeof envelope.data === 'object' ? envelope.data : null;
       },
     });
 

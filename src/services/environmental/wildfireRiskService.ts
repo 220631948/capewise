@@ -38,6 +38,12 @@
  */
 
 import { FirmsFireProvider } from '@/services/geospatialProviders/FirmsFireProvider';
+import {
+  DEFAULT_FIRMS_TIMEOUT_MS,
+  FirmsClientError,
+  fetchFirmsHotspots,
+  redactFirmsEndpoint,
+} from './firmsClient';
 import { haversineKilometersLngLat } from '@/utils/haversine';
 import type {
   EnvironmentalRiskQuery,
@@ -45,13 +51,11 @@ import type {
   FirmsHotspot,
 } from '@/types/environmentalRisk';
 
-const DEFAULT_TIMEOUT_MS = 4_000;
-const MAX_RESPONSE_BYTES = 1_000_000;
 const ACTIVE_WINDOW_HOURS = 72;
+const ACTIVE_DAY_RANGE = Math.ceil(ACTIVE_WINDOW_HOURS / 24);
 const HISTORICAL_WINDOW_YEARS = 5;
 const PROXIMITY_RADIUS_KM = 10;
 const HISTORICAL_RADIUS_KM = 5;
-const FIRMS_ENDPOINT = process.env.FIRMS_API_URL || '/api/context/fires';
 const FIRMS_ATTRIBUTION = new FirmsFireProvider().defaultAttribution;
 
 export interface WildfireRiskDependencies {
@@ -59,6 +63,7 @@ export interface WildfireRiskDependencies {
   now?: () => Date;
   timeoutMs?: number;
   endpoint?: string;
+  mapKey?: string;
 }
 
 export class EnvironmentalRiskInputError extends Error {
@@ -119,89 +124,6 @@ function riskTier(score: number): Exclude<EnvironmentalRiskResult['riskTier'], '
   return 'LOW';
 }
 
-function parseNumber(value: unknown): number | undefined {
-  const number = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(number) ? number : undefined;
-}
-
-function normalizeHotspot(raw: Record<string, unknown>, index: number): FirmsHotspot | null {
-  const geometry = raw.geometry as { coordinates?: unknown } | undefined;
-  const properties = (raw.properties as Record<string, unknown> | undefined) || raw;
-  const coordinates = Array.isArray(geometry?.coordinates) ? geometry.coordinates : [
-    properties.longitude ?? properties.lon ?? properties.lng,
-    properties.latitude ?? properties.lat,
-  ];
-  const longitude = parseNumber(coordinates[0]);
-  const latitude = parseNumber(coordinates[1]);
-  const acquisitionDate = String(
-    properties.acq_datetime
-      ?? properties.acq_date
-      ?? properties.acquisitionDate
-      ?? '',
-  );
-  if (
-    longitude === undefined ||
-    latitude === undefined ||
-    longitude < -180 ||
-    longitude > 180 ||
-    latitude < -90 ||
-    latitude > 90 ||
-    !acquisitionDate
-  ) {
-    return null;
-  }
-
-  return {
-    id: String(raw.id ?? properties.id ?? `firms-${index}`),
-    coordinates: [longitude, latitude],
-    confidence: properties.confidence === undefined ? undefined : String(properties.confidence),
-    brightnessKelvin: parseNumber(properties.brightness ?? properties.brightness_kelvin),
-    acquisitionDate,
-    satellite: properties.satellite === undefined ? undefined : String(properties.satellite),
-  };
-}
-
-function parseCsv(text: string): FirmsHotspot[] {
-  const [headerLine, ...rows] = text.trim().split(/\r?\n/);
-  if (!headerLine || rows.length === 0) return [];
-  const headers = headerLine.split(',').map((header) => header.trim().toLowerCase());
-  return rows.map((row, index) => {
-    const values = row.split(',');
-    const raw = Object.fromEntries(headers.map((header, valueIndex) => [header, values[valueIndex]?.trim()]));
-    return normalizeHotspot(raw, index);
-  }).filter((hotspot): hotspot is FirmsHotspot => hotspot !== null);
-}
-
-async function readBoundedResponse(response: Response): Promise<string> {
-  const contentLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
-    throw new EnvironmentalRiskUpstreamError('invalid_response', 'FIRMS response exceeded the size limit.');
-  }
-  const text = await response.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
-    throw new EnvironmentalRiskUpstreamError('invalid_response', 'FIRMS response exceeded the size limit.');
-  }
-  return text;
-}
-
-function parseResponse(text: string, contentType: string | null): FirmsHotspot[] {
-  try {
-    if (contentType?.includes('json') || text.trimStart().startsWith('{')) {
-      const payload = JSON.parse(text) as { features?: unknown[] };
-      if (!Array.isArray(payload.features)) {
-        throw new EnvironmentalRiskUpstreamError('invalid_response', 'FIRMS JSON response did not contain features.');
-      }
-      return payload.features
-        .map((feature, index) => normalizeHotspot((feature || {}) as Record<string, unknown>, index))
-        .filter((hotspot): hotspot is FirmsHotspot => hotspot !== null);
-    }
-    return parseCsv(text);
-  } catch (error) {
-    if (error instanceof EnvironmentalRiskUpstreamError) throw error;
-    throw new EnvironmentalRiskUpstreamError('invalid_response', 'FIRMS response could not be parsed.');
-  }
-}
-
 function unavailableResult(
   query: EnvironmentalRiskQuery,
   now: Date,
@@ -240,33 +162,47 @@ export async function queryWildfireRisk(
   }
 
   const now = dependencies.now?.() ?? new Date();
-  const endpoint = dependencies.endpoint ?? FIRMS_ENDPOINT;
-  const fetchImpl = dependencies.fetchImpl ?? fetch;
-  const timeoutMs = dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const signal = AbortSignal.timeout(timeoutMs);
+  const configuredEndpoint =
+    dependencies.endpoint?.trim() || process.env.FIRMS_API_URL?.trim() || undefined;
+  const fallbackEndpoint =
+    configuredEndpoint ?? redactFirmsEndpoint({ dayRange: ACTIVE_DAY_RANGE });
+  const timeoutMs = dependencies.timeoutMs ?? DEFAULT_FIRMS_TIMEOUT_MS;
 
-  let response: Response;
-  try {
-    response = await fetchImpl(endpoint, { signal });
-  } catch (error) {
-    if (
-      signal.aborted
-      || (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'))
-    ) {
-      return unavailableResult(query, now, endpoint, 'timeout');
-    }
-    return unavailableResult(query, now, endpoint, 'upstream_error');
-  }
-  if (!response.ok) return unavailableResult(query, now, endpoint, 'upstream_error');
-
+  let endpoint = fallbackEndpoint;
   let hotspots: FirmsHotspot[];
   try {
-    hotspots = parseResponse(await readBoundedResponse(response), response.headers.get('content-type'));
+    const fetched = await fetchFirmsHotspots({
+      endpoint: configuredEndpoint,
+      mapKey: dependencies.mapKey,
+      dayRange: ACTIVE_DAY_RANGE,
+      fetchImpl: dependencies.fetchImpl,
+      timeoutMs,
+    });
+    endpoint = fetched.endpoint;
+    hotspots = fetched.detections
+      .filter(
+        (detection): detection is typeof detection & { acqDatetime: string } =>
+          typeof detection.acqDatetime === 'string' && Number.isFinite(Date.parse(detection.acqDatetime)),
+      )
+      .map((detection) => ({
+        id: detection.id,
+        coordinates: detection.coordinates,
+        confidence: detection.confidence,
+        brightnessKelvin: detection.brightnessKelvin,
+        acquisitionDate: detection.acqDatetime,
+        satellite: detection.satellite,
+      }));
   } catch (error) {
-    if (error instanceof EnvironmentalRiskUpstreamError) {
-      return unavailableResult(query, now, endpoint, error.reason);
+    if (error instanceof FirmsClientError) {
+      const mappedReason: EnvironmentalRiskResult['unavailableReason'] =
+        error.reason === 'timeout'
+          ? 'timeout'
+          : error.reason === 'invalid_response'
+            ? 'invalid_response'
+            : 'upstream_error';
+      return unavailableResult(query, now, fallbackEndpoint, mappedReason);
     }
-    return unavailableResult(query, now, endpoint, 'invalid_response');
+    return unavailableResult(query, now, fallbackEndpoint, 'upstream_error');
   }
 
   const activeSince = now.getTime() - ACTIVE_WINDOW_HOURS * 60 * 60 * 1000;
@@ -282,7 +218,7 @@ export async function queryWildfireRisk(
   const historicalFiresWithin5Km = hotspots.filter((hotspot) => {
     const acquiredAt = Date.parse(hotspot.acquisitionDate);
     return Number.isFinite(acquiredAt)
-      && acquiredAt <= now.getTime()
+      && acquiredAt < activeSince
       && acquiredAt >= historicalSince
       && haversineKilometersLngLat(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM;
   }).length;

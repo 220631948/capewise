@@ -56,7 +56,11 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
     );
   }
 
-  const tier = assessment?.riskTier || 'UNAVAILABLE';
+  const isUnavailable =
+    !assessment ||
+    assessment.dataAvailability === 'unavailable' ||
+    assessment.riskTier === 'UNAVAILABLE';
+  const tier = isUnavailable ? 'UNAVAILABLE' : assessment.riskTier || 'UNAVAILABLE';
   const activeCount = assessment?.activeFiresWithin10km ?? 0;
   const historicalCount = assessment?.historicalFiresWithin5km ?? 0;
   const nearestDistanceM = assessment?.nearestFireDistanceMeters;
@@ -145,7 +149,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
             Active (72h)
           </span>
           <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
-            {assessment ? activeCount : '—'}
+            {!isUnavailable ? activeCount : '—'}
           </p>
         </div>
 
@@ -153,8 +157,8 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
           <span className="text-[10px] uppercase font-bold text-fg-secondary">
             Nearest Fire
           </span>
-          <p className="text-xs font-mono font-semibold text-fg-primary mt-0.5 truncate" title={formattedDistance}>
-            {assessment ? formattedDistance : '—'}
+          <p className="text-xs font-mono font-semibold text-fg-primary mt-0.5 truncate" title={!isUnavailable ? formattedDistance : 'Unavailable'}>
+            {!isUnavailable ? formattedDistance : '—'}
           </p>
         </div>
 
@@ -163,7 +167,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
             5-Yr History
           </span>
           <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
-            {assessment ? `${historicalCount} fires` : '—'}
+            {!isUnavailable ? `${historicalCount} fires` : '—'}
           </p>
         </div>
       </div>
