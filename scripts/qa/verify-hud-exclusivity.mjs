@@ -23,6 +23,7 @@
  *   - 2026-12-27: Added 1280x800 desktop check verifying every LayerPanel accordion
  *     heading span inside #layer-panel-body has clientWidth >= 140 and either fits
  *     without overflow or uses text-overflow: ellipsis with a matching title attribute.
+ *   - 2026-12-27: Added top HUD non-overlap checks between [data-zone="map-search"] and [data-zone="map-workbench-actions"] on mobile (390x844) and desktop (1280x800).
  *   - 2026-10-29: Initial authoring with the frontend-overhaul resumption run.
  *   - Asserts on data-region/aria landmarks only; no selector brittleness on
  *     utility classes.
@@ -151,6 +152,8 @@ await mobilePage.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
 await mobilePage.waitForTimeout(8000);
 
 const mobileBoxes = await measureHudBoxes(mobilePage, [
+  ['MapSearchZone', '[data-zone="map-search"]'],
+  ['MapWorkbenchActions', '[data-zone="map-workbench-actions"]'],
   ['GuestMapTip', 'aside[aria-label="Guest map getting started tip"]'],
   ['Discovery', 'button[aria-label="Open discovery panel"]'],
   ['UnifiedMapControlStack', '[data-overlay-id="map-controls"]'],
@@ -158,6 +161,7 @@ const mobileBoxes = await measureHudBoxes(mobilePage, [
 ]);
 
 assertNoPairwiseOverlaps('mobile-390x844', mobileBoxes, [
+  ['MapSearchZone', 'MapWorkbenchActions'],
   ['GuestMapTip', 'Discovery'],
   ['GuestMapTip', 'UnifiedMapControlStack'],
   ['GuestMapTip', 'MapLibreAttribution'],
@@ -186,6 +190,8 @@ await desktopPage.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
 await desktopPage.waitForTimeout(8000);
 
 const desktopBoxes = await measureHudBoxes(desktopPage, [
+  ['MapSearchZone', '[data-zone="map-search"]'],
+  ['MapWorkbenchActions', '[data-zone="map-workbench-actions"]'],
   ['GuestMapTip', 'aside[aria-label="Guest map getting started tip"]'],
   ['UnifiedMapControlStack', '[data-overlay-id="map-controls"]'],
   ['RecentActivityPanel', '#open-recent-activities-btn'],
@@ -195,6 +201,7 @@ const desktopBoxes = await measureHudBoxes(desktopPage, [
 ]);
 
 assertNoPairwiseOverlaps('desktop-1280x800', desktopBoxes, [
+  ['MapSearchZone', 'MapWorkbenchActions'],
   ['GuestMapTip', 'RecentActivityPanel'],
   ['GuestMapTip', 'UnifiedMapControlStack'],
   ['GuestMapTip', 'OverviewMiniMap'],

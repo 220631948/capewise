@@ -32,10 +32,9 @@
  *     Themed modal overlay/content markup
  *
  * CHANGE NOTES:
- *   - Content is centered; the data-[state=*]:animate-in / zoom-in-95 / slide-in-* classes on
- *     DialogContent are INERT (no tailwindcss-animate plugin, no Tailwind config in this
- *     project) — measured animation-duration is 0s. Verified 2026-10-13, kept because removing
- *     them changes nothing visually and would hide the intent if the plugin is ever added.
+ *   - 2026-12-27: Replaced inert tailwindcss-animate classes with internal
+ *     overlay-backdrop-motion and overlay-modal-motion utilities backed by
+ *     src/index.css @keyframes, and replaced raw shadow-2xl with shadow-elevation-3.
  *   - Close button 44px + focus-visible:ring-2 focus-ring; Description AA surface-600
  *   - 2026-09-07: Removed conflicting dark: text overrides from DialogTitle and
  *     DialogDescription so text color flips properly to crisp white/light in dark mode.
@@ -73,7 +72,7 @@ export const DialogOverlay = ({
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-dialog bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-dialog bg-inverse/60 backdrop-blur-sm overlay-backdrop-motion",
       className
     )}
     {...props}
@@ -91,8 +90,7 @@ const DIALOG_SIZE_CLASSES = {
 } as const;
 
 const DIALOG_ALIGN_CLASSES = {
-  center:
-    "left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%] data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]",
+  center: "left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%]",
   top: "left-[50%] top-16 sm:top-24 translate-x-[-50%]",
 } as const;
 
@@ -122,7 +120,7 @@ export const DialogContent = ({
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed z-dialog grid w-[calc(100%-1.5rem)] gap-4 border border-border-default bg-elevated p-4 sm:p-6 text-fg-primary shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto",
+        "fixed z-dialog grid w-[calc(100%-1.5rem)] gap-4 border border-border-default bg-elevated p-4 sm:p-6 text-fg-primary shadow-elevation-3 overlay-modal-motion sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto",
         DIALOG_SIZE_CLASSES[size],
         DIALOG_ALIGN_CLASSES[align],
         className
