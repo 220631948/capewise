@@ -44,6 +44,7 @@
  * ============================================================
  */
 import type { AgentToolContext, CapeWiseTool, ToolResult } from '../types';
+import { envSolarInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface EnvSolarInput {
   center: [number, number];
@@ -53,14 +54,8 @@ export interface EnvSolarInput {
 export const envSolarTool: CapeWiseTool<EnvSolarInput> = {
   name: 'env_solar',
   description: 'Parcel solar potential via Google Solar proxy with explicit unavailable handling.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[lon,lat] EPSG:4326' },
-      radiusMeters: { type: 'number', default: 0 },
-    },
-    required: ['center'],
-  },
+  inputSchema: toToolJsonSchema(envSolarInputSchema),
+  zodInputSchema: envSolarInputSchema,
   tier: 'spatial',
   costEstimateCent: 0,
   requiresAuth: false,

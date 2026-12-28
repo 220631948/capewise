@@ -66,6 +66,12 @@ import {
   COCT_FEATURE_ENDPOINTS,
   queryFeatureServer,
 } from './arcGisQuery';
+import {
+  cctParcelsInputSchema,
+  cctValuationsInputSchema,
+  cctZoningInputSchema,
+  toToolJsonSchema,
+} from './inputSchemas';
 
 function makeEvidence(
   traceId: string,
@@ -131,14 +137,8 @@ export function createCctFeatureTools(
     name: 'cct_parcels',
     description:
       'Query City of Cape Town land parcels (Property layer) by point or polygon geometry.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        polygonJson: { type: 'object' },
-        maxFeatures: { type: 'number', minimum: 1, maximum: 200 },
-      },
-    },
+    inputSchema: toToolJsonSchema(cctParcelsInputSchema),
+    zodInputSchema: cctParcelsInputSchema,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
@@ -179,13 +179,8 @@ export function createCctFeatureTools(
     name: 'cct_zoning',
     description:
       'Get City of Cape Town zoning scheme code for a [lng, lat] point.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      },
-      required: ['lngLat'],
-    },
+    inputSchema: toToolJsonSchema(cctZoningInputSchema),
+    zodInputSchema: cctZoningInputSchema,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
@@ -225,13 +220,8 @@ export function createCctFeatureTools(
     name: 'cct_valuations',
     description:
       'Resolve the CoCT parcel registry record (erf, zoning, address, ward) for a point. Statutory valuation figures are NOT published on the Property FeatureServer.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        maxFeatures: { type: 'number', minimum: 1, maximum: 50 },
-      },
-    },
+    inputSchema: toToolJsonSchema(cctValuationsInputSchema),
+    zodInputSchema: cctValuationsInputSchema,
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,

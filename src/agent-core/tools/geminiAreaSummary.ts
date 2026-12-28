@@ -44,6 +44,7 @@
  * ============================================================
  */
 import type { AgentToolContext, CapeWiseTool, ToolResult } from '../types';
+import { geminiAreaSummaryInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface GeminiAreaSummaryInput {
   center: [number, number];
@@ -55,26 +56,8 @@ export interface GeminiAreaSummaryInput {
 export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
   name: 'gemini_area_summary',
   description: 'Synthesise parcel area summary via server-derived evidence references.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lon,lat] EPSG:4326 parcel centroid',
-      },
-      erfNumber: { type: 'string', description: 'Optional CoCT erf identifier' },
-      parcelRef: { type: 'string', description: 'Alternative parcel identifier' },
-      include: {
-        type: 'array',
-        items: { type: 'string' },
-        description: 'Optional evidence sections to include (parcel, zoning, osm, environmental, valuation, demographics)',
-      },
-    },
-    required: ['center'],
-  },
+  inputSchema: toToolJsonSchema(geminiAreaSummaryInputSchema),
+  zodInputSchema: geminiAreaSummaryInputSchema,
   tier: 'analytics',
   costEstimateCent: 0,
   requiresAuth: true,

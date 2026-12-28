@@ -55,6 +55,7 @@ import type {
 } from '../types';
 import { UdzTaxService } from '../../services/tax/UdzTaxService';
 import { UdzProjectType, UdzAcquisitionMode, assertValidWgs84Coord } from '../../types/tax';
+import { taxUdzSimulatorInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface TaxUdzSimulatorInput {
   capexZar: number;
@@ -75,36 +76,8 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
     tier: 'spatial',
     requiresAuth: false,
     egress: [],
-    inputSchema: {
-      type: 'object',
-      properties: {
-        capexZar: {
-          type: 'number',
-          description: 'Qualifying capital expenditure in South African Rand (ZAR).'
-        },
-        projectType: {
-          type: 'string',
-          enum: ['refurbishment', 'new_erection', 'low_cost_residential'],
-          description: 'Development project classification under Section 13quad.'
-        },
-        coord: {
-          type: 'array',
-          items: { type: 'number' },
-          description: 'Coordinates as [longitude, latitude] in EPSG:4326.'
-        },
-        marginalTaxRatePercent: {
-          type: 'number',
-          description: 'Investor marginal tax rate percent (default 27% corporate).'
-        },
-        discountRatePercent: {
-          type: 'number',
-          description: 'Discount rate percent for NPV calculation (default 10%).'
-        },
-        parcelId: { type: 'string', description: 'Optional CapeWise parcel identifier.' },
-        erfNumber: { type: 'string', description: 'Optional Erf number.' }
-      },
-      required: ['capexZar', 'projectType']
-    },
+    inputSchema: toToolJsonSchema(taxUdzSimulatorInputSchema),
+    zodInputSchema: taxUdzSimulatorInputSchema,
     handler: async (rawInput: unknown, ctx: AgentToolContext): Promise<ToolResult> => {
       const input = (rawInput ?? {}) as TaxUdzSimulatorInput;
 

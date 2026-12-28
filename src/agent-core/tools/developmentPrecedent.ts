@@ -52,6 +52,7 @@ import {
   DevelopmentPrecedentUpstreamError,
   queryDevelopmentPrecedent,
 } from '../../services/planning/developmentPrecedentService';
+import { developmentPrecedentInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface DevelopmentPrecedentToolInput {
   erfNo?: string;
@@ -67,15 +68,8 @@ export function createDevelopmentPrecedentTool(
     name: 'development_precedent',
     description:
       'Query the official City of Cape Town Building Plan Approvals (2014–2026) register for an erf number and suburb.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        erfNo: { type: 'string', description: 'Parcel erf number (e.g. "20488-RE" or "1737")' },
-        erfNumber: { type: 'string', description: 'Alias for erfNo' },
-        suburb: { type: 'string', description: 'Official suburb name (e.g. "HUNTERS CREEK", "WOODSTOCK")' },
-        parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
-      },
-    },
+    inputSchema: toToolJsonSchema(developmentPrecedentInputSchema),
+    zodInputSchema: developmentPrecedentInputSchema,
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,

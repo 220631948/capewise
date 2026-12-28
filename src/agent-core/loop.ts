@@ -59,6 +59,7 @@
 
 import { planHybrid, planSync } from './planner';
 import { findTool } from './tools/registry';
+import { formatZodError } from './tools/inputSchemas';
 import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
 import type {
   AgentBadge,
@@ -155,6 +156,7 @@ export class AgentEngine {
         try {
           const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
+          const handlerInput = this.validateToolInput(tool, resolvedInput);
 
           // Pre-flight budget verification
           const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
@@ -165,7 +167,6 @@ export class AgentEngine {
           }
 
           const reservation = governor.reserve(tool.costEstimateCent);
-          const handlerInput = resolvedInput as Record<string, unknown>;
           result = await tool.handler(
             handlerInput,
             { ...ctx, traceId }
@@ -262,12 +263,32 @@ export class AgentEngine {
     }
   }
 
+  private validateToolInput(
+    tool: CapeWiseTool,
+    resolvedInput: unknown
+  ): Record<string, unknown> {
+    if (!tool.zodInputSchema) {
+      return resolvedInput as Record<string, unknown>;
+    }
+    const parsed = tool.zodInputSchema.safeParse(resolvedInput);
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid input for tool '${tool.name}': ${formatZodError(parsed.error)}`
+      );
+    }
+    return parsed.data as Record<string, unknown>;
+  }
+
   private resolveInput(
     step: AgentPlanStep,
     prior: AgentStepResult[]
   ): unknown {
-    if (!step.input || typeof step.input !== 'object') {
-      return step.input;
+    if (
+      !step.input ||
+      typeof step.input !== 'object' ||
+      Array.isArray(step.input)
+    ) {
+      throw new Error(`step '${step.stepId}' input must be a plain object`);
     }
     const input = step.input as Record<string, unknown>;
     const resolved: Record<string, unknown> = {};
@@ -275,6 +296,7 @@ export class AgentEngine {
       if (
         value &&
         typeof value === 'object' &&
+        !Array.isArray(value) &&
         '$step' in (value as Record<string, unknown>)
       ) {
         resolved[key] = this.resolveReference(value as { $step: string; field?: string }, prior);
@@ -289,6 +311,9 @@ export class AgentEngine {
     ref: { $step: string; field?: string },
     prior: AgentStepResult[]
   ): unknown {
+    if (typeof ref.$step !== 'string' || ref.$step.length === 0) {
+      throw new Error('invalid $step reference: $step must be a non-empty string');
+    }
     const priorStep = prior.find((s) => s.stepId === ref.$step);
     if (!priorStep || !priorStep.ok || !priorStep.result) {
       throw new Error(`input references step ${ref.$step} which is unavailable`);
@@ -297,9 +322,32 @@ export class AgentEngine {
     if (!payload || payload.type !== 'json') {
       throw new Error(`step ${ref.$step} produced no json content to reference`);
     }
-    if (ref.field) {
+    if (ref.field !== undefined) {
+      if (
+        !payload.data ||
+        typeof payload.data !== 'object' ||
+        Array.isArray(payload.data)
+      ) {
+        throw new Error(
+          `step ${ref.$step} json payload is not an object and cannot resolve field '${ref.field}'`
+        );
+      }
       const data = payload.data as Record<string, unknown>;
-      return data[ref.field];
+      if (!(ref.field in data)) {
+        throw new Error(
+          `step ${ref.$step} json payload is missing referenced field '${ref.field}'`
+        );
+      }
+      const value = data[ref.field];
+      if (value === undefined) {
+        throw new Error(
+          `step ${ref.$step} json payload field '${ref.field}' resolved to undefined`
+        );
+      }
+      return value;
+    }
+    if (payload.data === undefined) {
+      throw new Error(`step ${ref.$step} json payload resolved to undefined`);
     }
     return payload.data;
   }

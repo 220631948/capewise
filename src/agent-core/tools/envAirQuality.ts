@@ -40,6 +40,7 @@
  * ============================================================
  */
 import type { AgentToolContext, CapeWiseTool, ToolResult } from '../types';
+import { envAirQualityInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface EnvAirQualityInput {
   center: [number, number];
@@ -48,13 +49,8 @@ export interface EnvAirQualityInput {
 export const envAirQualityTool: CapeWiseTool<EnvAirQualityInput> = {
   name: 'env_airquality',
   description: 'Parcel air quality via Open-Meteo modelled plus OpenAQ measured, with CoCT historical context.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[lon,lat] EPSG:4326' },
-    },
-    required: ['center'],
-  },
+  inputSchema: toToolJsonSchema(envAirQualityInputSchema),
+  zodInputSchema: envAirQualityInputSchema,
   tier: 'spatial',
   costEstimateCent: 0,
   requiresAuth: false,

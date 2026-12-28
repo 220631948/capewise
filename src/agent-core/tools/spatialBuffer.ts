@@ -58,6 +58,7 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
+import { spatialBufferInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface SpatialBufferInput {
   center: LngLat;
@@ -94,14 +95,8 @@ export const spatialBufferTool: CapeWiseTool<SpatialBufferInput> = {
   name: 'spatial_buffer',
   description:
     'Compute a radial buffer polygon around a WGS84 [lng, lat] center for the given radius in meters.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      radiusMeters: { type: 'number', minimum: 1 },
-    },
-    required: ['center', 'radiusMeters'],
-  },
+  inputSchema: toToolJsonSchema(spatialBufferInputSchema),
+  zodInputSchema: spatialBufferInputSchema,
   tier: 'spatial',
   costEstimateCent: 0,
   requiresAuth: true,

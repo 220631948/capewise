@@ -47,6 +47,7 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
+import { evidenceCompileInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface EvidenceCompileInput {
   items: EvidenceItem[];
@@ -63,14 +64,8 @@ export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> = {
   name: 'evidence_compile',
   description:
     'Collect and de-duplicate evidence items from previous steps into the run evidence block.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      items: { type: 'array' },
-      notes: { type: 'string' },
-    },
-    required: ['items'],
-  },
+  inputSchema: toToolJsonSchema(evidenceCompileInputSchema),
+  zodInputSchema: evidenceCompileInputSchema,
   tier: 'evidence',
   costEstimateCent: 0,
   requiresAuth: true,

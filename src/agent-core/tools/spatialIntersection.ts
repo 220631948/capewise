@@ -57,6 +57,7 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
+import { spatialIntersectionInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface SpatialIntersectionInput {
   parcels: FeatureCollection;
@@ -74,14 +75,8 @@ export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
   name: 'spatial_intersection',
   description:
     'Filter parcel features to those intersecting a given buffer polygon (local, no egress).',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      parcels: { type: 'object' },
-      buffer: { type: 'object' },
-    },
-    required: ['parcels', 'buffer'],
-  },
+  inputSchema: toToolJsonSchema(spatialIntersectionInputSchema),
+  zodInputSchema: spatialIntersectionInputSchema,
   tier: 'spatial',
   costEstimateCent: 0,
   requiresAuth: true,

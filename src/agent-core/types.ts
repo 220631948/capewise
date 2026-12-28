@@ -60,6 +60,7 @@
  *   - Keep this file import-light: never import server/firebase modules.
  * ============================================================
  */
+import type { z } from 'zod';
 import type {
   Feature,
   FeatureCollection,
@@ -128,6 +129,7 @@ export interface CapeWiseTool<TSchema = Record<string, unknown>> {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  zodInputSchema?: z.ZodType;
   tier: 'spatial' | 'planning' | 'evidence' | 'analytics';
   costEstimateCent: number;
   requiresAuth: boolean;

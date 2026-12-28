@@ -49,6 +49,7 @@ import type {
   EvidenceItem,
   ToolResult,
 } from "../types";
+import { stacSentinelNdviInputSchema, toToolJsonSchema } from "./inputSchemas";
 
 export interface StacSentinelNdviInput {
   bbox: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
@@ -77,24 +78,8 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
   name: "stac_sentinel_ndvi",
   description:
     "Retrieve Sentinel-2 L2A scene metadata and NDVI band asset URLs over a Cape Town bounding box. The vegetation index is not computed by this tool.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      bbox: {
-        type: "array",
-        items: { type: "number" },
-        minItems: 4,
-        maxItems: 4,
-        description: "[minLng, minLat, maxLng, maxLat] in EPSG:4326",
-      },
-      daysLookback: {
-        type: "number",
-        default: 30,
-        description: "Days to look back for cloud-free scene (default 30)",
-      },
-    },
-    required: ["bbox"],
-  },
+  inputSchema: toToolJsonSchema(stacSentinelNdviInputSchema),
+  zodInputSchema: stacSentinelNdviInputSchema,
   tier: "spatial",
   costEstimateCent: 0,
   requiresAuth: true,

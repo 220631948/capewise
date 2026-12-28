@@ -63,6 +63,7 @@ import type {
   ToolResult,
 } from '../types';
 import { haversineKilometersLngLat } from '../../utils/haversine';
+import { floodRiskInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface FloodRiskInput {
   center: LngLat;
@@ -155,24 +156,8 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
   name: 'flood_risk',
   description:
     'Assess flood and coastal setback risk for a Cape Town parcel using geographic proximity heuristics. Returns a quad-state verdict, contributing factors and recommendations. Indicative pre-screen only — not an authoritative flood certificate.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lon, lat] EPSG:4326 WGS84 center point',
-      },
-      includeCoastalSetback: {
-        type: 'boolean',
-        default: true,
-        description: 'Include coastal setback (within 2 km of coast) in the assessment',
-      },
-    },
-    required: ['center'],
-  },
+  inputSchema: toToolJsonSchema(floodRiskInputSchema),
+  zodInputSchema: floodRiskInputSchema,
   tier: 'spatial',
   costEstimateCent: 0,
   requiresAuth: false,

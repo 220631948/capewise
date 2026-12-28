@@ -67,6 +67,7 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
+import { osmQueryInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface OsmQueryInput {
   query: string;
@@ -214,15 +215,8 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     name: 'osm_query',
     description:
       'Query OpenStreetMap features (amenities, land-use, buildings, roads) via Overpass QL. Input is a raw Overpass QL query string.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string' },
-        timeoutSeconds: { type: 'number', minimum: 1, maximum: 180 },
-        maxElements: { type: 'number', minimum: 1, maximum: 500 },
-      },
-      required: ['query'],
-    },
+    inputSchema: toToolJsonSchema(osmQueryInputSchema),
+    zodInputSchema: osmQueryInputSchema,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,

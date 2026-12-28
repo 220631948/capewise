@@ -50,6 +50,7 @@ import type {
   LngLat,
   ToolResult,
 } from '../types';
+import { parcelLookupInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface ParcelLookupInput {
   erfNo?: string;
@@ -63,13 +64,8 @@ export function createParcelLookupTool(
     name: 'parcel_lookup',
     description:
       'Look up a single Cape Town land parcel by erf number or [lng, lat] coordinates.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        erfNo: { type: 'string' },
-        lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      },
-    },
+    inputSchema: toToolJsonSchema(parcelLookupInputSchema),
+    zodInputSchema: parcelLookupInputSchema,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,

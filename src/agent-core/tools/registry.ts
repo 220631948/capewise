@@ -83,6 +83,7 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { TOOL_INPUT_SCHEMAS } from './inputSchemas';
 
 export type {
   CapeWiseTool,
@@ -168,12 +169,24 @@ export function createDefaultRegistry(
           'the DAG planner will never be able to plan it. Add it to src/agent-core/tools/registry.ts.'
       );
     }
+    if (!tool.zodInputSchema || !TOOL_INPUT_SCHEMAS[tool.name]) {
+      throw new Error(
+        `agent registry drift: tool "${tool.name}" is missing a Zod input schema in src/agent-core/tools/inputSchemas.ts.`
+      );
+    }
   }
   for (const name of REGISTERED_TOOL_NAMES) {
     if (!registry.some((tool) => tool.name === name)) {
       throw new Error(
         `agent registry drift: REGISTERED_TOOL_NAMES lists "${name}" but no registered tool has that name. ` +
           'Remove it from src/agent-core/tools/registry.ts or register the tool.'
+      );
+    }
+  }
+  for (const name of Object.keys(TOOL_INPUT_SCHEMAS)) {
+    if (!REGISTERED_TOOL_NAMES.has(name)) {
+      throw new Error(
+        `agent registry drift: TOOL_INPUT_SCHEMAS lists "${name}" which is not in REGISTERED_TOOL_NAMES.`
       );
     }
   }

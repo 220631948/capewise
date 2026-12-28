@@ -65,6 +65,7 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
+import { osmGeocoderInputSchema, toToolJsonSchema } from './inputSchemas';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -231,15 +232,8 @@ export function createOsmGeocoderTool(
     name: 'osm_geocoder',
     description:
       'Resolve a place name or address (forward) or an EPSG:4326 lng/lat pair (reverse) to OpenStreetMap location rows via Nominatim.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string' },
-        lat: { type: 'number' },
-        lon: { type: 'number' },
-        limit: { type: 'number', minimum: 1, maximum: 5 },
-      },
-    },
+    inputSchema: toToolJsonSchema(osmGeocoderInputSchema),
+    zodInputSchema: osmGeocoderInputSchema,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
