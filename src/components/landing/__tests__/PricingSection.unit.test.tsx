@@ -184,4 +184,41 @@ describe('PricingSection', () => {
       }
     );
   });
+
+  it('toggles to Annual billing showing 2-months-free prices and renders all three prepaid credit packs', async () => {
+    await withPricingDom(
+      { authOverride: { user: null, role: null } },
+      async ({ container }) => {
+        const annualToggle = container.querySelector(
+          '[data-testid="pricing-toggle-annual"]'
+        ) as HTMLButtonElement | null;
+        assert.ok(annualToggle, 'Annual billing toggle button must render');
+
+        await act(async () => {
+          annualToggle.click();
+        });
+
+        const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        const enterpriseCard = container.querySelector('[data-testid="plan-card-enterprise"]');
+
+        assert.ok(proCard?.textContent?.includes('R2,990'), 'Pro annual price R2,990 must display');
+        assert.ok(proCard?.textContent?.includes('/yr'), 'Pro annual interval /yr must display');
+        assert.ok(teamCard?.textContent?.includes('R6,600'), 'Team annual price R6,600 must display');
+        assert.ok(enterpriseCard?.textContent?.includes('R19,900'), 'Enterprise annual price R19,900 must display');
+
+        // All 3 prepaid dossier credit packs render outside zar-plan-grid
+        const pack5 = container.querySelector('[data-testid="pricing-pack-card-pack_5"]');
+        const pack10 = container.querySelector('[data-testid="pricing-pack-card-pack_10"]');
+        const pack25 = container.querySelector('[data-testid="pricing-pack-card-pack_25"]');
+        assert.ok(pack5?.textContent?.includes('R846'), '5-pack must display R846');
+        assert.ok(pack10?.textContent?.includes('R1,592'), '10-pack must display R1,592');
+        assert.ok(pack25?.textContent?.includes('R3,483'), '25-pack must display R3,483');
+        assert.ok(
+          container.querySelector('[data-testid="pricing-promo-referral-banner"]'),
+          'Referral & promo callout banner must render'
+        );
+      }
+    );
+  });
 });

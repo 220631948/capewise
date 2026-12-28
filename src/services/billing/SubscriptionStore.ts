@@ -12,7 +12,7 @@
  */
 
 import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
-import type { SubscriptionRecord } from './types.js';
+import { isBillingInterval, type BillingInterval, type SubscriptionRecord } from './types.js';
 
 export type SanitizedSubscription<T extends object = SubscriptionRecord> = Omit<
   T,
@@ -184,7 +184,8 @@ export class SubscriptionStore {
 
   async updateSubscriptionPlan(
     tenantId: string,
-    planId: PaidPlanTier
+    planId: PaidPlanTier,
+    billingInterval?: BillingInterval
   ): Promise<SubscriptionRecord | null> {
     const plan = PLAN_CATALOG[planId];
     const subRef = this.deps.db.collection(this.collectionName).doc(tenantId);
@@ -201,14 +202,22 @@ export class SubscriptionStore {
       }
 
       const existing = subSnap.data() as SubscriptionRecord;
+      const nextInterval: BillingInterval =
+        billingInterval && isBillingInterval(billingInterval)
+          ? billingInterval
+          : existing.billingInterval && isBillingInterval(existing.billingInterval)
+            ? existing.billingInterval
+            : 'monthly';
       const nowIso = new Date().toISOString();
       const updated: SubscriptionRecord = {
         ...existing,
         planId: plan.id,
+        billingInterval: nextInterval,
         status: 'active',
         exportQuota: plan.exportQuota,
         maxUsers: plan.maxUsers,
         monthlyPriceZar: plan.monthlyPriceZar,
+        annualPriceZar: plan.annualPriceZar,
         cancelAtPeriodEnd: false,
         canceledAt: null,
         pendingPlanId: null,

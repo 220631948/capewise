@@ -36,6 +36,9 @@
  *   Output: Rendered guest checkout card + monthly ZAR subscription cards
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added accessible Monthly/Annual billing toggle (2 months free on paid plans),
+ *     prepaid dossier credit pack cards sourced from listCreditPacks(), and referral/partner
+ *     promo callout using src/index.css semantic tokens.
  *   - 2026-12-24: Published canonical ZAR monthly plans (Pilot Free, Pro R299/mo,
  *     Team R660/mo, Enterprise R1,990/mo) from listPublicPlans() with role-aware
  *     routing (/app/settings?tab=billing for billing admins, /sign-up for guests)
@@ -46,7 +49,7 @@
  *     react-router instead of react-router-dom.
  *
  * AI AGENT NOTES:
- *   - Never hardcode or duplicate plan prices; always source from listPublicPlans().
+ *   - Never hardcode or duplicate plan prices; always source from listPublicPlans() and listCreditPacks().
  *   - surface-* and primary-* token families only (AGENTS.md -> "Design System & Token Contract").
  *   - Keep every CTA pointing at a route reachable while logged out (/sign-up) or
  *     role-gated to billing admins (/app/settings?tab=billing).
@@ -58,7 +61,7 @@ import { createPortal } from "react-dom";
 import type { User } from "firebase/auth";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
-import { Check, ArrowRight } from "lucide-react";
+import { Check, ArrowRight, Layers, Tag, Gift } from "lucide-react";
 import { DataSourceChip } from "@/components/landing/DataSourceChip";
 import {
   SpatialSectionHeader,
@@ -67,9 +70,11 @@ import {
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { canManageBilling } from "@/lib/roles";
 import {
+  listCreditPacks,
   listPublicPlans,
   type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
+import type { BillingInterval } from "@/services/billing/types";
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import("@/components/commercial/CommercialSnapshotCheckoutModal").then((m) => ({
@@ -151,7 +156,9 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
     hasPermission("manage_billing");
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>("monthly");
   const publicPlans = listPublicPlans();
+  const creditPacks = listCreditPacks();
 
   return (
     <section
@@ -168,7 +175,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
               <span className="text-primary-400">fit your firm.</span>
             </>
           }
-          subtitle="Buy a single-parcel statutory feasibility dossier instantly as a guest (from R199), or launch a CapeWise workspace with transparent monthly ZAR plans and self-serve PayFast billing."
+          subtitle="Buy a single-parcel statutory feasibility dossier instantly as a guest (from R199), save with prepaid dossier credit packs, or launch a CapeWise workspace with monthly or annual ZAR plans."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
@@ -233,7 +240,52 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
           </div>
         </motion.div>
 
-        {/* Canonical Monthly ZAR Workspace Subscription Tiers */}
+        {/* Accessible Monthly / Annual Billing Toggle */}
+        <div className="mb-8 flex flex-col items-center justify-center gap-2">
+          <div
+            role="group"
+            aria-label="Workspace billing interval"
+            data-testid="pricing-billing-toggle"
+            className="inline-flex items-center rounded-2xl border border-surface-800 bg-surface-900/90 p-1.5"
+          >
+            <button
+              type="button"
+              aria-pressed={billingInterval === "monthly"}
+              data-testid="pricing-toggle-monthly"
+              onClick={() => setBillingInterval("monthly")}
+              className={`min-h-[44px] cursor-pointer rounded-xl px-5 py-2 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                billingInterval === "monthly"
+                  ? "bg-primary-600 text-surface-50 shadow-md shadow-primary-600/20"
+                  : "text-surface-300 hover:text-surface-100"
+              }`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              aria-pressed={billingInterval === "annual"}
+              data-testid="pricing-toggle-annual"
+              onClick={() => setBillingInterval("annual")}
+              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl px-5 py-2 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                billingInterval === "annual"
+                  ? "bg-primary-600 text-surface-50 shadow-md shadow-primary-600/20"
+                  : "text-surface-300 hover:text-surface-100"
+              }`}
+            >
+              <span>Annual</span>
+              <span className="rounded-full border border-state-success-border bg-state-success-bg px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-state-success">
+                2 months free
+              </span>
+            </button>
+          </div>
+          <p className="text-[11px] text-surface-300">
+            {billingInterval === "annual"
+              ? "Annual plans include 2 months free (~17% savings) billed yearly in ZAR (incl. 15% VAT)."
+              : "Switch to Annual billing to lock in 2 months free on Pro, Team, or Enterprise."}
+          </p>
+        </div>
+
+        {/* Canonical Monthly / Annual ZAR Workspace Subscription Tiers */}
         <div
           className="grid grid-cols-1 items-stretch gap-6 sm:grid-cols-2 lg:grid-cols-4"
           data-testid="zar-plan-grid"
@@ -244,6 +296,11 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
               isBillingAdmin,
             });
             const isPopular = Boolean(plan.popular);
+            const isPaid = plan.monthlyPriceZar > 0;
+            const isAnnualSelected = billingInterval === "annual" && isPaid;
+            const displayedPriceZar = isAnnualSelected
+              ? plan.annualPriceZar
+              : plan.monthlyPriceZar;
 
             return (
               <motion.div
@@ -275,19 +332,33 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                       )}
                     </div>
 
-                    {/* Monthly ZAR Price */}
-                    <div className="mb-2 flex items-baseline gap-1">
+                    {/* ZAR Price */}
+                    <div className="mb-1.5 flex items-baseline gap-1">
                       <span className="font-display text-3xl font-bold tracking-tight text-surface-50">
-                        {formatMonthlyZar(plan.monthlyPriceZar)}
+                        {formatMonthlyZar(displayedPriceZar)}
                       </span>
-                      {plan.billingCycle === "monthly" ? (
-                        <span className="font-mono text-xs text-surface-300">/mo</span>
+                      {isPaid ? (
+                        <span className="font-mono text-xs text-surface-300">
+                          {isAnnualSelected ? "/yr" : "/mo"}
+                        </span>
                       ) : (
                         <span className="font-mono text-xs text-surface-300">free</span>
                       )}
                     </div>
-                    <p className="text-[11px] font-mono text-surface-400">
-                      {plan.billingCycle === "monthly"
+
+                    {isAnnualSelected && (
+                      <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                        <span className="rounded border border-state-success-border bg-state-success-bg px-2 py-0.5 font-mono text-[10px] font-bold text-state-success">
+                          Save {formatMonthlyZar(plan.annualSavingsZar)}/yr ({plan.annualSavingsPercent}% off)
+                        </span>
+                        <span className="font-mono text-[11px] text-surface-300">
+                          {formatMonthlyZar(plan.annualEffectiveMonthlyZar)}/mo eq.
+                        </span>
+                      </div>
+                    )}
+
+                    <p className="text-[11px] font-mono text-surface-300">
+                      {isPaid
                         ? "ZAR · incl. 15% VAT"
                         : "ZAR · no card required"}
                     </p>
@@ -333,6 +404,113 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
               </motion.div>
             );
           })}
+        </div>
+
+        {/* Prepaid Dossier Credit Packs */}
+        <div className="mt-14" data-testid="pricing-credit-packs">
+          <div className="mb-6 text-center">
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-primary-500/30 bg-primary-500/10 px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-primary-300">
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              Prepaid Dossier Credit Packs
+            </div>
+            <h3 className="font-display text-2xl font-bold text-surface-50">
+              Volume bundles for conveyancers, valuers &amp; brokers
+            </h3>
+            <p className="mx-auto mt-2 max-w-2xl text-xs leading-relaxed text-surface-300">
+              Purchase 5, 10, or 25 prepaid Tier 1 parcel dossier credits in a single PayFast
+              checkout and redeem credits across parcels without repeated card payments.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {creditPacks.map((pack) => {
+              const packCtaTo = isBillingAdmin
+                ? "/app/settings?tab=billing"
+                : isAuthenticated
+                  ? "/app/map"
+                  : "/sign-up";
+              return (
+                <div
+                  key={pack.id}
+                  data-testid={`pricing-pack-card-${pack.id}`}
+                  className={`flex flex-col justify-between rounded-3xl p-6 backdrop-blur-xl ${
+                    pack.popular
+                      ? "border-2 border-primary-500/60 bg-surface-900/90 shadow-xl shadow-primary-500/10"
+                      : "border border-surface-800 bg-surface-900/60"
+                  }`}
+                >
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h4 className="font-display text-lg font-bold text-surface-50">
+                        {pack.name}
+                      </h4>
+                      <span className="rounded border border-state-success-border bg-state-success-bg px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-state-success">
+                        Save {pack.savingsPercent}%
+                      </span>
+                    </div>
+                    <div className="mb-1 flex items-baseline gap-2">
+                      <span className="font-display text-3xl font-bold text-surface-50">
+                        {formatMonthlyZar(pack.priceZar)}
+                      </span>
+                      <span className="font-mono text-xs text-surface-300">
+                        ({formatMonthlyZar(pack.pricePerCreditZar)}/dossier)
+                      </span>
+                    </div>
+                    <p className="mb-3 font-mono text-[11px] text-surface-300">
+                      {pack.credits} credits · incl. 15% VAT · saves {formatMonthlyZar(pack.savingsZar)}
+                    </p>
+                    <p className="mb-5 text-xs leading-relaxed text-surface-300">
+                      {pack.tagline}
+                    </p>
+                  </div>
+
+                  <Link
+                    to={packCtaTo}
+                    className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      pack.popular
+                        ? "bg-primary-600 text-surface-50 hover:bg-primary-500"
+                        : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700"
+                    }`}
+                  >
+                    {isBillingAdmin ? `Buy ${pack.credits} credits` : `Get ${pack.name}`}
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Partner Promo & Referral Credits Banner */}
+        <div
+          className="mt-10 grid grid-cols-1 gap-4 rounded-2xl border border-surface-800 bg-surface-900/70 p-5 md:grid-cols-2"
+          data-testid="pricing-promo-referral-banner"
+        >
+          <div className="flex items-start gap-3">
+            <Gift className="mt-0.5 h-5 w-5 shrink-0 text-primary-400" aria-hidden="true" />
+            <div>
+              <h4 className="text-sm font-bold text-surface-50">
+                Refer a colleague: Give R50 off, get 1 free dossier credit
+              </h4>
+              <p className="mt-1 text-xs leading-relaxed text-surface-300">
+                Share your workspace referral code from Settings &gt; Billing. New buyers save R50
+                on their first qualifying order and your workspace earns 1 free Tier 1 dossier
+                credit once payment settles.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Tag className="mt-0.5 h-5 w-5 shrink-0 text-primary-400" aria-hidden="true" />
+            <div>
+              <h4 className="text-sm font-bold text-surface-50">
+                Partner &amp; industry promo codes supported at checkout
+              </h4>
+              <p className="mt-1 text-xs leading-relaxed text-surface-300">
+                Have a conveyancing, valuation, or agency partner code? Apply it in Settings &gt;
+                Billing to validate your discount server-side before PayFast checkout.
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* Trust footer */}

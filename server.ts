@@ -523,14 +523,24 @@ import {
 } from './src/services/commercial/PaymentGatewayService.ts';
 import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
 import {
+  CREDIT_PACK_CATALOG,
   PLAN_CATALOG,
+  getPlanPriceForInterval,
   isPaidPlanTier,
+  listCreditPacks,
   listPublicPlans,
   calculateVatBreakdownZar,
 } from './src/services/billing/planCatalog.ts';
-import { isPlanTier } from './src/services/billing/types.ts';
+import {
+  isBillingInterval,
+  isCreditPackId,
+  isPlanTier,
+  type BillingInterval,
+} from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
+import { TenantCreditLedger } from './src/services/billing/TenantCreditLedger.ts';
+import { PromoAndReferralService } from './src/services/billing/PromoAndReferralService.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import {
   CommercialRecoveryEmailService,
@@ -2868,7 +2878,7 @@ async function startServer() {
   });
 
   const requireSubscriptionCheckoutTenant: express.RequestHandler = (req, res, next) => {
-    if (req.body?.planId === undefined) {
+    if (req.body?.planId === undefined && req.body?.creditPackId === undefined) {
       next();
       return;
     }
@@ -2877,7 +2887,7 @@ async function startServer() {
     });
   };
 
-  // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
+  // 1. Checkout session initialization (Recurring SaaS subscriptions, prepaid credit packs, and single-parcel dossiers)
   app.post(
     "/api/billing/create-checkout-session",
     billingLimiter,
@@ -2891,6 +2901,117 @@ async function startServer() {
       const authReq = req as AuthedRequest;
       const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
       const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
+      const promoReferralService = new PromoAndReferralService({ db });
+
+      // Prepaid dossier credit pack checkout flow (creditPackId: 'pack_5' | 'pack_10' | 'pack_25')
+      if (body.creditPackId !== undefined) {
+        const tenantId = getAuthorizedTenantId(res);
+        if (!isCreditPackId(body.creditPackId)) {
+          return res.status(400).json({
+            error: "Invalid credit pack ID. Choose pack_5, pack_10, or pack_25.",
+            code: "INVALID_CREDIT_PACK",
+          });
+        }
+
+        const pack = CREDIT_PACK_CATALOG[body.creditPackId];
+        const codeValidation = await promoReferralService.validateCheckoutCodes({
+          promoCode: body.promoCode,
+          referralCode: body.referralCode,
+          orderType: 'credit_pack',
+          orderSubtotalZar: pack.priceZar,
+          tenantId,
+          buyerEmail: String(buyerEmail),
+        });
+        if (!codeValidation.valid) {
+          return res.status(400).json({
+            error: codeValidation.errorMessage || 'Invalid promo or referral code.',
+            code: codeValidation.errorCode || 'INVALID_PROMO_CODE',
+          });
+        }
+
+        const provider = resolvePaymentProvider(process.env);
+        if (!provider) {
+          return res.status(503).json({
+            error: "Payment gateway not configured",
+            code: "PSP_NOT_CONFIGURED",
+          });
+        }
+
+        const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+        const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+          body.returnUrl,
+          '/app/settings?tab=billing&billing=success',
+          checkoutUrlConfig,
+        );
+        if (!validatedReturnUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+          body.cancelUrl,
+          '/app/settings?tab=billing&billing=cancelled',
+          checkoutUrlConfig,
+        );
+        if (!validatedCancelUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
+
+        try {
+          const paymentService = getPaymentGatewayService(db);
+          if (!paymentService) {
+            return res.status(503).json({
+              error: 'Payment gateway not configured',
+              code: 'PSP_NOT_CONFIGURED',
+            });
+          }
+
+          const session = await paymentService.createCreditPackCheckoutSession({
+            creditPackId: body.creditPackId,
+            tenantId,
+            userId: String(uid || ''),
+            buyerEmail: String(buyerEmail),
+            returnUrl: validatedReturnUrl.url,
+            cancelUrl: validatedCancelUrl.url,
+            notifyUrl,
+            discountZar: codeValidation.discountZar,
+            promoCode: codeValidation.codeType === 'promo' ? codeValidation.code : undefined,
+            referralCode: codeValidation.codeType === 'referral' ? codeValidation.code : undefined,
+          });
+
+          if (session.reference) {
+            await db.collection('billing_checkout_intents').doc(session.reference).set({
+              reference: session.reference,
+              orderType: 'credit_pack',
+              tenantId,
+              buyerEmail: String(buyerEmail).toLowerCase(),
+              creditPackId: body.creditPackId,
+              listPriceZar: session.listPriceZar,
+              discountZar: session.discountZar,
+              finalAmountZar: session.amountZar,
+              promoCode: codeValidation.codeType === 'promo' ? codeValidation.code : null,
+              referralCode: codeValidation.codeType === 'referral' ? codeValidation.code : null,
+              referrerTenantId: codeValidation.referrerTenantId || null,
+              createdAt: new Date().toISOString(),
+            }).catch((intentErr: any) => {
+              console.warn('[Billing] Failed to persist credit pack checkout intent:', intentErr);
+            });
+          }
+
+          return res.json(session);
+        } catch (err) {
+          if (err?.message === 'PSP_NOT_CONFIGURED') {
+            return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
+          }
+          console.error('[Billing] Failed to create credit pack checkout session:', err);
+          return sendSafeError(res, err, { message: "Failed to create credit pack checkout session" });
+        }
+      }
 
       // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
       if (body.planId !== undefined) {
@@ -2900,6 +3021,31 @@ async function startServer() {
         return res.status(400).json({
           error: "Invalid subscription plan tier. Choose pro, team, or enterprise.",
           code: "INVALID_PLAN_TIER",
+        });
+      }
+
+      if (body.billingInterval !== undefined && !isBillingInterval(body.billingInterval)) {
+        return res.status(400).json({
+          error: "Invalid billing interval. Choose monthly or annual.",
+          code: "INVALID_BILLING_INTERVAL",
+        });
+      }
+
+      const billingInterval: BillingInterval = body.billingInterval ?? 'monthly';
+      const intervalPricing = getPlanPriceForInterval(body.planId, billingInterval);
+
+      const codeValidation = await promoReferralService.validateCheckoutCodes({
+        promoCode: body.promoCode,
+        referralCode: body.referralCode,
+        orderType: 'subscription',
+        orderSubtotalZar: intervalPricing.amountZar,
+        tenantId,
+        buyerEmail: String(buyerEmail),
+      });
+      if (!codeValidation.valid) {
+        return res.status(400).json({
+          error: codeValidation.errorMessage || 'Invalid promo or referral code.',
+          code: codeValidation.errorCode || 'INVALID_PROMO_CODE',
         });
       }
 
@@ -2957,13 +3103,37 @@ async function startServer() {
         }
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: body.planId,
+          billingInterval,
           tenantId,
           userId: String(uid || ''),
           buyerEmail: String(buyerEmail),
           returnUrl,
           cancelUrl,
           notifyUrl,
+          discountZar: codeValidation.discountZar,
+          promoCode: codeValidation.codeType === 'promo' ? codeValidation.code : undefined,
+          referralCode: codeValidation.codeType === 'referral' ? codeValidation.code : undefined,
         });
+
+        if (session.reference) {
+          await db.collection('billing_checkout_intents').doc(session.reference).set({
+            reference: session.reference,
+            orderType: 'subscription',
+            tenantId,
+            buyerEmail: String(buyerEmail).toLowerCase(),
+            planId: body.planId,
+            billingInterval,
+            listPriceZar: session.listPriceZar ?? intervalPricing.amountZar,
+            discountZar: session.discountZar ?? 0,
+            finalAmountZar: session.amountZar,
+            promoCode: codeValidation.codeType === 'promo' ? codeValidation.code : null,
+            referralCode: codeValidation.codeType === 'referral' ? codeValidation.code : null,
+            referrerTenantId: codeValidation.referrerTenantId || null,
+            createdAt: new Date().toISOString(),
+          }).catch((intentErr: any) => {
+            console.warn('[Billing] Failed to persist subscription checkout intent:', intentErr);
+          });
+        }
 
         return res.json(session);
       } catch (err) {
@@ -2984,6 +3154,24 @@ async function startServer() {
       returnUrl: rawReturnUrl,
       cancelUrl: rawCancelUrl,
     } = body;
+
+    if (body.promoCode !== undefined || body.referralCode !== undefined) {
+      const singleBaseZar = profile === 'TIER_2_FEASIBILITY' ? 450 : 199;
+      const singleCodeCheck = await promoReferralService.validateCheckoutCodes({
+        promoCode: body.promoCode,
+        referralCode: body.referralCode,
+        orderType: 'single_dossier',
+        orderSubtotalZar: singleBaseZar,
+        tenantId: authReq.auth?.identity?.tenantId || undefined,
+        buyerEmail: String(buyerEmail),
+      });
+      if (!singleCodeCheck.valid) {
+        return res.status(400).json({
+          error: singleCodeCheck.errorMessage || 'Invalid promo or referral code.',
+          code: singleCodeCheck.errorCode || 'INVALID_PROMO_CODE',
+        });
+      }
+    }
 
     const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
     const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
@@ -3048,7 +3236,89 @@ async function startServer() {
     }
   });
 
-  // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
+  // 1b. Server-side promo/referral code validation preview before checkout
+  app.post(
+    "/api/billing/validate-code",
+    billingLimiter,
+    requireAuth({ structuredErrors: true }),
+    requireDbInitialized,
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb()!;
+      const body = req.body || {};
+      const authReq = req as AuthedRequest;
+      const tenantId = authReq.auth?.identity?.tenantId || undefined;
+      const buyerEmail =
+        authReq.auth?.identity?.email ||
+        authReq.auth?.decodedToken?.email ||
+        body.buyerEmail ||
+        undefined;
+
+      let orderType: 'subscription' | 'credit_pack' | 'single_dossier' = 'subscription';
+      let subtotalZar = 0;
+
+      if (body.creditPackId !== undefined) {
+        if (!isCreditPackId(body.creditPackId)) {
+          return res.status(400).json({
+            error: "Invalid credit pack ID. Choose pack_5, pack_10, or pack_25.",
+            code: "INVALID_CREDIT_PACK",
+          });
+        }
+        orderType = 'credit_pack';
+        subtotalZar = CREDIT_PACK_CATALOG[body.creditPackId].priceZar;
+      } else if (body.planId !== undefined) {
+        if (!isPaidPlanTier(body.planId)) {
+          return res.status(400).json({
+            error: "Invalid subscription plan tier. Choose pro, team, or enterprise.",
+            code: "INVALID_PLAN_TIER",
+          });
+        }
+        const billingInterval: BillingInterval =
+          body.billingInterval && isBillingInterval(body.billingInterval)
+            ? body.billingInterval
+            : 'monthly';
+        orderType = 'subscription';
+        subtotalZar = getPlanPriceForInterval(body.planId, billingInterval).amountZar;
+      } else {
+        orderType = 'single_dossier';
+        subtotalZar = body.profile === 'TIER_2_FEASIBILITY' ? 450 : 199;
+      }
+
+      try {
+        const promoReferralService = new PromoAndReferralService({ db });
+        const result = await promoReferralService.validateCheckoutCodes({
+          promoCode: body.promoCode,
+          referralCode: body.referralCode,
+          orderType,
+          orderSubtotalZar: subtotalZar,
+          tenantId,
+          buyerEmail: buyerEmail ? String(buyerEmail) : undefined,
+        });
+
+        if (!result.valid) {
+          return res.status(400).json({
+            valid: false,
+            error: result.errorMessage || 'Invalid promo or referral code.',
+            code: result.errorCode || 'INVALID_PROMO_CODE',
+          });
+        }
+
+        return res.json({
+          valid: true,
+          codeType: result.codeType,
+          code: result.code,
+          label: result.label,
+          listPriceZar: subtotalZar,
+          discountZar: result.discountZar,
+          finalAmountZar: result.finalAmountZar,
+          vatBreakdown: calculateVatBreakdownZar(result.finalAmountZar),
+        });
+      } catch (err) {
+        return sendSafeError(res, err, { message: "Failed to validate code" });
+      }
+    }
+  );
+
+  // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions, credit packs & single-parcel dossiers)
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
     if (!db) {
@@ -3084,6 +3354,94 @@ async function startServer() {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
 
+      const intentRefId = String(payload.m_payment_id || '').trim();
+      let checkoutIntent: Record<string, any> | null = null;
+      if (intentRefId) {
+        try {
+          const intentSnap = await db.collection('billing_checkout_intents').doc(intentRefId).get();
+          if (intentSnap.exists) {
+            checkoutIntent = intentSnap.data() || null;
+          }
+        } catch {
+          checkoutIntent = null;
+        }
+      }
+
+      const promoReferralService = new PromoAndReferralService({ db });
+      const rawCustom5 = typeof payload.custom_str5 === 'string' ? payload.custom_str5.trim() : '';
+      const resolvedPromoCode =
+        checkoutIntent?.promoCode ||
+        (rawCustom5.startsWith('promo:') ? rawCustom5.slice('promo:'.length).trim() : undefined);
+      const resolvedReferralCode =
+        checkoutIntent?.referralCode ||
+        (rawCustom5.startsWith('ref:') ? rawCustom5.slice('ref:'.length).trim() : undefined);
+      const resolvedDiscountZar =
+        typeof checkoutIntent?.discountZar === 'number' ? checkoutIntent.discountZar : undefined;
+
+      const isCreditPackWebhook =
+        payload.custom_str3 === 'credit_pack' ||
+        isCreditPackId(payload.custom_str2) ||
+        checkoutIntent?.orderType === 'credit_pack';
+
+      if (isCreditPackWebhook) {
+        const tenantId = String(payload.custom_str1 || checkoutIntent?.tenantId || payload.tenantId || '').trim();
+        const creditPackId = payload.custom_str2 || checkoutIntent?.creditPackId || payload.creditPackId;
+        const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
+        const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
+        const normalizedStatus =
+          rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+
+        const creditLedger = new TenantCreditLedger({ db });
+        const packResult = await Promise.race([
+          creditLedger.creditFromPackPurchase({
+            tenantId,
+            creditPackId,
+            gatewayPaymentId,
+            gatewayId: provider.name || 'payfast',
+            status: normalizedStatus,
+            discountZar: resolvedDiscountZar,
+            promoCode: resolvedPromoCode,
+            referralCode: resolvedReferralCode,
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
+          ),
+        ]);
+
+        if (!packResult.success && packResult.message === 'INVALID_CREDIT_PACK') {
+          return res.status(400).json({ error: 'Invalid credit pack ID', code: 'INVALID_CREDIT_PACK' });
+        }
+
+        let referralRewarded = false;
+        if (packResult.success && !packResult.alreadyProcessed && normalizedStatus === 'COMPLETE') {
+          if (resolvedPromoCode) {
+            await promoReferralService
+              .recordPromoRedemption({ code: resolvedPromoCode, gatewayPaymentId, tenantId })
+              .catch(() => {});
+          }
+          if (resolvedReferralCode) {
+            const refSettlement = await promoReferralService
+              .settleReferralReward({
+                referralCode: resolvedReferralCode,
+                gatewayPaymentId,
+                referredTenantId: tenantId,
+                referredEmail: String(payload.email_address || checkoutIntent?.buyerEmail || ''),
+              })
+              .catch(() => ({ rewarded: false }));
+            referralRewarded = Boolean(refSettlement.rewarded);
+          }
+        }
+
+        return res.status(200).json({
+          received: true,
+          success: packResult.success,
+          alreadyProcessed: packResult.alreadyProcessed,
+          creditBalance: packResult.balance,
+          invoiceNumber: packResult.transaction?.invoiceNumber,
+          referralRewarded,
+        });
+      }
+
       const isSubscriptionWebhook =
         payload.custom_str3 === 'subscription' ||
         String(payload.subscription_type || '') === '1' ||
@@ -3092,6 +3450,13 @@ async function startServer() {
       if (isSubscriptionWebhook) {
         const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
         const planId = payload.custom_str2 || payload.planId;
+        const billingInterval: BillingInterval = isBillingInterval(payload.custom_str4)
+          ? payload.custom_str4
+          : isBillingInterval(checkoutIntent?.billingInterval)
+            ? checkoutIntent.billingInterval
+            : isBillingInterval(payload.billingInterval)
+              ? payload.billingInterval
+              : 'monthly';
         const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
         const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
         const normalizedStatus =
@@ -3108,10 +3473,14 @@ async function startServer() {
           processor.process({
             tenantId,
             planId,
+            billingInterval,
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
             amountZar: Number(payload.amount_gross || payload.amountZar || 0),
+            discountZar: resolvedDiscountZar,
+            promoCode: resolvedPromoCode,
+            referralCode: resolvedReferralCode,
             subscriptionToken: typeof payload.token === 'string' ? payload.token : null,
           }),
           new Promise<never>((_, reject) =>
@@ -3123,12 +3492,33 @@ async function startServer() {
           return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
         }
 
+        let referralRewarded = false;
+        if (subResult.success && !subResult.alreadyProcessed && normalizedStatus === 'COMPLETE') {
+          if (resolvedPromoCode) {
+            await promoReferralService
+              .recordPromoRedemption({ code: resolvedPromoCode, gatewayPaymentId, tenantId })
+              .catch(() => {});
+          }
+          if (resolvedReferralCode) {
+            const refSettlement = await promoReferralService
+              .settleReferralReward({
+                referralCode: resolvedReferralCode,
+                gatewayPaymentId,
+                referredTenantId: tenantId,
+                referredEmail: String(payload.email_address || checkoutIntent?.buyerEmail || ''),
+              })
+              .catch(() => ({ rewarded: false }));
+            referralRewarded = Boolean(refSettlement.rewarded);
+          }
+        }
+
         return res.status(200).json({
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
           subscription: subResult.subscription,
           invoiceNumber: subResult.transaction?.invoiceNumber,
+          referralRewarded,
         });
       }
 
@@ -3219,10 +3609,12 @@ async function startServer() {
         });
       };
 
+      const creditLedger = new TenantCreditLedger({ db });
       const resolver = new BillingEntitlementResolver({
         verifyEntitlementToken: (t) => paymentService.verifyEntitlementToken(t),
         checkCommercialTransaction: (params) => withFirestoreTimeout(paymentService.checkEntitlement(params)),
         getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+        getCreditBalance: (tId) => withFirestoreTimeout(creditLedger.getBalance(tId)),
       });
 
       const result = await resolver.resolve({
@@ -3274,9 +3666,21 @@ async function startServer() {
 
     try {
       const subStore = new SubscriptionStore({ db });
-      const [storedSub, tenantSnap] = await Promise.all([
+      const creditLedger = new TenantCreditLedger({ db });
+      const promoReferralService = new PromoAndReferralService({ db });
+      const authReq = req as AuthedRequest;
+      const ownerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || null;
+      const [storedSub, tenantSnap, creditBalance, referral] = await Promise.all([
         subStore.getSubscription(tenantId),
         db.collection('tenants').doc(tenantId).get(),
+        creditLedger.getBalance(tenantId).catch(() => ({
+          tenantId,
+          availableCredits: 0,
+          lifetimeCredited: 0,
+          lifetimeDebited: 0,
+          updatedAt: new Date(0).toISOString(),
+        })),
+        promoReferralService.getOrCreateReferralCode(tenantId, ownerEmail).catch(() => null),
       ]);
 
       const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
@@ -3286,13 +3690,16 @@ async function startServer() {
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
+            billingInterval: storedSub.billingInterval || 'monthly',
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
+            annualPriceZar: storedSub.annualPriceZar ?? plan.annualPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
           })
         : {
             tenantId,
             planId: 'free' as const,
+            billingInterval: 'monthly' as const,
             status: 'active' as const,
             currentPeriodStart: null,
             currentPeriodEnd: null,
@@ -3300,6 +3707,7 @@ async function startServer() {
             exportsUsed: 0,
             maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
             monthlyPriceZar: 0,
+            annualPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
             hasGatewayMandate: false,
@@ -3314,6 +3722,9 @@ async function startServer() {
       res.json({
         subscription,
         seatUsage,
+        creditBalance,
+        creditPacks: listCreditPacks(),
+        referral,
         plans: listPublicPlans(),
         pspConfigured: resolvePaymentProvider(process.env) !== null,
       });
@@ -3593,7 +4004,18 @@ async function startServer() {
         });
       }
 
+      if (body.billingInterval !== undefined && !isBillingInterval(body.billingInterval)) {
+        return res.status(400).json({
+          error: "Invalid billing interval. Choose monthly or annual.",
+          code: "INVALID_BILLING_INTERVAL",
+        });
+      }
+
       const targetPlan = PLAN_CATALOG[body.planId];
+      const targetInterval: BillingInterval = body.billingInterval ?? 'monthly';
+      const targetAmountZar =
+        targetInterval === 'annual' ? targetPlan.annualPriceZar : targetPlan.monthlyPriceZar;
+      const targetFrequency: 3 | 6 = targetInterval === 'annual' ? 6 : 3;
 
       try {
         const subStore = new SubscriptionStore({ db });
@@ -3603,9 +4025,14 @@ async function startServer() {
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
-        if (currentPlanId === targetPlan.id && existing?.status === 'active') {
+        const currentInterval: BillingInterval = existing?.billingInterval || 'monthly';
+        if (
+          currentPlanId === targetPlan.id &&
+          currentInterval === targetInterval &&
+          existing?.status === 'active'
+        ) {
           return res.status(400).json({
-            error: `Workspace is already on the ${targetPlan.name} plan.`,
+            error: `Workspace is already on the ${targetPlan.name} (${targetInterval}) plan.`,
             code: "SAME_PLAN",
           });
         }
@@ -3651,7 +4078,8 @@ async function startServer() {
           try {
             pspRes = await provider.updateSubscriptionAmount({
               token: existingToken,
-              amountZar: targetPlan.monthlyPriceZar,
+              amountZar: targetAmountZar,
+              frequency: targetFrequency,
             });
           } catch (pspErr) {
             if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
@@ -3674,7 +4102,11 @@ async function startServer() {
             });
           }
 
-          const updated = await subStore.updateSubscriptionPlan(tenantId, targetPlan.id);
+          const updated = await subStore.updateSubscriptionPlan(
+            tenantId,
+            targetPlan.id,
+            targetInterval
+          );
 
           try {
             await getAuditLogService().logEvent({
@@ -3755,6 +4187,7 @@ async function startServer() {
 
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: targetPlan.id,
+          billingInterval: targetInterval,
           tenantId,
           userId: String(decodedToken.uid || ''),
           buyerEmail: String(decodedToken.email || body.buyerEmail || 'buyer@capewise.co.za'),
@@ -6430,6 +6863,7 @@ async function startServer() {
       });
     };
 
+    const creditLedger = new TenantCreditLedger({ db });
     const resolver = new BillingEntitlementResolver({
       verifyEntitlementToken: paymentService
         ? (t) => paymentService.verifyEntitlementToken(t)
@@ -6438,6 +6872,7 @@ async function startServer() {
         ? (params) => withFirestoreTimeout(paymentService.checkEntitlement(params))
         : undefined,
       getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+      getCreditBalance: (tId) => withFirestoreTimeout(creditLedger.getBalance(tId)),
     });
 
     try {
@@ -6452,6 +6887,28 @@ async function startServer() {
       });
 
       if (resolved.entitled) {
+        if (resolved.entitlementSource === 'credit_pack' && tenantId) {
+          const fulfillmentId =
+            String(req.headers['x-idempotency-key'] || '').trim() ||
+            `dossier_${tenantId}_${requestedSg26 || 'parcel'}_${Date.now()}`;
+          const debitRes = await withFirestoreTimeout(
+            creditLedger.debitForDossierFulfillment({
+              tenantId,
+              fulfillmentId,
+              sg26: requestedSg26,
+              profile: requestedProfile,
+            })
+          );
+          if (!debitRes.debited) {
+            return res.status(402).json({
+              error: 'No prepaid dossier credits remaining. Purchase a credit pack or upgrade your workspace plan in Billing & Plans.',
+              code: 'INSUFFICIENT_CREDITS',
+              availableCredits: debitRes.availableCredits,
+              upgradeUrl: '/app/settings?tab=billing',
+            });
+          }
+          (req as any).creditsRemaining = debitRes.availableCredits;
+        }
         (req as any).entitlementSource = resolved.entitlementSource;
         if (resolved.entitlementSource === 'per_parcel_token') {
           (req as any).entitlementToken = resolved.token || token;

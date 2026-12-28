@@ -628,6 +628,50 @@ service cloud.firestore {
       allow write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Tenant Prepaid Dossier Credit Balances (tenant-isolated, server writes only) ──
+    match /tenant_credits/{tenantId} {
+      allow read: if isAuth() && (request.auth.token.tenantId == tenantId || isSuperAdmin());
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Tenant Credit Ledger Entries (super_admin read only, server writes) ──
+    match /tenant_credit_entries/{entryId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Partner Promo Codes & Redemptions (super_admin read only, server writes) ──
+    match /promo_codes/{code} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    match /promo_redemptions/{redemptionId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Workspace Referral Profiles & Redemptions (server writes only) ──
+    match /tenant_referrals/{tenantId} {
+      allow read: if isAuth() && (request.auth.token.tenantId == tenantId || isSuperAdmin());
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    match /referral_codes/{code} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    match /referral_redemptions/{redemptionId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Server-Authoritative Checkout Intents (Admin SDK only) ──
+    match /billing_checkout_intents/{intentId} {
+      allow read, write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Commercial Transactions Ledger (super_admin read only, server writes) ──
     match /transactions/{txId} {
       allow read: if isSuperAdmin();

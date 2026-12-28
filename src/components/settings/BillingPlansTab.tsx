@@ -35,6 +35,9 @@
  *   Output: Live billing API calls, PayFast redirect, VAT receipt download
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added Monthly/Annual billing toggle, prepaid dossier credit pack selector,
+ *     tenant credit balance meter, server-validated promo/referral code input, and workspace
+ *     referral code card.
  *   - 2026-12-24: Tracked invoice fetch errors separately from subscription errors and
  *     rendered payment history through CollectionStateView with an invoice retry handler.
  *   - 2026-12-21: Initial self-serve Billing & Plans tab with PayFast recurring checkout,
@@ -58,6 +61,10 @@ import {
   ArrowDownRight,
   RotateCcw,
   XCircle,
+  Layers,
+  Tag,
+  Gift,
+  Copy,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
@@ -68,11 +75,13 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import {
+  listCreditPacks,
   listPublicPlans,
+  type DossierCreditPackDefinition,
   type PaidPlanTier,
   type SubscriptionPlanDefinition,
 } from '@/services/billing/planCatalog';
-import type { PlanTier } from '@/services/billing/types';
+import type { BillingInterval, CreditPackId, PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
 
 const BILLING_ZAR_OPTIONS = {
@@ -84,6 +93,7 @@ const BILLING_ZAR_OPTIONS = {
 export interface SubscriptionSnapshot {
   tenantId: string;
   planId: PlanTier;
+  billingInterval?: BillingInterval;
   status: 'active' | 'past_due' | 'canceled' | 'incomplete';
   currentPeriodStart: string | null;
   currentPeriodEnd: string | null;
@@ -91,9 +101,31 @@ export interface SubscriptionSnapshot {
   exportsUsed: number;
   maxUsers: number;
   monthlyPriceZar: number;
+  annualPriceZar?: number;
   cancelAtPeriodEnd: boolean;
   canceledAt?: string | null;
   updatedAt?: string | null;
+}
+
+export interface CreditBalanceSnapshot {
+  availableCredits: number;
+  lifetimeCredited: number;
+  lifetimeDebited: number;
+}
+
+export interface ReferralSummarySnapshot {
+  code: string;
+  totalReferrals: number;
+  earnedCredits: number;
+  discountZar: number;
+  rewardCredits: number;
+}
+
+interface AppliedCodeState {
+  codeType: 'promo' | 'referral';
+  code: string;
+  label: string;
+  discountZar: number;
 }
 
 export interface InvoiceRecord {
@@ -176,6 +208,20 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     maxUsers: 2,
   });
   const [plans, setPlans] = useState<SubscriptionPlanDefinition[]>(() => listPublicPlans());
+  const [creditPacks, setCreditPacks] = useState<DossierCreditPackDefinition[]>(() => listCreditPacks());
+  const [creditBalance, setCreditBalance] = useState<CreditBalanceSnapshot>({
+    availableCredits: 0,
+    lifetimeCredited: 0,
+    lifetimeDebited: 0,
+  });
+  const [referral, setReferral] = useState<ReferralSummarySnapshot | null>(null);
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('monthly');
+  const [codeInput, setCodeInput] = useState('');
+  const [codeTypeSelection, setCodeTypeSelection] = useState<'promo' | 'referral'>('promo');
+  const [validatingCode, setValidatingCode] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [appliedCode, setAppliedCode] = useState<AppliedCodeState | null>(null);
+  const [purchasingPack, setPurchasingPack] = useState<CreditPackId | null>(null);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [pspConfigured, setPspConfigured] = useState(true);
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
@@ -242,9 +288,25 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
       if (subPayload.subscription) {
         setSubscription(subPayload.subscription);
+        if (subPayload.subscription.billingInterval === 'annual') {
+          setBillingInterval('annual');
+        }
       }
       if (subPayload.seatUsage) {
         setSeatUsage(subPayload.seatUsage);
+      }
+      if (subPayload.creditBalance) {
+        setCreditBalance({
+          availableCredits: Number(subPayload.creditBalance.availableCredits || 0),
+          lifetimeCredited: Number(subPayload.creditBalance.lifetimeCredited || 0),
+          lifetimeDebited: Number(subPayload.creditBalance.lifetimeDebited || 0),
+        });
+      }
+      if (Array.isArray(subPayload.creditPacks) && subPayload.creditPacks.length > 0) {
+        setCreditPacks(subPayload.creditPacks);
+      }
+      if (subPayload.referral) {
+        setReferral(subPayload.referral);
       }
       if (Array.isArray(subPayload.plans) && subPayload.plans.length > 0) {
         setPlans(subPayload.plans);
@@ -303,6 +365,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         },
         body: JSON.stringify({
           planId,
+          billingInterval,
+          ...(appliedCode?.codeType === 'promo' ? { promoCode: appliedCode.code } : {}),
+          ...(appliedCode?.codeType === 'referral' ? { referralCode: appliedCode.code } : {}),
           returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
           cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
         }),
@@ -343,6 +408,116 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       setCheckoutError(err?.message || 'Failed to update subscription plan.');
     } finally {
       setUpgradingPlan(null);
+    }
+  };
+
+  const handleValidateCode = async (e: React.SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const trimmed = codeInput.trim().toUpperCase();
+    if (!trimmed) {
+      setCodeError('Enter a promo or referral code to validate.');
+      return;
+    }
+    setValidatingCode(true);
+    setCodeError(null);
+    try {
+      const headers = await resolveAuthHeaders();
+      const previewPlanId: PaidPlanTier =
+        subscription?.planId && subscription.planId !== 'free' ? subscription.planId : 'pro';
+      const bodyPayload =
+        codeTypeSelection === 'promo'
+          ? { promoCode: trimmed, planId: previewPlanId, billingInterval }
+          : { referralCode: trimmed, planId: previewPlanId, billingInterval };
+      const res = await fetch('/api/billing/validate-code', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+        body: JSON.stringify(bodyPayload),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload.valid) {
+        setAppliedCode(null);
+        setCodeError(payload?.error || 'Code could not be validated.');
+        return;
+      }
+      setAppliedCode({
+        codeType: payload.codeType === 'referral' ? 'referral' : 'promo',
+        code: payload.code || trimmed,
+        label: payload.label || trimmed,
+        discountZar: Number(payload.discountZar || 0),
+      });
+      toast({
+        title: 'Discount Code Applied',
+        description: `${payload.label || trimmed} will be applied at checkout.`,
+        variant: 'success',
+      });
+    } catch (err: any) {
+      setAppliedCode(null);
+      setCodeError(err?.message || 'Unable to validate code.');
+    } finally {
+      setValidatingCode(false);
+    }
+  };
+
+  const handleBuyCreditPack = async (packId: CreditPackId) => {
+    setCheckoutError(null);
+    setPurchasingPack(packId);
+    try {
+      const headers = await resolveAuthHeaders();
+      const origin = window.location.origin;
+      const res = await fetch('/api/billing/create-checkout-session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+        body: JSON.stringify({
+          creditPackId: packId,
+          ...(appliedCode?.codeType === 'promo' ? { promoCode: appliedCode.code } : {}),
+          ...(appliedCode?.codeType === 'referral' ? { referralCode: appliedCode.code } : {}),
+          returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
+          cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (payload?.code === 'PSP_NOT_CONFIGURED') {
+          setCheckoutError(
+            'PayFast merchant credentials are not configured on this server yet. Contact your platform administrator to enable live checkout.'
+          );
+          return;
+        }
+        throw new Error(payload?.error || 'Unable to start credit pack checkout.');
+      }
+      if (payload?.checkoutUrl) {
+        window.location.assign(payload.checkoutUrl);
+      } else {
+        throw new Error('Checkout session did not return a redirect URL.');
+      }
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Failed to start credit pack checkout.');
+    } finally {
+      setPurchasingPack(null);
+    }
+  };
+
+  const handleCopyReferralCode = async () => {
+    if (!referral?.code) return;
+    try {
+      await navigator.clipboard?.writeText(referral.code);
+      toast({
+        title: 'Referral Code Copied',
+        description: `Share ${referral.code} to give R50 off and earn 1 free Tier 1 dossier credit.`,
+        variant: 'success',
+      });
+    } catch {
+      toast({
+        title: 'Referral Code Ready',
+        description: `Share ${referral.code} with a colleague.`,
+        variant: 'info',
+      });
     }
   };
 
@@ -553,7 +728,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             <p className="text-sm font-bold text-surface-900">
               {activePlan.monthlyPriceZar === 0
                 ? 'R0 / month'
-                : `${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / month (incl. 15% VAT)`}
+                : subscription?.billingInterval === 'annual'
+                  ? `${formatZar(activePlan.annualPriceZar, BILLING_ZAR_OPTIONS)} / year (incl. 15% VAT · 2 months free)`
+                  : `${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / month (incl. 15% VAT)`}
             </p>
           </div>
 
@@ -601,8 +778,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           </div>
         </div>
 
-        {/* Live Seat & Export Quota Meters */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Live Seat, Export Quota & Prepaid Credit Balance Meters */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="p-4 rounded-xl bg-surface-50 border border-surface-200 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-surface-700 flex items-center gap-1.5">
@@ -650,23 +827,101 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               {Math.max(0, exportQuota - exportsUsed)} dossier &amp; CSV exports remaining this billing cycle.
             </p>
           </div>
+
+          <div className="p-4 rounded-xl bg-surface-50 border border-surface-200 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-surface-700 flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-primary-600" />
+                Prepaid Dossier Credits
+              </span>
+              <span className="font-mono font-bold text-surface-900" data-testid="billing-credit-balance">
+                {creditBalance.availableCredits} available
+              </span>
+            </div>
+            <div className="h-2 w-full bg-surface-200 rounded-full overflow-hidden">
+              <div
+                className="h-full transition-all duration-300 bg-primary-600"
+                style={{
+                  width: `${
+                    creditBalance.lifetimeCredited > 0
+                      ? Math.min(100, Math.round((creditBalance.availableCredits / creditBalance.lifetimeCredited) * 100))
+                      : creditBalance.availableCredits > 0
+                        ? 100
+                        : 0
+                  }%`,
+                }}
+              />
+            </div>
+            <p className="text-[11px] text-surface-500">
+              {creditBalance.availableCredits > 0
+                ? `${creditBalance.availableCredits} prepaid or referral dossier credit${creditBalance.availableCredits === 1 ? '' : 's'} ready for instant export.`
+                : 'Buy a prepaid dossier credit pack below or refer a colleague to earn credits.'}
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* ZAR Monthly Plan Comparison */}
+      {/* ZAR Monthly / Annual Plan Comparison */}
       <div className="space-y-4">
-        <div>
-          <h3 className="text-sm font-bold text-surface-900">Monthly ZAR Subscription Tiers</h3>
-          <p className="text-xs text-surface-500 mt-0.5">
-            All prices are billed monthly in South African Rand (ZAR, VAT inclusive) via PayFast recurring subscriptions.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-surface-900">
+              {billingInterval === 'annual' ? 'Annual ZAR Subscription Tiers' : 'Monthly ZAR Subscription Tiers'}
+            </h3>
+            <p className="text-xs text-surface-500 mt-0.5">
+              {billingInterval === 'annual'
+                ? 'Billed annually in South African Rand (ZAR, incl. 15% VAT) with 2 months free via PayFast.'
+                : 'All prices are billed in South African Rand (ZAR, VAT inclusive) via PayFast recurring subscriptions.'}
+            </p>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Subscription billing interval"
+            data-testid="billing-interval-toggle"
+            className="inline-flex items-center rounded-xl border border-surface-200 bg-surface-100 p-1 self-start"
+          >
+            <button
+              type="button"
+              aria-pressed={billingInterval === 'monthly'}
+              data-testid="billing-toggle-monthly"
+              onClick={() => setBillingInterval('monthly')}
+              className={`min-h-[44px] px-4 py-2 rounded-lg text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer ${
+                billingInterval === 'monthly'
+                  ? 'bg-primary-600 text-surface-50 shadow-sm'
+                  : 'text-surface-700 hover:text-surface-900'
+              }`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              aria-pressed={billingInterval === 'annual'}
+              data-testid="billing-toggle-annual"
+              onClick={() => setBillingInterval('annual')}
+              className={`inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] cursor-pointer ${
+                billingInterval === 'annual'
+                  ? 'bg-primary-600 text-surface-50 shadow-sm'
+                  : 'text-surface-700 hover:text-surface-900'
+              }`}
+            >
+              <span>Annual</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-state-success-bg text-state-success border border-state-success-border">
+                2 mo free
+              </span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {plans.map((plan) => {
-            const isCurrent = plan.id === activePlanId;
             const isPaid = plan.id !== 'free';
+            const currentInterval: BillingInterval = subscription?.billingInterval || 'monthly';
+            const isCurrent =
+              plan.id === activePlanId && (!isPaid || currentInterval === billingInterval);
             const isLoadingThis = upgradingPlan === plan.id;
+            const showAnnual = billingInterval === 'annual' && isPaid;
+            const displayedPrice = showAnnual ? plan.annualPriceZar : plan.monthlyPriceZar;
 
             return (
               <div
@@ -697,9 +952,16 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
                   <div>
                     <span className="text-2xl font-extrabold font-mono text-surface-900">
-                      {formatZar(plan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}
+                      {formatZar(displayedPrice, BILLING_ZAR_OPTIONS)}
                     </span>
-                    <span className="text-xs text-surface-500"> / mo</span>
+                    <span className="text-xs text-surface-500">
+                      {showAnnual ? ' / yr' : ' / mo'}
+                    </span>
+                    {showAnnual && (
+                      <p className="text-[11px] font-mono text-state-success mt-1">
+                        Save {formatZar(plan.annualSavingsZar, BILLING_ZAR_OPTIONS)}/yr ({plan.annualSavingsPercent}% off · 2 months free)
+                      </p>
+                    )}
                   </div>
 
                   <p className="text-xs text-surface-600 leading-relaxed">{plan.tagline}</p>
@@ -717,7 +979,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 {canManageBilling && (
                   <div className="pt-2">
                     {isCurrent ? (
-                      <Button type="button" size="sm" variant="outline" className="w-full text-xs" disabled>
+                      <Button type="button" size="sm" variant="outline" className="w-full text-xs min-h-[44px]" disabled>
                         Current Plan
                       </Button>
                     ) : isPaid ? (() => {
@@ -731,7 +993,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                             type="button"
                             size="sm"
                             variant={isDowngrade ? 'outline' : 'primary'}
-                            className="w-full text-xs font-semibold"
+                            className="w-full text-xs font-semibold min-h-[44px]"
                             disabled={Boolean(upgradingPlan) || exceedsSeats}
                             data-testid={`plan-action-${plan.id}`}
                             onClick={() => setPendingPlanChange(plan)}
@@ -745,6 +1007,11 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                               <>
                                 Downgrade to {plan.name}
                                 <ArrowDownRight className="w-3.5 h-3.5 ml-1" />
+                              </>
+                            ) : plan.id === activePlanId && currentInterval !== billingInterval ? (
+                              <>
+                                Switch to {billingInterval === 'annual' ? 'Annual' : 'Monthly'}
+                                <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
                               </>
                             ) : (
                               <>
@@ -761,11 +1028,221 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                         </div>
                       );
                     })() : (
-                      <Button type="button" size="sm" variant="outline" className="w-full text-xs" disabled>
+                      <Button type="button" size="sm" variant="outline" className="w-full text-xs min-h-[44px]" disabled>
                         Included Free Tier
                       </Button>
                     )}
                   </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Promo & Referral Code Input + Workspace Referral Share Card (Admin / Owner only) */}
+      {canManageBilling && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
+          <div
+            className="rounded-2xl border border-surface-200 bg-surface-50 p-5 space-y-3"
+            data-testid="billing-promo-referral-section"
+          >
+            <div className="flex items-center gap-2">
+              <Tag className="w-4 h-4 text-primary-600" />
+              <h3 className="text-sm font-bold text-surface-900">Promo or Referral Code</h3>
+            </div>
+            <p className="text-xs text-surface-500">
+              Apply a partner promo code or colleague&apos;s referral code (R50 off qualifying first order). Codes cannot be stacked.
+            </p>
+            <form onSubmit={handleValidateCode} className="space-y-3">
+              <div className="flex items-center gap-2" role="group" aria-label="Discount code type">
+                <button
+                  type="button"
+                  aria-pressed={codeTypeSelection === 'promo'}
+                  onClick={() => setCodeTypeSelection('promo')}
+                  className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                    codeTypeSelection === 'promo'
+                      ? 'border-primary-500 bg-primary-50 text-primary-700'
+                      : 'border-surface-200 bg-surface-100 text-surface-600'
+                  }`}
+                >
+                  Promo Code
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={codeTypeSelection === 'referral'}
+                  onClick={() => setCodeTypeSelection('referral')}
+                  className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                    codeTypeSelection === 'referral'
+                      ? 'border-primary-500 bg-primary-50 text-primary-700'
+                      : 'border-surface-200 bg-surface-100 text-surface-600'
+                  }`}
+                >
+                  Referral Code
+                </button>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <label htmlFor="billing-discount-code" className="sr-only">
+                  Enter promo or referral code
+                </label>
+                <input
+                  id="billing-discount-code"
+                  data-testid="billing-code-input"
+                  type="text"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value)}
+                  placeholder={codeTypeSelection === 'promo' ? 'e.g. PARTNER10' : 'e.g. CW-REF-123456'}
+                  className="flex-1 min-h-[44px] rounded-xl border border-border-control bg-surface-50 px-3 py-2 text-xs font-mono text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  disabled={validatingCode}
+                  data-testid="billing-code-apply-btn"
+                  className="min-h-[44px] text-xs font-semibold"
+                >
+                  {validatingCode ? 'Checking...' : 'Apply Code'}
+                </Button>
+              </div>
+            </form>
+            {codeError && (
+              <p className="text-xs text-state-error font-medium" data-testid="billing-code-error">
+                {codeError}
+              </p>
+            )}
+            {appliedCode && (
+              <div
+                className="flex items-center justify-between gap-2 rounded-xl border border-state-success-border bg-state-success-bg px-3 py-2 text-xs text-state-success"
+                data-testid="billing-code-applied"
+              >
+                <span>
+                  <strong>{appliedCode.code}</strong> applied — {appliedCode.label} (saves{' '}
+                  {formatZar(appliedCode.discountZar, BILLING_ZAR_OPTIONS)})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppliedCode(null);
+                    setCodeInput('');
+                  }}
+                  className="underline font-semibold cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div
+            className="rounded-2xl border border-surface-200 bg-surface-50 p-5 space-y-3"
+            data-testid="billing-referral-card"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Gift className="w-4 h-4 text-primary-600" />
+                <h3 className="text-sm font-bold text-surface-900">Give R50, Get 1 Free Dossier Credit</h3>
+              </div>
+              {referral && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-100 text-primary-700 font-mono">
+                  {referral.earnedCredits} earned
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-surface-600 leading-relaxed">
+              Share your workspace referral code with colleagues. They get R50 off their first qualifying order, and you receive 1 free Tier 1 dossier credit once payment settles.
+            </p>
+            <div className="flex items-center gap-2">
+              <div
+                className="flex-1 min-h-[44px] flex items-center rounded-xl border border-surface-200 bg-surface-100 px-3 font-mono text-xs font-bold text-surface-900"
+                data-testid="billing-referral-code-value"
+              >
+                {referral?.code || 'Generated on first billing load'}
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleCopyReferralCode}
+                disabled={!referral?.code}
+                className="min-h-[44px] text-xs"
+              >
+                <Copy className="w-3.5 h-3.5 mr-1.5" />
+                Copy
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Prepaid Dossier Credit Packs */}
+      <div className="space-y-4 pt-2 border-t border-surface-200" data-testid="billing-credit-packs-section">
+        <div>
+          <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
+            <Layers className="w-4 h-4 text-primary-600" />
+            Prepaid Dossier Credit Packs
+          </h3>
+          <p className="text-xs text-surface-500 mt-0.5">
+            One-time PayFast bundles for Tier 1 parcel dossiers (incl. 15% SA VAT). Credits never require repeated card checkouts and deduct automatically on export.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {creditPacks.map((pack) => {
+            const isBuying = purchasingPack === pack.id;
+            return (
+              <div
+                key={pack.id}
+                data-testid={`credit-pack-card-${pack.id}`}
+                className={`rounded-2xl border p-5 flex flex-col justify-between space-y-4 ${
+                  pack.popular
+                    ? 'border-primary-300 bg-surface-50 shadow-sm'
+                    : 'border-surface-200 bg-surface-50'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold text-surface-900">{pack.name}</h4>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-state-success-bg text-state-success">
+                      Save {pack.savingsPercent}%
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-2xl font-extrabold font-mono text-surface-900">
+                      {formatZar(pack.priceZar, BILLING_ZAR_OPTIONS)}
+                    </span>
+                    <span className="text-xs text-surface-500 ml-1">
+                      ({formatZar(pack.pricePerCreditZar, BILLING_ZAR_OPTIONS)} / credit)
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-mono text-surface-500">
+                    {pack.credits} Tier 1 credits · VAT {formatZar(pack.vatBreakdown.vatZar, BILLING_ZAR_OPTIONS)} incl.
+                  </p>
+                  <p className="text-xs text-surface-600 leading-relaxed">{pack.tagline}</p>
+                </div>
+
+                {canManageBilling && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={pack.popular ? 'primary' : 'outline'}
+                    disabled={Boolean(purchasingPack)}
+                    data-testid={`buy-pack-${pack.id}`}
+                    onClick={() => handleBuyCreditPack(pack.id)}
+                    className="w-full min-h-[44px] text-xs font-semibold"
+                  >
+                    {isBuying ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                        Redirecting...
+                      </>
+                    ) : (
+                      <>
+                        Buy {pack.credits} Credits
+                        <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+                      </>
+                    )}
+                  </Button>
                 )}
               </div>
             );
@@ -872,12 +1349,18 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         onConfirm={handleConfirmPlanChange}
         title={
           pendingPlanChange
-            ? `${pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar ? 'Downgrade' : 'Upgrade'} to ${pendingPlanChange.name}`
+            ? `${pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar ? 'Downgrade' : 'Upgrade'} to ${pendingPlanChange.name} (${billingInterval === 'annual' ? 'Annual' : 'Monthly'})`
             : 'Change Subscription Plan'
         }
         description={
           pendingPlanChange
-            ? `Switch from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier export quota will change from ${activePlan.exportQuota.toLocaleString()} to ${pendingPlanChange.exportQuota.toLocaleString()}.`
+            ? `Switch from ${activePlan.name} (${formatZar(
+                subscription?.billingInterval === 'annual' ? activePlan.annualPriceZar : activePlan.monthlyPriceZar,
+                BILLING_ZAR_OPTIONS
+              )}${subscription?.billingInterval === 'annual' ? '/yr' : '/mo'}) to ${pendingPlanChange.name} (${formatZar(
+                billingInterval === 'annual' ? pendingPlanChange.annualPriceZar : pendingPlanChange.monthlyPriceZar,
+                BILLING_ZAR_OPTIONS
+              )}${billingInterval === 'annual' ? '/yr' : '/mo'}). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier export quota will change from ${activePlan.exportQuota.toLocaleString()} to ${pendingPlanChange.exportQuota.toLocaleString()}.`
             : ''
         }
         confirmText={

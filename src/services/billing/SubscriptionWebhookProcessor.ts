@@ -29,20 +29,32 @@
  *   Output: Atomic Firestore writes across transactions, subscriptions, and tenants collections
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added annual billing interval support (annualPriceZar, 1-year period end)
+ *     and server-verified promo/referral discount receipt fields.
  *   - 2026-12-21: Initial atomic subscription ITN processor with idempotency guard.
  * ============================================================
  */
 
 import { PLAN_CATALOG, calculateVatBreakdownZar, isPaidPlanTier } from './planCatalog.js';
-import type { PaymentTransactionRecord, PlanTier, SubscriptionRecord } from './types.js';
+import {
+  isBillingInterval,
+  type BillingInterval,
+  type PaymentTransactionRecord,
+  type PlanTier,
+  type SubscriptionRecord,
+} from './types.js';
 
 export interface SubscriptionWebhookInput {
   tenantId: string;
   planId: PlanTier;
+  billingInterval?: BillingInterval;
   gatewayPaymentId: string;
   gatewayId: string;
   status: 'COMPLETE' | 'CANCELLED' | 'FAILED';
   amountZar?: number;
+  discountZar?: number;
+  promoCode?: string;
+  referralCode?: string;
   subscriptionToken?: string | null;
   now?: Date;
 }
@@ -82,6 +94,12 @@ function buildInvoiceNumber(gatewayPaymentId: string, now: Date): string {
 function addOneMonthIso(start: Date): string {
   const end = new Date(start.getTime());
   end.setUTCMonth(end.getUTCMonth() + 1);
+  return end.toISOString();
+}
+
+function addOneYearIso(start: Date): string {
+  const end = new Date(start.getTime());
+  end.setUTCFullYear(end.getUTCFullYear() + 1);
   return end.toISOString();
 }
 
@@ -165,8 +183,24 @@ export class SubscriptionWebhookProcessor {
         transaction.get(tenantRef),
       ]);
 
-      const authoritativeAmountZar = plan.monthlyPriceZar;
+      const billingInterval: BillingInterval =
+        input.billingInterval && isBillingInterval(input.billingInterval)
+          ? input.billingInterval
+          : 'monthly';
+      const baseAmountZar =
+        billingInterval === 'annual' ? plan.annualPriceZar : plan.monthlyPriceZar;
+      const safeDiscountZar =
+        typeof input.discountZar === 'number' &&
+        Number.isFinite(input.discountZar) &&
+        input.discountZar > 0
+          ? Math.min(baseAmountZar, Math.round(input.discountZar * 100) / 100)
+          : 0;
+      const authoritativeAmountZar = Math.max(
+        0,
+        Math.round((baseAmountZar - safeDiscountZar) * 100) / 100
+      );
       const vat = calculateVatBreakdownZar(authoritativeAmountZar);
+      const intervalLabel = billingInterval === 'annual' ? 'Annual' : 'Monthly';
 
       const txRecord: PaymentTransactionRecord = {
         id: txDocId,
@@ -178,9 +212,14 @@ export class SubscriptionWebhookProcessor {
         currency: 'ZAR',
         status: 'succeeded',
         gatewayId: input.gatewayId || 'payfast',
+        transactionType: 'subscription',
         planId: plan.id,
+        billingInterval,
+        ...(safeDiscountZar > 0 ? { discountZar: safeDiscountZar } : {}),
+        ...(input.promoCode ? { promoCode: input.promoCode } : {}),
+        ...(input.referralCode ? { referralCode: input.referralCode } : {}),
         invoiceNumber: buildInvoiceNumber(gatewayPaymentId, now),
-        description: `CapeWise ${plan.name} Monthly Subscription`,
+        description: `CapeWise ${plan.name} ${intervalLabel} Subscription`,
         createdAt: nowIso,
       };
 
@@ -206,12 +245,15 @@ export class SubscriptionWebhookProcessor {
         tenantId,
         planId: plan.id,
         status: 'active',
+        billingInterval,
         currentPeriodStart: nowIso,
-        currentPeriodEnd: addOneMonthIso(now),
+        currentPeriodEnd: billingInterval === 'annual' ? addOneYearIso(now) : addOneMonthIso(now),
         exportQuota: plan.exportQuota,
         exportsUsed: 0,
         maxUsers: plan.maxUsers,
         monthlyPriceZar: plan.monthlyPriceZar,
+        annualPriceZar: plan.annualPriceZar,
+        priceChargedZar: authoritativeAmountZar,
         cancelAtPeriodEnd: false,
         canceledAt: null,
         pendingPlanId: null,

@@ -68,7 +68,21 @@
  */
 
 import crypto from 'node:crypto';
-import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
+import {
+  CREDIT_PACK_CATALOG,
+  PLAN_CATALOG,
+  calculateVatBreakdownZar,
+  getPlanPriceForInterval,
+  isPaidPlanTier,
+  type PaidPlanTier,
+  type VatBreakdownZar,
+} from '../billing/planCatalog.js';
+import {
+  isBillingInterval,
+  isCreditPackId,
+  type BillingInterval,
+  type CreditPackId,
+} from '../billing/types.js';
 import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
@@ -160,23 +174,63 @@ export interface TokenVerificationResult {
 
 export interface CreateSubscriptionCheckoutParams {
   planId: PaidPlanTier;
+  billingInterval?: BillingInterval;
   tenantId: string;
   userId: string;
   buyerEmail: string;
   returnUrl: string;
   cancelUrl: string;
   notifyUrl?: string;
+  discountZar?: number;
+  promoCode?: string;
+  referralCode?: string;
 }
 
 export interface SubscriptionCheckoutSessionResult {
   sessionId: string;
   checkoutUrl: string;
+  reference?: string;
   amountZar: number;
+  listPriceZar?: number;
+  discountZar?: number;
+  vatBreakdown?: VatBreakdownZar;
   currency: 'ZAR';
   planId: PaidPlanTier;
   maxUsers: number;
   exportQuota: number;
-  billingCycle: 'monthly';
+  billingCycle: 'monthly' | 'annual';
+  billingInterval?: BillingInterval;
+  promoCode?: string;
+  referralCode?: string;
+  isMock?: boolean;
+}
+
+export interface CreateCreditPackCheckoutParams {
+  creditPackId: CreditPackId;
+  tenantId: string;
+  userId: string;
+  buyerEmail: string;
+  returnUrl: string;
+  cancelUrl: string;
+  notifyUrl?: string;
+  discountZar?: number;
+  promoCode?: string;
+  referralCode?: string;
+}
+
+export interface CreditPackCheckoutSessionResult {
+  sessionId: string;
+  checkoutUrl: string;
+  reference: string;
+  amountZar: number;
+  listPriceZar: number;
+  discountZar: number;
+  vatBreakdown: VatBreakdownZar;
+  currency: 'ZAR';
+  creditPackId: CreditPackId;
+  credits: number;
+  promoCode?: string;
+  referralCode?: string;
   isMock?: boolean;
 }
 
@@ -184,7 +238,7 @@ export interface PaymentSessionSubscriptionOptions {
   subscriptionType: 1;
   billingDate: string;
   recurringAmountZar: number;
-  frequency: 3; // 3 = Monthly in PayFast recurring billing
+  frequency: 3 | 6; // 3 = Monthly, 6 = Annual in PayFast recurring billing
   cycles: 0; // 0 = Indefinite until cancelled
 }
 
@@ -200,6 +254,7 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
@@ -619,11 +674,13 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 = params.customStr5;
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5;
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -1023,7 +1080,7 @@ export class PaymentGatewayService {
   }
 
   /**
-   * Create a recurring monthly ZAR subscription checkout session for a workspace tier.
+   * Create a recurring monthly or annual ZAR subscription checkout session for a workspace tier.
    * Server computes all pricing, seat limits, and export quotas from PLAN_CATALOG.
    */
   async createSubscriptionCheckoutSession(
@@ -1036,13 +1093,33 @@ export class PaymentGatewayService {
       throw new Error('INVALID_PLAN_TIER');
     }
 
+    const billingInterval: BillingInterval =
+      params.billingInterval && isBillingInterval(params.billingInterval)
+        ? params.billingInterval
+        : 'monthly';
     const plan = PLAN_CATALOG[params.planId];
+    const pricing = getPlanPriceForInterval(params.planId, billingInterval);
+    const listPriceZar = pricing.amountZar;
+    const safeDiscountZar =
+      typeof params.discountZar === 'number' && Number.isFinite(params.discountZar) && params.discountZar > 0
+        ? Math.min(listPriceZar, Math.round(params.discountZar * 100) / 100)
+        : 0;
+    const amountZar = Math.max(0, Math.round((listPriceZar - safeDiscountZar) * 100) / 100);
+    const vatBreakdown = calculateVatBreakdownZar(amountZar);
+
     const reference = `sub_${params.tenantId.replace(/[^a-zA-Z0-9_-]/g, '')}_${crypto.randomBytes(6).toString('hex')}`;
     const billingDate = new Date().toISOString().slice(0, 10);
-    const itemName = `CapeWise ${plan.name} Plan (Monthly)`;
+    const intervalLabel = billingInterval === 'annual' ? 'Annual' : 'Monthly';
+    const itemName = `CapeWise ${plan.name} Plan (${intervalLabel})`;
+    const frequency: 3 | 6 = billingInterval === 'annual' ? 6 : 3;
+    const customStr5 = params.promoCode
+      ? `promo:${params.promoCode}`
+      : params.referralCode
+        ? `ref:${params.referralCode}`
+        : undefined;
 
     const session = await this.provider.createSession({
-      amountZar: plan.monthlyPriceZar,
+      amountZar,
       reference,
       buyerEmail: params.buyerEmail,
       itemName,
@@ -1052,11 +1129,13 @@ export class PaymentGatewayService {
       customStr1: params.tenantId,
       customStr2: plan.id,
       customStr3: 'subscription',
+      customStr4: billingInterval,
+      customStr5,
       subscription: {
         subscriptionType: 1,
         billingDate,
-        recurringAmountZar: plan.monthlyPriceZar,
-        frequency: 3,
+        recurringAmountZar: listPriceZar,
+        frequency,
         cycles: 0,
       },
     });
@@ -1064,12 +1143,82 @@ export class PaymentGatewayService {
     return {
       sessionId: session.sessionId,
       checkoutUrl: session.checkoutUrl,
-      amountZar: plan.monthlyPriceZar,
+      reference,
+      amountZar,
+      listPriceZar,
+      discountZar: safeDiscountZar,
+      vatBreakdown,
       currency: 'ZAR',
       planId: params.planId,
       maxUsers: plan.maxUsers,
       exportQuota: plan.exportQuota,
-      billingCycle: 'monthly',
+      billingCycle: billingInterval,
+      billingInterval,
+      ...(params.promoCode ? { promoCode: params.promoCode } : {}),
+      ...(params.referralCode ? { referralCode: params.referralCode } : {}),
+      isMock: this.provider.name === 'mock',
+    };
+  }
+
+  /**
+   * Create a one-time ZAR checkout session for a prepaid dossier credit pack
+   * (5-pack, 10-pack, or 25-pack) resolved from CREDIT_PACK_CATALOG.
+   */
+  async createCreditPackCheckoutSession(
+    params: CreateCreditPackCheckoutParams
+  ): Promise<CreditPackCheckoutSessionResult> {
+    if (!this.provider) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    if (!isCreditPackId(params.creditPackId)) {
+      throw new Error('INVALID_CREDIT_PACK');
+    }
+
+    const pack = CREDIT_PACK_CATALOG[params.creditPackId];
+    const listPriceZar = pack.priceZar;
+    const safeDiscountZar =
+      typeof params.discountZar === 'number' && Number.isFinite(params.discountZar) && params.discountZar > 0
+        ? Math.min(listPriceZar, Math.round(params.discountZar * 100) / 100)
+        : 0;
+    const amountZar = Math.max(0, Math.round((listPriceZar - safeDiscountZar) * 100) / 100);
+    const vatBreakdown = calculateVatBreakdownZar(amountZar);
+
+    const reference = `pack_${params.tenantId.replace(/[^a-zA-Z0-9_-]/g, '')}_${crypto.randomBytes(6).toString('hex')}`;
+    const itemName = `CapeWise ${pack.name} (${pack.credits} Credits)`;
+    const customStr5 = params.promoCode
+      ? `promo:${params.promoCode}`
+      : params.referralCode
+        ? `ref:${params.referralCode}`
+        : undefined;
+
+    const session = await this.provider.createSession({
+      amountZar,
+      reference,
+      buyerEmail: params.buyerEmail,
+      itemName,
+      returnUrl: params.returnUrl,
+      cancelUrl: params.cancelUrl,
+      notifyUrl: params.notifyUrl,
+      customStr1: params.tenantId,
+      customStr2: pack.id,
+      customStr3: 'credit_pack',
+      customStr4: String(pack.credits),
+      customStr5,
+    });
+
+    return {
+      sessionId: session.sessionId,
+      checkoutUrl: session.checkoutUrl,
+      reference,
+      amountZar,
+      listPriceZar,
+      discountZar: safeDiscountZar,
+      vatBreakdown,
+      currency: 'ZAR',
+      creditPackId: pack.id,
+      credits: pack.credits,
+      ...(params.promoCode ? { promoCode: params.promoCode } : {}),
+      ...(params.referralCode ? { referralCode: params.referralCode } : {}),
       isMock: this.provider.name === 'mock',
     };
   }

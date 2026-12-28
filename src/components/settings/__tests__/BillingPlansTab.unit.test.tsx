@@ -330,4 +330,122 @@ describe('BillingPlansTab UI states', () => {
       }
     );
   });
+
+  it('renders prepaid credit balance, toggles annual pricing, validates promo code via API, and displays workspace referral code', async () => {
+    let validatePayload: Record<string, unknown> | null = null;
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/billing/validate-code') && init?.method === 'POST') {
+        validatePayload = JSON.parse(String(init.body || '{}')) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            valid: true,
+            codeType: 'promo',
+            code: 'PARTNER10',
+            label: 'Partner 10% Discount',
+            discountZar: 299,
+            finalAmountZar: 2691,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              billingInterval: 'monthly',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              exportQuota: 3,
+              exportsUsed: 1,
+              maxUsers: 1,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 1 },
+            creditBalance: {
+              tenantId: 'tenant-1',
+              availableCredits: 7,
+              lifetimeCredited: 10,
+              lifetimeDebited: 3,
+              updatedAt: '2026-12-28T00:00:00.000Z',
+            },
+            referral: {
+              code: 'CW-REF-A1B2C3',
+              tenantId: 'tenant-1',
+              totalReferrals: 2,
+              earnedCredits: 2,
+              discountZar: 50,
+              rewardCredits: 1,
+            },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ dom, container }) => {
+        // Prepaid credits meter & referral code render
+        assert.match(container.querySelector('[data-testid="billing-credit-balance"]')?.textContent || '', /7/);
+        assert.equal(
+          container.querySelector('[data-testid="billing-referral-code-value"]')?.textContent?.trim(),
+          'CW-REF-A1B2C3'
+        );
+
+        // Credit pack cards render
+        assert.ok(container.querySelector('[data-testid="credit-pack-card-pack_5"]'));
+        assert.ok(container.querySelector('[data-testid="credit-pack-card-pack_10"]'));
+        assert.ok(container.querySelector('[data-testid="credit-pack-card-pack_25"]'));
+
+        // Toggle to annual billing
+        const annualBtn = container.querySelector('[data-testid="billing-toggle-annual"]') as HTMLButtonElement | null;
+        assert.ok(annualBtn, 'Annual billing toggle must render');
+        await act(async () => {
+          annualBtn.click();
+        });
+        assert.match(container.textContent || '', /R2[\s,]990/);
+        assert.match(container.textContent || '', /\/yr/);
+
+        // Apply promo code
+        const codeInput = container.querySelector('[data-testid="billing-code-input"]') as HTMLInputElement | null;
+        const applyBtn = container.querySelector('[data-testid="billing-code-apply-btn"]') as HTMLButtonElement | null;
+        assert.ok(codeInput && applyBtn, 'Promo input and apply button must render');
+
+        await act(async () => {
+          const nativeSetter = Object.getOwnPropertyDescriptor(
+            dom.window.HTMLInputElement.prototype,
+            'value'
+          )?.set;
+          nativeSetter?.call(codeInput, 'PARTNER10');
+          codeInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        });
+
+        await act(async () => {
+          applyBtn.click();
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        assert.ok(validatePayload, 'POST /api/billing/validate-code must be called');
+        assert.equal(validatePayload['promoCode'], 'PARTNER10');
+        assert.equal(validatePayload['billingInterval'], 'annual');
+        assert.ok(
+          container.querySelector('[data-testid="billing-code-applied"]')?.textContent?.includes('PARTNER10'),
+          'Applied promo banner must display'
+        );
+      }
+    );
+  });
 });

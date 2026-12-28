@@ -16,6 +16,12 @@
 export const VALID_PLAN_TIERS = ['free', 'pro', 'team', 'enterprise'] as const;
 export type PlanTier = (typeof VALID_PLAN_TIERS)[number];
 
+export const VALID_BILLING_INTERVALS = ['monthly', 'annual'] as const;
+export type BillingInterval = (typeof VALID_BILLING_INTERVALS)[number];
+
+export const VALID_CREDIT_PACK_IDS = ['pack_5', 'pack_10', 'pack_25'] as const;
+export type CreditPackId = (typeof VALID_CREDIT_PACK_IDS)[number];
+
 export const VALID_SUBSCRIPTION_STATUSES = ['active', 'past_due', 'canceled', 'incomplete'] as const;
 export type SubscriptionStatus = (typeof VALID_SUBSCRIPTION_STATUSES)[number];
 
@@ -29,6 +35,10 @@ export interface CheckoutParams {
   returnUrl: string;
   cancelUrl: string;
   notifyUrl: string;
+  billingInterval?: BillingInterval;
+  creditPackId?: CreditPackId;
+  promoCode?: string;
+  referralCode?: string;
 }
 
 export interface CheckoutResult {
@@ -43,6 +53,8 @@ export interface WebhookVerificationResult {
   gatewayPaymentId: string;
   tenantId: string;
   planId?: PlanTier;
+  billingInterval?: BillingInterval;
+  creditPackId?: CreditPackId;
   amountZar?: number;
 }
 
@@ -60,6 +72,14 @@ export function isPlanTier(val: unknown): val is PlanTier {
   return typeof val === 'string' && (VALID_PLAN_TIERS as readonly string[]).includes(val);
 }
 
+export function isBillingInterval(val: unknown): val is BillingInterval {
+  return typeof val === 'string' && (VALID_BILLING_INTERVALS as readonly string[]).includes(val);
+}
+
+export function isCreditPackId(val: unknown): val is CreditPackId {
+  return typeof val === 'string' && (VALID_CREDIT_PACK_IDS as readonly string[]).includes(val);
+}
+
 export function isSubscriptionActive(status: SubscriptionStatus): boolean {
   return status === 'active';
 }
@@ -68,6 +88,7 @@ export interface SubscriptionRecord {
   tenantId: string;
   planId: PlanTier;
   status: SubscriptionStatus;
+  billingInterval?: BillingInterval;
   currentPeriodStart: string;
   currentPeriodEnd: string;
   exportQuota: number;
@@ -75,6 +96,8 @@ export interface SubscriptionRecord {
   updatedAt: string;
   maxUsers?: number;
   monthlyPriceZar?: number;
+  annualPriceZar?: number;
+  priceChargedZar?: number;
   cancelAtPeriodEnd?: boolean;
   canceledAt?: string | null;
   gatewaySubscriptionToken?: string | null;
@@ -91,7 +114,14 @@ export interface PaymentTransactionRecord {
   status: 'succeeded' | 'failed' | 'pending';
   gatewayId: PaymentGatewayId;
   createdAt: string;
+  transactionType?: 'subscription' | 'credit_pack' | 'single_dossier' | 'referral_reward';
   planId?: PlanTier;
+  billingInterval?: BillingInterval;
+  creditPackId?: CreditPackId;
+  creditsGranted?: number;
+  promoCode?: string;
+  referralCode?: string;
+  discountZar?: number;
   invoiceNumber?: string;
   description?: string;
   vatZar?: number;

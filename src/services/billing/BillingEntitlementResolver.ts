@@ -31,6 +31,8 @@
  *   Output: ResolvedEntitlementResult indicating grant source, plan, and quota usage
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added prepaid credit pack entitlement fallback ('credit_pack') via
+ *     optional getCreditBalance dependency.
  *   - 2026-12-24: Initial unified entitlement resolver bridging per-parcel and workspace subscription access.
  * ============================================================
  */
@@ -43,7 +45,7 @@ import {
   type TokenVerificationResult,
 } from '../commercial/PaymentGatewayService.js';
 
-export type EntitlementSource = 'per_parcel_token' | 'subscription';
+export type EntitlementSource = 'per_parcel_token' | 'subscription' | 'credit_pack';
 
 export type EntitlementDenialReason =
   | 'SUBSCRIPTION_REQUIRED'
@@ -70,6 +72,7 @@ export interface ResolvedEntitlementResult {
   planId?: PlanTier;
   exportsUsed?: number;
   exportQuota?: number;
+  availableCredits?: number;
   quotaExhausted?: boolean;
   currentPeriodEnd?: string;
   subscriptionStatus?: SubscriptionRecord['status'];
@@ -85,6 +88,7 @@ export interface BillingEntitlementResolverDeps {
     profile: DossierProfile;
   }) => Promise<{ entitled: boolean; token?: string; expiresAt?: string; orderId?: string }>;
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
+  getCreditBalance?: (tenantId: string) => Promise<{ availableCredits: number } | null>;
 }
 
 export class BillingEntitlementResolver {
@@ -156,8 +160,25 @@ export class BillingEntitlementResolver {
       };
     }
 
+    const checkCreditPackFallback = async (): Promise<ResolvedEntitlementResult | null> => {
+      if (!this.deps.getCreditBalance) return null;
+      const creditBal = await this.deps.getCreditBalance(tenantId);
+      const availableCredits = Math.max(0, Number(creditBal?.availableCredits || 0));
+      if (availableCredits > 0) {
+        return {
+          entitled: true,
+          entitlementSource: 'credit_pack',
+          availableCredits,
+          quotaExhausted: false,
+        };
+      }
+      return null;
+    };
+
     const subscription = await this.deps.getSubscription(tenantId);
     if (!subscription || !isPaidPlanTier(subscription.planId)) {
+      const creditGrant = await checkCreditPackFallback();
+      if (creditGrant) return creditGrant;
       return {
         entitled: false,
         reason: 'SUBSCRIPTION_REQUIRED',
@@ -169,6 +190,8 @@ export class BillingEntitlementResolver {
     const exportQuota = Number(subscription.exportQuota ?? plan.exportQuota);
 
     if (subscription.status !== 'active') {
+      const creditGrant = await checkCreditPackFallback();
+      if (creditGrant) return creditGrant;
       return {
         entitled: false,
         entitlementSource: 'subscription',
@@ -183,6 +206,8 @@ export class BillingEntitlementResolver {
     }
 
     if (exportsUsed >= exportQuota) {
+      const creditGrant = await checkCreditPackFallback();
+      if (creditGrant) return creditGrant;
       return {
         entitled: false,
         entitlementSource: 'subscription',
