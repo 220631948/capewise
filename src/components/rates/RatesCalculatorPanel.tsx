@@ -43,7 +43,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import {
   Calculator,
   AlertTriangle,
@@ -77,10 +77,13 @@ import {
   type RatesSnapshotRecord,
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { formatZar } from '@/utils/formatters';
 import {
   VALID_RATES_METER_SIZES_MM,
   buildRatesCalculatorPath,
+  buildWorkspaceRatesPath,
+  buildWorkspaceRatesReturnLocation,
   inferRatesCategoryFromZoning,
   parseRatesCategory,
   parseRatesMeterSize,
@@ -281,6 +284,8 @@ export interface RatesCalculatorPanelProps {
   initialSuburb?: string;
   zoning?: string;
   hasExplicitUrlParams?: boolean;
+  autoSaveSnapshot?: boolean;
+  onAutoSaveComplete?: () => void;
   onStateChange?: (state: RatesCalculatorStateSnapshot) => void;
   uiFlagsOverride?: Partial<RatesUiFlags>;
   onClose?: () => void;
@@ -319,12 +324,15 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   initialSuburb,
   zoning,
   hasExplicitUrlParams = false,
+  autoSaveSnapshot = false,
+  onAutoSaveComplete,
   onStateChange,
   uiFlagsOverride,
   onClose,
 }) => {
   const isEditorial = variant === 'editorial';
-  const location = useLocation();
+  const navigate = useNavigate();
+  const auth = useOptionalAuth();
 
   const initialDraftRef = useRef<RatesDraftRecord | null | undefined>(undefined);
   if (initialDraftRef.current === undefined) {
@@ -376,7 +384,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const [isLoadingSuburbMedian, setIsLoadingSuburbMedian] = useState<boolean>(false);
   const [touched, setTouched] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
   );
   const [saveNotice, setSaveNotice] = useState<'idle' | 'unauthorized' | 'saved'>('idle');
   const [retryCount, setRetryCount] = useState<number>(0);
@@ -389,6 +397,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
+  const onAutoSaveCompleteRef = useRef(onAutoSaveComplete);
+  onAutoSaveCompleteRef.current = onAutoSaveComplete;
+  const hasAutoSavedRef = useRef<boolean>(false);
   const lookupRequestIdRef = useRef<number>(0);
 
   useEffect(() => {
@@ -715,36 +726,87 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   };
 
+  const persistSnapshot = useCallback(
+    (calc: NonNullable<typeof calculation>) => {
+      try {
+        const storageErf = activeErfNumber || undefined;
+        const existing = readRatesSnapshots(storageErf);
+        const nextRecord: RatesSnapshotRecord = {
+          id: `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          erfNumber: activeErfNumber || null,
+          marketValueZar: calc.marketValueZar,
+          category,
+          meterSizeMm,
+          monthlyRatesZar: calc.monthlyRatesZar,
+          annualRatesZar: calc.annualRatesZar,
+          rateFactor: calc.rateFactor,
+          savedAt: new Date().toISOString(),
+        };
+        const updated = [nextRecord, ...existing].slice(0, MAX_SAVED_SNAPSHOTS);
+        window.localStorage?.setItem(
+          getRatesSnapshotStorageKey(storageErf),
+          JSON.stringify(updated)
+        );
+        setSavedSnapshots(updated);
+        setSaveNotice('saved');
+      } catch {
+        setSaveNotice('unauthorized');
+      }
+    },
+    [activeErfNumber, category, meterSizeMm]
+  );
+
+  useEffect(() => {
+    if (!autoSaveSnapshot) {
+      hasAutoSavedRef.current = false;
+      return;
+    }
+    if (variant !== 'workspace' || hasAutoSavedRef.current || !calculation) {
+      return;
+    }
+    hasAutoSavedRef.current = true;
+    persistSnapshot(calculation);
+    onAutoSaveCompleteRef.current?.();
+  }, [autoSaveSnapshot, variant, calculation, persistSnapshot]);
+
+  const workspaceReturnLocation = useMemo(
+    () =>
+      buildWorkspaceRatesReturnLocation(
+        {
+          val:
+            calculation?.marketValueZar ??
+            (Number.isFinite(parsedNumber) && parsedNumber >= 0 ? parsedNumber : null),
+          cat: category,
+          meter: meterSizeMm,
+          erf: activeErfNumber || null,
+          suburb: activeSuburb || null,
+        },
+        { autosave: true }
+      ),
+    [calculation, parsedNumber, category, meterSizeMm, activeErfNumber, activeSuburb]
+  );
+
   const handleSaveSnapshot = () => {
+    if (!calculation) return;
     if (variant === 'editorial') {
+      if (auth?.user) {
+        const workspacePath = buildWorkspaceRatesPath(
+          {
+            val: calculation.marketValueZar,
+            cat: category,
+            meter: meterSizeMm,
+            erf: activeErfNumber || null,
+            suburb: activeSuburb || null,
+          },
+          { autosave: true }
+        );
+        navigate(workspacePath);
+        return;
+      }
       setSaveNotice('unauthorized');
       return;
     }
-    if (!calculation) return;
-    try {
-      const storageErf = activeErfNumber || undefined;
-      const existing = readRatesSnapshots(storageErf);
-      const nextRecord: RatesSnapshotRecord = {
-        id: `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        erfNumber: activeErfNumber || null,
-        marketValueZar: calculation.marketValueZar,
-        category,
-        meterSizeMm,
-        monthlyRatesZar: calculation.monthlyRatesZar,
-        annualRatesZar: calculation.annualRatesZar,
-        rateFactor: calculation.rateFactor,
-        savedAt: new Date().toISOString(),
-      };
-      const updated = [nextRecord, ...existing].slice(0, MAX_SAVED_SNAPSHOTS);
-      window.localStorage?.setItem(
-        getRatesSnapshotStorageKey(storageErf),
-        JSON.stringify(updated)
-      );
-      setSavedSnapshots(updated);
-      setSaveNotice('saved');
-    } catch {
-      setSaveNotice('unauthorized');
-    }
+    persistSnapshot(calculation);
   };
 
   const handleRemoveSnapshot = (snapshotId: string) => {
@@ -1393,7 +1455,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </span>
                 <Link
                   to="/sign-in"
-                  state={{ from: location }}
+                  state={{ from: workspaceReturnLocation }}
                   className="inline-flex min-h-[44px] items-center font-semibold text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign in

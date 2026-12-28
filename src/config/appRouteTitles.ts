@@ -113,6 +113,7 @@ export const APP_ROUTE_TITLES: readonly AppRouteTitleEntry[] = [
   // Specialist modules
   { pattern: '/app/heritage', title: 'Heritage' },
   { pattern: '/app/appeals', title: 'Valuation Appeals' },
+  { pattern: '/app/rates', title: 'Rates Calculator' },
   { pattern: '/app/solar', title: 'Solar Analysis' },
   { pattern: '/app/rezoning-wizard', title: 'Rezoning Wizard' },
 

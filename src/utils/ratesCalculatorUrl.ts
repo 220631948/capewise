@@ -130,3 +130,38 @@ export function buildRatesCalculatorPath(input: RatesCalculatorQueryInput): stri
   const query = buildRatesCalculatorSearchParams(input).toString();
   return query ? `/rates?${query}` : '/rates';
 }
+
+export interface WorkspaceRatesUrlOptions {
+  autosave?: boolean;
+}
+
+export function buildWorkspaceRatesSearchParams(
+  input: RatesCalculatorQueryInput,
+  options?: WorkspaceRatesUrlOptions
+): URLSearchParams {
+  const params = buildRatesCalculatorSearchParams(input);
+  if (options?.autosave) {
+    params.set('autosave', '1');
+  }
+  return params;
+}
+
+export function buildWorkspaceRatesPath(
+  input: RatesCalculatorQueryInput,
+  options?: WorkspaceRatesUrlOptions
+): string {
+  const query = buildWorkspaceRatesSearchParams(input, options).toString();
+  return query ? `/app/rates?${query}` : '/app/rates';
+}
+
+export function buildWorkspaceRatesReturnLocation(
+  input: RatesCalculatorQueryInput,
+  options?: WorkspaceRatesUrlOptions
+): { pathname: '/app/rates'; search: string; hash: string } {
+  const query = buildWorkspaceRatesSearchParams(input, options).toString();
+  return {
+    pathname: '/app/rates',
+    search: query ? `?${query}` : '',
+    hash: '',
+  };
+}

@@ -99,6 +99,18 @@ test('resolveInternalReturnDestination rejects open-redirect objects and falls b
 
 test('resolveInternalReturnDestination accepts safe string return paths', () => {
   assert.equal(resolveInternalReturnDestination('/app/projects'), '/app/projects');
+  assert.deepEqual(
+    resolveInternalReturnDestination({
+      pathname: '/app/rates',
+      search: '?val=4850000&cat=commercial&meter=40&erf=2045&suburb=SEA+POINT&autosave=1',
+      hash: '',
+    }),
+    {
+      pathname: '/app/rates',
+      search: '?val=4850000&cat=commercial&meter=40&erf=2045&suburb=SEA+POINT&autosave=1',
+      hash: '',
+    },
+  );
 });
 
 test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejects open redirects', () => {
