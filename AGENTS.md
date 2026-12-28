@@ -23,6 +23,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list`, `--shard=<index>/<total>`, and `--quarantined`, splits `ENV_EXCLUDED_TESTS` vs `QUARANTINED_TESTS` with a ratchet cap enforced by `scripts/qa/run-discovered-tests.test.mjs`, and emits a quarantined suite banner to `$GITHUB_STEP_SUMMARY` on unsharded/shard-1 CI runs; used by the 4-leg CI `tests` matrix)
 - `npm run test:quarantine` — runs all suites in `QUARANTINED_TESTS` (`scripts/qa/run-discovered-tests.mjs --quarantined`), prints per-suite pass/fail status, flags passing suites as promotion candidates, and appends a Markdown status table to `$GITHUB_STEP_SUMMARY` when set (non-blocking CI `tests-quarantine` job). Promotion workflow: fix a quarantined suite locally, confirm it passes via `npm run test:quarantine`, remove it from `QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.mjs`, and decrement `MAX_QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.test.mjs`.
 - `npm run test:all` — delegates to `npm run test:discover` (used by `npm run gates` and `.github/workflows/deploy-production.yml`)
+- `npm run test:rules` — offline Firestore security rules emulator harness (`scripts/qa/rules-emulator-harness.cjs`; requires Java 21 + pinned `firebase-tools@15.40.0`; runs in blocking CI `rules-test` job)
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused manual test lanes (validated by `npm run qa:test-scripts`)
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
 - `npm run qa:ci-parity` — verify blocking `.github/workflows/ci.yml` gates match `package.json` `gates` and `AGENTS.md` and block retired commands across live instruction surfaces (CI `security-compliance` job)
@@ -153,6 +154,12 @@ Accessibility audit (mirrors `jobs.a11y-audit` in `.github/workflows/ci.yml`; br
 ```bash
 npm run build
 node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+```
+
+Firestore security rules emulator suite (mirrors `jobs.rules-test` in `.github/workflows/ci.yml`; requires Java 21 and pinned `firebase-tools@15.40.0`, run separately rather than inside fast local `npm run gates`):
+
+```bash
+npm run test:rules
 ```
 
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.

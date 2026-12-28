@@ -34,6 +34,13 @@
  *   Input:  firestore.rules + fake principals + REST requests to the emulator
  *   Output: ALLOW|DENY lines with firestore.rules:NNN citations, SUMMARY tail
  * CHANGE NOTES:
+ *   - 2026-12-28: Added SCOPE 11 runtime allow/deny coverage for commercial
+ *     billing and security collections (/subscriptions, /transactions,
+ *     /report_seals, /api_key_hashes, /diagnostics, and /tenants/{t}/apiKeys)
+ *     across super_admin, tenant_admin, same-tenant standard_user, cross-tenant
+ *     standard_user, and anonymous principals; replaces retired static checks in
+ *     scripts/billing-rules.test.ts and duplicated regexes in
+ *     scripts/firestore_rules.static.test.ts.
  *   - 2026-12-26: Added SCOPE 10 (superadmin/roles immutability on /users and
  *     /user_profiles create/update, tenantId immutability and update/delete
  *     split on /import_jobs and /import_jobs/rows, and ownerUid immutability +
@@ -258,6 +265,14 @@ async function runInner() {
       'project_evidence/ev-del': { ownerUid: 'u-su-a', title: 'Evidence Delete' },
       'property_attachments/att-A': { ownerUid: 'u-su-a', name: 'Attachment A' },
       'property_attachments/att-del': { ownerUid: 'u-su-a', name: 'Attachment Delete' },
+      // Scope 11 fixtures: commercial billing, report seals, API key hashes, diagnostics, tenant apiKeys
+      'subscriptions/tenant-A': { tenantId: 'tenant-A', plan: 'pro', status: 'active' },
+      'subscriptions/tenant-B': { tenantId: 'tenant-B', plan: 'starter', status: 'active' },
+      'transactions/tx-A': { tenantId: 'tenant-A', amountCents: 49900, status: 'paid' },
+      'report_seals/seal-A': { tenantId: 'tenant-A', reportHash: 'abc123', issuedAt: '2026-01-01T00:00:00Z' },
+      'api_key_hashes/hash-A': { tenantId: 'tenant-A', active: true },
+      'diagnostics/diag-A': { userId: 'u-su-a', tenantId: 'tenant-A', event: 'probe' },
+      'tenants/tenant-A/apiKeys/key-1': { tenantId: 'tenant-A', label: 'Primary Key' },
     };
     for (const [path, data] of Object.entries(seeds)) {
       await db.doc(path).set(data);
@@ -729,6 +744,159 @@ async function runInner() {
     WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
+
+  // ═══ SCOPE 11 — billing, report seals, API key hashes, diagnostics, tenant apiKeys ═══
+  // 1. /subscriptions/{tenantId} (firestore.rules:626-629)
+  await assert('ALLOW', 'subscriptions/tenant-A read by super_admin', 'firestore.rules:627',
+    READ('subscriptions/tenant-A', P.SUPER));
+  await assert('ALLOW', 'subscriptions/tenant-A read by tenant_admin(tenant-A)', 'firestore.rules:627',
+    READ('subscriptions/tenant-A', P.TA_A));
+  await assert('ALLOW', 'subscriptions/tenant-A read by same-tenant standard_user', 'firestore.rules:627',
+    READ('subscriptions/tenant-A', P.SU_A));
+  await assert('DENY', 'subscriptions/tenant-A read by cross-tenant standard_user', 'firestore.rules:627',
+    READ('subscriptions/tenant-A', P.SU_B));
+  await assert('DENY', 'subscriptions/tenant-A read by anonymous', 'firestore.rules:627',
+    READ('subscriptions/tenant-A', P.ANON));
+  await assert('DENY', 'subscriptions/tenant-new create by super_admin (server-only)', 'firestore.rules:628',
+    WRITE('subscriptions/tenant-new', P.SUPER, { tenantId: 'tenant-new', plan: 'enterprise', status: 'active' }, 'create'));
+  await assert('DENY', 'subscriptions/tenant-A update by super_admin (server-only)', 'firestore.rules:628',
+    WRITE('subscriptions/tenant-A', P.SUPER, { tenantId: 'tenant-A', plan: 'enterprise', status: 'active' }, 'update'));
+  await assert('DENY', 'subscriptions/tenant-A delete by super_admin (server-only)', 'firestore.rules:628',
+    DEL('subscriptions/tenant-A', P.SUPER));
+  await assert('DENY', 'subscriptions/tenant-A update by tenant_admin (server-only)', 'firestore.rules:628',
+    WRITE('subscriptions/tenant-A', P.TA_A, { tenantId: 'tenant-A', plan: 'enterprise', status: 'active' }, 'update'));
+  await assert('DENY', 'subscriptions/tenant-A update by same-tenant standard_user (server-only)', 'firestore.rules:628',
+    WRITE('subscriptions/tenant-A', P.SU_A, { tenantId: 'tenant-A', plan: 'enterprise', status: 'active' }, 'update'));
+  await assert('DENY', 'subscriptions/tenant-A update by cross-tenant standard_user (server-only)', 'firestore.rules:628',
+    WRITE('subscriptions/tenant-A', P.SU_B, { tenantId: 'tenant-A', plan: 'enterprise', status: 'active' }, 'update'));
+  await assert('DENY', 'subscriptions/tenant-anon create by anonymous (server-only)', 'firestore.rules:628',
+    WRITE('subscriptions/tenant-anon', P.ANON, { tenantId: 'tenant-anon', plan: 'enterprise', status: 'active' }, 'create'));
+
+  // 2. /transactions/{txId} (firestore.rules:632-635)
+  await assert('ALLOW', 'transactions/tx-A read by super_admin', 'firestore.rules:633',
+    READ('transactions/tx-A', P.SUPER));
+  await assert('DENY', 'transactions/tx-A read by tenant_admin', 'firestore.rules:633',
+    READ('transactions/tx-A', P.TA_A));
+  await assert('DENY', 'transactions/tx-A read by same-tenant standard_user', 'firestore.rules:633',
+    READ('transactions/tx-A', P.SU_A));
+  await assert('DENY', 'transactions/tx-A read by cross-tenant standard_user', 'firestore.rules:633',
+    READ('transactions/tx-A', P.SU_B));
+  await assert('DENY', 'transactions/tx-A read by anonymous', 'firestore.rules:633',
+    READ('transactions/tx-A', P.ANON));
+  await assert('DENY', 'transactions/tx-new create by super_admin (server-only)', 'firestore.rules:634',
+    WRITE('transactions/tx-new', P.SUPER, { tenantId: 'tenant-A', amountCents: 0, status: 'paid' }, 'create'));
+  await assert('DENY', 'transactions/tx-A update by super_admin (server-only)', 'firestore.rules:634',
+    WRITE('transactions/tx-A', P.SUPER, { tenantId: 'tenant-A', amountCents: 0, status: 'refunded' }, 'update'));
+  await assert('DENY', 'transactions/tx-A delete by super_admin (server-only)', 'firestore.rules:634',
+    DEL('transactions/tx-A', P.SUPER));
+  await assert('DENY', 'transactions/tx-ta create by tenant_admin (server-only)', 'firestore.rules:634',
+    WRITE('transactions/tx-ta', P.TA_A, { tenantId: 'tenant-A', amountCents: 0, status: 'paid' }, 'create'));
+  await assert('DENY', 'transactions/tx-A update by same-tenant standard_user (server-only)', 'firestore.rules:634',
+    WRITE('transactions/tx-A', P.SU_A, { tenantId: 'tenant-A', amountCents: 0, status: 'paid' }, 'update'));
+  await assert('DENY', 'transactions/tx-A delete by cross-tenant standard_user (server-only)', 'firestore.rules:634',
+    DEL('transactions/tx-A', P.SU_B));
+  await assert('DENY', 'transactions/tx-anon create by anonymous (server-only)', 'firestore.rules:634',
+    WRITE('transactions/tx-anon', P.ANON, { tenantId: 'tenant-A', amountCents: 0, status: 'paid' }, 'create'));
+
+  // 3. /report_seals/{sealId} (firestore.rules:638-641)
+  await assert('ALLOW', 'report_seals/seal-A read by super_admin', 'firestore.rules:639',
+    READ('report_seals/seal-A', P.SUPER));
+  await assert('DENY', 'report_seals/seal-A read by tenant_admin', 'firestore.rules:639',
+    READ('report_seals/seal-A', P.TA_A));
+  await assert('DENY', 'report_seals/seal-A read by same-tenant standard_user', 'firestore.rules:639',
+    READ('report_seals/seal-A', P.SU_A));
+  await assert('DENY', 'report_seals/seal-A read by cross-tenant standard_user', 'firestore.rules:639',
+    READ('report_seals/seal-A', P.SU_B));
+  await assert('DENY', 'report_seals/seal-A read by anonymous', 'firestore.rules:639',
+    READ('report_seals/seal-A', P.ANON));
+  await assert('DENY', 'report_seals/seal-new create by super_admin (server-only)', 'firestore.rules:640',
+    WRITE('report_seals/seal-new', P.SUPER, { tenantId: 'tenant-A', reportHash: 'forged' }, 'create'));
+  await assert('DENY', 'report_seals/seal-A update by super_admin (server-only)', 'firestore.rules:640',
+    WRITE('report_seals/seal-A', P.SUPER, { tenantId: 'tenant-A', reportHash: 'forged' }, 'update'));
+  await assert('DENY', 'report_seals/seal-A delete by super_admin (server-only)', 'firestore.rules:640',
+    DEL('report_seals/seal-A', P.SUPER));
+  await assert('DENY', 'report_seals/seal-A update by tenant_admin (server-only)', 'firestore.rules:640',
+    WRITE('report_seals/seal-A', P.TA_A, { tenantId: 'tenant-A', reportHash: 'forged' }, 'update'));
+  await assert('DENY', 'report_seals/seal-su create by same-tenant standard_user (server-only)', 'firestore.rules:640',
+    WRITE('report_seals/seal-su', P.SU_A, { tenantId: 'tenant-A', reportHash: 'forged' }, 'create'));
+  await assert('DENY', 'report_seals/seal-A delete by cross-tenant standard_user (server-only)', 'firestore.rules:640',
+    DEL('report_seals/seal-A', P.SU_B));
+  await assert('DENY', 'report_seals/seal-anon create by anonymous (server-only)', 'firestore.rules:640',
+    WRITE('report_seals/seal-anon', P.ANON, { tenantId: 'tenant-A', reportHash: 'forged' }, 'create'));
+
+  // 4. /api_key_hashes/{keyHash} (firestore.rules:644-646)
+  await assert('DENY', 'api_key_hashes/hash-A read by super_admin (server-only)', 'firestore.rules:645',
+    READ('api_key_hashes/hash-A', P.SUPER));
+  await assert('DENY', 'api_key_hashes/hash-A read by tenant_admin (server-only)', 'firestore.rules:645',
+    READ('api_key_hashes/hash-A', P.TA_A));
+  await assert('DENY', 'api_key_hashes/hash-A read by same-tenant standard_user (server-only)', 'firestore.rules:645',
+    READ('api_key_hashes/hash-A', P.SU_A));
+  await assert('DENY', 'api_key_hashes/hash-A read by cross-tenant standard_user (server-only)', 'firestore.rules:645',
+    READ('api_key_hashes/hash-A', P.SU_B));
+  await assert('DENY', 'api_key_hashes/hash-A read by anonymous (server-only)', 'firestore.rules:645',
+    READ('api_key_hashes/hash-A', P.ANON));
+  await assert('DENY', 'api_key_hashes/hash-new create by super_admin (server-only)', 'firestore.rules:645',
+    WRITE('api_key_hashes/hash-new', P.SUPER, { tenantId: 'tenant-A', active: true }, 'create'));
+  await assert('DENY', 'api_key_hashes/hash-A update by super_admin (server-only)', 'firestore.rules:645',
+    WRITE('api_key_hashes/hash-A', P.SUPER, { tenantId: 'tenant-A', active: false }, 'update'));
+  await assert('DENY', 'api_key_hashes/hash-A delete by super_admin (server-only)', 'firestore.rules:645',
+    DEL('api_key_hashes/hash-A', P.SUPER));
+  await assert('DENY', 'api_key_hashes/hash-ta create by tenant_admin (server-only)', 'firestore.rules:645',
+    WRITE('api_key_hashes/hash-ta', P.TA_A, { tenantId: 'tenant-A', active: true }, 'create'));
+  await assert('DENY', 'api_key_hashes/hash-A update by same-tenant standard_user (server-only)', 'firestore.rules:645',
+    WRITE('api_key_hashes/hash-A', P.SU_A, { tenantId: 'tenant-A', active: false }, 'update'));
+  await assert('DENY', 'api_key_hashes/hash-A delete by cross-tenant standard_user (server-only)', 'firestore.rules:645',
+    DEL('api_key_hashes/hash-A', P.SU_B));
+  await assert('DENY', 'api_key_hashes/hash-anon create by anonymous (server-only)', 'firestore.rules:645',
+    WRITE('api_key_hashes/hash-anon', P.ANON, { tenantId: 'tenant-A', active: true }, 'create'));
+
+  // 5. /diagnostics/{docId} (firestore.rules:649-653)
+  await assert('ALLOW', 'diagnostics/diag-A read by super_admin', 'firestore.rules:650',
+    READ('diagnostics/diag-A', P.SUPER));
+  await assert('DENY', 'diagnostics/diag-A read by tenant_admin', 'firestore.rules:650',
+    READ('diagnostics/diag-A', P.TA_A));
+  await assert('DENY', 'diagnostics/diag-A read by same-tenant standard_user', 'firestore.rules:650',
+    READ('diagnostics/diag-A', P.SU_A));
+  await assert('DENY', 'diagnostics/diag-A read by cross-tenant standard_user', 'firestore.rules:650',
+    READ('diagnostics/diag-A', P.SU_B));
+  await assert('DENY', 'diagnostics/diag-A read by anonymous', 'firestore.rules:650',
+    READ('diagnostics/diag-A', P.ANON));
+  await assert('ALLOW', 'diagnostics/diag-super create with userId=self as super_admin', 'firestore.rules:651',
+    WRITE('diagnostics/diag-super', P.SUPER, { userId: 'u-super', event: 'ok' }, 'create'));
+  await assert('ALLOW', 'diagnostics/diag-ta create with userId=self as tenant_admin', 'firestore.rules:651',
+    WRITE('diagnostics/diag-ta', P.TA_A, { userId: 'u-ta-a', event: 'ok' }, 'create'));
+  await assert('ALLOW', 'diagnostics/diag-sua create with userId=self as same-tenant standard_user', 'firestore.rules:651',
+    WRITE('diagnostics/diag-sua', P.SU_A, { userId: 'u-su-a', event: 'ok' }, 'create'));
+  await assert('ALLOW', 'diagnostics/diag-sub create with userId=self as cross-tenant standard_user', 'firestore.rules:651',
+    WRITE('diagnostics/diag-sub', P.SU_B, { userId: 'u-su-b', event: 'ok' }, 'create'));
+  await assert('DENY', 'diagnostics/diag-spoof create spoofing userId=other as standard_user', 'firestore.rules:651',
+    WRITE('diagnostics/diag-spoof', P.SU_A, { userId: 'u-su-b', event: 'spoof' }, 'create'));
+  await assert('DENY', 'diagnostics/diag-anon create by anonymous', 'firestore.rules:651',
+    WRITE('diagnostics/diag-anon', P.ANON, { userId: '', event: 'anon' }, 'create'));
+  await assert('DENY', 'diagnostics/diag-A update by super_admin (immutable)', 'firestore.rules:652',
+    WRITE('diagnostics/diag-A', P.SUPER, { userId: 'u-su-a', event: 'edited' }, 'update'));
+  await assert('DENY', 'diagnostics/diag-A delete by super_admin (immutable)', 'firestore.rules:652',
+    DEL('diagnostics/diag-A', P.SUPER));
+  await assert('DENY', 'diagnostics/diag-A update by tenant_admin (immutable)', 'firestore.rules:652',
+    WRITE('diagnostics/diag-A', P.TA_A, { userId: 'u-su-a', event: 'edited' }, 'update'));
+  await assert('DENY', 'diagnostics/diag-A update by author standard_user (immutable)', 'firestore.rules:652',
+    WRITE('diagnostics/diag-A', P.SU_A, { userId: 'u-su-a', event: 'edited' }, 'update'));
+  await assert('DENY', 'diagnostics/diag-A delete by author standard_user (immutable)', 'firestore.rules:652',
+    DEL('diagnostics/diag-A', P.SU_A));
+  await assert('DENY', 'diagnostics/diag-A update by cross-tenant standard_user (immutable)', 'firestore.rules:652',
+    WRITE('diagnostics/diag-A', P.SU_B, { userId: 'u-su-a', event: 'edited' }, 'update'));
+  await assert('DENY', 'diagnostics/diag-A delete by anonymous (immutable)', 'firestore.rules:652',
+    DEL('diagnostics/diag-A', P.ANON));
+
+  // 6. /tenants/{tenantId}/apiKeys/{keyId} (firestore.rules:381-384)
+  await assert('DENY', 'tenants/tenant-A/apiKeys/key-1 read by super_admin (server-only)', 'firestore.rules:382',
+    READ('tenants/tenant-A/apiKeys/key-1', P.SUPER));
+  await assert('DENY', 'tenants/tenant-A/apiKeys/key-1 read by tenant_admin (server-only)', 'firestore.rules:382',
+    READ('tenants/tenant-A/apiKeys/key-1', P.TA_A));
+  await assert('DENY', 'tenants/tenant-A/apiKeys/key-1 write by super_admin (server-only)', 'firestore.rules:383',
+    WRITE('tenants/tenant-A/apiKeys/key-1', P.SUPER, { tenantId: 'tenant-A', label: 'tampered' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A/apiKeys/key-1 delete by tenant_admin (server-only)', 'firestore.rules:383',
+    DEL('tenants/tenant-A/apiKeys/key-1', P.TA_A));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

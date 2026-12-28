@@ -18,6 +18,7 @@
 # KEY ELEMENTS:
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
+#   - jobs.rules-test (Firestore security rules emulator suite via npm run test:rules)
 #   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting)
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
@@ -27,6 +28,8 @@
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - actions/setup-node@v4 (Node 24 LTS via .nvmrc + npm cache for functions/package-lock.json)
+#   - actions/setup-java@v5 (Java 21 Temurin for Firestore rules emulator)
+#   - actions/cache@v5 (Firestore emulator binary cache)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
@@ -71,6 +74,9 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-28: added blocking `rules-test` job provisioning Java 21, caching the Firestore
+#     emulator binary, installing pinned `firebase-tools@15.40.0`, and running `npm run test:rules`
+#     on every PR and push to master; wired into `jobs.gate.needs`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -146,10 +152,45 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: npm run test:discover -- --shard="${SHARD}/4"
 
-      # Firestore Rules Tests (test:rules) requires the Firebase CLI +
-      # emulator (JDK + firebase-tools), which are not available on the
-      # GitHub runner. These are integration tests run separately with
-      # full infrastructure.
+  rules-test:
+    name: Firestore Rules Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Setup Java 21 for Firestore emulator
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Firestore emulator binary
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/firebase/emulators
+          key: ${{ runner.os }}-firebase-emulators-15.40.0
+          restore-keys: |
+            ${{ runner.os }}-firebase-emulators-
+
+      - name: Install pinned firebase-tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g firebase-tools@15.40.0
+          firebase --version
+
+      - name: Run Firestore security rules emulator tests
+        run: npm run test:rules
 
   tests-quarantine:
     name: Tests (quarantined)
@@ -414,7 +455,7 @@ jobs:
 
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]
+    needs: [lint-typecheck-build, tests, rules-test, security-compliance, a11y-audit, functions-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -423,6 +464,7 @@ jobs:
         run: |
           echo "lint-typecheck-build: ${{ needs.lint-typecheck-build.result }}"
           echo "tests: ${{ needs.tests.result }}"
+          echo "rules-test: ${{ needs.rules-test.result }}"
           echo "security-compliance: ${{ needs.security-compliance.result }}"
           echo "a11y-audit: ${{ needs.a11y-audit.result }}"
           echo "functions-build: ${{ needs.functions-build.result }}"

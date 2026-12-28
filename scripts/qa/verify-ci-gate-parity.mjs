@@ -35,6 +35,9 @@
  *   Output: PASS/FAIL report on stdout/stderr; exit 0 on parity, exit 1 on drift
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added `npm run test:rules` to `PACKAGE_GATES_EXEMPT` so blocking CI
+ *     `rules-test` stays documented in `AGENTS.md` without adding Java/emulator
+ *     dependencies to fast local `npm run gates`.
  *   - 2026-12-26: Created to eliminate false-green local gate runs and prevent
  *     future drift between CI, local scripts, and instruction surfaces.
  * ============================================================
@@ -76,6 +79,10 @@ const PACKAGE_GATES_EXEMPT = new Map([
   [
     'npm run build',
     'Full Vite+esbuild production build is intentionally run separately from fast local `npm run gates` (which checks `verify-lazy-chunk-boundaries.mjs --if-built`).',
+  ],
+  [
+    'npm run test:rules',
+    'Firestore security rules emulator suite requires Java 21 + `firebase-tools`; runs in blocking CI `rules-test` and separately from fast local `npm run gates`.',
   ],
 ]);
 
