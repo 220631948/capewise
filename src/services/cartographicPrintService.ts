@@ -33,7 +33,7 @@
  *
  * DEPENDENCIES:
  *   - pdf-lib (dynamically imported inside async builders; type-only at top)
- *   - @/services/pdf/pdfDocumentEngine (sanitizePdfText)
+ *   - @/services/pdf/pdfTextLayout (sanitizePdfText, wrapTextLines, truncateText)
  *   - @/services/branding/pdfBrandingAdapter
  *   - @/services/coordinateTransformService
  *   - @/services/dossierStatutoryConstants
@@ -50,6 +50,8 @@
  *   Output: { bytes: Uint8Array, filename: string, warnings: string[] }
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Delegated sanitizePdfText, wrapTextLines, and truncateText to
+ *     the shared pure module src/services/pdf/pdfTextLayout.ts.
  *   - 2026-12-26: Initial creation of client-side cartographic print sheet
  *     composer and planning dossier PDF generator.
  *
@@ -62,8 +64,11 @@
  */
 
 import type { PDFDocument, PDFFont, PDFPage, RGB } from 'pdf-lib';
-import { sanitizePdfText } from '@/services/pdf/pdfDocumentEngine';
-export { sanitizePdfText };
+import {
+  sanitizePdfText,
+  truncateText,
+  wrapTextLines,
+} from '@/services/pdf/pdfTextLayout';
 import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
@@ -243,6 +248,8 @@ const NICE_SCALE_DISTANCES_M = [
 ] as const;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
+export { sanitizePdfText };
 
 export function getSheetDimensions(
   paperSize: PrintPaperSize,
@@ -647,67 +654,6 @@ function decodePngDataUrl(dataUrl?: string | null): Uint8Array | null {
   } catch {
     return null;
   }
-}
-
-function wrapTextLines(
-  text: string,
-  font: PDFFont,
-  fontSize: number,
-  maxWidth: number,
-  maxLines?: number
-): string[] {
-  const clean = sanitizePdfText(text);
-  if (!clean) return [];
-  const words = clean.split(' ');
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) {
-        lines.push(current);
-      }
-      current = word;
-      if (maxLines && lines.length >= maxLines) {
-        break;
-      }
-    }
-  }
-  if (current && (!maxLines || lines.length < maxLines)) {
-    lines.push(current);
-  }
-  if (maxLines && lines.length === maxLines && words.length > 0) {
-    const last = lines[lines.length - 1];
-    if (font.widthOfTextAtSize(last, fontSize) > maxWidth) {
-      lines[lines.length - 1] = truncateText(last, font, fontSize, maxWidth);
-    }
-  }
-  return lines;
-}
-
-function truncateText(
-  text: string,
-  font: PDFFont,
-  fontSize: number,
-  maxWidth: number
-): string {
-  const clean = sanitizePdfText(text);
-  if (font.widthOfTextAtSize(clean, fontSize) <= maxWidth) {
-    return clean;
-  }
-  const ellipsis = '...';
-  let end = clean.length;
-  while (end > 1) {
-    const candidate = `${clean.slice(0, end).trimEnd()}${ellipsis}`;
-    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-      return candidate;
-    }
-    end -= 1;
-  }
-  return ellipsis;
 }
 
 type RgbFactory = (r: number, g: number, b: number) => RGB;

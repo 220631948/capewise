@@ -26,7 +26,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
   buildDossierPdfFromPayload,
   buildStatutorySummaryPdf,
@@ -34,6 +34,11 @@ import {
 import {
   FeasibilityDossierService,
 } from '../src/services/permitwise/FeasibilityDossierService';
+import {
+  sanitizePdfText,
+  truncateText,
+  wrapTextLines,
+} from '../src/services/pdf/pdfTextLayout';
 import type { ErfRecord } from '../src/types/spatial';
 import {
   A4_PAGE_WIDTH,
@@ -420,5 +425,28 @@ describe('PBI-032: Vector PDF Rendering Engine Tests', () => {
         assert.ok(rec.y >= DEFAULT_RESERVED_FOOTER_HEIGHT - 0.01);
       }
     }
+  });
+
+  test('11. Shared pdfTextLayout helpers: sanitizePdfText, wrapTextLines, and truncateText honor WinAnsi and maxWidth', async () => {
+    assert.equal(sanitizePdfText('Height ≥ 11m ≤ 15m → MPT'), 'Height >= 11m <= 15m -> MPT');
+    assert.equal(sanitizePdfText('Delta −1.5m R2\u202F850\u00A0000 ✓ 🏛️'), 'Delta -1.5m R2 850 000 [x]');
+    assert.equal(sanitizePdfText('Bo-Kaap §34 540 m² Cêrês ïëöü'), 'Bo-Kaap §34 540 m² Cêrês ïëöü');
+
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+
+    const longToken = 'https://capewise.io/verify/CW-12345678-SUPER-LONG-UNBROKEN-IDENTIFIER-TOKEN';
+    const wrapped = wrapTextLines(longToken, font, 8, 120);
+    assert.ok(wrapped.length >= 2, 'Overlong token must wrap into multiple lines');
+    for (const line of wrapped) {
+      assert.ok(
+        font.widthOfTextAtSize(line, 8) <= 120 + 0.01,
+        `Wrapped line "${line}" exceeded 120 pt`
+      );
+    }
+
+    const truncated = truncateText('CapeWise Urban Property Intelligence Advisory Platform', font, 10, 100);
+    assert.ok(truncated.endsWith('...'));
+    assert.ok(font.widthOfTextAtSize(truncated, 10) <= 100 + 0.01);
   });
 });
