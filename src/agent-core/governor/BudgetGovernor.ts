@@ -153,6 +153,58 @@ export class BudgetGovernor {
   }
 
   /**
+   * Atomically reserve funds for a pre-step operation (such as LLM planning)
+   * without checking or consuming one of the MAX_STEPS tool execution slots.
+   */
+  public reservePreStep(costCent: number): ReservationResult {
+    const cost = sanitizeCent(costCent);
+
+    if (cost > this.remainingBudgetCents) {
+      return {
+        allowed: false,
+        reservedCent: 0,
+        remainingCent: this.remainingBudgetCents,
+        reason: `Cannot reserve ${formatZarCents(cost)} for planning; remaining is ${formatZarCents(this.remainingBudgetCents)}`,
+      };
+    }
+
+    this.remainingBudgetCents -= cost;
+    this.pendingReservationCents += cost;
+
+    return {
+      allowed: true,
+      reservedCent: cost,
+      remainingCent: this.remainingBudgetCents,
+    };
+  }
+
+  /**
+   * Settle a pre-step reservation to the actual metered cost without
+   * incrementing the tool step counter. Refunds any unused reservation or
+   * deducts any positive delta up to the remaining budget.
+   */
+  public commitPreStep(reservedCent: number, actualCostCent?: number): number {
+    const reserved = sanitizeCent(reservedCent);
+    const released = Math.min(reserved, this.pendingReservationCents);
+    this.pendingReservationCents -= released;
+
+    const desired = actualCostCent === undefined ? released : sanitizeCent(actualCostCent);
+    if (desired <= released) {
+      const refund = released - desired;
+      this.remainingBudgetCents += refund;
+      this.spentCents += desired;
+      return desired;
+    }
+
+    const extraNeeded = desired - released;
+    const extraCharged = Math.min(extraNeeded, this.remainingBudgetCents);
+    this.remainingBudgetCents -= extraCharged;
+    const totalCharged = released + extraCharged;
+    this.spentCents += totalCharged;
+    return totalCharged;
+  }
+
+  /**
    * Commit a previously reserved amount when the tool successfully completes.
    */
   public commit(reservedCent: number): void {

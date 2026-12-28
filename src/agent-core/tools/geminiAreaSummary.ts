@@ -44,6 +44,7 @@
  * ============================================================
  */
 import type { AgentToolContext, CapeWiseTool, ToolResult } from '../types';
+import { getAgentToolPolicy } from '../governor/governancePolicy';
 
 export interface GeminiAreaSummaryInput {
   center: [number, number];
@@ -76,7 +77,7 @@ export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
     required: ['center'],
   },
   tier: 'analytics',
-  costEstimateCent: 0,
+  costEstimateCent: getAgentToolPolicy('gemini_area_summary').costEstimateCent,
   requiresAuth: true,
   egress: [],
   handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {

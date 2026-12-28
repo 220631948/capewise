@@ -189,6 +189,10 @@ export interface TenantQuotaDoc {
   googleSolarCalls: number;          // buildingInsights + dataLayers
   openAqCalls: number;
   openMeteoCalls: number;
+  spentCent?: number;                // integer ZAR cents spent across agent & MCP calls
+  plannerTokens?: number;            // cumulative LLM planner tokens
+  agentToolCalls?: number;           // billed agent tool executions
+  mcpToolCalls?: number;             // billed MCP tool executions
   updatedAt: string;                 // ISO 8601
 }
 

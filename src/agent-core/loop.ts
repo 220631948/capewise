@@ -59,7 +59,8 @@
 
 import { planHybrid, planSync } from './planner';
 import { findTool } from './tools/registry';
-import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
+import { BudgetGovernor, MAX_STEPS, sanitizeCent } from './governor/BudgetGovernor';
+import { getAgentToolPolicy } from './governor/governancePolicy';
 import type {
   AgentBadge,
   AgentPlanStep,
@@ -107,9 +108,19 @@ export class AgentEngine {
     const traceId = ctx.traceId || `${this.deps.newId()}`;
     const runId = ctx.sessionId ? `${ctx.sessionId}-${traceId.slice(0, 8)}` : traceId;
 
+    const stepResults: AgentStepResult[] = [];
+    const collectedEvidence: EvidenceItem[] = [];
+    const badges: AgentBadge[] = [];
+    const governor = new BudgetGovernor(ctx.budgetRemainingCent, MAX_STEPS);
+
     let planned;
     try {
-      planned = await planHybrid(request, undefined, ctx.signal);
+      planned = await planHybrid(request, undefined, ctx.signal, {
+        governor,
+        governance: this.deps.governance,
+        tenantId: ctx.tenantId,
+        traceId,
+      });
     } catch (planErr) {
       if (this.isAbortError(planErr, ctx.signal)) {
         throw planErr;
@@ -118,11 +129,6 @@ export class AgentEngine {
     }
 
     this.throwIfAborted(ctx.signal);
-
-    const stepResults: AgentStepResult[] = [];
-    const collectedEvidence: EvidenceItem[] = [];
-    const badges: AgentBadge[] = [];
-    const governor = new BudgetGovernor(ctx.budgetRemainingCent, MAX_STEPS);
 
     await onEvent?.({
       type: 'run_start',
@@ -137,9 +143,19 @@ export class AgentEngine {
         this.throwIfAborted(ctx.signal);
 
         const toolName = step.toolName;
+        const stepPolicy = getAgentToolPolicy(toolName);
+        const stepTimeoutSignal = AbortSignal.timeout(stepPolicy.timeoutMs);
+        const stepSignal =
+          ctx.signal && typeof AbortSignal.any === 'function'
+            ? AbortSignal.any([ctx.signal, stepTimeoutSignal])
+            : ctx.signal ?? stepTimeoutSignal;
+
         let ok = false;
         let error: string | undefined;
         let result;
+        let reservedCent = 0;
+        let committed = false;
+        let budgetRejected = false;
         const startTime = Date.now();
 
         await onEvent?.({
@@ -155,43 +171,103 @@ export class AgentEngine {
         try {
           const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
+          const effectiveCostCent = sanitizeCent(tool.costEstimateCent);
 
-          // Pre-flight budget verification
-          const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
+          // Pre-flight run budget verification
+          const stepCheck = governor.checkStep(stepResults.length, effectiveCostCent);
           if (!stepCheck.allowed) {
             badges.push('budget-limited');
             error = stepCheck.reason || 'Step exceeded budget limits';
-            break;
+            budgetRejected = true;
           }
 
-          const reservation = governor.reserve(tool.costEstimateCent);
-          const handlerInput = resolvedInput as Record<string, unknown>;
-          result = await tool.handler(
-            handlerInput,
-            { ...ctx, traceId }
-          );
-          this.throwIfAborted(ctx.signal);
-          ok = true;
-          governor.commit(reservation.reservedCent);
+          // Pre-flight tenant governance quota verification (fail-closed)
+          if (!budgetRejected && this.deps.governance && effectiveCostCent > 0) {
+            const quotaCheck = await this.deps.governance.checkQuota({
+              tenantId: ctx.tenantId,
+              operation: 'agent_tool',
+              toolName,
+              estimatedCostCent: effectiveCostCent,
+              traceId,
+            });
+            if (!quotaCheck.allowed) {
+              badges.push('budget-limited');
+              error =
+                quotaCheck.reason ||
+                (quotaCheck.status === 'unavailable'
+                  ? 'Tenant quota service unavailable'
+                  : 'Tenant daily spend quota exceeded');
+              budgetRejected = true;
+            }
+          }
 
-          for (const item of result.evidence ?? []) {
-            this.throwIfAborted(ctx.signal);
-            if (!collectedEvidence.find((e) => e.id === item.id)) {
-              collectedEvidence.push(item);
-              await onEvent?.({
-                type: 'evidence_captured',
-                runId,
-                stepId: step.stepId,
-                evidence: item,
-                timestamp: this.deps.now().toISOString(),
-              });
+          if (!budgetRejected) {
+            const reservation = governor.reserve(effectiveCostCent);
+            if (!reservation.allowed) {
+              badges.push('budget-limited');
+              error = reservation.reason || 'Step exceeded budget limits';
+              budgetRejected = true;
+            } else {
+              reservedCent = reservation.reservedCent;
+              const handlerInput = resolvedInput as Record<string, unknown>;
+              result = await tool.handler(
+                handlerInput,
+                {
+                  ...ctx,
+                  traceId,
+                  signal: stepSignal,
+                  budgetRemainingCent: governor.getRemainingCents(),
+                }
+              );
+              this.throwIfAborted(ctx.signal);
+              if (stepTimeoutSignal.aborted) {
+                const timeoutErr = new Error(
+                  `Step ${toolName} timed out after ${stepPolicy.timeoutMs}ms`
+                );
+                timeoutErr.name = 'TimeoutError';
+                throw timeoutErr;
+              }
+              ok = true;
+              governor.commit(reservedCent);
+              committed = true;
+
+              if (this.deps.governance && effectiveCostCent > 0) {
+                await this.deps.governance.recordUsage({
+                  tenantId: ctx.tenantId,
+                  operation: 'agent_tool',
+                  toolName,
+                  actualCostCent: effectiveCostCent,
+                  traceId,
+                });
+              }
+
+              for (const item of result.evidence ?? []) {
+                this.throwIfAborted(ctx.signal);
+                if (!collectedEvidence.find((e) => e.id === item.id)) {
+                  collectedEvidence.push(item);
+                  await onEvent?.({
+                    type: 'evidence_captured',
+                    runId,
+                    stepId: step.stepId,
+                    evidence: item,
+                    timestamp: this.deps.now().toISOString(),
+                  });
+                }
+              }
             }
           }
         } catch (err) {
+          if (reservedCent > 0 && !committed) {
+            governor.rollback(reservedCent);
+          }
           if (this.isAbortError(err, ctx.signal)) {
             throw err;
           }
-          error = err instanceof Error ? err.message : String(err);
+          if (stepTimeoutSignal.aborted) {
+            error = `Step ${toolName} timed out after ${stepPolicy.timeoutMs}ms`;
+          } else {
+            error = err instanceof Error ? err.message : String(err);
+          }
           badges.push('partial');
         }
 
@@ -212,6 +288,10 @@ export class AgentEngine {
           evidenceCount: result?.evidence?.length ?? 0,
           timestamp: this.deps.now().toISOString(),
         });
+
+        if (budgetRejected) {
+          break;
+        }
 
         if (governor.isExhausted()) {
           badges.push('budget-limited');

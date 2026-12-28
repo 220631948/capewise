@@ -51,7 +51,12 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import {
+  createEngine,
+  GOVERNANCE_DEFAULTS,
+  type AgentStreamEvent,
+  type GovernanceAdapter,
+} from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
@@ -95,6 +100,9 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  governance?: GovernanceAdapter;
+  runDeadlineMs?: number;
+  budgetRemainingCent?: number;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -203,6 +211,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
+  const runDeadlineMs = deps.runDeadlineMs ?? GOVERNANCE_DEFAULTS.agentStreamDeadlineMs;
+  const defaultBudgetCent = deps.budgetRemainingCent ?? GOVERNANCE_DEFAULTS.defaultRunBudgetCent;
 
   const sessions = new Map<string, AgentRunSession>();
 
@@ -472,6 +482,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         fetch: createAbortableFetch(baseFetch, abortController.signal),
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        governance: deps.governance,
       });
 
       const primaryListener: AgentStreamListener = {
@@ -512,6 +523,33 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         session.listeners.delete(primaryListener);
       });
 
+      let timedOut = false;
+      const deadlineTimer = setTimeout(() => {
+        if (session.completed || session.canceled) return;
+        timedOut = true;
+        const timeoutMessage = `Agent stream run exceeded wall-clock deadline (${runDeadlineMs}ms)`;
+        onStreamEvent({
+          type: 'error',
+          runId,
+          code: 'AGENT_RUN_TIMEOUT',
+          message: timeoutMessage,
+          timestamp: new Date(now()).toISOString(),
+        });
+        session.completed = true;
+        session.error = timeoutMessage;
+        const timeoutErr = new Error(timeoutMessage);
+        timeoutErr.name = 'AbortError';
+        abortController.abort(timeoutErr);
+        primaryListener.close();
+        for (const listener of session.listeners) {
+          listener.close();
+        }
+        session.listeners.clear();
+      }, runDeadlineMs);
+      if (typeof deadlineTimer.unref === 'function') {
+        deadlineTimer.unref();
+      }
+
       (async () => {
         try {
           const run = await engine.run(
@@ -527,22 +565,23 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
               tenantId: verifiedTenantId,
               sessionId: runId,
               traceId: crypto.randomUUID(),
-              budgetRemainingCent: 200,
+              budgetRemainingCent: defaultBudgetCent,
               signal: abortController.signal,
             },
             onStreamEvent
           );
 
-          if (!session.canceled) {
+          if (!session.canceled && !timedOut) {
             session.completed = true;
             session.finalResult = run;
           }
         } catch (err) {
           session.completed = true;
-          if (!session.canceled) {
+          if (!session.canceled && !timedOut) {
             session.error = err instanceof Error ? err.message : String(err);
           }
         } finally {
+          clearTimeout(deadlineTimer);
           primaryListener.close();
           for (const listener of session.listeners) {
             listener.close();

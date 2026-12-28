@@ -623,8 +623,10 @@ describe('agentStreamRoutes integration', () => {
         egress: [],
         handler: async (_input, ctx) => {
           executedTools.push('spatial_buffer');
-          assert.equal(ctx.signal, controller.signal);
+          assert.ok(ctx.signal instanceof AbortSignal);
+          assert.equal(ctx.signal.aborted, false);
           controller.abort();
+          assert.equal(ctx.signal.aborted, true);
           return { content: [{ type: 'json', data: { type: 'Feature' } }], evidence: [] };
         },
       },
@@ -689,6 +691,52 @@ describe('agentStreamRoutes integration', () => {
     assert.ok(
       !emittedEvents.some((e) => e.type === 'step_complete' || e.type === 'done' || e.type === 'error'),
       'No step_complete, done, or error events should be emitted after abort'
+    );
+  });
+
+  test('enforces active wall-clock runDeadlineMs on /api/agent/stream and emits AGENT_RUN_TIMEOUT', async () => {
+    let signalAborted = false;
+
+    await withTestServer(
+      {
+        runDeadlineMs: 45,
+        createEngine: (() => ({
+          run: async (
+            _req: RunRequest,
+            ctx: AgentToolContext,
+            _onEvent?: AgentStreamCallback
+          ) => {
+            return new Promise<AgentRunResult>((_resolve, reject) => {
+              ctx.signal?.addEventListener('abort', () => {
+                signalAborted = true;
+                const err = new Error('Agent stream timed out');
+                err.name = 'AbortError';
+                reject(err);
+              });
+            });
+          },
+        })) as unknown as AgentStreamRouteDeps['createEngine'],
+      },
+      async ({ baseUrl }) => {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'run',
+            query: 'what is the zoning at this point',
+            center: { lng: 18.4241, lat: -33.9249 },
+          }),
+        });
+
+        assert.equal(res.status, 200);
+        const raw = await res.text();
+        const frames = parseSseFrames(raw);
+        const timeoutFrame = frames.find(
+          (f) => f.event === 'error' && f.data.type === 'error' && f.data.code === 'AGENT_RUN_TIMEOUT'
+        );
+        assert.ok(timeoutFrame, `Expected AGENT_RUN_TIMEOUT frame, got: ${JSON.stringify(frames)}`);
+        assert.equal(signalAborted, true, 'abort signal must fire when stream deadline expires');
+      }
     );
   });
 });

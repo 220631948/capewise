@@ -114,6 +114,64 @@ export interface AssembleDossierParams {
   suburb?: string;
   zoningCode?: string;
   marketValuationZar?: number;
+  signal?: AbortSignal;
+  maxFanOut?: number;
+  providerTimeoutMs?: number;
+}
+
+function runProviderWithTimeout<T>(
+  task: () => Promise<T>,
+  timeoutMs?: number,
+  signal?: AbortSignal
+): Promise<T> {
+  if (signal?.aborted) {
+    const abortErr = new Error('Dossier assembly aborted');
+    abortErr.name = 'AbortError';
+    return Promise.reject(abortErr);
+  }
+  if (!timeoutMs || timeoutMs <= 0) {
+    return task();
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const abortErr = new Error('Dossier provider aborted');
+      abortErr.name = 'AbortError';
+      reject(abortErr);
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      const timeoutErr = new Error(`Dossier provider timed out after ${timeoutMs}ms`);
+      timeoutErr.name = 'TimeoutError';
+      reject(timeoutErr);
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    task().then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
 }
 
 export class PropertySpatialContextService {
@@ -135,6 +193,12 @@ export class PropertySpatialContextService {
    * Assembles a comprehensive spatial intelligence dossier for a selected property parcel.
    */
   public async assemblePropertyDossier(params: AssembleDossierParams): Promise<PropertySpatialDossier> {
+    if (params.signal?.aborted) {
+      const abortErr = new Error('Dossier assembly aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
     const [lon, lat] = params.coordinates;
 
     // Strict EPSG:4326, finite coordinate, and Null-Island guardrail
@@ -157,19 +221,40 @@ export class PropertySpatialContextService {
     // 1. Statutory municipal calculations via canonical coctFY2025()
     const ratesResult = coctFY2025(valuation, zoning);
 
-    // 2. Parallel fetch across external providers with fail-soft guarantees
+    // 2. Bounded parallel fetch across external providers with fail-soft guarantees
     const weatherProvider = this.registry.getWeatherProvider();
     const fireProvider = this.registry.getFireProvider();
     const seismicProvider = this.registry.getSeismicProvider();
     const transportProvider = this.registry.getTransportProvider();
     const eoProvider = this.registry.getStacSentinelProvider();
 
+    const maxFanOut =
+      typeof params.maxFanOut === 'number' && Number.isFinite(params.maxFanOut)
+        ? Math.max(0, Math.floor(params.maxFanOut))
+        : 5;
+    const providerTimeoutMs = params.providerTimeoutMs;
+    const signal = params.signal;
+
+    const invokeBounded = <T>(
+      slotIndex: number,
+      providerTask: (() => Promise<T>) | null,
+      unconfiguredReason: string
+    ): Promise<T> => {
+      if (slotIndex >= maxFanOut) {
+        return Promise.reject(new Error(`Provider skipped: fan-out cap (${maxFanOut}) reached`));
+      }
+      if (!providerTask) {
+        return Promise.reject(unconfiguredReason);
+      }
+      return runProviderWithTimeout(providerTask, providerTimeoutMs, signal);
+    };
+
     const [weatherRes, fireRes, seismicRes, transportRes, eoRes] = await Promise.allSettled([
-      weatherProvider ? weatherProvider.getObservation(lon, lat) : Promise.reject('Weather provider unconfigured'),
-      fireProvider ? fireProvider.getPropertyFireRisk(lon, lat) : Promise.reject('Fire provider unconfigured'),
-      seismicProvider ? seismicProvider.getPropertySeismicRisk(lon, lat) : Promise.reject('Seismic provider unconfigured'),
-      transportProvider ? transportProvider.getPropertyTransitSummary(lon, lat, 800) : Promise.reject('Transport provider unconfigured'),
-      eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured')
+      invokeBounded(0, weatherProvider ? () => weatherProvider.getObservation(lon, lat) : null, 'Weather provider unconfigured'),
+      invokeBounded(1, fireProvider ? () => fireProvider.getPropertyFireRisk(lon, lat) : null, 'Fire provider unconfigured'),
+      invokeBounded(2, seismicProvider ? () => seismicProvider.getPropertySeismicRisk(lon, lat) : null, 'Seismic provider unconfigured'),
+      invokeBounded(3, transportProvider ? () => transportProvider.getPropertyTransitSummary(lon, lat, 800) : null, 'Transport provider unconfigured'),
+      invokeBounded(4, eoProvider ? () => eoProvider.getParcelObservation(lon, lat) : null, 'EO provider unconfigured'),
     ]);
 
     const weatherData = weatherRes.status === 'fulfilled' ? weatherRes.value.data : null;

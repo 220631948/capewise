@@ -74,6 +74,14 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+import {
+  createLocalGovernanceAdapter,
+  getMcpToolPolicy,
+  GOVERNANCE_DEFAULTS,
+  type McpToolGovernancePolicy,
+  type McpToolName,
+} from '../agent-core/governor/governancePolicy.ts';
+import type { GovernanceAdapter } from '../agent-core/types.ts';
 
 /**
  * Principal/tenant/session context bound to an MCP transport session.
@@ -88,6 +96,7 @@ export interface McpActorContext {
   role: string | null;
   isSuperAdmin: boolean;
   sessionId: string | null;
+  governance?: GovernanceAdapter;
 }
 
 /**
@@ -126,7 +135,61 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
  *   When absent (stdio transport or API-key-only auth), tools operate on public
  *   reference data only.
  */
+export interface CapewiseMcpServerOptions {
+  governance?: GovernanceAdapter;
+  dossierService?: Pick<PropertySpatialContextService, 'assemblePropertyDossier'>;
+  timeoutOverrides?: Partial<Record<McpToolName, number>>;
+  maxDossierFanOut?: number;
+}
+
+function runWithTimeout<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  toolName: string
+): Promise<T> {
+  const controller = new AbortController();
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const err = new Error(`MCP tool '${toolName}' timed out after ${timeoutMs}ms`);
+      err.name = 'TimeoutError';
+      controller.abort(err);
+      reject(new McpError(ErrorCode.InternalError, err.message));
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
+
+    fn(controller.signal).then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
+  return createGovernedCapewiseMcpServer(
+    actorContext,
+    actorContext?.governance ? { governance: actorContext.governance } : {}
+  );
+}
+
+export function createGovernedCapewiseMcpServer(
+  actorContext?: McpActorContext | null,
+  options: CapewiseMcpServerOptions = {}
+): McpServer {
   const server = new McpServer({
     name: 'capewise-mcp',
     version: '1.0.0',
@@ -135,6 +198,65 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
   const actorLabel = actorContext
     ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`
     : 'actor=unbound';
+
+  const tenantId = actorContext?.tenantId || 'local-stdio';
+  const governance: GovernanceAdapter =
+    options.governance ??
+    createLocalGovernanceAdapter({
+      dailySpendLimitCent: GOVERNANCE_DEFAULTS.defaultLocalDailyBudgetCent,
+      maxFanOut: options.maxDossierFanOut ?? GOVERNANCE_DEFAULTS.mcpDossierMaxFanOut,
+    });
+
+  const executeGovernedMcpTool = async <T>(
+    toolName: McpToolName,
+    fn: (signal: AbortSignal, policy: McpToolGovernancePolicy) => Promise<T>
+  ): Promise<T> => {
+    const policy = getMcpToolPolicy(toolName);
+    const effectiveTimeoutMs = options.timeoutOverrides?.[toolName] ?? policy.timeoutMs;
+    const effectiveFanOut =
+      toolName === 'get_property_dossier'
+        ? Math.min(
+            policy.maxFanOut,
+            options.maxDossierFanOut ?? GOVERNANCE_DEFAULTS.mcpDossierMaxFanOut
+          )
+        : policy.maxFanOut;
+    const operation = toolName === 'get_property_dossier' ? 'mcp_dossier_fanout' : 'mcp_tool';
+
+    const quota = await governance.checkQuota({
+      tenantId,
+      operation,
+      toolName,
+      estimatedCostCent: policy.costEstimateCent,
+      fanOutCount: effectiveFanOut,
+    });
+
+    if (!quota.allowed) {
+      const prefix =
+        quota.status === 'unavailable'
+          ? 'TenantQuotaUnavailable'
+          : 'TenantQuotaExceeded';
+      throw new McpError(
+        quota.status === 'unavailable' ? ErrorCode.InternalError : ErrorCode.InvalidRequest,
+        `${prefix}: ${quota.reason || 'Quota check denied tool execution.'}`
+      );
+    }
+
+    const result = await runWithTimeout(
+      (signal) => fn(signal, { ...policy, timeoutMs: effectiveTimeoutMs, maxFanOut: effectiveFanOut }),
+      effectiveTimeoutMs,
+      toolName
+    );
+
+    await governance.recordUsage({
+      tenantId,
+      operation,
+      toolName,
+      actualCostCent: policy.costEstimateCent,
+      fanOutCount: effectiveFanOut,
+    });
+
+    return result;
+  };
 
   // ==========================================================================
   // TOOL 1: search_parcels
@@ -159,11 +281,13 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       },
     },
     async ({ query, limit = 10 }) => {
-      const startTime = performance.now();
       const cleanQuery = query.trim();
       if (!cleanQuery) {
         throw new McpError(ErrorCode.InvalidParams, 'Query parameter cannot be empty.');
       }
+
+      return executeGovernedMcpTool('search_parcels', async () => {
+      const startTime = performance.now();
 
       const norm = cleanQuery.toLowerCase();
       const matches: Array<{
@@ -271,6 +395,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           },
         ],
       };
+      });
     }
   );
 
@@ -325,31 +450,41 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       const zoning = args.zoningCode || resolvedParcel?.zoningCode || 'SR1';
       const valuation = args.marketValuationZar || resolvedParcel?.valuationZar || 1450000;
 
-      try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: erf,
-          coordinates: coords,
-          address: addr,
-          suburb,
-          zoningCode: zoning,
-          marketValuationZar: valuation,
-        });
+      return executeGovernedMcpTool('get_property_dossier', async (signal, policy) => {
+        try {
+          const dossierService = options.dossierService ?? PropertySpatialContextService.getInstance();
+          const dossier = await dossierService.assemblePropertyDossier({
+            erfNumber: erf,
+            coordinates: coords,
+            address: addr,
+            suburb,
+            zoningCode: zoning,
+            marketValuationZar: valuation,
+            signal,
+            maxFanOut: policy.maxFanOut,
+            providerTimeoutMs: Math.min(
+              GOVERNANCE_DEFAULTS.mcpDossierProviderTimeoutMs,
+              policy.timeoutMs
+            ),
+          });
 
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({ success: true, actor: actorLabel, dossier }, null, 2),
-            },
-          ],
-        };
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
-          throw new McpError(ErrorCode.InvalidParams, msg);
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({ success: true, actor: actorLabel, dossier }, null, 2),
+              },
+            ],
+          };
+        } catch (err: unknown) {
+          if (err instanceof McpError) throw err;
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
+            throw new McpError(ErrorCode.InvalidParams, msg);
+          }
+          throw new McpError(ErrorCode.InternalError, `Failed assembling dossier: ${msg}`);
         }
-        throw new McpError(ErrorCode.InternalError, `Failed assembling dossier: ${msg}`);
-      }
+      });
     }
   );
 
@@ -389,6 +524,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         throw new McpError(ErrorCode.InvalidParams, `SpatialBoundaryFailure: Invalid parcelAreaM2: ${parcelAreaM2}`);
       }
 
+      return executeGovernedMcpTool('compute_zoning_envelope', async () => {
       try {
         const bulk = calculateStatutoryBulk({
           parcelAreaM2,
@@ -424,6 +560,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         }
         throw new McpError(ErrorCode.InternalError, `Failed computing zoning envelope: ${msg}`);
       }
+      });
     }
   );
 
@@ -462,6 +599,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         throw new McpError(ErrorCode.InvalidParams, `Invalid marketValueZar: must be a non-negative finite number.`);
       }
 
+      return executeGovernedMcpTool('calculate_municipal_rates', async () => {
       const effectiveZoning =
         propertyType === 'commercial' ? 'GB1' : propertyType === 'residential' ? 'SR1' : zoningCode;
       const rates = SpatialComputationService.computeValuationMatrix(marketValueZar, effectiveZoning, fiscalYear);
@@ -512,6 +650,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           },
         ],
       };
+      });
     }
   );
 
@@ -537,6 +676,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
     async ({ longitude, latitude, radiusMeters = 800 }) => {
       assertValidCoordinates(longitude, latitude);
 
+      return executeGovernedMcpTool('query_overpass_transit', async () => {
       try {
         const provider = new OsmTransportProvider();
         const res = await provider.getPropertyTransitSummary(longitude, latitude, radiusMeters);
@@ -566,6 +706,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         }
         throw new McpError(ErrorCode.InternalError, `Overpass transit query failed: ${msg}`);
       }
+      });
     }
   );
 
@@ -598,6 +739,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
     async ({ longitude, latitude, maxCloudCoverPercent = 15, maxLookbackDays = 90 }) => {
       assertValidCoordinates(longitude, latitude);
 
+      return executeGovernedMcpTool('get_satellite_ndvi', async () => {
       try {
         const result = await stacSentinelProvider.getParcelObservation(longitude, latitude, {
           maxCloudCoverPercent,
@@ -629,6 +771,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         }
         throw new McpError(ErrorCode.InternalError, `Sentinel-2 NDVI calculation failed: ${msg}`);
       }
+      });
     }
   );
 

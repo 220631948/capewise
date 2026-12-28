@@ -60,11 +60,24 @@ export { AgentEngine };
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
-export { stacSentinelNdviTool } from './tools/stacSentinelNdvi';
+export { stacSentinelNdviTool, createStacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
-export { planWithLlm } from './planner/llmPlanner';
+export { planWithLlm, type LlmPlannerOptions } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
+export {
+  AGENT_TOOL_POLICIES,
+  MCP_TOOL_POLICIES,
+  GOVERNANCE_DEFAULTS,
+  getAgentToolPolicy,
+  getMcpToolPolicy,
+  meterLlmUsageCent,
+  createLocalGovernanceAdapter,
+  type AgentToolGovernancePolicy,
+  type McpToolGovernancePolicy,
+  type McpToolName,
+  type LocalGovernanceOptions,
+} from './governor/governancePolicy';
 export * from './types';
 export type { AgentEngineDeps };

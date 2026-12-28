@@ -73,7 +73,8 @@ import { createParcelLookupTool } from './parcelLookup';
 import { createOsmQueryTool } from './osmQuery';
 import { createOsmGeocoderTool } from './osmGeocoder';
 import { evidenceCompileTool } from './evidenceCompile';
-import { stacSentinelNdviTool } from './stacSentinelNdvi';
+import { createStacSentinelNdviTool } from './stacSentinelNdvi';
+import { getAgentToolPolicy } from '../governor/governancePolicy';
 import { envSolarTool } from './envSolar';
 import { envAirQualityTool } from './envAirQuality';
 import { geminiAreaSummaryTool } from './geminiAreaSummary';
@@ -137,14 +138,14 @@ function widen<TSchema>(
 export function createDefaultRegistry(
   deps: AgentEngineDeps
 ): CapeWiseTool[] {
-  const registry: CapeWiseTool[] = [
+  const rawRegistry: CapeWiseTool[] = [
     widen(spatialBufferTool),
     widen(spatialIntersectionTool),
     ...createCctFeatureTools(deps.fetch),
     widen(createParcelLookupTool(deps)),
     widen(createOsmQueryTool(deps)),
     widen(createOsmGeocoderTool(deps)),
-    widen(stacSentinelNdviTool),
+    widen(createStacSentinelNdviTool(deps)),
     widen(envSolarTool),
     widen(envAirQualityTool),
     widen(geminiAreaSummaryTool),
@@ -156,6 +157,11 @@ export function createDefaultRegistry(
     widen(createDevelopmentPrecedentTool(deps)),
     widen(createHeritageLookupTool(deps)),
   ];
+
+  const registry: CapeWiseTool[] = rawRegistry.map((tool) => ({
+    ...tool,
+    costEstimateCent: getAgentToolPolicy(tool.name).costEstimateCent,
+  }));
 
   // Drift guard both directions. A tool built here but missing from
   // REGISTERED_TOOL_NAMES would be unreachable to the DAG planner; a name in the

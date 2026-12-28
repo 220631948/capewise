@@ -44,7 +44,7 @@
  */
 
 import { classifyIntent, plan as planDeterministic } from './deterministicPlanner';
-import { planWithLlm } from './llmPlanner';
+import { planWithLlm, type LlmPlannerOptions } from './llmPlanner';
 import type { AgentPlan, RunRequest } from '../types';
 
 export function planSync(request: RunRequest): AgentPlan {
@@ -54,7 +54,8 @@ export function planSync(request: RunRequest): AgentPlan {
 export async function planHybrid(
   request: RunRequest,
   apiKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: LlmPlannerOptions
 ): Promise<AgentPlan> {
   if (signal?.aborted) {
     const abortErr = new Error('Agent planning aborted');
@@ -68,7 +69,7 @@ export async function planHybrid(
     return planDeterministic(request);
   }
 
-  const llmPlan = await planWithLlm(request, apiKey, signal);
+  const llmPlan = await planWithLlm(request, apiKey, signal, options);
   if (llmPlan && llmPlan.steps.length > 0) {
     return llmPlan;
   }

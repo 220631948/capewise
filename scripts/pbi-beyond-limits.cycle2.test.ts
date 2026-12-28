@@ -347,7 +347,7 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
     );
 
     assert.equal(run.converged, true);
-    assert.equal(run.totalCostCent, 0);
+    assert.ok(Number.isInteger(run.totalCostCent) && run.totalCostCent > 0, `expected positive integer cost, got ${run.totalCostCent}`);
     assert.ok(run.evidence.some((e) => e.toolName === 'heritage_lookup' && e.tier === 1));
     assert.ok(run.evidence.some((e) => e.toolName === 'development_precedent' && e.tier === 1));
     assert.ok(run.evidence.some((e) => e.toolName === 'flood_risk' && e.tier === 0));

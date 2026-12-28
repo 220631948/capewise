@@ -170,10 +170,67 @@ export interface AgentRunResult {
   badges: AgentBadge[];
 }
 
+export type GovernanceOperation =
+  | 'llm_plan'
+  | 'agent_tool'
+  | 'mcp_tool'
+  | 'mcp_dossier_fanout';
+
+export interface LlmUsageMetadata {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  totalTokenCount?: number;
+}
+
+export interface GovernanceCheckRequest {
+  tenantId: string;
+  operation: GovernanceOperation;
+  toolName?: string;
+  estimatedCostCent: number;
+  estimatedTokens?: number;
+  fanOutCount?: number;
+  traceId?: string;
+}
+
+export interface GovernanceCheckResult {
+  allowed: boolean;
+  status: 'ok' | 'exceeded' | 'unavailable';
+  remainingCent?: number;
+  limitCent?: number;
+  usedCent?: number;
+  reason?: string;
+  code?: string;
+}
+
+export interface GovernanceUsageRecord {
+  tenantId: string;
+  operation: GovernanceOperation;
+  toolName?: string;
+  actualCostCent: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  fanOutCount?: number;
+  traceId?: string;
+}
+
+export interface GovernanceRecordResult {
+  recorded: boolean;
+  remainingCent?: number;
+  reason?: string;
+}
+
+export interface GovernanceAdapter {
+  checkQuota(request: GovernanceCheckRequest): Promise<GovernanceCheckResult>;
+  recordUsage(record: GovernanceUsageRecord): Promise<GovernanceRecordResult>;
+  getRemainingBudgetCent?(tenantId: string): Promise<number | null>;
+}
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
   newId: () => string;
+  governance?: GovernanceAdapter;
   parcelLookup?: (
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext
