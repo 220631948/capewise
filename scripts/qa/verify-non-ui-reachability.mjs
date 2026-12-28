@@ -112,6 +112,7 @@ function toPosix(p) {
 function isTestOrDeclaration(relPosix) {
   return (
     relPosix.endsWith('.d.ts') ||
+    relPosix.startsWith('src/test/') ||
     relPosix.includes('/__tests__/') ||
     /\.(test|spec)\.[cm]?[jt]sx?$/.test(relPosix)
   );

@@ -13,7 +13,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { JSDOM } from 'jsdom';
+import type { JSDOM } from 'jsdom';
+import { registerFirebaseTeardown, withJsdom } from '@/test';
+
+registerFirebaseTeardown();
 
 async function withDom(
   fn: (ctx: {
@@ -23,88 +26,16 @@ async function withDom(
     focusElement: (el: HTMLElement) => Promise<void>;
   }) => Promise<void>
 ): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: 'http://localhost/app/map',
-  });
+  await withJsdom({ url: 'http://localhost/app/map' }, async ({ dom, container, mount }) => {
+    const focusElement = async (el: HTMLElement) => {
+      await act(async () => {
+        el.focus();
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    };
 
-  const globalsToPatch: Array<[string, unknown]> = [
-    ['window', dom.window],
-    ['document', dom.window.document],
-    ['Event', dom.window.Event],
-    ['CustomEvent', dom.window.CustomEvent],
-    ['KeyboardEvent', dom.window.KeyboardEvent],
-    ['MouseEvent', dom.window.MouseEvent],
-    ['PointerEvent', dom.window.MouseEvent],
-    ['FocusEvent', dom.window.FocusEvent],
-    ['NodeFilter', dom.window.NodeFilter],
-    ['HTMLElement', dom.window.HTMLElement],
-    ['SVGElement', dom.window.SVGElement],
-    ['Element', dom.window.Element],
-    ['Node', dom.window.Node],
-    ['MutationObserver', dom.window.MutationObserver],
-    ['getComputedStyle', dom.window.getComputedStyle.bind(dom.window)],
-    ['ResizeObserver', class ResizeObserver { observe() {} unobserve() {} disconnect() {} }],
-    ['DOMRect', class DOMRect {
-      x = 0; y = 0; width = 0; height = 0; top = 0; right = 0; bottom = 0; left = 0;
-      static fromRect() { return new this(); }
-      toJSON() { return {}; }
-    }],
-    ['requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number],
-    ['cancelAnimationFrame', (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>)],
-    ['IS_REACT_ACT_ENVIRONMENT', true],
-  ];
-
-  const prevValues = new Map<string, PropertyDescriptor | undefined>();
-  for (const [key, val] of globalsToPatch) {
-    prevValues.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, {
-      value: val,
-      configurable: true,
-      writable: true,
-    });
-  }
-  const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-  Object.defineProperty(globalThis, 'navigator', {
-    value: dom.window.navigator,
-    configurable: true,
-    writable: true,
-  });
-
-  const { createRoot } = await import('react-dom/client');
-  const container = dom.window.document.getElementById('app')!;
-  const root = createRoot(container);
-
-  const mount = async (element: React.ReactElement) => {
-    await act(async () => {
-      root.render(element);
-    });
-  };
-
-  const focusElement = async (el: HTMLElement) => {
-    await act(async () => {
-      el.focus();
-      await new Promise((r) => setTimeout(r, 20));
-    });
-  };
-
-  try {
     await fn({ dom, container, mount, focusElement });
-  } finally {
-    await act(async () => {
-      root.unmount();
-    });
-    for (const [key, desc] of prevValues.entries()) {
-      if (desc) {
-        Object.defineProperty(globalThis, key, desc);
-      } else {
-        delete (globalThis as Record<string, unknown>)[key];
-      }
-    }
-    if (prevNav) {
-      Object.defineProperty(globalThis, 'navigator', prevNav);
-    }
-    dom.window.close();
-  }
+  });
 }
 
 describe('Radix Tooltip keyboard and Escape compliance', () => {
@@ -231,14 +162,34 @@ describe('Radix Tooltip keyboard and Escape compliance', () => {
   });
 
   it('map/StreetViewCard renders no nested buttons and activates preview with focus-reveal button', async () => {
-    await withDom(async ({ container, mount }) => {
+    await withDom(async ({ dom, container, mount }) => {
       const { StreetViewCard } = await import('@/components/map/StreetViewCard');
+      const { clearMapsMediaTokenCache } = await import('@/utils/mapsMediaAuth');
+      clearMapsMediaTokenCache();
       const origFetch = globalThis.fetch;
-      globalThis.fetch = (async () =>
-        ({
-          ok: true,
-          json: async () => ({ available: true }),
-        }) as unknown as Response) as typeof fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/api/maps/media-token')) {
+          return {
+            ok: true,
+            json: async () => ({
+              token: 'signed-streetview-media-fixture',
+              expiresInSeconds: 300,
+            }),
+          } as unknown as Response;
+        }
+        if (url.includes('/api/property/streetview-availability')) {
+          return {
+            ok: true,
+            json: async () => ({ available: true }),
+          } as unknown as Response;
+        }
+        return {
+          ok: false,
+          status: 404,
+          json: async () => ({}),
+        } as unknown as Response;
+      }) as typeof fetch;
 
       try {
         await mount(
@@ -248,9 +199,9 @@ describe('Radix Tooltip keyboard and Escape compliance', () => {
             propertyId="erf-101"
           />
         );
-        // Allow availability fetch promise to resolve
+        // Allow availability and media-token fetch promises to resolve
         await act(async () => {
-          await new Promise((r) => setTimeout(r, 10));
+          await new Promise((r) => setTimeout(r, 20));
         });
 
         const buttons = Array.from(container.querySelectorAll('button'));
@@ -266,15 +217,16 @@ describe('Radix Tooltip keyboard and Escape compliance', () => {
           'Expand Street View button must use reveal-on-hover-or-focus'
         );
 
-        // Activating the button opens the lightbox modal
+        // Activating the button opens the Radix dialog lightbox (portaled into document.body)
         await act(async () => {
           expandBtn.click();
         });
         assert.ok(
-          container.textContent?.includes('Ground-Level Visual Reference'),
+          dom.window.document.body.textContent?.includes('Ground-Level Visual Reference'),
           'Activating Expand Street View preview must open the lightbox'
         );
       } finally {
+        clearMapsMediaTokenCache();
         globalThis.fetch = origFetch;
       }
     });

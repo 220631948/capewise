@@ -32,13 +32,16 @@
  *   Output: Verified DOM visibility, toast stack, ConfirmDialog state, and commit calls
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated to shared JSDOM harness (`@/test/jsdomHarness`) to
+ *     bind `globalThis.EventTarget` for Radix UI in Node 24+ and restore
+ *     property descriptors cleanly on teardown.
  *   - 2026-12-24: Initial unit test suite for DestructiveActionContext.
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { withJsdom } from '@/test/jsdomHarness';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -73,130 +76,77 @@ async function withHarness(
   },
   fn: (h: Harness) => Promise<void>,
 ): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: 'http://localhost/app/map',
-  });
+  await withJsdom({ url: 'http://localhost/app/map' }, async (ctx) => {
+    const ReactMod = await import('react');
+    const { act } = ReactMod;
+    const { DestructiveActionProvider, useDestructiveAction } = await import(
+      '@/contexts/DestructiveActionContext'
+    );
+    const { Toaster } = await import('@/components/ui/Toaster');
+    const { useToast } = await import('@/components/ui/useToast');
 
-  const g = globalThis as Record<string, unknown>;
-  const prev = {
-    window: g.window,
-    document: g.document,
-    HTMLElement: g.HTMLElement,
-    Element: g.Element,
-    Node: g.Node,
-    Event: g.Event,
-    CustomEvent: g.CustomEvent,
-    MouseEvent: g.MouseEvent,
-    KeyboardEvent: g.KeyboardEvent,
-    MutationObserver: g.MutationObserver,
-    localStorage: g.localStorage,
-    actEnv: g.IS_REACT_ACT_ENVIRONMENT,
-    getComputedStyle: g.getComputedStyle,
-    requestAnimationFrame: g.requestAnimationFrame,
-    cancelAnimationFrame: g.cancelAnimationFrame,
-    ResizeObserver: g.ResizeObserver,
-  };
+    let clearToasts: (() => void) | null = null;
+    function ToastCleaner() {
+      const { dismiss } = useToast();
+      clearToasts = () => dismiss();
+      return null;
+    }
 
-  g.window = dom.window;
-  g.document = dom.window.document;
-  g.HTMLElement = dom.window.HTMLElement;
-  g.Element = dom.window.Element;
-  g.Node = dom.window.Node;
-  g.Event = dom.window.Event;
-  g.CustomEvent = dom.window.CustomEvent;
-  g.MouseEvent = dom.window.MouseEvent;
-  g.KeyboardEvent = dom.window.KeyboardEvent;
-  g.MutationObserver = dom.window.MutationObserver;
-  g.localStorage = dom.window.localStorage;
-  g.IS_REACT_ACT_ENVIRONMENT = true;
-  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-  const raf = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
-  const caf = (id: number) => clearTimeout(id);
-  dom.window.requestAnimationFrame = raf;
-  dom.window.cancelAnimationFrame = caf;
-  g.requestAnimationFrame = raf;
-  g.cancelAnimationFrame = caf;
-  g.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-
-  const ReactMod = await import('react');
-  const { act } = ReactMod;
-  const { createRoot } = await import('react-dom/client');
-  const { DestructiveActionProvider, useDestructiveAction } = await import(
-    '@/contexts/DestructiveActionContext'
-  );
-  const { Toaster } = await import('@/components/ui/Toaster');
-  const { useToast } = await import('@/components/ui/useToast');
-
-  let clearToasts: (() => void) | null = null;
-  function ToastCleaner() {
-    const { dismiss } = useToast();
-    clearToasts = () => dismiss();
-    return null;
-  }
-
-  function DemoWorkspace() {
-    const { deferDelete, isPendingDelete, confirmAction } = useDestructiveAction();
-    const visible = SAMPLE_ITEMS.filter((item) => !isPendingDelete(`item:${item.id}`));
-    return ReactMod.createElement(
-      'div',
-      null,
-      visible.map((item) =>
-        ReactMod.createElement(
-          'div',
-          { key: item.id, 'data-testid': item.id },
-          ReactMod.createElement('span', null, item.label),
+    function DemoWorkspace() {
+      const { deferDelete, isPendingDelete, confirmAction } = useDestructiveAction();
+      const visible = SAMPLE_ITEMS.filter((item) => !isPendingDelete(`item:${item.id}`));
+      return ReactMod.createElement(
+        'div',
+        null,
+        visible.map((item) =>
           ReactMod.createElement(
-            'button',
-            {
-              type: 'button',
-              'aria-label': `Delete ${item.label}`,
-              onClick: () =>
-                deferDelete({
-                  key: `item:${item.id}`,
-                  title: 'Item deleted',
-                  description: `"${item.label}" has been removed.`,
-                  undoAltText: 'Undo item deletion',
-                  errorTitle: 'Failed to delete item',
-                  onUndo: () => options.onUndo?.(item.id),
-                  onError: (err) => options.onError?.(item.id, err),
-                  onCommit: async () => {
-                    await options.onCommit?.(item.id);
-                  },
-                }),
-            },
-            'Trash',
+            'div',
+            { key: item.id, 'data-testid': item.id },
+            ReactMod.createElement('span', null, item.label),
+            ReactMod.createElement(
+              'button',
+              {
+                type: 'button',
+                'aria-label': `Delete ${item.label}`,
+                onClick: () =>
+                  deferDelete({
+                    key: `item:${item.id}`,
+                    title: 'Item deleted',
+                    description: `"${item.label}" has been removed.`,
+                    undoAltText: 'Undo item deletion',
+                    errorTitle: 'Failed to delete item',
+                    onUndo: () => options.onUndo?.(item.id),
+                    onError: (err) => options.onError?.(item.id, err),
+                    onCommit: async () => {
+                      await options.onCommit?.(item.id);
+                    },
+                  }),
+              },
+              'Trash',
+            ),
           ),
         ),
-      ),
-      ReactMod.createElement(
-        'button',
-        {
-          type: 'button',
-          onClick: () =>
-            confirmAction({
-              title: 'Clear All Comparison Items',
-              description: 'Are you sure you want to remove all 2 comparison items?',
-              confirmText: 'Clear All',
-              cancelText: 'Cancel',
-              variant: 'destructive',
-              onConfirm: () => options.onBulkConfirm?.(),
-              onCancel: () => options.onBulkCancel?.(),
-            }),
-        },
-        'Trigger Clear All',
-      ),
-    );
-  }
+        ReactMod.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () =>
+              confirmAction({
+                title: 'Clear All Comparison Items',
+                description: 'Are you sure you want to remove all 2 comparison items?',
+                confirmText: 'Clear All',
+                cancelText: 'Cancel',
+                variant: 'destructive',
+                onConfirm: () => options.onBulkConfirm?.(),
+                onCancel: () => options.onBulkCancel?.(),
+              }),
+          },
+          'Trigger Clear All',
+        ),
+      );
+    }
 
-  const container = dom.window.document.getElementById('app')!;
-  const root = createRoot(container);
-
-  await act(async () => {
-    root.render(
+    await ctx.mount(
       ReactMod.createElement(
         DestructiveActionProvider,
         { defaultDelayMs: options.defaultDelayMs ?? 150 },
@@ -205,59 +155,38 @@ async function withHarness(
         ReactMod.createElement(Toaster),
       ),
     );
-  });
 
-  const h: Harness = {
-    doc: dom.window.document,
-    unmount: async () => {
-      await act(async () => {
-        root.unmount();
-      });
-    },
-    click: async (el) => {
-      assert.ok(el, 'Expected element to exist before clicking');
-      await act(async () => {
-        (el as HTMLElement).click();
-      });
-    },
-    findButtonByText: (text) => {
-      const buttons = Array.from(dom.window.document.querySelectorAll('button')) as HTMLButtonElement[];
-      return buttons.find((b) => b.textContent?.trim() === text) ?? null;
-    },
-    wait: async (ms) => {
-      await act(async () => {
-        await sleep(ms);
-      });
-    },
-  };
+    const h: Harness = {
+      doc: ctx.document,
+      unmount: ctx.unmount,
+      click: async (el) => {
+        assert.ok(el, 'Expected element to exist before clicking');
+        await act(async () => {
+          (el as HTMLElement).click();
+        });
+      },
+      findButtonByText: (text) => {
+        const buttons = Array.from(ctx.document.querySelectorAll('button')) as HTMLButtonElement[];
+        return buttons.find((b) => b.textContent?.trim() === text) ?? null;
+      },
+      wait: async (ms) => {
+        await act(async () => {
+          await sleep(ms);
+        });
+      },
+    };
 
-  try {
-    await fn(h);
-  } finally {
-    if (clearToasts) {
-      await act(async () => {
-        clearToasts?.();
-      });
+    try {
+      await fn(h);
+    } finally {
+      if (clearToasts) {
+        await act(async () => {
+          clearToasts?.();
+        });
+      }
+      await h.unmount().catch(() => {});
     }
-    await h.unmount().catch(() => {});
-    g.window = prev.window;
-    g.document = prev.document;
-    g.HTMLElement = prev.HTMLElement;
-    g.Element = prev.Element;
-    g.Node = prev.Node;
-    g.Event = prev.Event;
-    g.CustomEvent = prev.CustomEvent;
-    g.MouseEvent = prev.MouseEvent;
-    g.KeyboardEvent = prev.KeyboardEvent;
-    g.MutationObserver = prev.MutationObserver;
-    g.localStorage = prev.localStorage;
-    g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
-    g.getComputedStyle = prev.getComputedStyle;
-    g.requestAnimationFrame = prev.requestAnimationFrame;
-    g.cancelAnimationFrame = prev.cancelAnimationFrame;
-    g.ResizeObserver = prev.ResizeObserver;
-    dom.window.close();
-  }
+  });
 }
 
 describe('DestructiveActionContext', () => {

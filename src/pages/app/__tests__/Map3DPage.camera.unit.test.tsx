@@ -31,7 +31,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { JSDOM } from 'jsdom';
+import { registerFirebaseTeardown, TestProviders, withJsdom } from '@/test';
+
+registerFirebaseTeardown();
 
 interface DomHarness {
   container: HTMLElement;
@@ -40,73 +42,88 @@ interface DomHarness {
 }
 
 async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: 'http://localhost/app/map3d',
-  });
-
-  const g = globalThis as Record<string, unknown>;
-  const prev = {
-    window: g.window,
-    document: g.document,
-    localStorage: g.localStorage,
-    actEnv: g.IS_REACT_ACT_ENVIRONMENT,
-    getComputedStyle: g.getComputedStyle,
-    HTMLElement: g.HTMLElement,
-    Element: g.Element,
-    SVGElement: g.SVGElement,
-    Node: g.Node,
-    requestAnimationFrame: g.requestAnimationFrame,
-    cancelAnimationFrame: g.cancelAnimationFrame,
+  let reducedMotion = false;
+  const spy: MapSpyState = {
+    mapProps: null,
+    attributionProps: null,
+    flyToCalls: [],
+    easeToCalls: [],
+    zoom: 14.5,
+    bearing: 0,
   };
 
-  g.window = dom.window;
-  g.document = dom.window.document;
-  g.localStorage = dom.window.localStorage;
-  g.IS_REACT_ACT_ENVIRONMENT = true;
-  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-  g.HTMLElement = dom.window.HTMLElement;
-  g.Element = dom.window.Element;
-  g.SVGElement = dom.window.SVGElement;
-  g.Node = dom.window.Node;
-  g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
-  g.cancelAnimationFrame = (id: number) => clearTimeout(id);
-
-  const { createRoot } = await import('react-dom/client');
-  const container = dom.window.document.getElementById('app')!;
-  const root = createRoot(container);
-
-  const h: DomHarness = {
-    container,
-    mount: async (element) => {
-      await act(async () => {
-        root.render(element);
+  await withJsdom(
+    {
+      url: 'http://localhost/app/map3d',
+      setupWindow: (win) => {
+        Object.defineProperty(win, 'WebGL2RenderingContext', {
+          configurable: true,
+          value: function WebGL2RenderingContext() {},
+        });
+        Object.defineProperty(win.HTMLCanvasElement.prototype, 'getContext', {
+          configurable: true,
+          value: (type: string) => (type === 'webgl2' ? {} : null),
+        });
+        Object.defineProperty(win, 'matchMedia', {
+          configurable: true,
+          value: (query: string) => ({
+            matches: query.includes('prefers-reduced-motion: reduce') ? reducedMotion : false,
+            media: query,
+            onchange: null,
+            addListener: () => {},
+            removeListener: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+          }),
+        });
+      },
+      extraGlobals: {
+        [SPY_KEY]: spy,
+      },
+    },
+    async ({ container, mount, unmount }) => {
+      await fn({
+        container,
+        spy,
+        setReducedMotion: (matches: boolean) => {
+          reducedMotion = matches;
+        },
+        mount,
+        unmount,
       });
     },
-    unmount: async () => {
-      await act(async () => {
-        root.unmount();
-      });
-    },
-  };
-
-  try {
-    await fn(h);
-  } finally {
-    await h.unmount().catch(() => {});
-    g.window = prev.window;
-    g.document = prev.document;
-    g.localStorage = prev.localStorage;
-    g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
-    g.getComputedStyle = prev.getComputedStyle;
-    g.HTMLElement = prev.HTMLElement;
-    g.Element = prev.Element;
-    g.SVGElement = prev.SVGElement;
-    g.Node = prev.Node;
-    g.requestAnimationFrame = prev.requestAnimationFrame;
-    g.cancelAnimationFrame = prev.cancelAnimationFrame;
-    dom.window.close();
-  }
+  );
 }
+
+interface MapSpyState {
+  mapProps: Record<string, unknown> | null;
+  attributionProps: Record<string, unknown> | null;
+  flyToCalls: Array<Record<string, unknown>>;
+  easeToCalls: Array<Record<string, unknown>>;
+  zoom: number;
+  bearing: number;
+}
+
+const SPY_KEY = '__MAP3D_CAMERA_TEST_SPY__';
+
+const workspaceValue = {
+  activeProject: null,
+  setActiveProject: async () => {},
+};
+
+const profileValue = {
+  profile: null,
+  loading: false,
+  error: null,
+  updateProfile: async () => {},
+  isAdmin: false,
+  isSuperAdmin: false,
+  isTenantAdmin: false,
+  browseMode: 'general' as const,
+  toggleBrowseMode: () => {},
+  setBrowseMode: () => {},
+};
 
 describe('Consolidated 3D Explorer launcher and UnifiedMapControlStack 3D viewpoints', () => {
   it('buildUnifiedMap3DRedirectTarget forces view=3d, defaults base=hybrid, and preserves query params', async () => {
@@ -140,31 +157,26 @@ describe('Consolidated 3D Explorer launcher and UnifiedMapControlStack 3D viewpo
         return React.createElement('div', { 'data-testid': 'map-probe' }, `${loc.pathname}${loc.search}`);
       };
 
-      const profileValue = {
-        profile: null,
-        loading: false,
-        error: null,
-        updateProfile: async () => {},
-        isAdmin: false,
-        isSuperAdmin: false,
-        isTenantAdmin: false,
-        browseMode: 'general' as const,
-        toggleBrowseMode: () => {},
-        setBrowseMode: () => {},
-      };
-
       await mount(
         React.createElement(
-          MemoryRouter,
-          { initialEntries: ['/app/map3d?viewpoint=cape-town-cbd'] },
+          TestProviders,
+          { router: { initialEntries: ['/app/map3d'] }, auth: true },
           React.createElement(
-            ProfileContext.Provider,
-            { value: profileValue },
+            WorkspaceContext.Provider,
+            { value: workspaceValue },
             React.createElement(
-              Routes,
-              null,
-              React.createElement(Route, { path: '/app/map3d', element: React.createElement(Map3DPage) }),
-              React.createElement(Route, { path: '/app/map', element: React.createElement(MapProbe) })
+              MemoryRouter,
+              { initialEntries: ['/app/map3d?viewpoint=cape-town-cbd'] },
+              React.createElement(
+                ProfileContext.Provider,
+                { value: profileValue },
+                React.createElement(
+                  Routes,
+                  null,
+                  React.createElement(Route, { path: '/app/map3d', element: React.createElement(Map3DPage) }),
+                  React.createElement(Route, { path: '/app/map', element: React.createElement(MapProbe) })
+                )
+              )
             )
           )
         )
