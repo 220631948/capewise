@@ -109,3 +109,40 @@ test("coalesces pre-load resize and passes later commands through immediately", 
 
   assert.deepEqual(calls, ["resize", 'jumpTo:{"zoom":15}', "zoomIn"]);
 });
+
+test("queues pre-load panBy modifiers in order after settled targets and passes through when ready", () => {
+  const calls: Array<[string, unknown[]]> = [];
+  let bearing = 42.5;
+  const mapRef = {
+    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
+    jumpTo: (...args: unknown[]) => calls.push(["jumpTo", args]),
+    panBy: (...args: unknown[]) => calls.push(["panBy", args]),
+    getBearing: () => bearing,
+  };
+  const bridge = createMapRefBridge();
+
+  assert.equal(bridge.getBearing(), 0);
+
+  bridge.flyTo({ center: [18.4241, -33.9249], zoom: 14 });
+  bridge.panBy([0, -120], { duration: 250 });
+  bridge.panBy([120, 0], { duration: 0 });
+  bridge.attach(mapRef);
+
+  assert.equal(bridge.getBearing(), 0);
+  assert.deepEqual(calls, []);
+
+  bridge.markReady();
+
+  assert.equal(bridge.getBearing(), 42.5);
+  assert.deepEqual(calls, [
+    ["jumpTo", [{ center: [18.4241, -33.9249], zoom: 14 }]],
+    ["panBy", [[0, -120], { duration: 250 }]],
+    ["panBy", [[120, 0], { duration: 0 }]],
+  ]);
+
+  bearing = 135;
+  bridge.panBy([-120, 0], { duration: 250 });
+  assert.equal(bridge.getBearing(), 135);
+  assert.deepEqual(calls[3], ["panBy", [[-120, 0], { duration: 250 }]]);
+});
+

@@ -75,6 +75,7 @@ import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
 import type { Viewpoint } from "./capeTownViewpoints";
+import type { PanDirection } from "@/components/map/controls/InlineCameraControlCluster";
 
 export interface MapStatusZoneProps {
   viewState: {
@@ -120,6 +121,14 @@ export interface MapStatusZoneProps {
   onSelectViewpoint?: (viewpoint: Viewpoint) => void;
   /** Currently active 3D landmark viewpoint name or id. */
   activeViewpoint?: string | null;
+  /** Single-pointer directional pan handler. */
+  onPan?: (direction: PanDirection) => void;
+  /** Single-pointer incremental bearing rotation handler. */
+  onRotate?: (deltaDegrees: number) => void;
+  /** Single-pointer 3D pitch handler. */
+  onSetPitch?: (pitch: number) => void;
+  /** Whether reduced motion is active for camera transitions. */
+  isMotionReduced?: boolean;
 }
 
 export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
@@ -156,6 +165,10 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   onLocateUser,
   onSelectViewpoint,
   activeViewpoint = null,
+  onPan,
+  onRotate,
+  onSetPitch,
+  isMotionReduced,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = useOptionalMapWorkspace();
@@ -286,10 +299,10 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       )}
 
       {/* Overview Mini-Map (Bottom-Right, offset horizontally left of control stack
-          so zero bounding-box overlap occurs and Minimize mini-map remains >=44x44px). */}
+          and inline camera cluster so zero bounding-box overlap occurs). */}
       {!isTableDrawerOpen && (
         <div
-          style={{ right: rightOffset ? `calc(7rem + ${rightOffset}px)` : '7rem' }}
+          style={{ right: rightOffset ? `calc(14.5rem + ${rightOffset}px)` : '14.5rem' }}
           className="absolute bottom-[var(--hud-attribution-clearance)] pointer-events-auto hidden lg:block transition-[right] duration-300"
         >
           {isMapReady && (
@@ -318,6 +331,12 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             is3D={is3D}
             onToggle3D={onToggle3D}
             onResetNorth={onResetNorth}
+            bearing={viewState.bearing ?? 0}
+            pitch={viewState.pitch ?? 0}
+            onPan={onPan}
+            onRotate={onRotate}
+            onSetPitch={onSetPitch}
+            isMotionReduced={isMotionReduced}
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
             onLocate={onLocateUser}

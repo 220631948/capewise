@@ -69,6 +69,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { useMap } from 'react-map-gl/maplibre';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { InlineCameraControlCluster } from '@/components/map/controls/InlineCameraControlCluster';
 
 export type DrawMode = 'select' | 'point' | 'line' | 'polygon' | 'square' | 'edit' | 'radius';
 
@@ -121,6 +122,8 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   opacityCallbackRef.current = onLayerOpacityChange;
   const currentMode = activeMode || mode || 'select';
   const { current: map } = useMap();
+  const mapRefAdapter = useRef(map ?? null);
+  mapRefAdapter.current = map ?? null;
 
   const handleZoomIn = () => {
     map?.zoomIn();
@@ -293,6 +296,13 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             icon={Compass} 
             label="Reset North" 
             onClick={handleResetBearing} 
+          />
+        </div>
+        <div className="mt-1">
+          <InlineCameraControlCluster
+            mapRef={mapRefAdapter}
+            compact
+            className="border-surface-200 bg-surface-50/95 shadow-none p-1"
           />
         </div>
         

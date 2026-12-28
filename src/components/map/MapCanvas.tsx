@@ -89,6 +89,10 @@ import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { getLayer } from '@/registry/mapLayerRegistry';
+import {
+  InlineCameraControlCluster,
+  type PanDirection,
+} from '@/components/map/controls/InlineCameraControlCluster';
 
 // ============================================================
 // Hierarchy constants — document the expected mount order
@@ -157,22 +161,54 @@ export const MapCanvasInlineControls: React.FC<{
   mapRef: React.RefObject<any>;
   bearing?: number;
   pitch?: number;
+  is3D?: boolean;
+  onPan?: (direction: PanDirection) => void;
+  onRotate?: (deltaDegrees: number) => void;
+  onSetPitch?: (pitch: number) => void;
   onResetNorth?: () => void;
   onLocate?: () => void;
   onToggleFullscreen?: () => void;
-}> = ({ mapRef, bearing = 0, pitch = 0, onResetNorth, onLocate, onToggleFullscreen }) => {
+  isMotionReduced?: boolean;
+  showPitch?: boolean;
+}> = ({
+  mapRef,
+  bearing = 0,
+  pitch = 0,
+  is3D = false,
+  onPan,
+  onRotate,
+  onSetPitch,
+  onResetNorth,
+  onLocate,
+  onToggleFullscreen,
+  isMotionReduced,
+  showPitch,
+}) => {
   const handleZoom = useCallback(
     (delta: number) => {
       const m = mapRef.current?.getMap?.() ?? mapRef.current;
       if (!m) return;
       const z = typeof m.getZoom === 'function' ? m.getZoom() : 12;
-      m.easeTo?.({ zoom: z + delta, duration: 260 });
+      m.easeTo?.({ zoom: z + delta, duration: isMotionReduced ? 0 : 260 });
     },
-    [mapRef]
+    [isMotionReduced, mapRef]
   );
   const isTilted = Math.abs(bearing) > 0.5 || pitch > 0.5;
   return (
-    <div className="flex flex-col gap-1.5 rounded-2xl bg-elevated/95 border border-border-default shadow-xl backdrop-blur-md p-1.5">
+    <div className="flex items-end gap-2">
+      <InlineCameraControlCluster
+        mapRef={mapRef}
+        bearing={bearing}
+        pitch={pitch}
+        is3D={is3D}
+        onPan={onPan}
+        onRotate={onRotate}
+        onSetPitch={onSetPitch}
+        isMotionReduced={isMotionReduced}
+        showPitch={showPitch}
+        compact
+      />
+      <div className="flex flex-col gap-1.5 rounded-2xl bg-elevated/95 border border-border-default shadow-xl backdrop-blur-md p-1.5">
       <div className="flex flex-col gap-1">
         <button
           onClick={() => handleZoom(1)}
@@ -217,6 +253,7 @@ export const MapCanvasInlineControls: React.FC<{
       )}
       {onToggleFullscreen && (
         <button
+          type="button"
           onClick={onToggleFullscreen}
           aria-label="Toggle fullscreen"
           title="Toggle fullscreen"
@@ -225,6 +262,7 @@ export const MapCanvasInlineControls: React.FC<{
           <Maximize2 className="h-4 w-4" />
         </button>
       )}
+      </div>
     </div>
   );
 };

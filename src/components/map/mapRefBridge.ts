@@ -33,7 +33,7 @@
  */
 
 type CameraOptions = Record<string, unknown>;
-type CameraMethod = "flyTo" | "easeTo" | "jumpTo" | "fitBounds" | "zoomIn" | "zoomOut";
+type CameraMethod = "flyTo" | "easeTo" | "jumpTo" | "fitBounds" | "zoomIn" | "zoomOut" | "panBy";
 
 type CameraIntent = {
   method: CameraMethod;
@@ -55,6 +55,7 @@ export type MapRefBridge = {
   getBounds: () => MapBounds | null;
   getZoom: () => number;
   getPitch: () => number;
+  getBearing: () => number;
   resize: () => void;
   flyTo: (options: CameraOptions) => void;
   easeTo: (options: CameraOptions) => void;
@@ -62,6 +63,7 @@ export type MapRefBridge = {
   fitBounds: (bounds: unknown, options?: CameraOptions) => void;
   zoomIn: (options?: CameraOptions) => void;
   zoomOut: (options?: CameraOptions) => void;
+  panBy: (offset: [number, number], options?: CameraOptions) => void;
   attach: (mapRef: unknown | null) => void;
   markReady: () => void;
 };
@@ -127,6 +129,7 @@ export function createMapRefBridge(): MapRefBridge {
     const absolute = intent.method === "fitBounds" || (
       intent.method !== "zoomIn" &&
       intent.method !== "zoomOut" &&
+      intent.method !== "panBy" &&
       typeof options === "object" && options !== null &&
       "center" in options && (options as { center?: unknown }).center != null
     );
@@ -158,6 +161,10 @@ export function createMapRefBridge(): MapRefBridge {
       const pitch = read("getPitch");
       return typeof pitch === "number" ? pitch : 0;
     },
+    getBearing: () => {
+      const bearing = read("getBearing");
+      return typeof bearing === "number" ? bearing : 0;
+    },
     resize: () => {
       if (ready && mapRef) {
         const resize = mapRef.resize;
@@ -172,6 +179,7 @@ export function createMapRefBridge(): MapRefBridge {
     fitBounds: (bounds, options) => schedule({ method: "fitBounds", args: [bounds, options] }),
     zoomIn: (options) => schedule({ method: "zoomIn", args: [options] }),
     zoomOut: (options) => schedule({ method: "zoomOut", args: [options] }),
+    panBy: (offset, options) => schedule({ method: "panBy", args: [offset, options] }),
     attach: (nextMapRef) => {
       mapRef = nextMapRef && typeof nextMapRef === "object"
         ? nextMapRef as Record<string, unknown>

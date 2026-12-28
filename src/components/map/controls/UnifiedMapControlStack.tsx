@@ -137,6 +137,10 @@ import { useQuotaMonitor } from '@/hooks/useQuotaMonitor';
 import { MapPresetSelector } from '@/components/map/MapPresetSelector';
 import { useOptionalMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
 import { CAPE_TOWN_VIEWPOINTS, type Viewpoint } from '@/pages/app/map/capeTownViewpoints';
+import {
+  InlineCameraControlCluster,
+  type PanDirection,
+} from '@/components/map/controls/InlineCameraControlCluster';
 
 // Re-export HeatmapMode for consumers migrating from FloatingMapFAB
 export type { HeatmapMode } from '@/types/spatial';
@@ -156,6 +160,16 @@ export interface UnifiedMapControlStackProps {
   onResetNorth: () => void;
   /** Current compass bearing */
   bearing?: number;
+  /** Current 3D pitch angle in degrees */
+  pitch?: number;
+  /** Single-pointer directional pan handler */
+  onPan?: (direction: PanDirection) => void;
+  /** Single-pointer incremental bearing rotation handler */
+  onRotate?: (deltaDegrees: number) => void;
+  /** Single-pointer 3D pitch handler */
+  onSetPitch?: (pitch: number) => void;
+  /** Respect user reduced-motion preference */
+  isMotionReduced?: boolean;
   /** Current base map style */
   currentBaseMap: UnifiedBaseStyle;
   /** Select base map style */
@@ -229,6 +243,11 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   onToggle3D,
   onResetNorth,
   bearing = 0,
+  pitch = 0,
+  onPan,
+  onRotate,
+  onSetPitch,
+  isMotionReduced,
   currentBaseMap,
   onSelectBaseMap,
   activeHeatmap = 'none',
@@ -615,8 +634,21 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* Primary Vertical Control Stack */}
-      <div className="relative z-controls flex flex-col items-center rounded-xl border border-border-default/70 bg-elevated/85 p-1 shadow-xl backdrop-blur-md">
+      {/* Inline Camera Navigation Cluster + Primary Vertical Control Stack */}
+      <div className="flex items-end gap-2">
+        <InlineCameraControlCluster
+          mapRef={mapRef}
+          bearing={bearing}
+          pitch={pitch}
+          is3D={is3D}
+          onPan={onPan}
+          onRotate={onRotate}
+          onSetPitch={onSetPitch}
+          isMotionReduced={isMotionReduced}
+        />
+
+        {/* Primary Vertical Control Stack */}
+        <div className="relative z-controls flex flex-col items-center rounded-xl border border-border-default/70 bg-elevated/85 p-1 shadow-xl backdrop-blur-md">
         {/* Basemap / Overlays Menu Trigger */}
         <button
           type="button"
@@ -774,6 +806,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             )}
           </>
         )}
+        </div>
       </div>
     </div>
   );

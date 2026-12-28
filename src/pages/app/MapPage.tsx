@@ -367,6 +367,7 @@ import {
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
+import type { PanDirection } from "@/components/map/controls/InlineCameraControlCluster";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
@@ -2438,12 +2439,60 @@ export const MapPage = () => {
       mapRef.current.flyTo({
         pitch: 0,
         bearing: 0,
-        duration: 1000,
+        duration: isMotionReduced ? 0 : 1000,
         essential: true
       });
       setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
     }
-  }, [setViewState]);
+    setIs3DMap(false);
+    setActiveViewpoint(null);
+  }, [isMotionReduced, setIs3DMap, setViewState]);
+
+  const handlePan = useCallback((direction: PanDirection) => {
+    const panStep = 120;
+    const offset: [number, number] =
+      direction === 'north'
+        ? [0, -panStep]
+        : direction === 'south'
+          ? [0, panStep]
+          : direction === 'west'
+            ? [-panStep, 0]
+            : [panStep, 0];
+    mapRef.current?.panBy(offset, {
+      duration: isMotionReduced ? 0 : 250,
+    });
+  }, [isMotionReduced]);
+
+  const handleRotate = useCallback((deltaDegrees: number) => {
+    const currentBearing =
+      typeof mapRef.current?.getBearing === 'function'
+        ? mapRef.current.getBearing()
+        : (viewState.bearing ?? 0);
+    const rawNext = currentBearing + deltaDegrees;
+    const normalizedNext = Math.round(((rawNext % 360) + 360) % 360) % 360;
+    mapRef.current?.easeTo({
+      bearing: rawNext,
+      duration: isMotionReduced ? 0 : 250,
+      essential: true,
+    });
+    setViewState((vs) => ({ ...vs, bearing: normalizedNext }));
+  }, [isMotionReduced, setViewState, viewState.bearing]);
+
+  const handleSetPitch = useCallback((nextPitch: number) => {
+    const clampedPitch = Math.max(0, Math.min(60, Math.round(nextPitch)));
+    mapRef.current?.easeTo({
+      pitch: clampedPitch,
+      duration: isMotionReduced ? 0 : 250,
+      essential: true,
+    });
+    setViewState((vs) => ({ ...vs, pitch: clampedPitch }));
+    if (clampedPitch > 0) {
+      setIs3DMap(true);
+    } else {
+      setIs3DMap(false);
+      setActiveViewpoint(null);
+    }
+  }, [isMotionReduced, setIs3DMap, setViewState]);
 
   const handleJumpToLocation = useCallback((center: { lat: number; lng: number }, zoom = 15) => {
     if (mapRef.current) {
@@ -7176,6 +7225,10 @@ export const MapPage = () => {
               onLocateUser={handleLocateUser}
               onSelectViewpoint={handleSelectViewpoint}
               activeViewpoint={activeViewpoint}
+              onPan={handlePan}
+              onRotate={handleRotate}
+              onSetPitch={handleSetPitch}
+              isMotionReduced={isMotionReduced}
             />
 
             <GuestMapTip />
