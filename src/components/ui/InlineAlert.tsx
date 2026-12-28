@@ -32,6 +32,9 @@
  *   Output: Accessible inline alert/status banner element
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Narrowed `title` prop to `string` and added optional
+ *     `titleAs?: 'div' | 'h2' | 'h3' | 'h4'` (default `'div'`) and
+ *     `titleClassName` to prevent arbitrary JSX heading injection.
  *   - 2026-12-24: Created shared InlineAlert primitive to replace silent
  *     conditional inline error and status banners across the application.
  *
@@ -112,6 +115,7 @@ const inlineAlertVariants = cva(
 );
 
 export type InlineAlertVariant = NonNullable<VariantProps<typeof inlineAlertVariants>['variant']>;
+export type InlineAlertTitleTag = 'div' | 'h2' | 'h3' | 'h4';
 export type InlineAlertEmphasis = NonNullable<VariantProps<typeof inlineAlertVariants>['emphasis']>;
 
 const subtleIconColorMap: Record<InlineAlertVariant, string> = {
@@ -147,8 +151,10 @@ export interface InlineAlertProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   variant?: InlineAlertVariant;
   emphasis?: InlineAlertEmphasis;
-  title?: React.ReactNode;
-  /** Render `title` using context-driven `SectionHeading` instead of a plain `div`. Defaults to `false`. */
+  title?: string;
+  /** Semantic element used to render `title` when `titleAsHeading` is false. Defaults to `'div'` to avoid breaking page heading outlines. */
+  titleAs?: InlineAlertTitleTag;
+  /** Render `title` using context-driven `SectionHeading` instead of `titleAs`. Defaults to `false`. */
   titleAsHeading?: boolean;
   /** Optional className overrides applied to the title element. */
   titleClassName?: string;
@@ -166,6 +172,7 @@ export const InlineAlert = ({
   variant = 'error',
   emphasis = 'subtle',
   title,
+  titleAs = 'div',
   titleAsHeading = false,
   titleClassName,
   icon,
@@ -179,6 +186,7 @@ export const InlineAlert = ({
   const resolvedRole = role ?? (variant === 'error' ? 'alert' : 'status');
   const resolvedIcon = icon === false ? null : (icon ?? renderDefaultIcon(variant, emphasis));
   const dismissColorClass = emphasis === 'solid' ? solidIconColorMap[variant] : subtleIconColorMap[variant];
+  const TitleTag = titleAs;
 
   return (
     <div
@@ -195,7 +203,7 @@ export const InlineAlert = ({
               {title}
             </SectionHeading>
           ) : (
-            <div className={cn('font-semibold', titleClassName)}>{title}</div>
+            <TitleTag className={cn('font-semibold', titleClassName)}>{title}</TitleTag>
           )
         )}
         {children}
