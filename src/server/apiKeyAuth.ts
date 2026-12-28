@@ -26,7 +26,7 @@
  *   - createRequireAuthOrApiKey
  *
  * DEPENDENCIES:
- *   - node:crypto (createHash)
+ *   - node:crypto (hash)
  *   - express, firebase-admin/auth (type-only)
  *   - ./authGuard.ts
  *
@@ -44,7 +44,7 @@
  * ============================================================
  */
 
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
@@ -58,7 +58,7 @@ export const API_KEY_PREFIX = 'cw_live_';
 const MIN_API_KEY_LENGTH = API_KEY_PREFIX.length + 16;
 
 export function hashApiKey(rawKey: string): string {
-  return createHash('sha256').update(rawKey).digest('hex');
+  return hash('sha256', rawKey, 'hex');
 }
 
 export function isApiKeyToken(token: string | null | undefined): token is string {

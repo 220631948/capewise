@@ -95,9 +95,10 @@ export class BillingEntitlementResolver {
     const trimmedToken = typeof input.token === 'string' ? input.token.trim() : '';
 
     // 1. Stateless bound per-parcel HMAC token fast-path
-    if (trimmedToken && this.deps.verifyEntitlementToken) {
+    if (this.deps.verifyEntitlementToken) {
       const verifyRes = this.deps.verifyEntitlementToken(trimmedToken);
       if (
+        trimmedToken &&
         verifyRes.valid &&
         doesEntitlementTokenMatchRequest(verifyRes, {
           uid: input.uid,

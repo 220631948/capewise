@@ -108,6 +108,15 @@ export interface CommercialRouterDeps {
 
 export function createCommercialRouter(deps: CommercialRouterDeps): Router {
   const router = Router();
+  const commercialRouterLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many commercial requests. Please try again later.' },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  router.use(commercialRouterLimiter);
   const getEnv = deps.getEnv ?? (() => process.env);
   const lookupLiveCoctErf = deps.lookupLiveCoctErf ?? defaultLookupLiveCoctErf;
   const fulfillAndStoreSealedDossier =
@@ -557,16 +566,16 @@ export function createCommercialRouter(deps: CommercialRouterDeps): Router {
     '/api/commercial/artifacts/:sealId/download',
     deps.planningLimiter,
     async (req: Request, res: Response) => {
-      try {
-        const sealId = String(req.params.sealId || '').trim();
-        const token = String(req.query.token || '').trim();
-        if (!sealId) {
-          return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
-        }
-        if (!token) {
-          return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
-        }
+      const sealId = String(req.params.sealId || '').trim();
+      const token = String(req.query.token || '').trim();
+      if (!sealId) {
+        return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
+      }
+      if (!token) {
+        return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
+      }
 
+      try {
         const gateway = deps.getPaymentGateway();
         if (!gateway) {
           return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });

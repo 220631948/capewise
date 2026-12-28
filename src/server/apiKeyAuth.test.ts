@@ -31,6 +31,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
   API_KEY_PREFIX,
   createRequireAuthOrApiKey,
@@ -125,7 +126,7 @@ describe('apiKeyAuth helpers', () => {
 
   it('identifies cw_live_ API key tokens accurately', () => {
     assert.equal(isApiKeyToken(`${API_KEY_PREFIX}1234567890abcdef`), true);
-    assert.equal(isApiKeyToken('eyJhbGciOiJSUzI1NiJ9.jwt.token'), false);
+    assert.equal(isApiKeyToken('firebase-id-token.sample.value'), false);
     assert.equal(isApiKeyToken(null), false);
     assert.equal(isApiKeyToken(undefined), false);
   });
@@ -149,7 +150,7 @@ describe('apiKeyAuth helpers', () => {
       bearerKey,
     );
     assert.equal(
-      extractApiKey(asReq({ authorization: 'Bearer eyJhbGciOiJSUzI1NiJ9.payload.sig' })),
+      extractApiKey(asReq({ authorization: 'Bearer firebase-id-token.sample.sig' })),
       null,
     );
   });
@@ -282,6 +283,13 @@ describe('createRequireAuthOrApiKey middleware', () => {
     });
 
     const app = express();
+    app.use(
+      rateLimit({
+        windowMs: 60_000,
+        max: 100,
+        validate: { trustProxy: false, forwardedHeader: false },
+      }),
+    );
     app.get(
       '/protected',
       createRequireAuthOrApiKey(
@@ -330,6 +338,13 @@ describe('createRequireAuthOrApiKey middleware', () => {
     };
 
     const app = express();
+    app.use(
+      rateLimit({
+        windowMs: 60_000,
+        max: 100,
+        validate: { trustProxy: false, forwardedHeader: false },
+      }),
+    );
     app.get(
       '/revoked',
       createRequireAuthOrApiKey(
@@ -369,6 +384,13 @@ describe('createRequireAuthOrApiKey middleware', () => {
   it('falls back to Firebase ID token verification when no API key is present', async () => {
     let firebaseTokenReceived = '';
     const app = express();
+    app.use(
+      rateLimit({
+        windowMs: 60_000,
+        max: 100,
+        validate: { trustProxy: false, forwardedHeader: false },
+      }),
+    );
     app.get(
       '/jwt',
       createRequireAuthOrApiKey(
@@ -397,10 +419,10 @@ describe('createRequireAuthOrApiKey middleware', () => {
 
     await withTestServer(app, async (baseUrl) => {
       const resp = await fetch(`${baseUrl}/jwt`, {
-        headers: { authorization: 'Bearer eyJ.synthetic.jwt' },
+        headers: { authorization: 'Bearer synthetic-firebase-id-token' },
       });
       assert.equal(resp.status, 200);
-      assert.equal(firebaseTokenReceived, 'eyJ.synthetic.jwt');
+      assert.equal(firebaseTokenReceived, 'synthetic-firebase-id-token');
       const body = (await resp.json()) as { uid: string };
       assert.equal(body.uid, 'user_jwt_1');
     });

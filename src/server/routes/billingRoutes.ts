@@ -50,6 +50,7 @@
  */
 
 import { Router, type Request, type RequestHandler, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { AuthedRequest } from '../authGuard.ts';
 import {
   createRequireAuthorizedTenant,
@@ -112,6 +113,15 @@ export interface BillingRouterDeps {
 
 export function createBillingRouter(deps: BillingRouterDeps): Router {
   const router = Router();
+  const billingRouterLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many billing requests. Please try again later.' },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  router.use(billingRouterLimiter);
   const getEnv = deps.getEnv ?? (() => process.env);
   const resolvePaymentProvider = deps.resolvePaymentProvider ?? defaultResolvePaymentProvider;
   const webhookTimeoutMs = deps.webhookTimeoutMs ?? 10000;
