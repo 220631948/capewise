@@ -64,6 +64,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (commercial webhook rate-limiting): mounted planningLimiter on
+ *     POST /api/commercial/webhook/payment to match sibling /api/commercial/* routes
+ *     and satisfy CodeQL missing-rate-limiting protection.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -7350,7 +7353,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', planningLimiter, async (req, res) => {
     try {
       const rawBody = req.body || {};
       const headers = req.headers as Record<string, any>;

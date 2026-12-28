@@ -429,7 +429,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
 
         assert.ok(bareSession.sessionId.startsWith('cs_'), 'sessionId should start with cs_');
         assert.match(bareSession.checkoutUrl, /^https:\/\/checkout\.stripe\.com\/c\//, 'checkoutUrl should be a Stripe Checkout URL');
-        assert.equal(bareSession.checkoutUrl.includes('checkout.stripe.com'), true);
+        assert.equal(new URL(bareSession.checkoutUrl).hostname, 'checkout.stripe.com');
 
         await stripeProvider.createSession({
           amountZar: 450,
