@@ -42,8 +42,8 @@
  * ============================================================
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router';
 import {
   Calculator,
   AlertTriangle,
@@ -58,6 +58,7 @@ import {
   Trash2,
   Download,
   FileText,
+  UserPlus,
 } from 'lucide-react';
 import {
   COCT_POST_SAPOA_2026_27_FACTORS,
@@ -73,10 +74,26 @@ import {
   type RatesSnapshotRecord,
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { formatZar } from '@/utils/formatters';
+import { persistReturnDestination } from '@/utils/returnPath';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 const MAX_SAVED_SNAPSHOTS = 5;
+export const RATES_CALCULATOR_DRAFT_KEY = 'capewise:rates-calculator:draft';
+
+export interface RatesCalculatorDraft {
+  marketValueZar: number;
+  category: CoctRatesCategory;
+  meterSizeMm: CoctWaterMeterSizeMm;
+  includeFixedUtilities: boolean;
+}
 
 function getRatesSnapshotStorageKey(erfNumber?: string): string {
   return `capewise:rates-snapshot:${erfNumber || 'custom'}`;
@@ -206,6 +223,36 @@ export interface RatesCalculatorPanelProps {
 
 const METER_SIZES_MM: CoctWaterMeterSizeMm[] = [15, 20, 25, 40, 50, 80, 100, 150];
 
+export function readRatesCalculatorDraft(): RatesCalculatorDraft | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage?.getItem(RATES_CALCULATOR_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const obj = parsed as Record<string, unknown>;
+    const marketValueZar = Number(obj.marketValueZar);
+    if (!Number.isFinite(marketValueZar) || marketValueZar < 0) return null;
+    const category: CoctRatesCategory = isValidCategory(obj.category)
+      ? obj.category
+      : 'residential';
+    const meterCandidate = Number(obj.meterSizeMm);
+    const meterSizeMm = (
+      METER_SIZES_MM.includes(meterCandidate as CoctWaterMeterSizeMm) ? meterCandidate : 15
+    ) as CoctWaterMeterSizeMm;
+    const includeFixedUtilities =
+      typeof obj.includeFixedUtilities === 'boolean' ? obj.includeFixedUtilities : true;
+    return {
+      marketValueZar,
+      category,
+      meterSizeMm,
+      includeFixedUtilities,
+    };
+  } catch {
+    return null;
+  }
+}
+
 const CATEGORY_OPTIONS: Array<{
   id: CoctRatesCategory;
   label: string;
@@ -239,7 +286,7 @@ function inferCategoryFromZoning(zoning?: string): CoctRatesCategory {
 
 export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   variant = 'workspace',
-  initialValuationZar = 2_500_000,
+  initialValuationZar,
   initialCategory,
   initialMeterSizeMm = 15,
   erfNumber,
@@ -248,20 +295,44 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   onClose,
 }) => {
   const isEditorial = variant === 'editorial';
+  const location = useLocation();
+  const authContext = useOptionalAuth();
+  const authUser = authContext?.user ?? null;
 
-  const [rawInput, setRawInput] = useState<string>(
-    Number.isFinite(initialValuationZar) && initialValuationZar >= 0 ? String(initialValuationZar) : ''
-  );
+  const initialDraft = useMemo(() => {
+    const searchParams = new URLSearchParams(location.search);
+    const hasUrlPrefill = searchParams.has('val') || searchParams.has('cat');
+    if (hasUrlPrefill || erfNumber || initialValuationZar !== undefined) {
+      return null;
+    }
+    return readRatesCalculatorDraft();
+    // Hydrate once on mount from sessionStorage draft when URL query params are absent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const defaultValuationZar = initialValuationZar ?? 2_500_000;
+
+  const [rawInput, setRawInput] = useState<string>(() => {
+    if (initialDraft) return String(initialDraft.marketValueZar);
+    return Number.isFinite(defaultValuationZar) && defaultValuationZar >= 0
+      ? String(defaultValuationZar)
+      : '';
+  });
   const [category, setCategory] = useState<CoctRatesCategory>(
-    initialCategory ?? inferCategoryFromZoning(zoning)
+    () => initialDraft?.category ?? initialCategory ?? inferCategoryFromZoning(zoning)
   );
-  const [meterSizeMm, setMeterSizeMm] = useState<CoctWaterMeterSizeMm>(initialMeterSizeMm);
-  const [includeFixedUtilities, setIncludeFixedUtilities] = useState<boolean>(true);
+  const [meterSizeMm, setMeterSizeMm] = useState<CoctWaterMeterSizeMm>(
+    () => initialDraft?.meterSizeMm ?? initialMeterSizeMm
+  );
+  const [includeFixedUtilities, setIncludeFixedUtilities] = useState<boolean>(
+    () => initialDraft?.includeFixedUtilities ?? true
+  );
   const [touched, setTouched] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
   const [saveNotice, setSaveNotice] = useState<'idle' | 'unauthorized' | 'saved'>('idle');
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
   const [retryCount, setRetryCount] = useState<number>(0);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [savedSnapshots, setSavedSnapshots] = useState<RatesSnapshotRecord[]>(() =>
@@ -318,6 +389,23 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   }, [isInputEmpty, isInputInvalid, parsedNumber, category, meterSizeMm, includeFixedUtilities]);
 
+  const persistDraftNow = useCallback(() => {
+    if (typeof window === 'undefined' || !calculation) return;
+    try {
+      window.sessionStorage?.setItem(
+        RATES_CALCULATOR_DRAFT_KEY,
+        JSON.stringify({
+          marketValueZar: calculation.marketValueZar,
+          category,
+          meterSizeMm,
+          includeFixedUtilities,
+        })
+      );
+    } catch {
+      // Ignore restricted storage environments cleanly
+    }
+  }, [calculation, category, meterSizeMm, includeFixedUtilities]);
+
   // URL / local persistence strictly debounced >= 2000ms (never blocks 0ms math)
   useEffect(() => {
     if (typeof window === 'undefined' || !calculation) return;
@@ -325,19 +413,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       clearTimeout(persistTimerRef.current);
     }
     persistTimerRef.current = setTimeout(() => {
-      try {
-        window.sessionStorage?.setItem(
-          'capewise:rates-calculator:draft',
-          JSON.stringify({
-            marketValueZar: calculation.marketValueZar,
-            category,
-            meterSizeMm,
-            includeFixedUtilities,
-          })
-        );
-      } catch {
-        // Ignore restricted storage environments cleanly
-      }
+      persistDraftNow();
     }, 2000);
 
     return () => {
@@ -345,7 +421,13 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         clearTimeout(persistTimerRef.current);
       }
     };
-  }, [calculation, category, meterSizeMm, includeFixedUtilities]);
+  }, [calculation, persistDraftNow]);
+
+  useEffect(() => {
+    if (authUser && saveNotice === 'unauthorized') {
+      setSaveNotice('idle');
+    }
+  }, [authUser, saveNotice]);
 
   const resolvedUiState = deriveRatesUiState({
     isLoading: uiFlagsOverride?.isLoading ?? false,
@@ -368,7 +450,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   };
 
   const handleSaveSnapshot = () => {
-    if (variant === 'editorial') {
+    if (variant === 'editorial' && !authUser) {
+      persistDraftNow();
       setSaveNotice('unauthorized');
       return;
     }
@@ -849,9 +932,47 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             </div>
 
             {resolvedUiState === 'unauthorized' && (
-              <p role="status" className="text-xs text-state-warning">
-                Sign in or open an authenticated workspace session to save parcel snapshots across devices.
-              </p>
+              <div
+                role="status"
+                className={`w-full rounded-lg border p-3.5 text-xs space-y-3 ${
+                  isEditorial
+                    ? 'border-state-warning/40 bg-state-warning/10 text-surface-100'
+                    : 'border-state-warning/40 bg-state-warning/10 text-surface-900'
+                }`}
+              >
+                <p className="text-state-warning font-medium">
+                  Sign up or sign in to save estimate snapshots to your workspace — your calculator draft is preserved. Or order a sealed parcel dossier without signing up.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to="/sign-up"
+                    state={{ from: location }}
+                    onClick={() => {
+                      persistDraftNow();
+                      persistReturnDestination(location);
+                    }}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                    <span>Sign Up to Save Snapshot</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      persistDraftNow();
+                      setCheckoutOpen(true);
+                    }}
+                    className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      isEditorial
+                        ? 'border-primary-500/50 bg-primary-500/15 text-primary-300 hover:bg-primary-500/25'
+                        : 'border-primary-500/40 bg-primary-50 text-primary-700 hover:bg-primary-100'
+                    }`}
+                  >
+                    <FileText className="h-4 w-4" aria-hidden="true" />
+                    <span>Order Parcel Dossier</span>
+                  </button>
+                </div>
+              </div>
             )}
             {saveNotice === 'saved' && (
               <p role="status" className="text-xs font-medium text-state-success">
@@ -945,6 +1066,19 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             municipal rates immediately.
           </p>
         </div>
+      )}
+
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            user={authUser}
+            erfNumber={erfNumber ?? ''}
+            suburb=""
+            initialProfile="TIER_1_FACTUAL"
+          />
+        </Suspense>
       )}
     </section>
   );

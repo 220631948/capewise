@@ -93,6 +93,7 @@ export interface EnqueuePendingResult {
 
 export const PENDING_DEALS_STORAGE_PREFIX = 'capewise_pending_deals_';
 export const PENDING_DEALS_UPDATED_EVENT = 'capewise:pending-deals-updated';
+export const GUEST_SESSION_DEALS_KEY = 'capewise_session_deals';
 
 const PERMANENT_ERROR_CODES = new Set([
   'permission-denied',
@@ -566,5 +567,211 @@ export async function replayPendingDealQueue(
       errors,
     },
     remainingItems: workingQueue,
+  };
+}
+
+export interface MigrateGuestDealsResult {
+  migratedDeals: DealRecord[];
+  stagedCount: number;
+  skippedDuplicateCount: number;
+  failedPermanentCount: number;
+  sessionCleared: boolean;
+  pendingItems: PendingDealOperation[];
+}
+
+function resolveSessionStorage(
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+  if (storage !== undefined) return storage;
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Migrates guest deals from `capewise_session_deals` into Firestore once a user
+ * is authenticated, stamping `ownerUid` and `tenantId`, deduplicating against
+ * existing Firestore records and pending queue items, staging transient write
+ * errors into `dealSyncQueue`, and clearing `capewise_session_deals` once every
+ * item has been written, deduplicated, or staged.
+ */
+export async function migrateGuestSessionDeals(
+  ownerUid: string,
+  tenantId: string,
+  existingFirestoreDeals: DealRecord[],
+  persistDeal: (deal: DealRecord) => Promise<void>,
+  options?: {
+    sessionStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+    localStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  },
+): Promise<MigrateGuestDealsResult> {
+  const targetSession = resolveSessionStorage(options?.sessionStorage);
+  const targetLocal = options?.localStorage;
+  const initialPending = readPendingDealQueue(ownerUid, tenantId, targetLocal);
+
+  if (!ownerUid || !tenantId || !targetSession) {
+    return {
+      migratedDeals: [],
+      stagedCount: 0,
+      skippedDuplicateCount: 0,
+      failedPermanentCount: 0,
+      sessionCleared: false,
+      pendingItems: initialPending,
+    };
+  }
+
+  let raw: string | null = null;
+  try {
+    raw = targetSession.getItem(GUEST_SESSION_DEALS_KEY);
+  } catch {
+    return {
+      migratedDeals: [],
+      stagedCount: 0,
+      skippedDuplicateCount: 0,
+      failedPermanentCount: 0,
+      sessionCleared: false,
+      pendingItems: initialPending,
+    };
+  }
+
+  if (!raw) {
+    return {
+      migratedDeals: [],
+      stagedCount: 0,
+      skippedDuplicateCount: 0,
+      failedPermanentCount: 0,
+      sessionCleared: false,
+      pendingItems: initialPending,
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    try {
+      targetSession.removeItem(GUEST_SESSION_DEALS_KEY);
+    } catch {
+      // Ignore cleanup error on malformed payload
+    }
+    return {
+      migratedDeals: [],
+      stagedCount: 0,
+      skippedDuplicateCount: 0,
+      failedPermanentCount: 0,
+      sessionCleared: true,
+      pendingItems: initialPending,
+    };
+  }
+
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    try {
+      targetSession.removeItem(GUEST_SESSION_DEALS_KEY);
+    } catch {
+      // Ignore cleanup error on empty payload
+    }
+    return {
+      migratedDeals: [],
+      stagedCount: 0,
+      skippedDuplicateCount: 0,
+      failedPermanentCount: 0,
+      sessionCleared: true,
+      pendingItems: initialPending,
+    };
+  }
+
+  const existingFirestoreIds = new Set(existingFirestoreDeals.map((d) => d.id));
+  const existingQueuedIds = new Set(initialPending.map((item) => item.dealId));
+  const seenGuestIds = new Set<string>();
+
+  const migratedDeals: DealRecord[] = [];
+  const remainingGuestDeals: DealRecord[] = [];
+  let stagedCount = 0;
+  let skippedDuplicateCount = 0;
+  let failedPermanentCount = 0;
+
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== 'object') continue;
+    const guestDeal = entry as DealRecord;
+    if (typeof guestDeal.id !== 'string' || !guestDeal.id.trim()) continue;
+
+    if (seenGuestIds.has(guestDeal.id)) {
+      skippedDuplicateCount += 1;
+      continue;
+    }
+    seenGuestIds.add(guestDeal.id);
+
+    if (existingFirestoreIds.has(guestDeal.id) || existingQueuedIds.has(guestDeal.id)) {
+      skippedDuplicateCount += 1;
+      continue;
+    }
+
+    const now = new Date().toISOString();
+    const stampedDeal: DealRecord = {
+      ...guestDeal,
+      stage: normalizeDealStage(String(guestDeal.stage)),
+      ownerUid,
+      tenantId,
+      createdAt:
+        typeof guestDeal.createdAt === 'string' && guestDeal.createdAt.trim()
+          ? guestDeal.createdAt
+          : now,
+      updatedAt:
+        typeof guestDeal.updatedAt === 'string' && guestDeal.updatedAt.trim()
+          ? guestDeal.updatedAt
+          : now,
+    };
+
+    try {
+      await persistDeal(stampedDeal);
+      migratedDeals.push(stampedDeal);
+      existingFirestoreIds.add(stampedDeal.id);
+    } catch (err: unknown) {
+      const message = formatDealErrorMessage(err, 'Failed to migrate guest deal.');
+      const classification = classifyDealWriteError(err);
+      if (classification === 'transient') {
+        const staged = enqueuePendingDealCreate(
+          ownerUid,
+          tenantId,
+          stampedDeal,
+          message,
+          targetLocal,
+        );
+        if (staged.ok) {
+          stagedCount += 1;
+          existingQueuedIds.add(stampedDeal.id);
+        } else {
+          failedPermanentCount += 1;
+          remainingGuestDeals.push(guestDeal);
+        }
+      } else {
+        failedPermanentCount += 1;
+        remainingGuestDeals.push(guestDeal);
+      }
+    }
+  }
+
+  let sessionCleared = false;
+  try {
+    if (remainingGuestDeals.length === 0) {
+      targetSession.removeItem(GUEST_SESSION_DEALS_KEY);
+      sessionCleared = true;
+    } else {
+      targetSession.setItem(GUEST_SESSION_DEALS_KEY, JSON.stringify(remainingGuestDeals));
+    }
+  } catch {
+    // Ignore storage update errors in restricted environments
+  }
+
+  return {
+    migratedDeals,
+    stagedCount,
+    skippedDuplicateCount,
+    failedPermanentCount,
+    sessionCleared,
+    pendingItems: readPendingDealQueue(ownerUid, tenantId, targetLocal),
   };
 }

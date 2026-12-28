@@ -65,7 +65,9 @@ import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+  clearStoredReturnDestination,
   isInviteJoinReturnDestination,
+  persistReturnDestination,
   resolveInternalReturnDestination,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
@@ -105,17 +107,37 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
+  useEffect(() => {
+    const candidate = resolveInternalReturnDestination(location.state?.from, '', {
+      search: location.search,
+      useSessionStorage: false,
+    });
+    if (candidate) {
+      persistReturnDestination(candidate);
+    }
+  }, [location.state, location.search]);
+
   const resolveTargetDestination = useCallback(
-    () => resolveInternalReturnDestination(location.state?.from),
-    [location.state],
+    () =>
+      resolveInternalReturnDestination(location.state?.from, '/app/map', {
+        search: location.search,
+      }),
+    [location.state, location.search],
   );
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const navigateToReturnDestination = useCallback(() => {
+    const destination = resolveTargetDestination();
+    clearStoredReturnDestination();
+    navigate(destination, { replace: true });
+  }, [navigate, resolveTargetDestination]);
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from, {
+    search: location.search,
+  });
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToReturnDestination();
     }
-  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
+  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigateToReturnDestination]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -149,7 +171,7 @@ export const SignUpPage = () => {
       await provisionPersonalWorkspace(currentUser);
       isProvisioningRef.current = false;
       setIsProvisioning(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToReturnDestination();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -188,7 +210,7 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToReturnDestination();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -225,7 +247,7 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsGoogleLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToReturnDestination();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;

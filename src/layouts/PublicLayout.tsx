@@ -74,6 +74,12 @@ export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const isAuthRoute =
+    location.pathname === '/sign-in' ||
+    location.pathname === '/sign-up' ||
+    location.pathname === '/signin' ||
+    location.pathname === '/signup';
+  const authLinkState = isAuthRoute ? location.state : { from: location };
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
   const headerRef = useRef<HTMLElement | null>(null);
@@ -161,10 +167,10 @@ export const PublicLayout: React.FC = () => {
             ) : (
               <>
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
-                  <Link to="/sign-in">Sign In</Link>
+                  <Link to="/sign-in" state={authLinkState}>Sign In</Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-                  <Link to="/sign-up">Get Started</Link>
+                  <Link to="/sign-up" state={authLinkState}>Get Started</Link>
                 </Button>
               </>
             )}
@@ -224,6 +230,7 @@ export const PublicLayout: React.FC = () => {
               {!user ? (
                 <Link
                   to="/sign-in"
+                  state={authLinkState}
                   onClick={() => setMobileNavOpen(false)}
                   className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >

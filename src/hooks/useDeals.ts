@@ -68,7 +68,9 @@ import {
   enqueuePendingDealCreate,
   enqueuePendingStageUpdate,
   formatDealErrorMessage,
+  GUEST_SESSION_DEALS_KEY,
   mergeDealsWithPendingQueue,
+  migrateGuestSessionDeals,
   PENDING_DEALS_UPDATED_EVENT,
   readPendingDealQueue,
   removePendingDealOperation,
@@ -79,7 +81,7 @@ import {
   type RetryPendingSyncResult,
 } from '@/lib/dealSyncQueue';
 
-const SESSION_STORAGE_KEY = 'capewise_session_deals';
+const SESSION_STORAGE_KEY = GUEST_SESSION_DEALS_KEY;
 
 function getSessionDeals(): DealRecord[] {
   try {
@@ -147,6 +149,7 @@ export function useDeals() {
   const [pendingSyncItems, setPendingSyncItems] = useState<PendingDealOperation[]>([]);
   const [isSyncingPending, setIsSyncingPending] = useState(false);
   const isSyncingRef = useRef(false);
+  const isMigratingGuestDealsRef = useRef(false);
 
   const effectiveTenantId = useMemo(() => {
     const claimTenant = typeof claims?.tenantId === 'string' && claims.tenantId.trim() ? claims.tenantId : null;
@@ -209,14 +212,44 @@ export function useDeals() {
           return { ...raw, stage } as DealRecord;
         });
 
+        let effectiveFirestoreList = firestoreList;
+        let pendingQueueUpdated = false;
+
+        if (!isMigratingGuestDealsRef.current && getSessionDeals().length > 0) {
+          isMigratingGuestDealsRef.current = true;
+          try {
+            const migration = await migrateGuestSessionDeals(
+              user.uid,
+              effectiveTenantId,
+              firestoreList,
+              async (stampedDeal) => {
+                await setDoc(doc(db, 'deals', stampedDeal.id), stampedDeal);
+              },
+            );
+            if (migration.migratedDeals.length > 0) {
+              const existingIds = new Set(firestoreList.map((d) => d.id));
+              const newlyMigrated = migration.migratedDeals.filter((d) => !existingIds.has(d.id));
+              effectiveFirestoreList = [...newlyMigrated, ...firestoreList];
+            }
+            if (migration.stagedCount > 0) {
+              pendingQueueUpdated = true;
+            }
+          } finally {
+            isMigratingGuestDealsRef.current = false;
+          }
+        }
+
         const queued = readPendingDealQueue(user.uid, effectiveTenantId);
         const { mergedDeals, remainingPending, prunedCount } = mergeDealsWithPendingQueue(
-          firestoreList,
+          effectiveFirestoreList,
           queued,
         );
 
         if (prunedCount > 0) {
           writePendingDealQueue(user.uid, effectiveTenantId, remainingPending);
+          pendingQueueUpdated = true;
+        }
+        if (pendingQueueUpdated) {
           notifyPendingDealsUpdated(user.uid, effectiveTenantId);
         }
         setPendingSyncItems(remainingPending);
@@ -240,6 +273,28 @@ export function useDeals() {
       setError(message);
 
       if (user) {
+        if (
+          classifyDealWriteError(err) === 'transient' &&
+          !isMigratingGuestDealsRef.current &&
+          getSessionDeals().length > 0
+        ) {
+          isMigratingGuestDealsRef.current = true;
+          try {
+            const migration = await migrateGuestSessionDeals(
+              user.uid,
+              effectiveTenantId,
+              [],
+              async () => {
+                throw err;
+              },
+            );
+            if (migration.stagedCount > 0) {
+              notifyPendingDealsUpdated(user.uid, effectiveTenantId);
+            }
+          } finally {
+            isMigratingGuestDealsRef.current = false;
+          }
+        }
         const queued = readPendingDealQueue(user.uid, effectiveTenantId);
         setPendingSyncItems(queued);
         const pendingCreatedDeals = queued

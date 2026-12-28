@@ -58,7 +58,7 @@ export const RatesCalculatorPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const rawVal = Number(searchParams.get('val'));
   const initialValuationZar =
-    searchParams.has('val') && Number.isFinite(rawVal) && rawVal >= 0 ? rawVal : 2_500_000;
+    searchParams.has('val') && Number.isFinite(rawVal) && rawVal >= 0 ? rawVal : undefined;
   const initialCategory = parseCategory(searchParams.get('cat'));
 
   return (

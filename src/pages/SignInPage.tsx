@@ -73,7 +73,9 @@ const WebGLBackground = lazy(() =>
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+  clearStoredReturnDestination,
   isInviteJoinReturnDestination,
+  persistReturnDestination,
   resolveInternalReturnDestination,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
@@ -137,8 +139,22 @@ export const SignInPage = () => {
       : '';
 
   useEffect(() => {
+    const candidate = resolveInternalReturnDestination(location.state?.from, '', {
+      search: location.search,
+      useSessionStorage: false,
+    });
+    if (candidate) {
+      persistReturnDestination(candidate);
+    }
+  }, [location.state, location.search]);
+
+  useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
+      const destination = resolveInternalReturnDestination(location.state?.from, '/app/map', {
+        search: location.search,
+      });
+      clearStoredReturnDestination();
+      navigate(destination, { replace: true });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -195,7 +211,9 @@ export const SignInPage = () => {
     }
   };
 
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from, {
+    search: location.search,
+  });
 
   const handleGoogleSignIn = () => {
     setError('');

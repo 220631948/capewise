@@ -45,7 +45,9 @@ import {
   enqueuePendingDealCreate,
   enqueuePendingStageUpdate,
   getPendingDealsStorageKey,
+  GUEST_SESSION_DEALS_KEY,
   mergeDealsWithPendingQueue,
+  migrateGuestSessionDeals,
   readPendingDealQueue,
   replayPendingDealQueue,
 } from '../dealSyncQueue';
@@ -256,4 +258,130 @@ test('mergeDealsWithPendingQueue preserves unsynced drafts and prunes confirmed 
   assert.equal(mergedDeals.find((d) => d.id === 'deal-unsynced')?.stage, 'lead');
   assert.equal(mergedDeals.find((d) => d.id === 'deal-existing')?.stage, 'negotiation');
   assert.equal(mergedDeals.find((d) => d.id === 'deal-synced')?.stage, 'valuation');
+});
+
+test('migrateGuestSessionDeals stamps ownerUid/tenantId, writes to Firestore, deduplicates, and clears capewise_session_deals', async () => {
+  const sessionStore = createMemoryStorage();
+  const localStore = createMemoryStorage();
+
+  const existingFirestoreDeal = makeDeal({ id: 'deal-already-in-fs', ownerUid: 'user-auth', tenantId: 'tenant-auth' });
+  const existingQueuedDeal = makeDeal({ id: 'deal-already-queued', ownerUid: 'user-auth', tenantId: 'tenant-auth' });
+  enqueuePendingDealCreate('user-auth', 'tenant-auth', existingQueuedDeal, 'offline', localStore);
+
+  const guestDealNew = makeDeal({
+    id: 'deal-guest-1',
+    ownerUid: 'guest-analyst',
+    tenantId: 'tenant_companya',
+    stage: 'lead',
+  });
+  const guestDealDupFs = makeDeal({
+    id: 'deal-already-in-fs',
+    ownerUid: 'guest-analyst',
+    tenantId: 'tenant_companya',
+  });
+  const guestDealDupQueued = makeDeal({
+    id: 'deal-already-queued',
+    ownerUid: 'guest-analyst',
+    tenantId: 'tenant_companya',
+  });
+
+  // Include a duplicate entry of deal-guest-1 inside sessionStorage as well
+  sessionStore.setItem(
+    GUEST_SESSION_DEALS_KEY,
+    JSON.stringify([guestDealNew, guestDealNew, guestDealDupFs, guestDealDupQueued]),
+  );
+
+  const written: DealRecord[] = [];
+  const result = await migrateGuestSessionDeals(
+    'user-auth',
+    'tenant-auth',
+    [existingFirestoreDeal],
+    async (deal) => {
+      written.push(deal);
+    },
+    { sessionStorage: sessionStore, localStorage: localStore },
+  );
+
+  assert.equal(written.length, 1, 'Must only write the non-duplicate guest deal once');
+  assert.equal(written[0].id, 'deal-guest-1');
+  assert.equal(written[0].ownerUid, 'user-auth');
+  assert.equal(written[0].tenantId, 'tenant-auth');
+  assert.equal(result.migratedDeals.length, 1);
+  assert.equal(result.skippedDuplicateCount, 3);
+  assert.equal(result.stagedCount, 0);
+  assert.equal(result.failedPermanentCount, 0);
+  assert.equal(result.sessionCleared, true);
+  assert.equal(sessionStore.getItem(GUEST_SESSION_DEALS_KEY), null);
+});
+
+test('migrateGuestSessionDeals stages transient Firestore failures in dealSyncQueue and clears capewise_session_deals', async () => {
+  const sessionStore = createMemoryStorage();
+  const localStore = createMemoryStorage();
+
+  const guestDeal = makeDeal({
+    id: 'deal-guest-offline',
+    ownerUid: 'guest-analyst',
+    tenantId: 'tenant_companya',
+    stage: 'qualified',
+  });
+  sessionStore.setItem(GUEST_SESSION_DEALS_KEY, JSON.stringify([guestDeal]));
+
+  const result = await migrateGuestSessionDeals(
+    'user-auth',
+    'tenant-auth',
+    [],
+    async () => {
+      const err = new Error('Client is offline') as Error & { code: string };
+      err.code = 'unavailable';
+      throw err;
+    },
+    { sessionStorage: sessionStore, localStorage: localStore },
+  );
+
+  assert.equal(result.migratedDeals.length, 0);
+  assert.equal(result.stagedCount, 1);
+  assert.equal(result.sessionCleared, true);
+  assert.equal(sessionStore.getItem(GUEST_SESSION_DEALS_KEY), null);
+
+  // Staged item survives reload in localStorage pending queue with stamped ownerUid/tenantId
+  const persistedQueue = readPendingDealQueue('user-auth', 'tenant-auth', localStore);
+  assert.equal(persistedQueue.length, 1);
+  assert.equal(persistedQueue[0].type, 'create');
+  if (persistedQueue[0].type === 'create') {
+    assert.equal(persistedQueue[0].deal.id, 'deal-guest-offline');
+    assert.equal(persistedQueue[0].deal.ownerUid, 'user-auth');
+    assert.equal(persistedQueue[0].deal.tenantId, 'tenant-auth');
+  }
+});
+
+test('migrateGuestSessionDeals retains unmigrated items in capewise_session_deals on permanent Firestore error', async () => {
+  const sessionStore = createMemoryStorage();
+  const localStore = createMemoryStorage();
+
+  const guestDeal = makeDeal({
+    id: 'deal-guest-perm-err',
+    ownerUid: 'guest-analyst',
+    tenantId: 'tenant_companya',
+  });
+  sessionStore.setItem(GUEST_SESSION_DEALS_KEY, JSON.stringify([guestDeal]));
+
+  const result = await migrateGuestSessionDeals(
+    'user-auth',
+    'tenant-auth',
+    [],
+    async () => {
+      const err = new Error('Missing or insufficient permissions') as Error & { code: string };
+      err.code = 'permission-denied';
+      throw err;
+    },
+    { sessionStorage: sessionStore, localStorage: localStore },
+  );
+
+  assert.equal(result.migratedDeals.length, 0);
+  assert.equal(result.stagedCount, 0);
+  assert.equal(result.failedPermanentCount, 1);
+  assert.equal(result.sessionCleared, false);
+  const remaining = JSON.parse(sessionStore.getItem(GUEST_SESSION_DEALS_KEY) || '[]');
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].id, 'deal-guest-perm-err');
 });
