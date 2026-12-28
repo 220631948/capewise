@@ -222,14 +222,47 @@ test('Every authenticated /api route in server.ts mounts a rate limiter before r
 });
 
 test('Payment webhook routes mount webhookLimiter explicitly before handlers', () => {
-  const webhookRoutes = ['/api/billing/webhook', '/api/commercial/webhook/payment'];
+  const sourceFile = ts.createSourceFile(
+    'server.ts',
+    serverContent,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const webhookRoutes = new Set(['/api/billing/webhook', '/api/commercial/webhook/payment']);
+  const matchedRoutes = new Map<string, string[]>();
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'app' &&
+      node.expression.name.text === 'post' &&
+      node.arguments.length >= 2
+    ) {
+      const firstArg = node.arguments[0];
+      if (
+        (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg)) &&
+        webhookRoutes.has(firstArg.text)
+      ) {
+        const middlewares = node.arguments
+          .slice(1, -1)
+          .map((arg) => arg.getText(sourceFile).replace(/\s+/g, ' ').trim());
+        matchedRoutes.set(firstArg.text, middlewares);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+
   for (const routePath of webhookRoutes) {
-    const escaped = routePath.replace(/\//g, '\\/');
-    const pattern = new RegExp(`app\\.post\\(\\s*['"]${escaped}['"]\\s*,\\s*webhookLimiter\\s*,`);
-    assert.match(
-      serverContent,
-      pattern,
-      `POST ${routePath} must mount webhookLimiter before its handler`,
+    const middlewares = matchedRoutes.get(routePath);
+    assert.ok(middlewares, `POST ${routePath} route registration must exist in server.ts`);
+    assert.ok(
+      middlewares.includes('webhookLimiter'),
+      `POST ${routePath} must mount webhookLimiter before its handler (found middlewares: [${middlewares.join(', ')}])`,
     );
   }
 });
