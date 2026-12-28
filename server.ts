@@ -687,6 +687,15 @@ import {
   type AreaSummaryBigQueryClientLike,
 } from './src/server/routes/areaSummaryRoutes.ts';
 import {
+  createPlanningWorkspaceGetHandler,
+  createPlanningCommunityPostHandler,
+  createPlanningCommunityUpvoteHandler,
+  createPlanningChangeVerificationPatchHandler,
+  createPlanningReportPostHandler,
+  type PlanningBigQueryClientLike,
+  type PlanningWorkspaceDependencies,
+} from './src/server/routes/planningWorkspaceRoutes.ts';
+import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
@@ -5792,6 +5801,48 @@ async function startServer() {
       planningError(res, err);
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Unified Server-Side Planning Workspace API
+  // ---------------------------------------------------------------------------
+  const planningWorkspaceDeps: PlanningWorkspaceDependencies = {
+    getDb,
+    getBigQueryClient: () => bqClient as unknown as PlanningBigQueryClientLike | null,
+    setBigQueryClient: (client) => {
+      bqClient = client as unknown as BigQuery;
+    },
+  };
+
+  app.get(
+    '/api/planning/workspace',
+    planningLimiter,
+    requireAuth(),
+    createPlanningWorkspaceGetHandler(planningWorkspaceDeps),
+  );
+  app.post(
+    '/api/planning/community',
+    planningLimiter,
+    requireAuth(),
+    createPlanningCommunityPostHandler(planningWorkspaceDeps),
+  );
+  app.post(
+    '/api/planning/community/:id/upvote',
+    planningLimiter,
+    requireAuth(),
+    createPlanningCommunityUpvoteHandler(planningWorkspaceDeps),
+  );
+  app.patch(
+    '/api/planning/change-observations/:id',
+    planningLimiter,
+    requireAuth(),
+    createPlanningChangeVerificationPatchHandler(planningWorkspaceDeps),
+  );
+  app.post(
+    '/api/planning/workspace/report',
+    planningLimiter,
+    requireAuth(),
+    createPlanningReportPostHandler(planningWorkspaceDeps),
+  );
 
   // ---------------------------------------------------------------------------
   // Valuation Anomaly & MPRA Objection Appeal Engine Endpoints
