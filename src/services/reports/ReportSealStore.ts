@@ -17,7 +17,7 @@
  * ============================================================
  */
 
-import crypto from 'node:crypto';
+import { computeArtifactDigest } from './ReportSealEngine.js';
 import type { ReportSealRecord, PublicVerificationResult } from './types.js';
 
 export interface ReportSealStoreDeps {
@@ -214,7 +214,6 @@ export function evaluateArtifactDigest(
     professionalApprovalClaim: 'Not applicable — artefact integrity failed, professional approval void',
   };
 }
-
 /**
  * Verifies artefact-bound integrity: computes SHA-256 over the supplied PDF
  * bytes and compares it against the record's stored pdfBinarySha256.
@@ -234,12 +233,4 @@ export function verifyArtifactIntegrity(
   }
   const computedDigest = computeArtifactDigest(pdfBytes);
   return evaluateArtifactDigest(record, computedDigest);
-}
-
-/**
- * Computes SHA-256 digest over the final PDF artefact bytes.
- * Used by PBI-042 to bind the cryptographic seal to the actual document bytes.
- */
-function computeArtifactDigest(pdfBytes: Uint8Array | Buffer): string {
-  return crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
 }
