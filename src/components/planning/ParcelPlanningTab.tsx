@@ -88,6 +88,11 @@ import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
+  calculateScenarioBulk,
+  computeScenarioComparison,
+} from '@/services/siteAssemblyService';
+import type { AssembledParcel } from '@/types/siteAssembly';
+import {
   Clock,
   Waves,
   Sparkles,
@@ -118,6 +123,12 @@ const Planning3DMassingView = lazy(() =>
 const FeasibilityDossierExportModal = lazy(() =>
   import('./permitwise/FeasibilityDossierExportModal').then((m) => ({
     default: m.FeasibilityDossierExportModal,
+  }))
+);
+
+const DevelopmentProformaPanel = lazy(() =>
+  import('@/components/feasibility/DevelopmentProformaPanel').then((m) => ({
+    default: m.DevelopmentProformaPanel,
   }))
 );
 
@@ -152,8 +163,64 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   const navigate = useNavigate();
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'proforma' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+
+  const singleParcelProformaContext = React.useMemo(() => {
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const rawArea =
+      feature.areaSqm ??
+      (typeof props['SHAPE.STArea()'] === 'number' ? props['SHAPE.STArea()'] : undefined) ??
+      (typeof props.extentM2 === 'number' ? props.extentM2 : undefined) ??
+      0;
+    const siteAreaSqm = Number.isFinite(Number(rawArea)) && Number(rawArea) > 0 ? Number(rawArea) : 500;
+    const zoningCode = (feature.zoning || (typeof props.zoning === 'string' ? props.zoning : '') || 'SR1').trim();
+    const rawVal =
+      (typeof props.official_valuation_zar === 'number' ? props.official_valuation_zar : undefined) ??
+      (typeof props.valuation === 'number' ? props.valuation : undefined) ??
+      (typeof props.marketValueZar === 'number' ? props.marketValueZar : undefined) ??
+      0;
+    const valuationZar = Number.isFinite(Number(rawVal)) && Number(rawVal) > 0 ? Number(rawVal) : 0;
+
+    const bulk = calculateScenarioBulk(siteAreaSqm, zoningCode);
+    const comparison = computeScenarioComparison(bulk, bulk);
+
+    const syntheticParcel: AssembledParcel = {
+      id: String(feature.id || feature.erfNumber || 'parcel'),
+      erfNumber: String(feature.erfNumber || feature.id || 'Unknown'),
+      suburb: String(feature.suburb || 'Cape Town'),
+      municipality: 'City of Cape Town',
+      areaSqm: siteAreaSqm,
+      currentZoning: zoningCode,
+      currentValuationZar: valuationZar,
+      geometry: {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.4241, -33.9249], [18.4242, -33.9249], [18.4242, -33.925], [18.4241, -33.925], [18.4241, -33.9249]]],
+        },
+      },
+    };
+
+    return {
+      siteAreaSqm,
+      permissibleGlaSqm: bulk.permissibleGlaSqm,
+      zoningCode: bulk.zoningCode,
+      estimatedUnits: bulk.estimatedResidentialUnits,
+      valuationZar,
+      contextLabel: `Erf ${syntheticParcel.erfNumber} — ${syntheticParcel.suburb}`,
+      exportPayloadBase: {
+        parcels: [syntheticParcel],
+        combinedAreaSqm: siteAreaSqm,
+        combinedPerimeterMeters: Math.round(4 * Math.sqrt(siteAreaSqm)),
+        asIsScenario: bulk,
+        proposedScenario: bulk,
+        comparison,
+        aiReport: null,
+      },
+    };
+  }, [feature]);
 
   // Construction Year state for Section 34 NHRA Screener
   const initialYear = React.useMemo(() => {
@@ -281,7 +348,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         value={activeSubView}
         onValueChange={(value) =>
           setActiveSubView(
-            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'
+            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'proforma' | 'feasibility_dossier'
           )
         }
         className="space-y-4"
@@ -318,6 +385,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
           >
             3D Massing
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="proforma"
+            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+          >
+            Proforma
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
@@ -358,7 +432,22 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           </Suspense>
         </TabsContent>
 
-        {/* Sub-View 5: Feasibility Dossier */}
+        {/* Sub-View 5: Financial Proforma (Lazy-Loaded) */}
+        <TabsContent value="proforma" className="mt-0">
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <DevelopmentProformaPanel
+              siteAreaSqm={singleParcelProformaContext.siteAreaSqm}
+              permissibleGlaSqm={singleParcelProformaContext.permissibleGlaSqm}
+              zoningCode={singleParcelProformaContext.zoningCode}
+              estimatedUnits={singleParcelProformaContext.estimatedUnits}
+              existingMunicipalValuationZar={singleParcelProformaContext.valuationZar}
+              contextLabel={singleParcelProformaContext.contextLabel}
+              exportPayloadBase={singleParcelProformaContext.exportPayloadBase}
+            />
+          </Suspense>
+        </TabsContent>
+
+        {/* Sub-View 6: Feasibility Dossier */}
         <TabsContent value="feasibility_dossier" className="mt-0 space-y-4">
           {/* 1. Development Potential Score Hero Card */}
           <div className="p-4 rounded-xl border border-primary-500/30 bg-linear-to-br from-primary-500/10 via-surface-50 to-surface-100 dark:from-primary-900/40 dark:via-surface-900 dark:to-surface-900 shadow-sm relative overflow-hidden">

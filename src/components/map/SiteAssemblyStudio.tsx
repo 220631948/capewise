@@ -55,9 +55,11 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { 
   Building2,
+  Calculator,
+  FileSpreadsheet,
   Layers,
   TrendingUp, 
   Download, 
@@ -83,11 +85,31 @@ import type {
   BulkScenario, 
   StatutoryFeasibilityReport 
 } from '@/types/siteAssembly';
+import type { DevelopmentFeasibilityResult } from '@/services/feasibility/developmentFeasibilityEngine';
 import { useToast } from '@/components/ui/useToast';
 import { downloadBlob } from '@/utils/blobDownload';
-import { exportAssemblyCsv, exportAssemblyPdf } from '@/services/proformaExportService';
+import {
+  exportAssemblyCsv,
+  exportAssemblyPdf,
+  exportAssemblyXlsx,
+} from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
+
+const DevelopmentProformaPanel = lazy(() =>
+  import('@/components/feasibility/DevelopmentProformaPanel').then((m) => ({
+    default: m.DevelopmentProformaPanel,
+  }))
+);
+
+const ProformaLoadingFallback: React.FC = () => (
+  <div className="flex flex-col gap-3" role="status" aria-busy="true" aria-label="Loading financial proforma">
+    <SkeletonBlock className="h-16 w-full rounded-xl" />
+    <SkeletonBlock className="h-32 w-full rounded-xl" />
+    <SkeletonBlock className="h-24 w-full rounded-xl" />
+  </div>
+);
 
 interface SiteAssemblyStudioProps {
   parcels: AssembledParcel[];
@@ -106,16 +128,22 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   onToggle3dEnvelope,
   is3dEnvelopeActive = false
 }) => {
-  const [activeTab, setActiveTab] = useState<'bulk' | 'ai' | 'parcels'>('bulk');
+  const [activeTab, setActiveTab] = useState<'bulk' | 'proforma' | 'ai' | 'parcels'>('bulk');
   const [proposedZoning, setProposedZoning] = useState<string>('MU2');
   const [customFar, setCustomFar] = useState<number | null>(null);
   const [customHeight, setCustomHeight] = useState<number | null>(null);
   const [customCoverage, setCustomCoverage] = useState<number | null>(null);
 
   const [aiReport, setAiReport] = useState<StatutoryFeasibilityReport | null>(null);
+  const [feasibilityResult, setFeasibilityResult] = useState<DevelopmentFeasibilityResult | null>(null);
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [isExportingXlsx, setIsExportingXlsx] = useState<boolean>(false);
   const { toast } = useToast();
+
+  const totalMunicipalValuationZar = useMemo(() => {
+    return parcels.reduce((sum, p) => sum + (p.currentValuationZar || 0), 0);
+  }, [parcels]);
 
   // Compute merged spatial properties
   const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } = useMemo(() => {
@@ -208,6 +236,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         proposedScenario,
         comparison,
         aiReport,
+        feasibility: feasibilityResult,
       });
       toast({
         title: 'CSV Exported',
@@ -223,6 +252,36 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     }
   };
 
+  // Export multi-sheet XLSX proforma workbook
+  const handleExportXlsx = async () => {
+    setIsExportingXlsx(true);
+    try {
+      const filename = await exportAssemblyXlsx({
+        parcels,
+        combinedAreaSqm,
+        combinedPerimeterMeters,
+        asIsScenario,
+        proposedScenario,
+        comparison,
+        aiReport,
+        feasibility: feasibilityResult,
+      });
+      toast({
+        title: 'XLSX Workbook Downloaded',
+        description: `Saved ${filename} (${parcels.length}-Erf assembly proforma).`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'XLSX Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to generate assembly XLSX.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingXlsx(false);
+    }
+  };
+
   // Export vector PDF dossier
   const handleExportPdf = async () => {
     setIsExportingPdf(true);
@@ -235,6 +294,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         proposedScenario,
         comparison,
         aiReport,
+        feasibility: feasibilityResult,
       });
       toast({
         title: 'PDF Dossier Downloaded',
@@ -272,7 +332,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     <div className="flex flex-col h-full bg-surface-50 text-surface-900 overflow-hidden">
       <Tabs
         value={activeTab}
-        onValueChange={(value) => setActiveTab(value as 'bulk' | 'ai' | 'parcels')}
+        onValueChange={(value) => setActiveTab(value as 'bulk' | 'proforma' | 'ai' | 'parcels')}
         className="flex flex-col flex-1 min-h-0"
       >
       {/* Studio Header */}
@@ -307,15 +367,19 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           aria-label="Site assembly studio views"
           className="w-full bg-surface-200/60 rounded-lg"
         >
-          <TabsTrigger variant="segmented" value="bulk" className="flex-1 gap-1.5 px-2 text-xs">
+          <TabsTrigger variant="segmented" value="bulk" className="flex-1 gap-1 px-1.5 text-xs">
             <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Bulk & Rezoning</span>
+            <span>Bulk</span>
           </TabsTrigger>
-          <TabsTrigger variant="segmented" value="ai" className="flex-1 gap-1.5 px-2 text-xs">
+          <TabsTrigger variant="segmented" value="proforma" className="flex-1 gap-1 px-1.5 text-xs">
+            <Calculator className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Proforma</span>
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="ai" className="flex-1 gap-1 px-1.5 text-xs">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>AI Planning Audit</span>
+            <span>AI Audit</span>
           </TabsTrigger>
-          <TabsTrigger variant="segmented" value="parcels" className="flex-1 gap-1.5 px-2 text-xs">
+          <TabsTrigger variant="segmented" value="parcels" className="flex-1 gap-1 px-1.5 text-xs">
             <Box className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Parcels ({parcels.length})</span>
           </TabsTrigger>
@@ -510,7 +574,23 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           </div>
         </TabsContent>
 
-        {/* TAB 2: AI STATUTORY PLANNING FEASIBILITY */}
+        {/* TAB 2: FINANCIAL PROFORMA (LAZY-LOADED) */}
+        <TabsContent value="proforma" className="mt-0">
+          <Suspense fallback={<ProformaLoadingFallback />}>
+            <DevelopmentProformaPanel
+              siteAreaSqm={combinedAreaSqm}
+              permissibleGlaSqm={proposedScenario.permissibleGlaSqm}
+              existingGlaSqm={asIsScenario.permissibleGlaSqm}
+              zoningCode={proposedScenario.zoningCode}
+              estimatedUnits={proposedScenario.estimatedResidentialUnits}
+              existingMunicipalValuationZar={totalMunicipalValuationZar}
+              contextLabel={`${parcels.length} Assembled Erven (${proposedScenario.zoningCode})`}
+              onResultChange={setFeasibilityResult}
+            />
+          </Suspense>
+        </TabsContent>
+
+        {/* TAB 3: AI STATUTORY PLANNING FEASIBILITY */}
         <TabsContent value="ai" className="mt-0">
           <div className="space-y-4">
             {!aiReport ? (
@@ -671,39 +751,53 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       </Tabs>
 
       {/* Studio Footer Action Bar */}
-      <div className="p-3 border-t border-surface-200 bg-surface-100/90 flex items-center gap-2">
+      <div className="p-3 border-t border-surface-200 bg-surface-100/90 flex items-center gap-1.5">
         <button
           type="button"
           onClick={handleExportGeoJson}
-          disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+          disabled={isExportingPdf || isExportingXlsx}
+          className="flex-1 flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Export GeoJSON</span>
+          <span>GeoJSON</span>
         </button>
 
         <button
           type="button"
           onClick={handleExportCsv}
-          disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+          disabled={isExportingPdf || isExportingXlsx}
+          className="flex-1 flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Export CSV</span>
+          <span>CSV</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleExportXlsx}
+          disabled={isExportingPdf || isExportingXlsx}
+          className="flex-1 flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+        >
+          {isExportingXlsx ? (
+            <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
+          )}
+          <span>{isExportingXlsx ? 'XLSX…' : 'XLSX'}</span>
         </button>
 
         <button
           type="button"
           onClick={handleExportPdf}
-          disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm disabled:opacity-50"
+          disabled={isExportingPdf || isExportingXlsx}
+          className="flex-1 flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm disabled:opacity-50"
         >
           {isExportingPdf ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
           ) : (
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
           )}
-          <span>{isExportingPdf ? 'Building PDF...' : 'PDF Dossier'}</span>
+          <span>{isExportingPdf ? 'PDF…' : 'PDF Dossier'}</span>
         </button>
       </div>
     </div>

@@ -18,6 +18,7 @@ import {
   UDZ_LAND_EXCLUSION_WARNING,
   buildAssemblyCsv,
   buildAssemblyPdf,
+  buildAssemblyXlsx,
   buildRatesCsv,
   buildRatesPdf,
   buildUdzCsv,
@@ -33,6 +34,11 @@ import {
   calculateScenarioBulk,
   computeScenarioComparison,
 } from '@/services/siteAssemblyService';
+import {
+  createDefaultFeasibilityInput,
+  DevelopmentFeasibilityEngine,
+} from '@/services/feasibility/developmentFeasibilityEngine';
+import AdmZip from 'adm-zip';
 import type { AssembledParcel, StatutoryFeasibilityReport } from '@/types/siteAssembly';
 
 const SAMPLE_PARCELS: AssembledParcel[] = [
@@ -269,5 +275,65 @@ describe('proformaExportService unit suite', () => {
 
     assert.ok(pdfBytes instanceof Uint8Array && pdfBytes.length > 900, 'UDZ PDF must be non-empty');
     assert.ok(Buffer.from(pdfBytes).toString('latin1').startsWith('%PDF-'));
+  });
+
+  it('builds Assembly CSV, PDF, and multi-sheet XLSX with cost stack, CoCT DCs, RLV, IRR, 3x3 sensitivity, and statutory disclaimer', async () => {
+    const basePayload = makeAssemblyPayload(null);
+    const feasibilityInput = createDefaultFeasibilityInput({
+      siteAreaSqm: basePayload.combinedAreaSqm,
+      permissibleGlaSqm: basePayload.proposedScenario.permissibleGlaSqm,
+      existingGlaSqm: basePayload.asIsScenario.permissibleGlaSqm,
+      zoningCode: basePayload.proposedScenario.zoningCode,
+      estimatedUnits: basePayload.proposedScenario.estimatedResidentialUnits,
+      existingMunicipalValuationZar: 6_000_000,
+      parkingZone: 'PT1',
+    });
+    const feasibility = DevelopmentFeasibilityEngine.evaluate(feasibilityInput);
+    const payload: AssemblyExportPayload = {
+      ...basePayload,
+      feasibility,
+    };
+
+    // 1. CSV verification
+    const csv = buildAssemblyCsv(payload);
+    assert.ok(csv.includes('Residual Land Value (RLV)'), 'CSV must include RLV');
+    assert.ok(csv.includes('Annualized IRR (Newton-Raphson)'), 'CSV must include IRR');
+    assert.ok(csv.includes('CoCT Development Charges (Total)'), 'CSV must include CoCT DCs');
+    assert.ok(csv.includes('Roads & Public Transport'), 'CSV must include DC service classes');
+    assert.ok(csv.includes('Sensitivity 3x3'), 'CSV must include 3x3 sensitivity section');
+    assert.ok(csv.includes(DOSSIER_STATUTORY_DISCLAIMER), 'CSV must include statutory disclaimer');
+
+    // 2. PDF verification
+    const pdfWithoutFeasibility = await buildAssemblyPdf(basePayload);
+    const pdfWithFeasibility = await buildAssemblyPdf(payload);
+    assert.ok(Buffer.from(pdfWithFeasibility).toString('latin1').startsWith('%PDF-'));
+    assert.ok(
+      pdfWithFeasibility.length > pdfWithoutFeasibility.length,
+      'PDF with feasibility must include additional cost stack and sensitivity tables'
+    );
+
+    // 3. Lazy-loaded XLSX multi-sheet workbook verification
+    const xlsxBytes = await buildAssemblyXlsx(payload);
+    assert.ok(xlsxBytes instanceof Uint8Array && xlsxBytes.length > 1000, 'XLSX must be non-empty');
+    assert.equal(xlsxBytes[0], 0x50, 'XLSX must start with ZIP signature P');
+    assert.equal(xlsxBytes[1], 0x4b, 'XLSX must start with ZIP signature K');
+
+    const zip = new AdmZip(Buffer.from(xlsxBytes));
+    const entryNames = zip.getEntries().map((e) => e.entryName);
+    assert.ok(entryNames.includes('[Content_Types].xml'));
+    assert.ok(entryNames.includes('xl/workbook.xml'));
+    assert.ok(entryNames.includes('xl/worksheets/sheet1.xml'));
+    assert.ok(entryNames.includes('xl/worksheets/sheet2.xml'));
+    assert.ok(entryNames.includes('xl/worksheets/sheet3.xml'));
+    assert.ok(entryNames.includes('xl/worksheets/sheet4.xml'));
+
+    const sheet1Xml = zip.readAsText('xl/worksheets/sheet1.xml');
+    const sheet2Xml = zip.readAsText('xl/worksheets/sheet2.xml');
+    const sheet3Xml = zip.readAsText('xl/worksheets/sheet3.xml');
+    assert.ok(sheet1Xml.includes('Residual Land Value (RLV)'), 'Sheet 1 must contain RLV');
+    assert.ok(sheet1Xml.includes(DOSSIER_STATUTORY_DISCLAIMER), 'Sheet 1 must contain disclaimer');
+    assert.ok(sheet2Xml.includes('CoCT Development Charges'), 'Sheet 2 must contain CoCT DCs');
+    assert.ok(sheet2Xml.includes('PT1/PT2 Parking Capex Savings'), 'Sheet 2 must contain PT savings');
+    assert.ok(sheet3Xml.includes('Construction Cost Shock (%)'), 'Sheet 3 must contain 3x3 sensitivity matrix');
   });
 });

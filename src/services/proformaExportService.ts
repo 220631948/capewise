@@ -68,6 +68,7 @@ import type {
   ScenarioComparison,
   StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
+import type { DevelopmentFeasibilityResult } from '@/services/feasibility/developmentFeasibilityEngine';
 import type {
   UdzAcquisitionMode,
   UdzAmortizationResult,
@@ -87,6 +88,7 @@ export interface AssemblyExportPayload {
   proposedScenario: BulkScenario;
   comparison: ScenarioComparison;
   aiReport?: StatutoryFeasibilityReport | null;
+  feasibility?: DevelopmentFeasibilityResult | null;
   generatedAt?: string;
 }
 
@@ -731,6 +733,64 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
     ]);
   }
 
+  if (payload.feasibility) {
+    const f = payload.feasibility;
+    const m = f.metrics;
+    const c = f.costStack;
+    const p = f.parkingRelief;
+    const dc = f.developmentCharges;
+
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['Financial Proforma', 'Metric', 'Amount / Value', 'Unit', 'Basis', 'Notes']);
+    rows.push(['Financial Proforma', 'Gross Development Value (GDV)', m.grossDevelopmentValueZar, 'ZAR', f.inputs.valuationMode, `Blended R ${m.blendedGdvRatePerSqmZar}/m2`]);
+    rows.push(['Financial Proforma', 'Residual Land Value (RLV)', m.residualLandValueZar, 'ZAR', f.inputs.targetProfitMode, `R ${m.residualLandValuePerSqmZar}/m2 land`]);
+    rows.push(['Financial Proforma', 'Development Margin', m.developmentMarginPercent, '%', 'Net Profit / GDV', `Target ${f.inputs.targetProfitPercent}%`]);
+    rows.push(['Financial Proforma', 'Return on Cost (RoC)', m.returnOnCostPercent, '%', 'Net Profit / TDC', '']);
+    rows.push(['Financial Proforma', 'Stabilized Yield-on-Cost (YoC)', m.yieldOnCostPercent, '%', 'Annual NOI / TDC', `NOI R ${m.annualStabilizedNoiZar}/yr`]);
+    rows.push(['Financial Proforma', 'Equity Multiple', m.equityMultiple ?? 'N/A', 'x', `${f.inputs.debtLtvPercent}% LTV`, `Equity R ${m.equityInvestedZar}`]);
+    rows.push(['Financial Proforma', 'Annualized IRR (Newton-Raphson)', m.annualizedIrrPercent ?? 'Non-convergent', '% p.a.', 'Quarterly equity cash flows', '']);
+
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['Cost Stack', 'Line Item', 'Amount (ZAR)', 'Unit', 'Basis', 'Provenance']);
+    rows.push(['Cost Stack', 'Base Construction Capex', c.baseConstructionCapexZar, 'ZAR', `R ${f.inputs.constructionCostPerSqmZar}/m2`, 'User-editable']);
+    rows.push(['Cost Stack', 'Structured / Basement Parking Capex', c.parkingCapexZar, 'ZAR', `${p.effectiveBayRequirement} bays (${p.parkingZone})`, `Saved ${p.baysSaved} bays (R ${p.parkingReliefSavingsZar})`]);
+    rows.push(['Cost Stack', 'Professional Fees', c.professionalFeesZar, 'ZAR', `${f.inputs.professionalFeesPercent}% of hard capex`, '']);
+    rows.push(['Cost Stack', 'Escalation', c.escalationZar, 'ZAR', `${f.inputs.escalationPercent}% of hard capex`, '']);
+    rows.push(['Cost Stack', 'Contingency', c.contingencyZar, 'ZAR', `${f.inputs.contingencyPercent}% of hard capex`, '']);
+    rows.push(['Cost Stack', 'CoCT Development Charges (Total)', c.coctDevelopmentChargesZar, 'ZAR', `${dc.chargeableGlaSqm} m2 incremental GLA`, `${dc.version} (${dc.provenance})`]);
+    rows.push(['Cost Stack', 'Holding-Period Municipal Rates', c.holdingMunicipalRatesZar, 'ZAR', `${c.totalHoldingMonths} months`, `R ${c.monthlyMunicipalRatesZar}/mo via coctFY2025()`]);
+    rows.push(['Cost Stack', 'Marketing & Sales Commission', c.marketingAndSalesZar, 'ZAR', `${f.inputs.marketingSalesPercent}% of GDV`, '']);
+    rows.push(['Cost Stack', 'Development Finance Interest', c.financeInterestZar, 'ZAR', `${f.inputs.debtLtvPercent}% LTV @ ${f.inputs.debtInterestRatePercent}%`, '']);
+    rows.push(['Cost Stack', 'Total Non-Land Development Cost', c.totalNonLandDevelopmentCostZar, 'ZAR', '', '']);
+    rows.push(['Cost Stack', 'Total Development Cost (incl. Land Basis)', c.totalDevelopmentCostZar, 'ZAR', `Land basis R ${c.landCostBasisZar}`, '']);
+
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['CoCT Development Charges', 'Service Class', 'Rate (ZAR/m2)', 'Chargeable GLA (m2)', 'Charge (ZAR)', 'Provenance']);
+    for (const item of dc.breakdown) {
+      rows.push([
+        'CoCT DC',
+        item.label,
+        item.ratePerSqmZar,
+        item.chargeableGlaSqm,
+        item.chargeZar,
+        dc.provenance,
+      ]);
+    }
+
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['Sensitivity 3x3', 'Cost Shock (%)', 'GDV Shock (%)', 'Residual Land Value (ZAR)', 'Dev Margin (%)', 'Annualized IRR (%)']);
+    for (const cell of f.sensitivity.cells) {
+      rows.push([
+        'Sensitivity',
+        cell.costShockPercent,
+        cell.gdvShockPercent,
+        cell.residualLandValueZar,
+        cell.developmentMarginPercent,
+        cell.annualizedIrrPercent ?? 'N/A',
+      ]);
+    }
+  }
+
   if (payload.aiReport) {
     rows.push(['', '', '', '', '', '']);
     rows.push(['AI Audit', 'Feasibility Score', payload.aiReport.overallFeasibilityScore, payload.aiReport.recommendationRating, `${payload.aiReport.estimatedTimelineMonths} months`, payload.aiReport.isOfflineFallback ? 'CoCT Heuristic Model' : 'AI Statutory Review']);
@@ -823,6 +883,56 @@ export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<
     ])
   );
 
+  if (payload.feasibility) {
+    const f = payload.feasibility;
+    const m = f.metrics;
+    const c = f.costStack;
+    const p = f.parkingRelief;
+    const dc = f.developmentCharges;
+
+    drawSectionHeading(ctx, 'ZAR Financial Feasibility & Residual Land Value');
+    drawKeyValuePairs(ctx, [
+      ['Gross Development Value (GDV)', `${formatZarPdf(m.grossDevelopmentValueZar)} (Blended ${formatZarPdf(m.blendedGdvRatePerSqmZar)}/m2)`],
+      ['Residual Land Value (RLV)', `${formatZarPdf(m.residualLandValueZar)} (${formatZarPdf(m.residualLandValuePerSqmZar)}/m2 land)`],
+      ['Development Margin / RoC', `${m.developmentMarginPercent.toFixed(2)}% Margin | ${m.returnOnCostPercent.toFixed(2)}% Return on Cost`],
+      ['Yield-on-Cost / IRR / Equity Multiple', `${m.yieldOnCostPercent.toFixed(2)}% YoC | ${m.annualizedIrrPercent !== null ? `${m.annualizedIrrPercent.toFixed(2)}% IRR` : 'IRR N/A'} | ${m.equityMultiple !== null ? `${m.equityMultiple.toFixed(2)}x` : 'N/A'}`],
+      ['PT1/PT2 Parking Relief', `${p.parkingZone}: ${p.effectiveBayRequirement} bays vs ${p.standardBayRequirement} standard (Saves ${formatZarPdf(p.parkingReliefSavingsZar)})`],
+    ]);
+
+    drawSectionHeading(ctx, 'Development Cost Stack & CoCT Development Charges');
+    drawTable(
+      ctx,
+      ['Cost Category', 'Basis / Provenance', 'Amount (ZAR)'],
+      [185, 228, 110],
+      [
+        ['Base Construction Capex', `${formatNumPdf(Math.round(f.inputs.permissibleGlaSqm))} m2 @ ${formatZarPdf(f.inputs.constructionCostPerSqmZar)}/m2`, formatZarPdf(c.baseConstructionCapexZar)],
+        ['Parking Capex (PT-Adjusted)', `${p.effectiveBayRequirement} bays (${p.parkingZone}) @ ${formatZarPdf(p.costPerBayZar)}/bay`, formatZarPdf(c.parkingCapexZar)],
+        ['Professional Fees', `${f.inputs.professionalFeesPercent}% of hard construction`, formatZarPdf(c.professionalFeesZar)],
+        ['Escalation & Contingency', `${f.inputs.escalationPercent}% esc + ${f.inputs.contingencyPercent}% cont`, formatZarPdf(c.escalationZar + c.contingencyZar)],
+        ['CoCT Development Charges', `${dc.version} (${dc.provenance})`, formatZarPdf(c.coctDevelopmentChargesZar)],
+        ['Holding Municipal Rates', `${c.totalHoldingMonths} mo @ ${formatZarPdf(c.monthlyMunicipalRatesZar)}/mo (coctFY2025)`, formatZarPdf(c.holdingMunicipalRatesZar)],
+        ['Marketing & Finance Interest', `${f.inputs.marketingSalesPercent}% sales + ${f.inputs.debtLtvPercent}% LTV @ ${f.inputs.debtInterestRatePercent}%`, formatZarPdf(c.marketingAndSalesZar + c.financeInterestZar)],
+        ['Total Non-Land Dev Cost', 'Excludes land acquisition', formatZarPdf(c.totalNonLandDevelopmentCostZar)],
+        ['Total Development Cost (TDC)', `Includes land basis ${formatZarPdf(c.landCostBasisZar)}`, formatZarPdf(c.totalDevelopmentCostZar)],
+      ]
+    );
+
+    drawSectionHeading(ctx, '3x3 Sensitivity Matrix (Cost Shock vs GDV Shock)');
+    drawTable(
+      ctx,
+      ['Cost Shock', 'GDV Shock', 'Adjusted GDV', 'Residual Land Value', 'Margin', 'IRR'],
+      [70, 70, 110, 123, 75, 75],
+      f.sensitivity.cells.map((cell) => [
+        `${cell.costShockPercent > 0 ? '+' : ''}${cell.costShockPercent}%`,
+        `${cell.gdvShockPercent > 0 ? '+' : ''}${cell.gdvShockPercent}%`,
+        formatZarPdf(cell.adjustedGdvZar),
+        formatZarPdf(cell.residualLandValueZar),
+        `${cell.developmentMarginPercent.toFixed(1)}%`,
+        cell.annualizedIrrPercent !== null ? `${cell.annualizedIrrPercent.toFixed(1)}%` : 'N/A',
+      ])
+    );
+  }
+
   if (payload.aiReport) {
     drawSectionHeading(ctx, 'AI Statutory Planning Feasibility Review');
     drawKeyValuePairs(ctx, [
@@ -875,6 +985,27 @@ export async function exportAssemblyPdf(payload: AssemblyExportPayload): Promise
   const bytes = await buildAssemblyPdf(payload);
   const filename = `capewise-assembly-dossier-${formatDateSlug(payload.generatedAt)}.pdf`;
   downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
+  return filename;
+}
+
+/**
+ * Dynamically loads the zero-dependency OOXML XLSX writer and builds a
+ * multi-sheet IC proforma workbook without pulling XLSX code into eager chunks.
+ */
+export async function buildAssemblyXlsx(payload: AssemblyExportPayload): Promise<Uint8Array> {
+  const { buildProformaXlsxWorkbook } = await import('@/services/feasibility/proformaXlsxWriter');
+  return buildProformaXlsxWorkbook(payload);
+}
+
+export async function exportAssemblyXlsx(payload: AssemblyExportPayload): Promise<string> {
+  const bytes = await buildAssemblyXlsx(payload);
+  const filename = `capewise-proforma-${formatDateSlug(payload.generatedAt)}.xlsx`;
+  downloadBlob(
+    new Blob([new Uint8Array(bytes)], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }),
+    filename
+  );
   return filename;
 }
 
