@@ -951,7 +951,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         </div>
 
         {showComplianceDetails && (
-          <div className="mt-4 pt-4 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in">
+          <div className="mt-4 pt-4 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-3">
             {amortization.sarsRequirements.map(req => (
               <div key={req.id} className="p-3 bg-muted rounded-lg border border-border-default">
                 <div className="flex items-center justify-between">
