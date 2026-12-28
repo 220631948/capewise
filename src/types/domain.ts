@@ -150,7 +150,6 @@ export type ErfId = string;
 /**
  * Lightweight geographic point in { lat, lng } form.
  * Storage/transport MUST still use LngLatTuple [lng, lat] (EPSG:4326).
- * Use toGeoPoint/fromLngLat helpers to convert without flipping.
  */
 export interface GeoPoint {
   lat: number;
@@ -190,16 +189,6 @@ export function assertValidLngLat(coords: LngLatTuple, context = 'coordinate'): 
         `[EPSG:4326] ${context} is Null Island [0, 0] — spatial calculation rejected.`,
     },
   });
-}
-
-/** Convert LngLatTuple [lng, lat] -> GeoPoint { lat, lng }. */
-export function toGeoPoint(coords: LngLatTuple): GeoPoint {
-  return { lng: coords[0], lat: coords[1] };
-}
-
-/** Convert GeoPoint { lat, lng } -> LngLatTuple [lng, lat]. */
-export function fromGeoPoint(point: GeoPoint): LngLatTuple {
-  return [point.lng, point.lat];
 }
 
 // ============================================================
@@ -637,27 +626,6 @@ export interface FlatMapViewState extends MapViewViewport {
   opacities: Record<string, number>;
 }
 
-export function toFlatMapViewState(state: MapViewState): FlatMapViewState {
-  return {
-    ...state.viewState,
-    mapTheme: state.mapTheme,
-    baseMap: state.baseMap,
-    defaultViews: state.defaultViews,
-    opacities: state.opacities,
-  };
-}
-
-export function fromFlatMapViewState(flat: FlatMapViewState): MapViewState {
-  const { latitude, longitude, zoom, pitch, bearing, mapTheme, baseMap, defaultViews, opacities } = flat;
-  return {
-    viewState: { latitude, longitude, zoom, pitch, bearing },
-    mapTheme,
-    baseMap,
-    defaultViews,
-    opacities,
-  };
-}
-
 // ============================================================
 // Feature selection & buffer state
 // ============================================================
@@ -692,17 +660,4 @@ export interface BufferState {
   isValid: boolean;
   error?: string | null;
   computedAt?: string;
-}
-
-export function createBufferState(center: LngLatTuple, radiusKm: number): BufferState {
-  if (!isValidLngLat(center)) {
-    const reason = isNullIsland(center)
-      ? 'Null Island [0,0] rejected: not a valid coordinate.'
-      : `Center [${center[0]}, ${center[1]}] violates lng[-180,180] lat[-90,90].`;
-    return { center, radiusKm, unit: 'kilometers', geometry: null, isValid: false, error: reason, computedAt: new Date().toISOString() };
-  }
-  if (radiusKm <= 0) {
-    return { center, radiusKm, unit: 'kilometers', geometry: null, isValid: false, error: 'Radius must be > 0.', computedAt: new Date().toISOString() };
-  }
-  return { center, radiusKm, unit: 'kilometers', geometry: null, isValid: true, error: null, computedAt: new Date().toISOString() };
 }
