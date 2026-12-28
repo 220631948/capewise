@@ -20,6 +20,9 @@
  *               CHROME_PATH (default /usr/bin/google-chrome — system Chrome by repo convention)
  * DATA FLOW: Input: running dev server. Output: stdout verdicts; exit 1 on any fail.
  * CHANGE NOTES:
+ *   - 2026-12-27: Added 1280x800 desktop check verifying every LayerPanel accordion
+ *     heading span inside #layer-panel-body has clientWidth >= 140 and either fits
+ *     without overflow or uses text-overflow: ellipsis with a matching title attribute.
  *   - 2026-12-27: Added top HUD non-overlap checks between [data-zone="map-search"] and [data-zone="map-workbench-actions"] on mobile (390x844) and desktop (1280x800).
  *   - 2026-10-29: Initial authoring with the frontend-overhaul resumption run.
  *   - Asserts on data-region/aria landmarks only; no selector brittleness on
@@ -220,6 +223,41 @@ if (desktopBoxes.GuestMapTip && desktopBoxes.MapViewport) {
   );
 } else {
   check('desktop-1280x800: GuestMapTip and MapViewport present', false);
+}
+
+// LayerPanel category accordion headings must have readable width and clean ellipsis truncation
+const headingMetrics = await desktopPage.evaluate(() => {
+  const spans = Array.from(
+    document.querySelectorAll('#layer-panel-body button[aria-expanded] span[data-layer-group-heading="true"]')
+  );
+  return spans.map((el) => {
+    const style = window.getComputedStyle(el);
+    return {
+      text: (el.textContent || '').trim(),
+      title: el.getAttribute('title') || '',
+      clientWidth: el.clientWidth,
+      scrollWidth: el.scrollWidth,
+      textOverflow: style.textOverflow,
+    };
+  });
+});
+
+check(
+  'desktop-1280x800: LayerPanel renders accordion category headings',
+  headingMetrics.length >= 8,
+  `count=${headingMetrics.length}`
+);
+
+for (const metric of headingMetrics) {
+  const wideEnough = metric.clientWidth >= 140;
+  const cleanOverflow =
+    metric.scrollWidth <= metric.clientWidth ||
+    (metric.textOverflow === 'ellipsis' && metric.title === metric.text);
+  check(
+    `desktop-1280x800: LayerPanel heading "${metric.text}" readable without mid-word clip`,
+    wideEnough && cleanOverflow,
+    `clientWidth=${metric.clientWidth}px scrollWidth=${metric.scrollWidth}px textOverflow=${metric.textOverflow} title=${JSON.stringify(metric.title)}`
+  );
 }
 
 await desktopContext.close();
