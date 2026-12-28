@@ -36,7 +36,6 @@
  *   - src/types/solarReport (SolarScreeningDossier, SolarEvidenceManifest)
  *   - src/services/reports/ReportSealEngine (createReportSealRecordWithArtifact)
  *   - src/services/reports/ReportSealStore (saveSeal)
- *   - node:crypto (SHA-256 for artefact digest)
  *
  * DATA FLOW:
  *   Input:  SolarScreeningDossier (manifest, two-branch comparison,
@@ -399,8 +398,6 @@ async function sealPdfArtifact(
   options: SolarDossierPdfOptions
 ): Promise<{ sealRecord: any; pdfBytes: Uint8Array }> {
   const manifest = dossier.manifest;
-  const crypto = await import('node:crypto');
-  const pdfDigest = crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
 
   const payload = {
     erfNumber: manifest.erfNumber ?? 'UNKNOWN',
@@ -421,7 +418,6 @@ async function sealPdfArtifact(
   };
 
   const sealRecord = createReportSealRecordWithArtifact(payload, sealOptions, pdfBytes);
-  sealRecord.pdfBinarySha256 = pdfDigest;
 
   if (options.sealStoreDb) {
     const store = new ReportSealStore({ db: options.sealStoreDb });
