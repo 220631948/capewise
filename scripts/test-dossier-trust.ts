@@ -341,8 +341,10 @@ function runTaxSectionTests(): void {
   );
   assert(
     typeof cbd.provenanceNote === 'string' &&
-      cbd.provenanceNote.includes('26860'),
-    'model: provenanceNote points at Gazette No. 26860',
+      cbd.provenanceNote.includes('26866') &&
+      cbd.provenanceNote.includes('36195') &&
+      !cbd.provenanceNote.includes('26860'),
+    'model: provenanceNote points at Gazettes 26866 and 36195 (not 26860)',
   );
   assert(
     typeof cbd.illustration?.disclaimer === 'string' &&
@@ -355,8 +357,9 @@ function runTaxSectionTests(): void {
   );
   assert(
     reportSource.includes('INDICATIVE approximations') &&
-      reportSource.includes('Government Gazette No. 26860 before any filing'),
-    'report: indicative-boundaries warning box present',
+      reportSource.includes('Government Gazette No. 26866 (14 October 2004) and Government Gazette No. 36195 (27 February 2013) before any filing') &&
+      !reportSource.includes('26860'),
+    'report: indicative-boundaries warning box cites Gazettes 26866 and 36195',
   );
   assert(
     reportSource.includes('ILLUSTRATIVE — not tax advice'),

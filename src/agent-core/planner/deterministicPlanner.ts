@@ -54,6 +54,8 @@
  *     parcel_due_diligence intents with extractErfAndSuburb() & extractYearBuilt().
  *   - 2026-12-25: Bounded TAX_AMOUNT_PATTERN quantifiers and added leading
  *     boundary lookbehind to eliminate polynomial ReDoS on repeated digits.
+ *   - 2026-12-28 (S13quat Hotfix): Added 'section 13quat' and '13quat' keywords to
+ *     INTENT_KEYWORDS.tax_udz_inquiry while keeping 'section 13quad'/'13quad' fallbacks.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -84,6 +86,8 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   tax_udz_inquiry: [
     'tax',
     'udz',
+    'section 13quat',
+    '13quat',
     'section 13quad',
     '13quad',
     'depreciation',
@@ -217,7 +221,7 @@ export const MAX_TAX_CAPEX_ZAR = 10_000_000_000;
 // prefix, digits with optional commas/decimals and optional sign (so
 // `R-5m` is seen and rejected, not silently re-read as `5m`), optional
 // k/m/b or thousand/million/billion multiplier, word boundary so
-// `13quad` never parses as an amount.
+// `13quat`/`13quad` never parses as an amount.
 const TAX_AMOUNT_PATTERN =
   /(?<![\dA-Za-z])(?:R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
 
@@ -358,7 +362,7 @@ export function plan(request: RunRequest): AgentPlan {
         projectType,
         coord: center,
       },
-      rationale: 'Simulate SARS Section 13quad tax depreciation and assess CoCT UDZ spatial eligibility.',
+      rationale: 'Simulate SARS Section 13quat tax depreciation and assess CoCT UDZ spatial eligibility.',
     });
   } else if (intent === 'development_precedent') {
     const { erfNo, suburb } = extractErfAndSuburb(query, request);

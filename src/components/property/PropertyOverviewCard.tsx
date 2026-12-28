@@ -374,12 +374,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                 )}
                 title={
                   udzEligibility.isEligible
-                    ? `UDZ Qualified (${udzEligibility.zoneName}): SARS Section 13quat accelerated tax depreciation`
-                    : `Outside Promulgated UDZ (${udzEligibility.distanceMeters > 1000 ? `${(udzEligibility.distanceMeters / 1000).toFixed(1)} km` : `${udzEligibility.distanceMeters}m`} to ${udzEligibility.nearestZoneName})`
+                    ? `UDZ Indicative (${udzEligibility.zoneName}): SARS Section 13quat accelerated tax depreciation. ${udzEligibility.provenanceNote}`
+                    : `Outside Indicative UDZ (${udzEligibility.distanceMeters > 1000 ? `${(udzEligibility.distanceMeters / 1000).toFixed(1)} km` : `${udzEligibility.distanceMeters}m`} to ${udzEligibility.nearestZoneName}). ${udzEligibility.provenanceNote}`
                 }
               >
                 <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                {udzEligibility.isEligible ? 'UDZ Qualified' : 'Outside UDZ'}
+                {udzEligibility.isEligible ? 'UDZ Indicative' : 'Outside UDZ'}
               </span>
             )}
             {heritageStatus && heritageStatus.status === 'inside' && (

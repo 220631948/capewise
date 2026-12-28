@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Core analytical and spatial engine for evaluating property eligibility
  *   and computing accelerated depreciation amortization schedules under
- *   Section 13quad of the South African Income Tax Act (Urban Development Zones).
+ *   Section 13quat of the South African Income Tax Act (Urban Development Zones).
  *
  * RESPONSIBILITIES:
  *   - Evaluate EPSG:4326 parcel coordinates against CoCT UDZ spatial polygons
@@ -53,6 +53,8 @@
  *   - 2026-09-14 (UDZ Task 2): Propagate boundaryQuality ('indicative-approximate')
  *     + provenanceNote from the matched/nearest zone into every UdzEligibilityResult
  *     (eligible + outside paths) for UI, registry, and agent-evidence consumers.
+ *   - 2026-12-28 (S13quat Hotfix): Updated user-visible Section 13quad references to
+ *     Section 13quat while preserving all calculation formulas and return shapes.
  *
  * AI AGENT NOTES:
  *   - Calculations are deterministic and advisory-only per SARS rules.
@@ -156,7 +158,7 @@ export class UdzTaxService {
         statutoryAct: SARS_UDZ_METADATA.actName,
         authority: 'City of Cape Town & South African Revenue Service (SARS)',
         gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,
-        qualifyingPeriod: 'Section 13quad tax incentive applicable to qualifying building erections and refurbishments.'
+        qualifyingPeriod: 'Section 13quat tax incentive applicable to qualifying building erections and refurbishments.'
       };
     }
 
@@ -191,7 +193,7 @@ export class UdzTaxService {
   /**
    * Calculates the full multi-year accelerated depreciation amortization schedule,
    * annual tax write-offs, cash tax savings, and Net Present Value (NPV),
-   * accounting for Section 13quad(3) developer deemed acquisition costs.
+   * accounting for Section 13quat(3) developer deemed acquisition costs.
    */
   public static calculateAmortization(input: UdzCalculationInput): UdzAmortizationResult {
     const rawCapex = Math.max(0, Number(input.capexZar) || 0);
@@ -287,7 +289,7 @@ export class UdzTaxService {
         completed: false
       })),
       statutoryReference: SARS_UDZ_METADATA.actName,
-      disclaimer: 'Advisory tax simulation under SARS Section 13quad. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.'
+      disclaimer: 'Advisory tax simulation under SARS Section 13quat. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.'
     };
   }
 

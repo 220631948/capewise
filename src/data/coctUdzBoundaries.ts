@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Indicative spatial approximations and regulatory metadata for the
  *   City of Cape Town Urban Development Zones (UDZs) promulgated under
- *   Section 13quad of the Income Tax Act No. 58 of 1962 and gazetted by
+ *   Section 13quat of the Income Tax Act No. 58 of 1962 and gazetted by
  *   National Treasury. The polygons below are hand-drawn approximations for
  *   advisory simulation only — NOT the statutory demarcations. Verify any
  *   eligibility claim against the official sources (SARS UDZ page and the
@@ -51,6 +51,9 @@
  *   - 2026-09-14 (UDZ Task 2): Relabeled dataset as indicative approximations
  *     (boundaryQuality + provenanceNote per zone); removed authoritative/verified
  *     claims — verify against Gazette No. 26860 + SARS UDZ page.
+ *   - 2026-12-28 (S13quat Hotfix): Replaced non-existent Gazette No. 26860 citations
+ *     with Gazettes 26866 (14 October 2004) and 36195 (27 February 2013), and corrected
+ *     user-visible Section 13quad strings to Section 13quat.
  *
  * AI AGENT NOTES:
  *   - Coordinates are strictly [longitude, latitude] in WGS84 (EPSG:4326).
@@ -68,7 +71,7 @@ export const COCT_UDZ_BOUNDARIES: UdzZoneBoundary[] = [
     subcouncils: ['Subcouncil 16 (Central)'],
     description: 'Encompasses the Cape Town CBD, Foreshore, East City, and lower Gardens/District Six urban regeneration zone.',
     boundaryQuality: 'indicative-approximate',
-    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
+    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26866 (14 October 2004) and Government Gazette No. 36195 (27 February 2013) and the SARS Urban Development Zones page before relying.',
     geometry: {
       type: 'Polygon',
       coordinates: [[
@@ -89,7 +92,7 @@ export const COCT_UDZ_BOUNDARIES: UdzZoneBoundary[] = [
     subcouncils: ['Subcouncil 16 (Central)'],
     description: 'Historic industrial-to-mixed-use regeneration corridor along Victoria Rd and Albert Rd through Woodstock and Salt River.',
     boundaryQuality: 'indicative-approximate',
-    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
+    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26866 (14 October 2004) and Government Gazette No. 36195 (27 February 2013) and the SARS Urban Development Zones page before relying.',
     geometry: {
       type: 'Polygon',
       coordinates: [[
@@ -108,7 +111,7 @@ export const COCT_UDZ_BOUNDARIES: UdzZoneBoundary[] = [
     subcouncils: ['Subcouncil 6 (Bellville)', 'Subcouncil 4 (Parow)'],
     description: 'Primary transit-oriented urban regeneration corridor stretching from Maitland through Parow to Bellville Central Business District.',
     boundaryQuality: 'indicative-approximate',
-    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
+    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26866 (14 October 2004) and Government Gazette No. 36195 (27 February 2013) and the SARS Urban Development Zones page before relying.',
     geometry: {
       type: 'Polygon',
       coordinates: [[
@@ -136,7 +139,7 @@ export const COCT_UDZ_GEOJSON: GeoJSON.FeatureCollection = {
       name: zone.name,
       subcouncils: zone.subcouncils.join(', '),
       description: zone.description,
-      statutoryAct: 'Income Tax Act Section 13quad',
+      statutoryAct: 'Income Tax Act Section 13quat',
       incentiveType: 'Accelerated Building Depreciation'
     },
     geometry: zone.geometry
@@ -144,8 +147,8 @@ export const COCT_UDZ_GEOJSON: GeoJSON.FeatureCollection = {
 };
 
 export const SARS_UDZ_METADATA = {
-  actName: 'Income Tax Act No. 58 of 1962, Section 13quad',
-  gazettedNotice: 'Government Gazette No. 26860 (City of Cape Town Urban Development Zone)',
+  actName: 'Income Tax Act No. 58 of 1962, Section 13quat',
+  gazettedNotice: 'Government Gazette No. 26866 (14 October 2004) and Government Gazette No. 36195 (27 February 2013) (City of Cape Town Urban Development Zone)',
   sarsGuideReference: 'SARS IT12 Guide to the Urban Development Zone Allowance (Issue 10) and SARS "How to work out what to claim" UDZ web guidance (updated 17/06/2026)',
   corporateTaxRate: 0.27,
   defaultDiscountRate: 0.10,
@@ -179,7 +182,7 @@ export const SARS_UDZ_METADATA = {
   deemedCosts: {
     developerNewErectionPercent: 0.55,
     developerRefurbishmentPercent: 0.30,
-    description: 'Under s13quad(3), when purchasing from a developer, 55% of the purchase price for a new erection or 30% for a refurbishment is deemed qualifying capex.'
+    description: 'Under s13quat(3), when purchasing from a developer, 55% of the purchase price for a new erection or 30% for a refurbishment is deemed qualifying capex.'
   },
   complianceChecklist: [
     {
@@ -198,7 +201,7 @@ export const SARS_UDZ_METADATA = {
     },
     {
       id: 'req-udz-building-only',
-      title: 'Exclusion of Land Cost (§13quad(1))',
+      title: 'Exclusion of Land Cost (§13quat(1))',
       code: 'LAND-EXCL',
       description: 'Statutory capital allowances apply strictly to qualifying building construction, extension, or refurbishment. Land acquisition costs are strictly excluded from qualifying expenditure.',
       mandatoryForClaim: true

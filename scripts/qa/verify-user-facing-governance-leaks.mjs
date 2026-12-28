@@ -147,7 +147,7 @@ const TRIGGERS = [
  * Each entry carries its reason; never add one to get a green run.
  */
 const STATUTORY_ALLOWLIST = [
-  { re: /§\s*13quad(?:\(\d+\))?/gi, reason: 'Income Tax Act 58/1962 s 13quad — UDC land-cost exclusion, rendered in the UDT simulator' },
+  { re: /§\s*13qua[td](?:\(\d+\))?/gi, reason: 'Income Tax Act 58/1962 s 13quat (and legacy 13quad) — UDZ land-cost exclusion, rendered in the UDZ simulator' },
   { re: /\bNHRA\s*§\s*\d+/gi, reason: 'National Heritage Resources Act 25/1999 s 34 — heritage permit notice' },
   { re: /\bMPBL\s*§\s*\d+/gi, reason: 'City of Cape Town Municipal Planning By-law 2015 clauses (35 primary rights, 162 height controls)' },
   { re: /\bMPRA\s*§\s*\d+/gi, reason: 'Municipal Property Rates Act 6/2005 s 49 — valuation objection right' },

@@ -239,8 +239,8 @@ console.log('\n--- 4. Statutory SARS Requirements & Disclaimers ---');
 assert(refurbCalc.sarsRequirements.length >= 4, 'Emits SARS statutory compliance requirements');
 assert(refurbCalc.sarsRequirements.some(r => r.code === 'UDZ-LOC-CERT'), 'Requires the municipal UDZ location certificate');
 assert(refurbCalc.sarsRequirements.some(r => r.code === 'TAX-PRAC'), 'Requires registered tax practitioner verification');
-assert(refurbCalc.sarsRequirements.some(r => r.code === 'LAND-EXCL'), 'Requires Statutory Exclusion of Land Cost (§13quad(1))');
-assert(refurbCalc.disclaimer.includes('Section 13quad'), 'Includes advisory statutory disclaimer');
+assert(refurbCalc.sarsRequirements.some(r => r.code === 'LAND-EXCL'), 'Requires Statutory Exclusion of Land Cost (§13quat(1))');
+assert(refurbCalc.disclaimer.includes('Section 13quat'), 'Includes advisory statutory disclaimer');
 
 // 5. GeoJSON Boundary Integrity
 console.log('\n--- 5. GeoJSON Boundaries & GIS Layer ---');
@@ -262,8 +262,14 @@ assert(taxTool.tier === 'spatial', 'Tool tier is spatial');
 assert(taxTool.costEstimateCent === 0, 'Tool cost estimate is 0 cents');
 
 // Intent classification
-const intent1 = classifyIntent('What is the SARS Section 13quad tax incentive for Cape Town CBD?');
-assert(intent1 === 'tax_udz_inquiry', 'Classifies Section 13quad query as tax_udz_inquiry');
+const intent1 = classifyIntent('What is the SARS Section 13quat incentive for Cape Town CBD?');
+assert(intent1 === 'tax_udz_inquiry', 'Classifies Section 13quat query as tax_udz_inquiry');
+
+const intent1b = classifyIntent('Check 13quat eligibility for Cape Town CBD');
+assert(intent1b === 'tax_udz_inquiry', 'Classifies bare 13quat query as tax_udz_inquiry');
+
+const intent1Fallback = classifyIntent('What is the SARS Section 13quad incentive for Cape Town CBD?');
+assert(intent1Fallback === 'tax_udz_inquiry', 'Preserves legacy Section 13quad fallback classification as tax_udz_inquiry');
 
 const intent2 = classifyIntent('Calculate UDZ depreciation for building refurbishment');
 assert(intent2 === 'tax_udz_inquiry', 'Classifies UDZ depreciation query as tax_udz_inquiry');
@@ -291,7 +297,27 @@ async function runToolAsync() {
   assert(result.evidence.length === 1, 'Tool produces 1 evidence item');
   assert(result.evidence[0].tier === 0, 'Evidence item is Tier-0 computed');
   assert(result.evidence[0].toolName === 'tax_udz_simulator', 'Evidence item tags tax_udz_simulator');
+  assert(
+    result.evidence[0].sourceUrl === 'https://www.sars.gov.za/businesses-and-employers/my-business-and-tax/tax-and-urban-development-zones/',
+    `Evidence item uses active SARS UDZ landing URL (got ${result.evidence[0].sourceUrl})`
+  );
+  assert(
+    result.evidence[0].confidence === 'medium',
+    `Evidence item downgrades confidence to medium for indicative boundaries (got ${result.evidence[0].confidence})`
+  );
+  assert(
+    result.evidence[0].assertions.some((a) => a.includes('Government Gazette No. 26866') && a.includes('Government Gazette No. 36195')),
+    'Evidence item assertions include indicative boundary provenanceNote with Gazettes 26866 and 36195'
+  );
   assert(result.content.length === 2, 'Tool produces JSON and text content');
+  const textContent = result.content.find((c) => c.type === 'text');
+  assert(
+    textContent?.type === 'text' &&
+      textContent.text.includes('Section 13quat') &&
+      textContent.text.includes('Government Gazette No. 26866') &&
+      textContent.text.includes('Government Gazette No. 36195'),
+    'Tool text summary references Section 13quat and appends boundary provenanceNote'
+  );
 }
 
 runToolAsync().then(() => {
@@ -351,6 +377,8 @@ const taxExtractBareR = extractTaxInputs('R tax incentive?');
 assert(taxExtractBareR.capexZar === 10000000, 'Bare R with no digits yields default capex');
 const taxExtractHuge = extractTaxInputs('UDZ tax on R999 billion new erection');
 assert(taxExtractHuge.capexZar === 10000000, `Over-cap R999 billion falls back to default capex (got ${taxExtractHuge.capexZar})`);
+const taxExtractQuat = extractTaxInputs('What is the SARS Section 13quat tax incentive for Cape Town CBD?');
+assert(taxExtractQuat.capexZar === 10000000, `Section 13quat digits never parse as capex (got ${taxExtractQuat.capexZar})`);
 const taxExtractQuad = extractTaxInputs('What is the SARS Section 13quad tax incentive for Cape Town CBD?');
 assert(taxExtractQuad.capexZar === 10000000, `Section 13quad digits never parse as capex (got ${taxExtractQuad.capexZar})`);
 

@@ -374,12 +374,12 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         </p>
 
         <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
-          <p className="text-xs font-bold text-surface-800 uppercase mb-1">SARS Section 13quad eligibility</p>
+          <p className="text-xs font-bold text-surface-800 uppercase mb-1">SARS Section 13quat eligibility</p>
           {!taxSection.coordValid || !taxSection.eligibility ? (
             <p className="text-xs text-surface-600 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for UDZ assessment.</p>
           ) : taxSection.eligibility.isEligible ? (
             <p className="text-xs text-surface-600 mt-1">
-              Inside UDZ: <strong>{taxSection.eligibility.zoneName}</strong> — Section 13quad
+              Inside UDZ: <strong>{taxSection.eligibility.zoneName}</strong> — Section 13quat
               accelerated allowances may apply (advisory only; confirm with a registered tax practitioner).
             </p>
           ) : (
@@ -418,7 +418,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-state-warning" />
           <p className="text-xs font-semibold text-surface-800">
             UDZ boundaries in this report are INDICATIVE approximations — verify against
-            Government Gazette No. 26860 before any filing.
+            Government Gazette No. 26866 (14 October 2004) and Government Gazette No. 36195 (27 February 2013) before any filing.
           </p>
         </div>
       </div>
