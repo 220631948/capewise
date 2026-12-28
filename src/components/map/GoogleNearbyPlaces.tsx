@@ -153,7 +153,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         <button 
           onClick={() => setSelectedCategory(null)}
           className={cn(
-            "px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
+            "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
             !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
           )}
         >
@@ -164,7 +164,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
             key={key}
             onClick={() => setSelectedCategory(key)}
             className={cn(
-               "px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
+               "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
                selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
             )}
           >

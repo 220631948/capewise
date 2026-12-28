@@ -386,7 +386,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder='Search proposed use (e.g. "daycare", "guest house 6 rooms", "restaurant")...'
-            className="w-full pl-9 pr-9 py-2 min-h-[44px] text-xs rounded-lg border border-border-default bg-elevated text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full pl-9 pr-9 py-2 min-h-[44px] text-xs rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
           {isEvaluating && (
             <Loader2 className="w-4 h-4 text-primary-500 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
@@ -461,7 +461,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <button
                 type="button"
                 onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex min-h-6 items-center gap-1 target-min-24 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
+                className="flex items-center gap-1 min-h-6 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>
@@ -499,7 +499,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <button
                 type="button"
                 onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex min-h-6 items-center gap-1 target-min-24 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
+                className="flex items-center gap-1 min-h-6 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>

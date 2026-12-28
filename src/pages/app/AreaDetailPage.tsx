@@ -578,10 +578,10 @@ export const AreaDetailPage = () => {
                {matchedSuburb ? (
                  <div className="space-y-6">
                    <div className="flex flex-wrap items-center justify-between gap-2">
-                     <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                     <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                        <Activity className="w-5 h-5 text-primary-600" />
                        Valuation Roll Market Signals
-                     </h3>
+                     </h2>
                      <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-100 text-surface-700 border border-surface-200">
                        {matchedSuburb.provenanceBadge}
                      </span>
@@ -610,7 +610,7 @@ export const AreaDetailPage = () => {
                ) : (
                  <div className="flex flex-col items-center py-12 text-center">
                    <Activity className="w-12 h-12 text-surface-300 mb-4" />
-                   <h3 className="text-lg font-semibold text-surface-900">Market Signals</h3>
+                   <h2 className="text-lg font-semibold text-surface-900">Market Signals</h2>
                    <p className="text-surface-500 max-w-md">
                      <strong>No market source connected yet.</strong> Metrics for listing activity, transfer trends, and val summaries will be configured once verified integrations exist.
                    </p>

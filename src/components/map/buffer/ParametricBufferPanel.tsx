@@ -234,8 +234,8 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               aria-describedby={error ? 'buffer-error' : radiusTooLarge || radiusTooSmall ? 'buffer-range-hint' : undefined}
               aria-invalid={!!error || radiusTooLarge || radiusTooSmall}
               className={cn(
-                'flex-1 min-h-[44px] rounded-xl border bg-elevated px-3 py-2.5 tabular-nums font-mono text-xs font-semibold text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                error || radiusTooLarge || radiusTooSmall ? 'border-state-error' : 'border-border-default'
+                'flex-1 min-h-[44px] rounded-xl border bg-elevated px-3 py-2.5 tabular-nums font-mono text-xs font-semibold text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                error || radiusTooLarge || radiusTooSmall ?'border-state-error' :'border-border-control'
               )}
               placeholder="500"
             />
@@ -246,7 +246,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               id="buffer-unit"
               value={unit}
               onChange={(e) => setUnit(e.target.value as BufferUnit)}
-              className="min-h-[44px] min-w-[132px] rounded-xl border border-border-default bg-elevated px-2.5 py-2.5 text-xs font-semibold text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[132px] rounded-xl border border-border-control bg-elevated px-2.5 py-2.5 text-xs font-semibold text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               {UNIT_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>

@@ -194,7 +194,7 @@ export const RegisterTenantPage: React.FC = () => {
                 onChange={(e) => setTenantName(e.target.value)}
                 placeholder="e.g. Cape Real Estate Hub"
                 aria-label="Workspace Name"
-                className="w-full bg-surface-950/80 border border-surface-700 text-white placeholder:text-surface-500 min-h-[50px] rounded-xl px-4 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono text-sm"
+                className="w-full bg-surface-950/80 border border-border-control text-white placeholder:text-fg-placeholder placeholder:opacity-100 min-h-[50px] rounded-xl px-4 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono text-sm"
               />
             </div>
 
