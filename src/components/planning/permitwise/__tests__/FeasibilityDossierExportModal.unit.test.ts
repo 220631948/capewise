@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
-import { FeasibilityDossierExportModal } from '../FeasibilityDossierExportModal';
+import type { FeasibilityDossierExportModal as FeasibilityDossierExportModalComponent } from '../FeasibilityDossierExportModal';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { mapDossierToSealPayload } from '@/services/permitwise/dossierSealMapping';
@@ -63,12 +63,14 @@ const mockFeature: ErfRecord = {
   },
 };
 
-test('1. FeasibilityDossierExportModal exports valid React component', () => {
-  assert.strictEqual(
-    typeof FeasibilityDossierExportModal,
-    'function',
-    'FeasibilityDossierExportModal must export a valid component'
-  );
+test('1. FeasibilityDossierExportModal exports valid React component', async () => {
+  await withModalDom(async ({ FeasibilityDossierExportModal }) => {
+    assert.strictEqual(
+      typeof FeasibilityDossierExportModal,
+      'function',
+      'FeasibilityDossierExportModal must export a valid component'
+    );
+  });
 });
 
 test('2. Profile A (TIER_1_FACTUAL) generates pure factual payload without departures or scoring (Section 41 safe harbor)', async () => {
@@ -162,8 +164,10 @@ test('6. POPIA Separable Identity: owner name is excluded from canonical seal ma
   }
 });
 
-test('7. Commercial Wall: FeasibilityDossierExportModal enforces authenticated ledger/PDF access with guest print fallback', () => {
-  assert.ok(typeof FeasibilityDossierExportModal === 'function', 'Modal must export valid React component');
+test('7. Commercial Wall: FeasibilityDossierExportModal enforces authenticated ledger/PDF access with guest print fallback', async () => {
+  await withModalDom(async ({ FeasibilityDossierExportModal }) => {
+    assert.ok(typeof FeasibilityDossierExportModal === 'function', 'Modal must export valid React component');
+  });
 });
 
 test('8. Bundle Hygiene: dossierPdfService, FeasibilityDossierExportModal, and ParcelPlanningTab avoid eager static imports of pdf-lib and export modals', () => {
@@ -330,7 +334,12 @@ test('10. Web Crypto Unavailable: browserSealDigest throws a clear error when cr
 });
 
 async function withModalDom<T>(
-  fn: (ctx: { container: HTMLDivElement; document: Document; window: Window }) => Promise<T>
+  fn: (ctx: {
+    container: HTMLDivElement;
+    document: Document;
+    window: Window;
+    FeasibilityDossierExportModal: typeof FeasibilityDossierExportModalComponent;
+  }) => Promise<T>
 ): Promise<T> {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'http://localhost:3000/app/map',
@@ -385,7 +394,13 @@ async function withModalDom<T>(
 
   const container = win.document.getElementById('root') as HTMLDivElement;
   try {
-    return await fn({ container, document: win.document, window: win as unknown as Window });
+    const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
+    return await fn({
+      container,
+      document: win.document,
+      window: win as unknown as Window,
+      FeasibilityDossierExportModal,
+    });
   } finally {
     dom.window.close();
     for (const [k, desc] of prev.entries()) {
@@ -444,7 +459,7 @@ test('11. Modal renders ErrorState with error subtitle and recovers when Retry s
   }) as typeof fetch;
 
   try {
-    await withModalDom(async ({ container, document }) => {
+    await withModalDom(async ({ container, document, FeasibilityDossierExportModal }) => {
       const root = createRoot(container);
       try {
         await act(async () => {
@@ -528,7 +543,7 @@ test('12. Modal handles network failure without trapping user in an infinite spi
   }) as typeof fetch;
 
   try {
-    await withModalDom(async ({ container, document }) => {
+    await withModalDom(async ({ container, document, FeasibilityDossierExportModal }) => {
       const root = createRoot(container);
       try {
         await act(async () => {
@@ -597,7 +612,7 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
   }) as typeof fetch;
 
   try {
-    await withModalDom(async ({ container, document }) => {
+    await withModalDom(async ({ container, document, FeasibilityDossierExportModal }) => {
       const root = createRoot(container);
       try {
         await act(async () => {
