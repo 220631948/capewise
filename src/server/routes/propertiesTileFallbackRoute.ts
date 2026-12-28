@@ -3,12 +3,12 @@
  * FILE: src/server/routes/propertiesTileFallbackRoute.ts
  * PURPOSE:
  *   Coalesced legacy vector-tile fallback handler for
- *   GET /api/tiles/properties/:z/:x/:y.pbf. Active ONLY when the PBI-051
- *   PMTiles kill switch (PMTILES_CADASTRE_ENABLED) is disabled; when PMTiles
- *   is enabled, rejects live tile generation without touching Firestore.
+ *   GET /api/tiles/properties/:z/:x/:y.pbf. Returns HTTP 410 ONLY when the
+ *   shared PMTiles config resolver reports ready; serves legacy tenant-scoped
+ *   PBF tiles when PMTiles is disabled, absent, or invalid.
  *
  * RESPONSIBILITIES:
- *   - Fail closed (410) with zero Firestore reads when PMTiles is enabled
+ *   - Fail closed (410) with zero Firestore reads only when PMTiles config is ready
  *   - Coalesce concurrent cold-start / post-expiry builds per cacheKey so
  *     12–20 simultaneous viewport requests trigger at most one Firestore
  *     load and one geojson-vt index build
@@ -35,8 +35,9 @@
  *   Output: 410 JSON when PMTiles active; 200 PBF or 204 when fallback active
  *
  * AI AGENT NOTES:
- *   - Keep the kill-switch check strictly `env.PMTILES_CADASTRE_ENABLED === 'true'`
- *     matching src/services/tiles/pmtilesDescriptor.ts.
+ *   - Keep the 410 gate coupled to resolveCadastrePmtilesConfig(env).status === 'ready'
+ *     in src/services/tiles/pmtilesDescriptor.ts so misconfigured archives fall back
+ *     cleanly to legacy PBF tiles instead of deadlocking authenticated map sessions.
  * ============================================================
  */
 
@@ -52,6 +53,7 @@ import {
   type FirestoreDocLike,
   type FirestoreSnapshotLike,
 } from '../../backend/tenantOverlayWorker';
+import { resolveCadastrePmtilesConfig } from '../../services/tiles/pmtilesDescriptor';
 
 export interface FallbackCadastreParcel {
   id: string;
@@ -239,8 +241,8 @@ export function createPropertiesTileFallbackHandler(
 
   return async (req, res) => {
     const env = deps.env ?? process.env;
-    // Kill-switch gate: live fallback is ONLY active when PMTiles is explicitly disabled.
-    if (env.PMTILES_CADASTRE_ENABLED === 'true') {
+    // Descriptor-health gate: reject live fallback ONLY when PMTiles is enabled AND valid/ready.
+    if (resolveCadastrePmtilesConfig(env).status === 'ready') {
       res.setHeader('Cache-Control', 'private, no-store');
       res.status(410).json({
         code: 'PMTILES_ACTIVE_USE_STATIC_TILES',

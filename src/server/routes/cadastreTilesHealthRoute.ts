@@ -34,6 +34,7 @@
  */
 
 import type { RequestHandler } from 'express';
+import { PmtilesValidationError } from '../../types/cadastreTiles';
 
 export interface CadastreTilesHealthHeader {
   tileType: unknown;
@@ -42,6 +43,10 @@ export interface CadastreTilesHealthHeader {
 
 export interface CadastreTilesHealthDeps {
   createService: () => { getHeader: () => Promise<CadastreTilesHealthHeader> };
+}
+
+export interface CadastreTilesMetaDeps {
+  createService: () => { getMetadata: () => Promise<unknown> };
 }
 
 export function createCadastreTilesHealthHandler(deps: CadastreTilesHealthDeps): RequestHandler {
@@ -53,6 +58,22 @@ export function createCadastreTilesHealthHandler(deps: CadastreTilesHealthDeps):
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       res.status(503).json({ healthy: false, error: message });
+    }
+  };
+}
+
+export function createCadastreTilesMetaHandler(deps: CadastreTilesMetaDeps): RequestHandler {
+  return async (_req, res) => {
+    try {
+      const service = deps.createService();
+      const meta = await service.getMetadata();
+      res.json(meta);
+    } catch (err: unknown) {
+      const message = err instanceof PmtilesValidationError
+        ? err.message
+        : 'Cadastral vector tile archive metadata is unavailable.';
+      const code = err instanceof PmtilesValidationError ? err.code : 'PMTILES_METADATA_UNAVAILABLE';
+      res.status(503).json({ error: message, code });
     }
   };
 }

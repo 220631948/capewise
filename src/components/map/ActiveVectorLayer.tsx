@@ -177,6 +177,18 @@ export function resolveCadastreTileStrategy(
   };
 }
 
+/**
+ * Determines whether a MapLibre source error event on a vector tile source
+ * should trigger the GeoJSON fallback layer (HTTP 401, 403, or 410).
+ */
+export function shouldFallbackToGeoJsonOnTileError(
+  evt: { sourceId?: string; error?: { status?: number } } | null | undefined,
+  expectedSourceId: string,
+): boolean {
+  const status = evt?.error?.status;
+  return evt?.sourceId === expectedSourceId && (status === 401 || status === 403 || status === 410);
+}
+
 export const TILE_CAPABLE_LAYERS = new Set([
   'erf_boundaries',
   'cadastre',
@@ -474,8 +486,7 @@ export const ActiveVectorLayer: React.FC<{
     if (!mapInstance) return;
     const expectedSourceId = `src-${layerId}`;
     const handleMapError = (evt: { sourceId?: string; error?: { status?: number } }) => {
-      const status = evt?.error?.status;
-      if (evt?.sourceId === expectedSourceId && (status === 401 || status === 403)) {
+      if (shouldFallbackToGeoJsonOnTileError(evt, expectedSourceId)) {
         setVectorTileFailed(true);
       }
     };

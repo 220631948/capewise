@@ -557,16 +557,46 @@ test('3. Integration: one tenant cannot access another tenant overlay descriptor
 });
 
 // ---------------------------------------------------------------------------
-// 4. Zero Firestore reads when PMTiles is active; coalesced fallback when disabled
+// 4. Zero Firestore reads when PMTiles is ready; legacy fallback when disabled/absent/invalid
 // ---------------------------------------------------------------------------
-test('4. GET /api/tiles/properties/:z/:x/:y.pbf executes zero Firestore reads when PMTiles is enabled', async () => {
+const VALID_PMTILES_MANIFEST_JSON = JSON.stringify({
+  schemaVersion: '1.0.0',
+  layerId: 'coct-cadastre',
+  archive: 'coct-cadastre-v2026-11-04.pmtiles',
+  sha256: 'a'.repeat(64),
+  bytes: 4096,
+  featureCount: 851345,
+  counts: { fetched: 851345, valid: 851345, rejected: 0 },
+  source: {
+    name: 'City of Cape Town Property/FeatureServer layer 0',
+    url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
+    layerId: 0,
+    retrievedAt: '2026-11-04T12:00:00.000Z',
+    copyrightText: 'City of Cape Town',
+    licenceBasis: 'CoCT Open Data Policy 27781 + SDI Act',
+  },
+  attribution: 'City of Cape Town — Corporate GIS Cadastre',
+  minzoom: 8,
+  maxzoom: 15,
+  tileType: 'mvt',
+  crs: 'EPSG:4326',
+  build: { tool: 'tippecanoe', version: 'v2.53.0' },
+});
+
+const VALID_PMTILES_PUBLIC_BASE_URL = 'https://capewisefddev.blob.core.windows.net/tiles/';
+
+test('4. GET /api/tiles/properties/:z/:x/:y.pbf executes zero Firestore reads when PMTiles is enabled and ready', async () => {
   const { db, queryLog } = createInMemoryFirestore({
     property_data: [{ id: 'p1', data: { tenantId: 'tenant-a', coordinates: CAPE_TOWN_POLYGON } }],
   });
 
   const handler = createPropertiesTileFallbackHandler({
     getDb: () => db,
-    env: { PMTILES_CADASTRE_ENABLED: 'true' },
+    env: {
+      PMTILES_CADASTRE_ENABLED: 'true',
+      PMTILES_CADASTRE_MANIFEST: VALID_PMTILES_MANIFEST_JSON,
+      PMTILES_CADASTRE_PUBLIC_BASE_URL: VALID_PMTILES_PUBLIC_BASE_URL,
+    },
   });
 
   const { res, state } = makeMockResponse();
@@ -585,6 +615,52 @@ test('4. GET /api/tiles/properties/:z/:x/:y.pbf executes zero Firestore reads wh
   assert.equal(state.statusCode, 410);
   assert.equal((state.body as { code: string }).code, 'PMTILES_ACTIVE_USE_STATIC_TILES');
   assert.equal(queryLog.length, 0, 'zero Firestore reads when PMTiles is active');
+});
+
+test('4b. GET /api/tiles/properties/:z/:x/:y.pbf serves legacy PBF tiles when PMTiles is enabled but absent or invalid', async () => {
+  const invalidEnvCases: Array<[string, Record<string, string | undefined>]> = [
+    ['absent manifest', { PMTILES_CADASTRE_ENABLED: 'true' }],
+    ['malformed manifest JSON', {
+      PMTILES_CADASTRE_ENABLED: 'true',
+      PMTILES_CADASTRE_MANIFEST: '{bad-json',
+      PMTILES_CADASTRE_PUBLIC_BASE_URL: VALID_PMTILES_PUBLIC_BASE_URL,
+    }],
+    ['invalid base URL', {
+      PMTILES_CADASTRE_ENABLED: 'true',
+      PMTILES_CADASTRE_MANIFEST: VALID_PMTILES_MANIFEST_JSON,
+      PMTILES_CADASTRE_PUBLIC_BASE_URL: 'http://insecure.example/tiles/',
+    }],
+  ];
+
+  for (const [label, env] of invalidEnvCases) {
+    const { db } = createInMemoryFirestore({
+      property_data: [{ id: 'p1', data: { tenantId: 'tenant-a', coordinates: CAPE_TOWN_POLYGON } }],
+    });
+
+    const handler = createPropertiesTileFallbackHandler({
+      getDb: () => db,
+      env,
+    });
+
+    const { res, state } = makeMockResponse();
+    await handler(
+      {
+        params: { z: '14', x: '9030', y: '9837' },
+        auth: {
+          decodedToken: { uid: 'user-a' },
+          identity: { role: 'standard_user', uid: 'user-a', email: null, isSuperAdmin: false, tenantId: 'tenant-a' },
+        },
+      } as unknown as Request,
+      res,
+      () => undefined,
+    );
+
+    assert.equal(
+      state.statusCode === 200 || state.statusCode === 204,
+      true,
+      `expected legacy PBF fallback (200 or 204) instead of 410 for ${label}, got ${state.statusCode}`,
+    );
+  }
 });
 
 test('5. Coalesced fallback deduplicates 20 concurrent tile requests into 1 Firestore load when PMTiles is disabled', async () => {

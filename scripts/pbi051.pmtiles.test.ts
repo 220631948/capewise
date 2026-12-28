@@ -30,6 +30,7 @@ import {
   createCadastrePmtilesDescriptorHandler,
   parseCadastreArchiveManifest,
   parseCadastrePmtilesDescriptor,
+  resolveCadastrePmtilesConfig,
 } from '../src/services/tiles/pmtilesDescriptor';
 import { buildCoctPmtiles, parseTippecanoeVersion } from './tiles/build-coct-pmtiles';
 import fs from 'node:fs';
@@ -312,6 +313,46 @@ test('T6/T7 descriptor route is 404 when disabled/absent, 503 when invalid, and 
   assert.equal(valid.state.headers['Cache-Control'], 'public, max-age=300');
   const body = JSON.stringify(valid.state.body);
   assert.equal(/sig=|AccountKey|secret|tenant/i.test(body), false);
+});
+
+test('T7b resolveCadastrePmtilesConfig classifies disabled, absent, invalid, and ready states', () => {
+  assert.equal(resolveCadastrePmtilesConfig({}).status, 'disabled');
+  assert.equal(resolveCadastrePmtilesConfig({ PMTILES_CADASTRE_ENABLED: 'false' }).status, 'disabled');
+  assert.equal(resolveCadastrePmtilesConfig({ PMTILES_CADASTRE_ENABLED: 'true' }).status, 'absent');
+  assert.equal(
+    resolveCadastrePmtilesConfig({
+      PMTILES_CADASTRE_ENABLED: 'true',
+      PMTILES_CADASTRE_MANIFEST: '{not-json',
+      PMTILES_CADASTRE_PUBLIC_BASE_URL: publicBase,
+    }).status,
+    'invalid',
+  );
+  assert.equal(
+    resolveCadastrePmtilesConfig({
+      PMTILES_CADASTRE_ENABLED: 'true',
+      PMTILES_CADASTRE_MANIFEST: JSON.stringify({ ...validManifest, sha256: '0'.repeat(64) }),
+      PMTILES_CADASTRE_PUBLIC_BASE_URL: publicBase,
+    }).status,
+    'invalid',
+  );
+  assert.equal(
+    resolveCadastrePmtilesConfig({
+      PMTILES_CADASTRE_ENABLED: 'true',
+      PMTILES_CADASTRE_MANIFEST: JSON.stringify(validManifest),
+      PMTILES_CADASTRE_PUBLIC_BASE_URL: 'http://insecure.example/tiles/',
+    }).status,
+    'invalid',
+  );
+
+  const ready = resolveCadastrePmtilesConfig({
+    PMTILES_CADASTRE_ENABLED: 'true',
+    PMTILES_CADASTRE_MANIFEST: JSON.stringify(validManifest),
+    PMTILES_CADASTRE_PUBLIC_BASE_URL: publicBase,
+  });
+  assert.equal(ready.status, 'ready');
+  if (ready.status === 'ready') {
+    assert.deepEqual(ready.descriptor, validDescriptor);
+  }
 });
 
 test('T8 server mounts the descriptor publicly behind a limiter and never behind requireAuth', () => {

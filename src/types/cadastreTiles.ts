@@ -121,7 +121,7 @@ export interface CadastreTileFeature {
 export interface PmtilesSourceConfig {
   id: string;
   url: string; // e.g. pmtiles://https://capewisefddev.blob.core.windows.net/tiles/coct-parcels-2026.pmtiles
-  sourceLayer: string; // 'parcels'
+  sourceLayer: string; // 'properties'
   minZoom: number;
   maxZoom: number;
   bounds: [number, number, number, number]; // [minLon, minLat, maxLon, maxLat]
@@ -152,6 +152,10 @@ export interface PmtilesMetadata {
 
 export type PmtilesErrorCode =
   | 'PMTILES_CORRUPT_HEADER'
+  | 'PMTILES_DISABLED'
+  | 'PMTILES_MANIFEST_ABSENT'
+  | 'PMTILES_CONFIG_INVALID'
+  | 'PMTILES_NOT_CONFIGURED'
   | 'OUT_OF_BOUNDS_TILE'
   | 'RANGE_REQUEST_UNSUPPORTED'
   | 'INVALID_TILE_COORDINATES'

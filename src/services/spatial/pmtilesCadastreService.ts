@@ -18,25 +18,35 @@
  *
  * KEY ELEMENTS:
  *   - parsePmtilesHeader
- *   - MockBlobRangeSource, PmtilesCadastreService
+ *   - ByteRangeSource, HttpRangeSource, MockBlobRangeSource
+ *   - PmtilesCadastreService, createCadastrePmtilesServiceFactory
  *
  * DEPENDENCIES:
- *   - node:buffer
+ *   - node:buffer, node:zlib
  *   - ../../types/cadastreTiles
+ *   - ../tiles/pmtilesDescriptor
  * ============================================================
  */
 
 import { Buffer } from 'node:buffer';
+import { gunzipSync } from 'node:zlib';
 import {
   PmtilesHeader,
   PmtilesMetadata,
   PmtilesValidationError,
-  PMTILES_COCT_BOUNDS,
   isWithinCadastreBounds,
 } from '../../types/cadastreTiles.js';
+import { resolveCadastrePmtilesConfig } from '../tiles/pmtilesDescriptor.js';
 
 export const PMTILES_VERSION = 3;
 export const PMTILES_HEADER_SIZE_BYTES = 127;
+export const PMTILES_DEFAULT_LAYER_ID = 'properties';
+export const PMTILES_DEFAULT_MIN_ZOOM = 8;
+export const PMTILES_DEFAULT_MAX_ZOOM = 15;
+export const PMTILES_DEFAULT_MAX_RANGE_BYTES = 256 * 1024;
+export const PMTILES_DEFAULT_RANGE_TIMEOUT_MS = 3_000;
+export const PMTILES_DEFAULT_RANGE_CACHE_TTL_MS = 30_000;
+export const PMTILES_DEFAULT_RANGE_CACHE_ENTRIES = 32;
 
 /**
  * Parses a 127-byte PMTiles v3 binary header.
@@ -133,9 +143,204 @@ export function parsePmtilesHeader(buf: Uint8Array | Buffer): PmtilesHeader {
 }
 
 /**
- * In-memory Mock range source simulating an Azure Blob Storage object supporting HTTP Range Requests.
+ * Contract for reading bounded byte ranges from a PMTiles archive.
  */
-export class MockBlobRangeSource {
+export interface ByteRangeSource {
+  getBytes(offset: number, length: number): Promise<Uint8Array>;
+}
+
+export interface HttpRangeSourceOptions {
+  /** Maximum byte length allowed for a single range request (default: 256 KiB). */
+  maxRangeBytes?: number;
+  /** Per-request abort timeout in milliseconds (default: 3000ms). */
+  timeoutMs?: number;
+  /** Short TTL cache duration in milliseconds for successful 206 responses (default: 30000ms). */
+  cacheTtlMs?: number;
+  /** Maximum number of cached range entries (default: 32). */
+  maxCacheEntries?: number;
+  /** Injectable fetch implementation for offline unit tests. */
+  fetchImpl?: typeof fetch;
+  /** Injectable clock for deterministic TTL testing. */
+  now?: () => number;
+}
+
+interface CachedRangeEntry {
+  bytes: Uint8Array;
+  expiresAt: number;
+}
+
+/**
+ * Reads bounded byte ranges from a validated public PMTiles archive URL
+ * via HTTP Range requests with a short timeout and short TTL cache.
+ * Never embeds the archive URL or any credentials in thrown error messages.
+ */
+export class HttpRangeSource implements ByteRangeSource {
+  private readonly archiveUrl: string;
+  private readonly maxRangeBytes: number;
+  private readonly timeoutMs: number;
+  private readonly cacheTtlMs: number;
+  private readonly maxCacheEntries: number;
+  private readonly fetchImpl: typeof fetch;
+  private readonly now: () => number;
+  private readonly cache = new Map<string, CachedRangeEntry>();
+
+  constructor(archiveUrl: string, options: HttpRangeSourceOptions = {}) {
+    let parsed: URL;
+    try {
+      parsed = new URL(archiveUrl);
+    } catch {
+      throw new PmtilesValidationError(
+        'PMTiles archive URL is invalid',
+        'PMTILES_CONFIG_INVALID',
+      );
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new PmtilesValidationError(
+        'PMTiles archive URL must be a clean https URL without credentials or query parameters',
+        'PMTILES_CONFIG_INVALID',
+      );
+    }
+
+    this.archiveUrl = parsed.toString();
+    this.maxRangeBytes = options.maxRangeBytes ?? PMTILES_DEFAULT_MAX_RANGE_BYTES;
+    this.timeoutMs = options.timeoutMs ?? PMTILES_DEFAULT_RANGE_TIMEOUT_MS;
+    this.cacheTtlMs = options.cacheTtlMs ?? PMTILES_DEFAULT_RANGE_CACHE_TTL_MS;
+    this.maxCacheEntries = options.maxCacheEntries ?? PMTILES_DEFAULT_RANGE_CACHE_ENTRIES;
+    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  public clearCache(): void {
+    this.cache.clear();
+  }
+
+  public async getBytes(offset: number, length: number): Promise<Uint8Array> {
+    if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length <= 0) {
+      throw new PmtilesValidationError(
+        `Invalid byte range requested: offset=${offset}, length=${length}`,
+        'RANGE_NOT_SATISFIABLE',
+      );
+    }
+    if (length > this.maxRangeBytes) {
+      throw new PmtilesValidationError(
+        `Requested range length ${length} exceeds maximum allowed ${this.maxRangeBytes} bytes`,
+        'RANGE_NOT_SATISFIABLE',
+      );
+    }
+
+    const cacheKey = `${offset}:${length}`;
+    const currentTime = this.now();
+    if (this.cacheTtlMs > 0) {
+      const cached = this.cache.get(cacheKey);
+      if (cached) {
+        if (currentTime < cached.expiresAt) {
+          return new Uint8Array(cached.bytes);
+        }
+        this.cache.delete(cacheKey);
+      }
+    }
+
+    const endInclusive = offset + length - 1;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.archiveUrl, {
+        method: 'GET',
+        headers: {
+          Range: `bytes=${offset}-${endInclusive}`,
+        },
+        signal: controller.signal,
+      });
+    } catch (err: unknown) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      throw new PmtilesValidationError(
+        isAbort
+          ? `PMTiles archive range request timed out after ${this.timeoutMs}ms`
+          : 'PMTiles archive range request failed due to network error',
+        'NETWORK_ERROR',
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (response.status !== 206) {
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status === 200) {
+        throw new PmtilesValidationError(
+          'PMTiles archive origin does not support HTTP Range requests (HTTP 200)',
+          'RANGE_REQUEST_UNSUPPORTED',
+        );
+      }
+      if (response.status === 416) {
+        throw new PmtilesValidationError(
+          'PMTiles archive range not satisfiable (HTTP 416)',
+          'RANGE_NOT_SATISFIABLE',
+        );
+      }
+      throw new PmtilesValidationError(
+        `PMTiles archive range probe failed (HTTP ${response.status})`,
+        'NETWORK_ERROR',
+      );
+    }
+
+    const contentLengthHeader = response.headers.get('content-length');
+    if (contentLengthHeader !== null) {
+      const contentLength = Number(contentLengthHeader);
+      if (Number.isFinite(contentLength) && contentLength > this.maxRangeBytes) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new PmtilesValidationError(
+          `PMTiles archive response exceeded maximum range length (${this.maxRangeBytes} bytes)`,
+          'RANGE_NOT_SATISFIABLE',
+        );
+      }
+    }
+
+    let rawBytes: Uint8Array;
+    try {
+      const arrayBuffer = await response.arrayBuffer();
+      rawBytes = new Uint8Array(arrayBuffer);
+    } catch {
+      throw new PmtilesValidationError(
+        'PMTiles archive range response body could not be read',
+        'NETWORK_ERROR',
+      );
+    }
+
+    if (rawBytes.byteLength === 0) {
+      throw new PmtilesValidationError(
+        'PMTiles archive returned an empty byte range',
+        'RANGE_NOT_SATISFIABLE',
+      );
+    }
+
+    const boundedBytes = rawBytes.byteLength > length ? rawBytes.subarray(0, length) : rawBytes;
+
+    if (this.cacheTtlMs > 0 && this.maxCacheEntries > 0) {
+      if (this.cache.size >= this.maxCacheEntries) {
+        const oldestKey = this.cache.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.cache.delete(oldestKey);
+        }
+      }
+      this.cache.set(cacheKey, {
+        bytes: new Uint8Array(boundedBytes),
+        expiresAt: this.now() + this.cacheTtlMs,
+      });
+    }
+
+    return new Uint8Array(boundedBytes);
+  }
+}
+
+/**
+ * In-memory Mock range source strictly for explicit unit test injection.
+ */
+export class MockBlobRangeSource implements ByteRangeSource {
   private buffer: Buffer;
 
   constructor(buffer: Buffer) {
@@ -158,22 +363,45 @@ export class MockBlobRangeSource {
   }
 }
 
+function decodePmtilesJsonMetadata(
+  metaBytes: Uint8Array,
+  compression: PmtilesHeader['internalCompression'],
+): Partial<PmtilesMetadata> | null {
+  let payload = Buffer.from(metaBytes);
+  if (compression === 'gzip') {
+    try {
+      payload = gunzipSync(payload);
+    } catch {
+      // Fall back to trying raw UTF-8 JSON if the test fixture stored uncompressed JSON
+    }
+  }
+  try {
+    const parsed = JSON.parse(payload.toString('utf8')) as unknown;
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Partial<PmtilesMetadata>;
+    }
+  } catch {
+    // Fall back to canonical header-derived metadata below
+  }
+  return null;
+}
+
 /**
- * Service orchestrating cadastral PMTiles archive reading, metadata interrogation,
- * and range request simulation.
+ * Service orchestrating cadastral PMTiles archive reading and metadata interrogation
+ * over an injected ByteRangeSource. Fails closed when no range source is configured.
  */
 export class PmtilesCadastreService {
-  private rangeSource: MockBlobRangeSource | null = null;
+  private rangeSource: ByteRangeSource | null = null;
   private cachedHeader: PmtilesHeader | null = null;
   private cachedMetadata: PmtilesMetadata | null = null;
 
-  constructor(rangeSource?: MockBlobRangeSource) {
+  constructor(rangeSource?: ByteRangeSource) {
     if (rangeSource) {
       this.rangeSource = rangeSource;
     }
   }
 
-  public setRangeSource(source: MockBlobRangeSource): void {
+  public setRangeSource(source: ByteRangeSource): void {
     this.rangeSource = source;
     this.cachedHeader = null;
     this.cachedMetadata = null;
@@ -184,34 +412,10 @@ export class PmtilesCadastreService {
       return this.cachedHeader;
     }
     if (!this.rangeSource) {
-      // Default fallback mock header for City of Cape Town cadastre
-      return {
-        specVersion: PMTILES_VERSION,
-        rootDirectoryOffset: PMTILES_HEADER_SIZE_BYTES,
-        rootDirectoryLength: 256,
-        jsonMetadataOffset: PMTILES_HEADER_SIZE_BYTES + 256,
-        jsonMetadataLength: 512,
-        leafDirectoryOffset: 0,
-        leafDirectoryLength: 0,
-        tileDataOffset: PMTILES_HEADER_SIZE_BYTES + 768,
-        tileDataLength: 10240,
-        numAddressedTiles: 850000,
-        numTileEntries: 850000,
-        numTileContents: 850000,
-        clustered: true,
-        internalCompression: 'gzip',
-        tileCompression: 'gzip',
-        tileType: 'mvt',
-        minZoom: 13,
-        maxZoom: 18,
-        minLon: PMTILES_COCT_BOUNDS.minLon,
-        minLat: PMTILES_COCT_BOUNDS.minLat,
-        maxLon: PMTILES_COCT_BOUNDS.maxLon,
-        maxLat: PMTILES_COCT_BOUNDS.maxLat,
-        centerZoom: 14,
-        centerLon: 18.4241,
-        centerLat: -33.9249,
-      };
+      throw new PmtilesValidationError(
+        'PMTiles range source is not configured',
+        'PMTILES_NOT_CONFIGURED',
+      );
     }
 
     const headerBytes = await this.rangeSource.getBytes(0, PMTILES_HEADER_SIZE_BYTES);
@@ -225,46 +429,58 @@ export class PmtilesCadastreService {
     }
 
     const header = await this.getHeader();
+    const minzoom = header.minZoom;
+    const maxzoom = header.maxZoom;
 
-    if (this.rangeSource && header.jsonMetadataLength > 0) {
-      const metaBytes = await this.rangeSource.getBytes(header.jsonMetadataOffset, header.jsonMetadataLength);
-      try {
-        const text = Buffer.from(metaBytes).toString('utf8');
-        this.cachedMetadata = JSON.parse(text) as PmtilesMetadata;
-        return this.cachedMetadata;
-      } catch {
-        // Fall back to synthetic canonical metadata if JSON parse fails
-      }
-    }
-
-    this.cachedMetadata = {
+    const canonicalMetadata: PmtilesMetadata = {
       name: 'coct-cadastre-pmtiles',
       description: 'City of Cape Town Serverless Cadastral Vector Tiles (PMTiles v3)',
       version: '1.0.0',
-      attribution: 'City of Cape Town Open Data Portal / Surveyor-General (ODbL)',
+      attribution: 'City of Cape Town — Corporate GIS Cadastre',
       type: 'overlay',
       format: 'pbf',
-      minzoom: header.minZoom,
-      maxzoom: header.maxZoom,
+      minzoom,
+      maxzoom,
       bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
       center: [header.centerLon, header.centerLat, header.centerZoom],
       vector_layers: [
         {
-          id: 'parcels',
+          id: PMTILES_DEFAULT_LAYER_ID,
           description: 'Statutory property cadastral boundaries and zoning envelopes',
-          minzoom: header.minZoom,
-          maxzoom: header.maxZoom,
+          minzoom,
+          maxzoom,
           fields: {
-            sg26: 'String',
-            erfNumber: 'String',
-            zoning: 'String',
-            suburb: 'String',
-            areaM2: 'Number',
+            OBJECTID: 'Number',
+            SG26_CODE: 'String',
+            STR_NAME: 'String',
+            ZONING: 'String',
           },
         },
       ],
     };
 
+    if (this.rangeSource && header.jsonMetadataLength > 0) {
+      const metaBytes = await this.rangeSource.getBytes(header.jsonMetadataOffset, header.jsonMetadataLength);
+      const parsed = decodePmtilesJsonMetadata(metaBytes, header.internalCompression);
+      if (parsed) {
+        const vectorLayers =
+          Array.isArray(parsed.vector_layers) && parsed.vector_layers.length > 0
+            ? parsed.vector_layers
+            : canonicalMetadata.vector_layers;
+        this.cachedMetadata = {
+          ...canonicalMetadata,
+          ...parsed,
+          minzoom: typeof parsed.minzoom === 'number' ? parsed.minzoom : canonicalMetadata.minzoom,
+          maxzoom: typeof parsed.maxzoom === 'number' ? parsed.maxzoom : canonicalMetadata.maxzoom,
+          bounds: Array.isArray(parsed.bounds) && parsed.bounds.length === 4 ? parsed.bounds : canonicalMetadata.bounds,
+          center: Array.isArray(parsed.center) && parsed.center.length === 3 ? parsed.center : canonicalMetadata.center,
+          vector_layers: vectorLayers,
+        };
+        return this.cachedMetadata;
+      }
+    }
+
+    this.cachedMetadata = canonicalMetadata;
     return this.cachedMetadata;
   }
 
@@ -291,12 +507,51 @@ export class PmtilesCadastreService {
     }
 
     if (!this.rangeSource) {
-      // Mock tile response (minimal MVT byte header)
-      return new Uint8Array([0x1a, 0x0a, 0x07, 0x70, 0x61, 0x72, 0x63, 0x65, 0x6c, 0x73]);
+      throw new PmtilesValidationError(
+        'PMTiles range source is not configured',
+        'PMTILES_NOT_CONFIGURED',
+      );
     }
 
-    // Read mock tile data at offset
     const tileBytes = await this.rangeSource.getBytes(header.tileDataOffset, Math.min(1024, header.tileDataLength));
     return tileBytes;
   }
+}
+
+export interface CadastrePmtilesServiceFactoryOptions {
+  env?: Record<string, string | undefined>;
+  rangeSourceOptions?: HttpRangeSourceOptions;
+}
+
+/**
+ * Runtime factory for PmtilesCadastreService.
+ * Validates environment config through resolveCadastrePmtilesConfig and reuses
+ * a bounded HttpRangeSource per archiveUrl so short TTL caching works across requests.
+ * Throws a structured PmtilesValidationError whenever PMTiles is disabled, absent, or invalid.
+ */
+export function createCadastrePmtilesServiceFactory(
+  options: CadastrePmtilesServiceFactoryOptions = {},
+): () => PmtilesCadastreService {
+  let cachedArchiveUrl: string | null = null;
+  let cachedRangeSource: HttpRangeSource | null = null;
+
+  return () => {
+    const env = options.env ?? process.env;
+    const config = resolveCadastrePmtilesConfig(env);
+    if (config.status !== 'ready') {
+      cachedArchiveUrl = null;
+      cachedRangeSource = null;
+      throw new PmtilesValidationError(config.message, config.code);
+    }
+
+    if (!cachedRangeSource || cachedArchiveUrl !== config.descriptor.archiveUrl) {
+      cachedArchiveUrl = config.descriptor.archiveUrl;
+      cachedRangeSource = new HttpRangeSource(
+        config.descriptor.archiveUrl,
+        options.rangeSourceOptions,
+      );
+    }
+
+    return new PmtilesCadastreService(cachedRangeSource);
+  };
 }

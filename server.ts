@@ -470,7 +470,7 @@ import {
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
-import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
+import { createCadastrePmtilesServiceFactory } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
@@ -595,7 +595,10 @@ import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
-import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
+import {
+  createCadastreTilesHealthHandler,
+  createCadastreTilesMetaHandler,
+} from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
 import {
@@ -6830,18 +6833,14 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // FEAT-SPAT-003 / PBI-051: Serverless Cadastral PMTiles Vector Streaming (ADR-0028)
   // ---------------------------------------------------------------------------
-  app.get('/api/tiles/cadastre/meta', planningLimiter, async (_req, res) => {
-    try {
-      const service = new PmtilesCadastreService();
-      const meta = await service.getMetadata();
-      res.json(meta);
-    } catch (err) {
-      res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Failed to read PMTiles metadata' }), code: 'PMTILES_METADATA_ERROR' });
-    }
-  });
+  const createRuntimeCadastrePmtilesService = createCadastrePmtilesServiceFactory();
+
+  app.get('/api/tiles/cadastre/meta', planningLimiter, createCadastreTilesMetaHandler({
+    createService: createRuntimeCadastrePmtilesService,
+  }));
 
   app.get('/api/tiles/cadastre/health', planningLimiter, createCadastreTilesHealthHandler({
-    createService: () => new PmtilesCadastreService(),
+    createService: createRuntimeCadastrePmtilesService,
   }));
 
   // ---------------------------------------------------------------------------
