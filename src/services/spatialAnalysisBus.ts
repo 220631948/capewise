@@ -15,9 +15,9 @@
  *   - Query features contained/intersecting a custom polygon using
  *     true geometric predicates (booleanIntersects, booleanPointInPolygon,
  *     booleanWithin, with centroid fallback for mixed geometry types)
- *   - Generate parametric buffer GeoJSON via turf.buffer with steps=64,
- *     unit conversion (meters/kilometers/feet/miles), and EPSG:4326
- *     Null-Island + range + radius (>0 && <50000m) guards
+ *   - Generate parametric buffer GeoJSON via @turf/circle in geodesic WGS84
+ *     with steps=64, unit conversion (meters/kilometers/feet/miles), and
+ *     EPSG:4326 Null-Island + range + radius (>0 && <=50000m) guards
  *   - Collect vector features through a single ingestion seam (live
  *     GeoJSON, API features, imported layers, mock fixtures)
  *   - Validate buffer/polygon topology via SpatialComputationService
@@ -33,7 +33,7 @@
  *   - queryNearbyFeatures(center, radiusInMeters, allFeatures)
  *   - queryFeaturesInPolygon(polygon, allFeatures) — centroid legacy
  *   - queryIntersectingFeatures(polygonOrBuffer, allFeatures): true intersects
- *   - getBufferPolygon(center, radiusInMeters, opts?): turf.buffer with guards
+ *   - getBufferPolygon(center, radiusInMeters, opts?): geodesic @turf/circle with guards
  *   - createParametricBuffer(center, distance, unit): validated buffer
  *   - validateLngLat / assertValidLngLat (EPSG:4326)
  *   - collectAllVectorFeatures(seam): single ingestion seam with O(1) explicit-ID
@@ -43,7 +43,7 @@
  *
  * DEPENDENCIES:
  *   - @turf/helpers (point, feature), @turf/centroid, @turf/distance,
- *     @turf/boolean-point-in-polygon, @turf/boolean-intersects, @turf/buffer
+ *     @turf/boolean-point-in-polygon, @turf/boolean-intersects, @turf/circle
  *     (modular tree-shaken imports; same v7 functions the @turf/turf barrel
  *     re-exports — never reintroduce the barrel here, it costs ~1MB in the
  *     initial MapPage bundle)
@@ -103,7 +103,7 @@ import centroid from '@turf/centroid';
 import distance from '@turf/distance';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import booleanIntersects from '@turf/boolean-intersects';
-import buffer from '@turf/buffer';
+import circle from '@turf/circle';
 
 const turf = {
   point,
@@ -112,7 +112,7 @@ const turf = {
   distance,
   booleanPointInPolygon,
   booleanIntersects,
-  buffer,
+  circle,
 };
 import type { LngLatTuple } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
@@ -151,7 +151,7 @@ export function fromMeters(meters: number, unit: BufferUnit): number {
 export function isValidBufferRadiusMeters(radiusMeters: number): { valid: boolean; reason?: string } {
   if (!Number.isFinite(radiusMeters)) return { valid: false, reason: 'Radius must be a finite number.' };
   if (radiusMeters <= 0) return { valid: false, reason: 'Radius must be greater than 0.' };
-  if (radiusMeters >= 50000) return { valid: false, reason: 'Radius must be less than 50,000 m (50 km).' };
+  if (radiusMeters > 50000) return { valid: false, reason: 'Radius must be at most 50,000 m (50 km).' };
   return { valid: true };
 }
 
@@ -430,16 +430,15 @@ export function queryIntersectingFeatures(
 }
 
 /**
- * Generates a GeoJSON buffer polygon with EPSG and radius guards.
+ * Generates a geodesic GeoJSON buffer polygon in WGS84 (EPSG:4326) with
+ * coordinate, Null-Island, radius, and topology guards.
  *
- * Metric correctness: the center is projected from EPSG:4326 (WGS84 degrees)
- * to EPSG:3857 (Web Mercator meters), buffered in true meter space, then the
- * result is reprojected back to EPSG:4326 for storage/rendering. Buffering
- * directly in EPSG:4326 degree space (turf `units:'meters'` on lng/lat) is
- * not metric-accurate — especially at Cape Town's latitude (~−33.9°) where
- * degree-based buffering overstates distance by up to ~20%.
+ * Metric correctness: computes the circular buffer directly in geodesic WGS84
+ * space via `@turf/circle` (`{ units: 'meters', steps }`) on EPSG:4326
+ * `[lng, lat]` coordinates, avoiding Spherical Mercator (EPSG:3857) scale
+ * distortion (~20.5% at Cape Town latitudes).
  *
- * Uses steps:64 for smoothness per spec.
+ * Uses steps:64 by default (65 closed ring positions) for smoothness per spec.
  */
 export function getBufferPolygon(
   center: [number, number],
@@ -458,82 +457,29 @@ export function getBufferPolygon(
   const steps = opts?.steps ?? 64;
 
   try {
-    // 1. Project center from WGS84 (EPSG:4326 degrees) to Web Mercator (EPSG:3857 meters).
-    const projected = SpatialComputationService.toEPSG3857(center[0], center[1]);
-
-    // 2. Buffer in true meter space at the projected center.
-    const buffered = turf.buffer(
-      turf.point([projected[0], projected[1]] as [number, number]),
-      radiusInMeters,
-      { units: 'meters', steps }
-    );
+    // 1. Compute geodesic metric circle directly in WGS84 (EPSG:4326).
+    const buffered = turf.circle(centerTuple, radiusInMeters, {
+      steps,
+      units: 'meters',
+    });
     if (!buffered) return null;
 
-    // 3. Reproject every coordinate of the result back to EPSG:4326 [lng, lat].
-    const reprojected = turf.feature(
-      transformGeometryCoords(buffered.geometry as GeoJSON.Geometry, ([x, y]: [number, number]) => {
-        const [lng, lat] = SpatialComputationService.toEPSG4326(x, y);
-        return [lng, lat];
-      }),
-      buffered.properties
-    ) as GeoJSON.Feature<GeoJSON.Polygon>;
-
-    // 4. Topology integrity check on the reprojected geometry.
-    const geom = reprojected.geometry as unknown as Record<string, unknown>;
+    // 2. Topology integrity check on the generated EPSG:4326 polygon.
+    const geom = buffered.geometry as unknown as Record<string, unknown>;
     const topo = SpatialComputationService.validateGeometry(geom);
-    if (!topo.isValid && topo.hasSelfIntersection) {
-      throw new Error(`[Buffer] generated geometry self-intersects — topology integrity check failed.`);
+    if (!topo.isValid) {
+      if (topo.hasSelfIntersection) {
+        throw new Error(`[Buffer] generated geometry self-intersects — topology integrity check failed.`);
+      }
+      throw new Error(
+        `[Buffer] generated geometry failed topology validation — ${topo.errorReason ?? 'invalid geometry'}.`
+      );
     }
-    return reprojected;
+    return buffered;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(`[Buffer] ${msg}`, { cause: e });
   }
-}
-
-/**
- * Walks every coordinate position in a GeoJSON geometry and applies a
- * [x, y] -> [x, y] transform, returning a new geometry with the same type
- * and structure. Supports Point, MultiPoint, LineString, MultiLineString,
- * Polygon, MultiPolygon, and GeometryCollection.
- */
-function transformGeometryCoords(
-  geom: GeoJSON.Geometry,
-  fn: (coord: [number, number]) => [number, number]
-): GeoJSON.Geometry {
-  const type = geom.type;
-  const coords = (geom as any).coordinates;
-
-  const transformPoint = (p: number[]): [number, number] => fn(p as [number, number]);
-
-  if (type === 'Point') {
-    return { ...geom, coordinates: transformPoint(coords) };
-  }
-  if (type === 'MultiPoint') {
-    return { ...geom, coordinates: coords.map(transformPoint) };
-  }
-  if (type === 'LineString') {
-    return { ...geom, coordinates: coords.map(transformPoint) };
-  }
-  if (type === 'MultiLineString') {
-    return { ...geom, coordinates: coords.map((line: number[][]) => line.map(transformPoint)) };
-  }
-  if (type === 'Polygon') {
-    return { ...geom, coordinates: coords.map((ring: number[][]) => ring.map(transformPoint)) };
-  }
-  if (type === 'MultiPolygon') {
-    return {
-      ...geom,
-      coordinates: coords.map((poly) => poly.map((ring) => ring.map(transformPoint))),
-    };
-  }
-  if (type === 'GeometryCollection') {
-    return {
-      ...geom,
-      geometries: (geom.geometries as GeoJSON.Geometry[]).map((g) => transformGeometryCoords(g, fn)),
-    };
-  }
-  return geom;
 }
 
 export interface ParametricBufferResult {

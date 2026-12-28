@@ -428,7 +428,11 @@ import { ParcelPotentialService } from './src/services/planning/ParcelPotentialS
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
 import { handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
-import { getBufferPolygon } from './src/services/spatialAnalysisBus.ts';
+import {
+  assertSpatialCoord,
+  createSpatialBufferHandler,
+  createSpatialProvenance,
+} from './src/server/routes/spatialBufferRoute.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
@@ -5951,74 +5955,15 @@ async function startServer() {
   // quick operations; async job variants live under /api/spatial/jobs/*.
   // ---------------------------------------------------------------------------
 
-  const spatialProvenance = () => ({
-    source: 'capewise-spatial-engine',
-    provider: 'capewise',
-    retrievedAt: new Date().toISOString(),
-    crs: 'EPSG:4326',
-    confidence: 1.0,
-    limitation: 'Deterministic Turf.js buffer/intersection/distance; metric buffer projects EPSG:4326 -> EPSG:3857 then reprojects (Web Mercator distance distortion at extreme latitudes). Results are advisory, not statutory.',
+  const spatialProvenance = createSpatialProvenance;
+  const spatialBufferHandler = createSpatialBufferHandler({
+    spatialProvenance,
+    safeErrorMessage,
   });
 
-  // Validate a [lng, lat] pair per EPSG:4326 contract with Null-Island rejection.
-  const assertSpatialCoord = (coord: unknown, label: string): [number, number] => {
-    if (!Array.isArray(coord) || coord.length !== 2) {
-      const err: Error & { status?: number; code?: string } = new Error(`${label} must be a [longitude, latitude] pair`);
-      err.status = 400;
-      err.code = 'INVALID_COORDINATES';
-      throw err;
-    }
-    const [lng, lat] = coord as [number, number];
-    if (typeof lng !== 'number' || typeof lat !== 'number' || !Number.isFinite(lng) || !Number.isFinite(lat)) {
-      const err: Error & { status?: number; code?: string } = new Error(`${label} must contain finite numbers`);
-      err.status = 400;
-      err.code = 'INVALID_COORDINATES';
-      throw err;
-    }
-    if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) {
-      const err: Error & { status?: number; code?: string } = new Error(`Null-Island [0,0] rejected for ${label}`);
-      err.status = 400;
-      err.code = 'NULL_ISLAND_REJECTED';
-      throw err;
-    }
-    if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-      const err: Error & { status?: number; code?: string } = new Error(`${label} [${lng}, ${lat}] violates EPSG:4326 bounds`);
-      err.status = 400;
-      err.code = 'OUT_OF_BOUNDS';
-      throw err;
-    }
-    return [lng, lat];
-  };
-
-  // POST /api/spatial/buffer — compute a radial buffer polygon around a center point
+  // POST /api/spatial/buffer — compute a geodesic WGS84 radial buffer polygon around a center point
   app.post('/api/spatial/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    try {
-      const { identity } = (req as any).auth;
-      const callerTenant = identity.tenantId || null;
-      const { center, radiusMeters, steps } = req.body || {};
-      const [lng, lat] = assertSpatialCoord(center, 'center');
-      if (!Number.isFinite(radiusMeters) || radiusMeters <= 0) {
-        return res.status(400).json({ error: 'radiusMeters must be > 0', code: 'INVALID_RADIUS' });
-      }
-      if (radiusMeters > 50000) {
-        return res.status(400).json({ error: 'radiusMeters must be <= 50000 (50 km)', code: 'RADIUS_TOO_LARGE' });
-      }
-      const bufferFeature = getBufferPolygon([lng, lat], radiusMeters, { steps: steps ?? 64, units: 'meters' });
-      if (!bufferFeature) {
-        return res.status(500).json({ error: 'Buffer generation failed', code: 'BUFFER_FAILED' });
-      }
-      res.json({
-        feature: bufferFeature,
-        center: [lng, lat],
-        radiusMeters,
-        crs: 'EPSG:4326',
-        tenantId: callerTenant,
-        provenance: spatialProvenance(),
-      });
-    } catch (err) {
-      const status = err.status || 500;
-      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer failed' }), code: err.code || 'BUFFER_ERROR' });
-    }
+    return spatialBufferHandler(req, res);
   });
 
   // POST /api/spatial/intersect — true geometry intersection between two features
