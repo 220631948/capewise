@@ -30,6 +30,10 @@
  *     Overview map + extent box rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Accept `isDarkSurface` to select `World_Dark_Gray_Base` tiles
+ *     for dark basemaps as well as dark-intelligence themes, and switched the
+ *     coordinate pill to semantic theme tokens (`bg-elevated`, `border-border-default`,
+ *     `text-fg-secondary`) so it stays legible in both light and dark modes.
  *   - 2026-11-11: Removed the debug width×height telemetry span from the header
  *     (`size` state retained for the layout math).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets on minimize/maximize button), micro-labels, and font-mono tabular-nums telemetry coordinates.
@@ -55,6 +59,7 @@ import {
   useHudExclusiveExpandSubscription,
 } from '@/store/overlayRegistryStore';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
+import { resolveOverviewMiniMapTileUrl } from '@/pages/app/map/mapThemeSync';
 
 const MIN_MINIMAP_WIDTH = 160;
 const MAX_MINIMAP_WIDTH = 400;
@@ -75,6 +80,7 @@ interface OverviewMiniMapProps {
   };
   viewportBBox: [number, number, number, number] | null;
   mapTheme: string;
+  isDarkSurface?: boolean;
   getMapStyle: (theme: string) => any;
   onMiniMapClick?: (lng: number, lat: number) => void;
   className?: string;
@@ -85,6 +91,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   mainViewState,
   viewportBBox,
   mapTheme,
+  isDarkSurface,
   getMapStyle,
   onMiniMapClick,
   className,
@@ -95,6 +102,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   const [isMiniMapReady, setIsMiniMapReady] = useState(false);
   const [tileError, setTileError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const darkSurface = isDarkSurface ?? mapTheme === 'dark-intelligence';
 
   const miniMapStyle = useMemo(() => {
     const baseStyle = getMapStyle(mapTheme);
@@ -102,10 +110,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
     if (hasSources) {
       return baseStyle;
     }
-    const basemapTileUrl =
-      mapTheme === 'dark-intelligence'
-        ? 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
-        : 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+    const basemapTileUrl = resolveOverviewMiniMapTileUrl(darkSurface);
     return {
       ...baseStyle,
       sources: {
@@ -125,7 +130,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
         },
       ],
     };
-  }, [getMapStyle, mapTheme]);
+  }, [getMapStyle, mapTheme, darkSurface]);
 
   // Reset tile readiness when collapsed, and guard against stuck blank tiles when expanded
   useEffect(() => {
@@ -400,7 +405,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="absolute inset-0 z-[1] flex items-center justify-center bg-muted/90 text-[11px] font-mono text-fg-secondary pointer-events-none"
+                  className="absolute inset-0 z-status flex items-center justify-center bg-muted/90 text-[11px] font-mono text-fg-secondary pointer-events-none"
                 >
                   Loading overview tiles…
                 </div>
@@ -486,8 +491,8 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           )}
 
           {/* Compass / Center Overlay Badge on Map */}
-          <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-surface-900/85 backdrop-blur px-2.5 py-1 rounded-full border border-surface-700/60 shadow-md">
-            <span className="text-[11px] font-mono tabular-nums text-surface-300 font-medium">
+          <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-elevated/90 backdrop-blur px-2.5 py-1 rounded-full border border-border-default shadow-md">
+            <span className="text-[11px] font-mono tabular-nums text-fg-secondary font-medium">
               COCT • {mainViewState.latitude.toFixed(4)}, {mainViewState.longitude.toFixed(4)}
             </span>
           </div>
