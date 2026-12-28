@@ -34,6 +34,8 @@
  *   Output: Redacted strings or cloned objects with all SCRUB_KEYS stripped
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Hardened PII_PATTERNS.email with negative lookbehind and
+ *     RFC-bounded label quantifiers to eliminate polynomial ReDoS (CodeQL).
  *   - 2026-12-28: Initial shared pure-TS PII scrubber unifying denylist keys
  *     and free-text redaction across agent-core, MCP, server, and client surfaces.
  *
@@ -63,8 +65,11 @@ export const SCRUB_KEYS: ReadonlySet<string> = new Set([
 export const PII_PATTERNS = {
   /** 13-digit South African ID number, avoiding decimal coordinate fractions. */
   saId: /(?<![0-9.])\b\d{13}\b/g,
-  /** Standard email address pattern. */
-  email: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
+  /**
+   * Standard email address pattern with negative lookbehind and RFC-bounded
+   * label quantifiers to guarantee linear-time matching (no polynomial ReDoS).
+   */
+  email: /(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]{1,64}@(?:[a-zA-Z0-9-]{1,63}\.){1,10}[a-zA-Z]{2,63}\b/g,
   /**
    * South African phone numbers (+27 or 0 prefix, optional spaces/dashes/parens),
    * avoiding matches inside SG26 codes or decimal coordinates.

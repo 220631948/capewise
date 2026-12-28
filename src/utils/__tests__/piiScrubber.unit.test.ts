@@ -20,6 +20,7 @@
  *     functions/src/piiScrubber.ts
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added linear-time ReDoS regression tests for PII_PATTERNS.email.
  *   - 2026-12-28: Initial test suite for shared pure-TS PII scrubber and parity gate.
  * ============================================================
  */
@@ -155,6 +156,28 @@ describe('src/utils/piiScrubber — free-text scrubbing', () => {
       'at [18.4720012345, -34.0580123456] within 500m radius.';
     assert.equal(scrubPiiText(safeSpatialText), safeSpatialText);
     assert.equal(stripControlChars('line1\n\tline2\r\n'), 'line1\n\tline2\r\n');
+  });
+
+  it('completes in linear time on adversarial ReDoS inputs (repeated % and dots)', () => {
+    const adversarialCases = [
+      '%'.repeat(50_000),
+      `a@${'.'.repeat(50_000)}!`,
+      `a@${'a1.'.repeat(25_000)}!`,
+    ];
+
+    for (const payload of adversarialCases) {
+      const start = performance.now();
+      const coreResult = scrubPiiText(payload);
+      const fnResult = functionsScrubPiiText(payload);
+      const elapsedMs = performance.now() - start;
+
+      assert.equal(coreResult, payload);
+      assert.equal(fnResult, payload);
+      assert.ok(
+        elapsedMs < 250,
+        `expected linear-time scrubbing (<250ms), took ${elapsedMs.toFixed(2)}ms`
+      );
+    }
   });
 });
 
