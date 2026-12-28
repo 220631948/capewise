@@ -290,6 +290,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   }, [initialProfile, onClose]);
 
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
+  const initialSg26Ref = React.useRef(initialSg26);
+  initialSg26Ref.current = initialSg26;
   const handleCreateSession = useCallback(
     async (lookupResult?: any, suburbOverride?: string) => {
       const targetSuburb = suburbOverride || lookupResult?.suburb || selectedSuburb;
@@ -311,7 +313,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             profile: selectedProfile,
             erfNumber: resolvedErf,
             suburb: targetSuburb,
-            sg26: lookupResult?.sg26Code || initialSg26 || undefined,
+            sg26: lookupResult?.sg26Code || initialSg26Ref.current || undefined,
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
@@ -343,7 +345,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [selectedProfile, erfNumber, selectedSuburb, buyerEmail, initialSg26]
+    [selectedProfile, erfNumber, selectedSuburb, buyerEmail]
   );
 
   // Step 1: Lookup erf to disambiguate before checkout
