@@ -47,7 +47,7 @@
  *   - 2026-12-27: Created to replace manual Y-cursor arithmetic and fixed-height
  *     cards in `dossierPdfService.ts` and consolidate WinAnsi sanitization.
  *   - 2026-12-28: Delegated sanitizePdfText, truncateTextToWidth, and
- *     wrapTextToWidth to the shared implementation in src/services/pdf/pdfTextLayout.ts.
+ *     wrapTextToWidth to the shared parameterized `pdfTextLayout.ts` module.
  *
  * AI AGENT NOTES:
  *   - Never add a runtime `import ... from 'pdf-lib'` in this file; keep all
@@ -60,9 +60,8 @@
 import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB } from 'pdf-lib';
 import {
   sanitizePdfText as sanitizeSharedPdfText,
-  truncateText,
-  wrapTextLines,
-  type SanitizePdfTextOptions as SharedSanitizePdfTextOptions,
+  truncateText as truncateSharedPdfText,
+  wrapTextLines as wrapSharedPdfTextLines,
 } from '@/services/pdf/pdfTextLayout';
 
 export const A4_PAGE_WIDTH = 595.28;
@@ -77,11 +76,9 @@ export interface SanitizePdfTextOptions {
   preserveNewlines?: boolean;
 }
 
-const ENGINE_SANITIZE_OPTIONS: SharedSanitizePdfTextOptions = {
+const DOCUMENT_ENGINE_SANITIZE_OPTIONS = {
   checkmarkReplacement: 'OK',
-  stripZeroWidthAndSurrogates: true,
-  mapLeftArrowAndBallotX: true,
-};
+} as const;
 
 /**
  * Consolidated WinAnsi sanitizer for pdf-lib StandardFonts (Helvetica / Times / Courier).
@@ -93,11 +90,12 @@ export function sanitizePdfText(
   value: string,
   options?: SanitizePdfTextOptions
 ): string {
-  const sanitizeOptions: SharedSanitizePdfTextOptions =
-    options?.preserveNewlines !== undefined
-      ? { ...ENGINE_SANITIZE_OPTIONS, preserveNewlines: options.preserveNewlines }
-      : ENGINE_SANITIZE_OPTIONS;
-  return sanitizeSharedPdfText(value, sanitizeOptions);
+  return sanitizeSharedPdfText(
+    value,
+    options?.preserveNewlines
+      ? { ...DOCUMENT_ENGINE_SANITIZE_OPTIONS, preserveNewlines: true }
+      : DOCUMENT_ENGINE_SANITIZE_OPTIONS
+  );
 }
 
 /**
@@ -110,9 +108,9 @@ export function truncateTextToWidth(
   fontSize: number,
   maxWidth: number
 ): string {
-  return truncateText(text, font, fontSize, maxWidth, {
+  return truncateSharedPdfText(text, font, fontSize, maxWidth, {
     minWidth: 0,
-    sanitizeOptions: ENGINE_SANITIZE_OPTIONS,
+    sanitizeOptions: DOCUMENT_ENGINE_SANITIZE_OPTIONS,
   });
 }
 
@@ -127,11 +125,14 @@ export function wrapTextToWidth(
   maxWidth: number,
   maxLines?: number
 ): string[] {
-  return wrapTextLines(text, font, fontSize, maxWidth, maxLines, {
+  return wrapSharedPdfTextLines(text, font, fontSize, maxWidth, maxLines, {
     minWidth: 0,
     preserveNewlines: true,
-    overflowStrategy: 'truncate-remainder',
-    sanitizeOptions: ENGINE_SANITIZE_OPTIONS,
+    overflowStrategy: 'reattach-remainder',
+    sanitizeOptions: {
+      ...DOCUMENT_ENGINE_SANITIZE_OPTIONS,
+      preserveNewlines: true,
+    },
   });
 }
 

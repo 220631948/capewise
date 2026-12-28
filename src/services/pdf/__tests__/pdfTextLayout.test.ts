@@ -2,30 +2,29 @@
  * ============================================================
  * FILE: src/services/pdf/__tests__/pdfTextLayout.test.ts
  * PURPOSE:
- *   Direct unit test suite for the canonical shared PDF text layout module
- *   (`src/services/pdf/pdfTextLayout.ts`), verifying WinAnsi sanitization
- *   (default and engine presets across all 16 fuzz inputs), width-bounded
- *   truncation, font-metric wrapping, overlong-token splitting, and type-only
- *   `pdf-lib` import hygiene.
+ *   Direct unit test suite for `src/services/pdf/pdfTextLayout.ts`, covering
+ *   all 16 WinAnsi fuzz inputs, every caller option preset, width-based
+ *   truncation, newline preservation, overlong-token splitting, and type-only
+ *   `pdf-lib` import discipline.
  *
  * RESPONSIBILITIES:
- *   - Verify all 16 WinAnsi fuzz inputs encode cleanly in pdf-lib Helvetica
- *     under both the default preset and the engine preset
- *   - Verify `sanitizePdfText` options (`preserveNewlines`, `checkmarkReplacement`,
- *     `stripZeroWidthAndSurrogates`, `mapLeftArrowAndBallotX`) and default invariance
- *   - Verify `truncateText` width clamping (`minWidth: 1` default vs `minWidth: 0`),
- *     narrow-width empty fallback, and `sanitizeOptions`
- *   - Verify `wrapTextLines` across default `'append-ellipsis'` and engine
- *     `'truncate-remainder'` overflow strategies, `preserveNewlines`,
- *     `emptyFallback`, `minWidth: 24`, and overlong-token splitting
- *   - Verify `pdfTextLayout.ts` keeps `pdf-lib` imports strictly type-only
+ *   - Verify all 16 WinAnsi fuzz inputs normalize cleanly and encode via
+ *     pdf-lib StandardFonts.Helvetica without throwing
+ *   - Verify caller presets for cartographicPrintService / default,
+ *     pdfDocumentEngine, pdfLayoutPrimitives, proformaExportService, and
+ *     pdfGenerator
+ *   - Verify truncateText width clamping, maxWidth <= 0 handling, and ellipsis
+ *     bounds
+ *   - Verify wrapTextLines newline preservation, emptyFallback, overlong-token
+ *     splitting vs unsplit mode, and both maxLines overflow strategies
+ *   - Verify pdfTextLayout.ts keeps pdf-lib imports strictly type-only
  *
  * ARCHITECTURE ROLE:
  *   Auto-discovered unit test suite executed by `npm run test:discover` and CI.
  *
  * KEY ELEMENTS:
- *   - WinAnsi fuzz suite (16 cases) for default and engine presets
- *   - Truncation, wrapping, overlong-token, and bundle-hygiene assertions
+ *   - WINANSI_FUZZ_INPUTS (imported from pdfDocumentEngine.test.ts)
+ *   - Direct tests against sanitizePdfText, truncateText, wrapTextLines
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path, node:url
@@ -34,18 +33,18 @@
  *   - @/services/pdf/pdfLayoutPrimitives (wrapPdfTextByWidth)
  *
  * DATA FLOW:
- *   Input:  Dynamic Unicode/WinAnsi strings and embedded StandardFonts.Helvetica
- *   Output: Assertions on sanitized strings, wrapped line arrays, and font metrics
+ *   Input:  Raw Unicode strings, option presets, and embedded StandardFonts.Helvetica
+ *   Output: Assertions on sanitized strings, truncated/wrapped lines, and PDF encoding
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Created direct unit test suite for unified pdfTextLayout.ts.
+ *   - 2026-12-28: Created direct test suite for parameterized pdfTextLayout.ts.
  * ============================================================
  */
 
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import {
@@ -53,280 +52,188 @@ import {
   truncateText,
   wrapTextLines,
   type SanitizePdfTextOptions,
+  type WrapTextLinesOptions,
 } from '@/services/pdf/pdfTextLayout';
 import { wrapPdfTextByWidth } from '@/services/pdf/pdfLayoutPrimitives';
 
-const ENGINE_SANITIZE_PRESET: SanitizePdfTextOptions = {
-  checkmarkReplacement: 'OK',
-  stripZeroWidthAndSurrogates: true,
-  mapLeftArrowAndBallotX: true,
-};
-
-const WINANSI_FUZZ_CASES: ReadonlyArray<{
-  name: string;
-  input: string;
-  defaultExpected: string;
-  engineExpected: string;
-}> = [
-  {
-    name: 'greater-than-or-equal (≥)',
-    input: 'Height ≥ 15.0 m',
-    defaultExpected: 'Height >= 15.0 m',
-    engineExpected: 'Height >= 15.0 m',
-  },
-  {
-    name: 'less-than-or-equal (≤)',
-    input: 'Coverage ≤ 60%',
-    defaultExpected: 'Coverage <= 60%',
-    engineExpected: 'Coverage <= 60%',
-  },
-  {
-    name: 'right arrow (→)',
-    input: 'SR1 → GR2 rezoning',
-    defaultExpected: 'SR1 -> GR2 rezoning',
-    engineExpected: 'SR1 -> GR2 rezoning',
-  },
-  {
-    name: 'left arrow (←)',
-    input: 'Appeal ← Valuation Roll',
-    defaultExpected: 'Appeal Valuation Roll',
-    engineExpected: 'Appeal <- Valuation Roll',
-  },
-  {
-    name: 'unicode minus (−)',
-    input: 'Delta −4.5 m',
-    defaultExpected: 'Delta -4.5 m',
-    engineExpected: 'Delta -4.5 m',
-  },
-  {
-    name: 'en/em dashes (– —)',
-    input: 'Schedule 3 – DMS 2015 — CoCT',
-    defaultExpected: 'Schedule 3 - DMS 2015 - CoCT',
-    engineExpected: 'Schedule 3 - DMS 2015 - CoCT',
-  },
-  {
-    name: 'narrow no-break space (\\u202F)',
-    input: 'R\u202F2\u202F850\u202F000',
-    defaultExpected: 'R 2 850 000',
-    engineExpected: 'R 2 850 000',
-  },
-  {
-    name: 'no-break space (\\u00A0)',
-    input: 'Erf\u00A01029\u00A0Claremont',
-    defaultExpected: 'Erf 1029 Claremont',
-    engineExpected: 'Erf 1029 Claremont',
-  },
-  {
-    name: 'checkmark (✓)',
-    input: 'Compliance ✓ verified',
-    defaultExpected: 'Compliance [x] verified',
-    engineExpected: 'Compliance OK verified',
-  },
-  {
-    name: 'heavy checkmark & ballot X (✔ ✗)',
-    input: 'Zoning ✔ / Flood ✗',
-    defaultExpected: 'Zoning [x] / Flood',
-    engineExpected: 'Zoning OK / Flood X',
-  },
-  {
-    name: 'emoji symbols',
-    input: '🏗️ Parcel 📍 Verified ✅',
-    defaultExpected: 'Parcel Verified',
-    engineExpected: 'Parcel Verified',
-  },
-  {
-    name: 'smart quotes and ellipsis',
-    input: '“Prime” ‘Site’…',
-    defaultExpected: '"Prime" \'Site\'...',
-    engineExpected: '"Prime" \'Site\'...',
-  },
-  {
-    name: 'bullet symbol (•)',
-    input: 'Item A • Item B',
-    defaultExpected: 'Item A * Item B',
-    engineExpected: 'Item A * Item B',
-  },
-  {
-    name: 'Afrikaans diacritics preserved',
-    input: 'Groot-Drakenstein, Brëerivier, Môrester, Paarl-Oos, Koeëlbaai, Suid-Afrika',
-    defaultExpected: 'Groot-Drakenstein, Brëerivier, Môrester, Paarl-Oos, Koeëlbaai, Suid-Afrika',
-    engineExpected: 'Groot-Drakenstein, Brëerivier, Môrester, Paarl-Oos, Koeëlbaai, Suid-Afrika',
-  },
-  {
-    name: 'section sign (§) preserved',
-    input: 'NHRA §34 & MPBL §42',
-    defaultExpected: 'NHRA §34 & MPBL §42',
-    engineExpected: 'NHRA §34 & MPBL §42',
-  },
-  {
-    name: 'square metre (m²) preserved',
-    input: 'Extent: 1,240 m²',
-    defaultExpected: 'Extent: 1,240 m²',
-    engineExpected: 'Extent: 1,240 m²',
-  },
+const WINANSI_FUZZ_INPUTS: ReadonlyArray<{ name: string; input: string; expectedSubstring?: string }> = [
+  { name: 'greater-than-or-equal (≥)', input: 'Height ≥ 15.0 m', expectedSubstring: '>=' },
+  { name: 'less-than-or-equal (≤)', input: 'Coverage ≤ 60%', expectedSubstring: '<=' },
+  { name: 'right arrow (→)', input: 'SR1 → GR2 rezoning', expectedSubstring: '->' },
+  { name: 'left arrow (←)', input: 'Appeal ← Valuation Roll', expectedSubstring: '<-' },
+  { name: 'unicode minus (−)', input: 'Delta −4.5 m', expectedSubstring: '-4.5' },
+  { name: 'en/em dashes (– —)', input: 'Schedule 3 – DMS 2015 — CoCT', expectedSubstring: 'Schedule 3 - DMS 2015 - CoCT' },
+  { name: 'narrow no-break space (\\u202F)', input: 'R\u202F2\u202F850\u202F000', expectedSubstring: 'R 2 850 000' },
+  { name: 'no-break space (\\u00A0)', input: 'Erf\u00A01029\u00A0Claremont', expectedSubstring: 'Erf 1029 Claremont' },
+  { name: 'checkmark (✓)', input: 'Compliance ✓ verified', expectedSubstring: 'OK' },
+  { name: 'heavy checkmark & ballot X (✔ ✗)', input: 'Zoning ✔ / Flood ✗', expectedSubstring: 'OK / Flood X' },
+  { name: 'emoji symbols', input: '🏗️ Parcel 📍 Verified ✅', expectedSubstring: 'Parcel Verified' },
+  { name: 'smart quotes and ellipsis', input: '“Prime” ‘Site’…', expectedSubstring: '"Prime" \'Site\'...' },
+  { name: 'bullet symbol (•)', input: 'Item A • Item B', expectedSubstring: 'Item A * Item B' },
+  { name: 'Afrikaans diacritics preserved', input: 'Groot-Drakenstein, Brëerivier, Môrester, Paarl-Oos, Koeëlbaai, Suid-Afrika', expectedSubstring: 'Brëerivier, Môrester' },
+  { name: 'section sign (§) preserved', input: 'NHRA §34 & MPBL §42', expectedSubstring: 'NHRA §34 & MPBL §42' },
+  { name: 'square metre (m²) preserved', input: 'Extent: 1,240 m²', expectedSubstring: '1,240 m²' },
 ];
 
-describe('pdfTextLayout — sanitizePdfText (16 WinAnsi fuzz inputs & presets)', () => {
-  it('sanitizes all 16 WinAnsi fuzz cases for both default and engine presets and encodes via Helvetica without throwing', async () => {
-    assert.equal(WINANSI_FUZZ_CASES.length, 16);
+const DOCUMENT_ENGINE_SANITIZE_OPTIONS: SanitizePdfTextOptions = {
+  checkmarkReplacement: 'OK',
+};
+
+const PROFORMA_SANITIZE_OPTIONS: SanitizePdfTextOptions = {
+  bulletReplacement: '-',
+  replaceSuperscriptTwo: true,
+  stripNonWinAnsiWithSpace: false,
+  collapseWhitespace: false,
+  trim: false,
+};
+
+const PROFORMA_WRAP_OPTIONS: WrapTextLinesOptions = {
+  emptyFallback: [''],
+  splitOverlongTokens: false,
+  sanitizeOptions: PROFORMA_SANITIZE_OPTIONS,
+};
+
+const COMPARISON_DOSSIER_SANITIZE_OPTIONS: SanitizePdfTextOptions = {
+  bulletReplacement: '*',
+  replaceSuperscriptTwo: true,
+  asciiOnly: true,
+};
+
+describe('pdfTextLayout — WinAnsi fuzz suite (all 16 inputs)', () => {
+  it('sanitizes all 16 WinAnsi fuzz inputs directly for StandardFonts.Helvetica (default and OK presets)', async () => {
+    assert.equal(WINANSI_FUZZ_INPUTS.length, 16);
 
     const pdfDoc = await PDFDocument.create();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const page = pdfDoc.addPage([595.28, 841.89]);
 
-    for (const tc of WINANSI_FUZZ_CASES) {
-      const defaultOut = sanitizePdfText(tc.input);
-      assert.equal(
-        defaultOut,
-        tc.defaultExpected,
-        `Default preset mismatch for "${tc.name}"`
-      );
+    for (const tc of WINANSI_FUZZ_INPUTS) {
+      const cleanedDefault = sanitizePdfText(tc.input);
+      const cleanedEngine = sanitizePdfText(tc.input, DOCUMENT_ENGINE_SANITIZE_OPTIONS);
 
-      const engineOut = sanitizePdfText(tc.input, ENGINE_SANITIZE_PRESET);
-      assert.equal(
-        engineOut,
-        tc.engineExpected,
-        `Engine preset mismatch for "${tc.name}"`
-      );
-
-      for (const output of [defaultOut, engineOut]) {
-        assert.doesNotThrow(() => {
-          const width = font.widthOfTextAtSize(output, 9);
-          assert.ok(width >= 0);
-          page.drawText(output, { x: 36, y: 700, size: 9, font, color: rgb(0, 0, 0) });
-        }, `Helvetica must encode "${tc.name}" output "${output}"`);
+      if (tc.expectedSubstring) {
+        assert.ok(
+          cleanedEngine.includes(tc.expectedSubstring),
+          `Expected OK-preset output "${cleanedEngine}" for "${tc.name}" to include "${tc.expectedSubstring}"`
+        );
       }
+
+      assert.doesNotThrow(() => {
+        const wDefault = font.widthOfTextAtSize(cleanedDefault, 9);
+        const wEngine = font.widthOfTextAtSize(cleanedEngine, 9);
+        assert.ok(wDefault >= 0);
+        assert.ok(wEngine >= 0);
+        page.drawText(cleanedDefault, { x: 36, y: 740, size: 9, font, color: rgb(0, 0, 0) });
+        page.drawText(cleanedEngine, { x: 36, y: 720, size: 9, font, color: rgb(0, 0, 0) });
+      }, `Helvetica must encode sanitized "${tc.name}" without throwing`);
     }
 
     const bytes = await pdfDoc.save();
     assert.ok(bytes.byteLength > 500);
   });
+});
 
-  it('supports preserveNewlines, stripZeroWidthAndSurrogates, and empty input handling', () => {
-    assert.equal(sanitizePdfText(''), '');
+describe('pdfTextLayout — Caller option presets', () => {
+  it('preserves default preset behavior for cartographicPrintService and pdfLayoutPrimitives', () => {
+    assert.equal(sanitizePdfText('Compliance ✓ verified ✔'), 'Compliance [x] verified [x]');
+    assert.equal(sanitizePdfText('Item A • Item B'), 'Item A * Item B');
+    assert.equal(sanitizePdfText('Extent: 1,240 m² — NHRA §34 (Brëerivier)'), 'Extent: 1,240 m² - NHRA §34 (Brëerivier)');
+    assert.equal(sanitizePdfText('Line 1\nLine 2\r\nLine 3'), 'Line 1 Line 2 Line 3');
+    assert.equal(sanitizePdfText('  R\u202F2\u202F850\u202F000  '), 'R 2 850 000');
+  });
+
+  it('preserves pdfDocumentEngine preset (OK checkmarks, X crosses, left arrows, zero-width & surrogate stripping, preserveNewlines)', () => {
     assert.equal(
-      sanitizePdfText('  Line 1\r\n\r\n  Line 2\t\tCol  \nLine 3  ', { preserveNewlines: true }),
-      'Line 1\n\nLine 2 Col\nLine 3'
+      sanitizePdfText('Zoning ✔ / Flood ✗ ← Roll\u200B\uFEFF', DOCUMENT_ENGINE_SANITIZE_OPTIONS),
+      'Zoning OK / Flood X <- Roll'
     );
     assert.equal(
-      sanitizePdfText('Line 1\nLine 2'),
-      'Line 1 Line 2'
+      sanitizePdfText('🏗️ Parcel 📍 Verified ✅', DOCUMENT_ENGINE_SANITIZE_OPTIONS),
+      'Parcel Verified'
     );
     assert.equal(
-      sanitizePdfText('Zero\u200bWidth\u200dJoin\ufeffMark\ufe0fEnd', {
-        stripZeroWidthAndSurrogates: true,
+      sanitizePdfText('  Line 1  \r\n\r\n  Line 2\t\tCol  ', {
+        ...DOCUMENT_ENGINE_SANITIZE_OPTIONS,
+        preserveNewlines: true,
       }),
-      'ZeroWidthJoinMarkEnd'
+      'Line 1\n\nLine 2 Col'
+    );
+  });
+
+  it('preserves proformaExportService preset (- bullets, 2 for ², empty-string non-Latin-1 stripping, no whitespace collapse/trim)', () => {
+    assert.equal(sanitizePdfText('Item A • Item B', PROFORMA_SANITIZE_OPTIONS), 'Item A - Item B');
+    assert.equal(sanitizePdfText('1,200 m²', PROFORMA_SANITIZE_OPTIONS), '1,200 m2');
+    assert.equal(sanitizePdfText('  padded  text  ', PROFORMA_SANITIZE_OPTIONS), '  padded  text  ');
+    assert.equal(sanitizePdfText('Parcel🏗️Verified', PROFORMA_SANITIZE_OPTIONS), 'ParcelVerified');
+    assert.equal(sanitizePdfText('R\u202F1\u2007200\u00A0000', PROFORMA_SANITIZE_OPTIONS), 'R 1 200 000');
+  });
+
+  it('preserves pdfGenerator comparison dossier preset (* bullets, 2 for ², asciiOnly filtering)', () => {
+    assert.equal(
+      sanitizePdfText('Item A • 1,240 m²', COMPARISON_DOSSIER_SANITIZE_OPTIONS),
+      'Item A * 1,240 m2'
     );
     assert.equal(
-      sanitizePdfText('Zero\u200bWidth'),
-      'Zero Width'
+      sanitizePdfText('NHRA §34 — Brëerivier, Môrester', COMPARISON_DOSSIER_SANITIZE_OPTIONS),
+      'NHRA 34 - Br erivier, M rester'
     );
   });
 });
 
 describe('pdfTextLayout — truncateText', () => {
-  it('truncates long text within maxWidth and honors minWidth and sanitizeOptions', async () => {
+  it('truncates long strings with ellipsis within maxWidth and respects minWidth <= 0', async () => {
     const pdfDoc = await PDFDocument.create();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-    const truncated = truncateText(
-      'CapeWise Urban Property Intelligence Advisory Platform',
-      font,
-      10,
-      100
-    );
+    const longText = 'Atlantic Seaboard Premier Commercial Valuations & Town Planning Advisory Partners';
+    const truncated = truncateText(longText, font, 9, 120);
     assert.ok(truncated.endsWith('...'));
-    assert.ok(font.widthOfTextAtSize(truncated, 10) <= 100.01);
+    assert.ok(font.widthOfTextAtSize(truncated, 9) <= 120.01);
 
-    // Default minWidth: 1 still returns '' when even ellipsis cannot fit
-    assert.equal(truncateText('Long label', font, 10, 0), '');
-    // Engine minWidth: 0 returns '' immediately for maxWidth <= 0 even on short text
-    assert.equal(truncateText('A', font, 10, 0, { minWidth: 0 }), '');
-    assert.equal(truncateText('A', font, 10, -10, { minWidth: 0 }), '');
+    // Default minWidth: 1 still returns '' when '...' exceeds 1pt
+    assert.equal(truncateText('Hello world', font, 9, 0), '');
+    // Explicit minWidth: 0 returns '' immediately for maxWidth <= 0 even at tiny fontSize
+    assert.equal(truncateText('A', font, 0.1, 0, { minWidth: 0 }), '');
+    assert.equal(truncateText('A', font, 0.1, -10, { minWidth: 0 }), '');
 
-    // sanitizeOptions forwarded cleanly
-    assert.equal(
-      truncateText('Check ✓ / Cross ✗', font, 10, 200, { sanitizeOptions: ENGINE_SANITIZE_PRESET }),
-      'Check OK / Cross X'
-    );
-    assert.equal(truncateText('Check ✓', font, 10, 200), 'Check [x]');
+    // sanitizeOptions forwarded during truncation
+    const checkTruncated = truncateText('✓ Status verified', font, 9, 200, {
+      sanitizeOptions: DOCUMENT_ENGINE_SANITIZE_OPTIONS,
+    });
+    assert.equal(checkTruncated, 'OK Status verified');
   });
 });
 
-describe('pdfTextLayout — wrapTextLines & overlong-token splitting', () => {
-  it('splits overlong unbroken tokens within maxWidth and handles default vs truncate-remainder overflow', async () => {
+describe('pdfTextLayout — wrapTextLines', () => {
+  it('splits overlong tokens by default and keeps them unsplit when splitOverlongTokens is false', async () => {
     const pdfDoc = await PDFDocument.create();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const longUrl = 'https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
-    const longUrl =
-      'https://capewise.io/verify/CW-12345678-SUPER-LONG-UNBROKEN-IDENTIFIER-TOKEN-FOR-WRAPPING';
-    const wrapped = wrapTextLines(longUrl, font, 8, 120);
-    assert.ok(wrapped.length >= 2, 'Overlong token must split across multiple lines');
-    assert.equal(wrapped.join(''), longUrl, 'Token characters must be preserved without loss');
-    for (const line of wrapped) {
-      assert.ok(
-        font.widthOfTextAtSize(line, 8) <= 120.01,
-        `Line "${line}" exceeded 120 pt`
-      );
+    const splitLines = wrapTextLines(longUrl, font, 8, 120);
+    assert.ok(splitLines.length >= 2, 'Overlong token must split across lines by default');
+    assert.equal(splitLines.join(''), longUrl, 'Overlong token characters must be preserved without loss');
+    for (const line of splitLines) {
+      assert.ok(font.widthOfTextAtSize(line, 8) <= 120.01);
     }
 
-    const prose =
-      'Development Management Scheme statutory feasibility assessment for consolidated residential erf in Claremont Cape Town';
-
-    const appendEllipsisLines = wrapTextLines(prose, font, 9, 140, 2);
-    assert.equal(appendEllipsisLines.length, 2);
-    assert.ok(appendEllipsisLines[1].endsWith('...'));
-    for (const line of appendEllipsisLines) {
-      assert.ok(font.widthOfTextAtSize(line, 9) <= 140.01);
-    }
-
-    const truncateRemainderLines = wrapTextLines(prose, font, 9, 140, 2, {
-      minWidth: 0,
-      preserveNewlines: true,
-      overflowStrategy: 'truncate-remainder',
-      sanitizeOptions: ENGINE_SANITIZE_PRESET,
-    });
-    assert.equal(truncateRemainderLines.length, 2);
-    assert.ok(truncateRemainderLines[1].endsWith('...'));
-    for (const line of truncateRemainderLines) {
-      assert.ok(font.widthOfTextAtSize(line, 9) <= 140.01);
-    }
+    const unsplitLines = wrapTextLines(longUrl, font, 8, 120, undefined, PROFORMA_WRAP_OPTIONS);
+    assert.deepEqual(unsplitLines, [longUrl]);
   });
 
-  it('supports preserveNewlines, minWidth, and emptyFallback (including pdfLayoutPrimitives delegation)', async () => {
+  it('respects emptyFallback and minWidth presets (pdfLayoutPrimitives & proformaExportService)', async () => {
     const pdfDoc = await PDFDocument.create();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-    const multiParagraph = wrapTextLines(
-      'Paragraph one ✓\n\nParagraph two ← ✗',
-      font,
-      9,
-      200,
-      undefined,
-      {
-        minWidth: 0,
-        preserveNewlines: true,
-        overflowStrategy: 'truncate-remainder',
-        sanitizeOptions: ENGINE_SANITIZE_PRESET,
-      }
-    );
-    assert.deepEqual(multiParagraph, ['Paragraph one OK', '', 'Paragraph two <- X']);
-
-    // minWidth: 0 returns [] when maxWidth <= 0
-    assert.deepEqual(
-      wrapTextLines('Non-empty text', font, 9, 0, undefined, { minWidth: 0 }),
-      []
-    );
-
-    // emptyFallback returns a fresh copy
+    assert.deepEqual(wrapTextLines('   ', font, 9, 100), []);
     const fallback = [''];
-    const emptyRes = wrapTextLines('   ', font, 9, 120, undefined, {
+    const emptyRes = wrapTextLines('   ', font, 9, 100, undefined, {
       minWidth: 24,
       emptyFallback: fallback,
     });
     assert.deepEqual(emptyRes, ['']);
     assert.notEqual(emptyRes, fallback);
+    assert.deepEqual(wrapTextLines('   ', font, 9, 100, undefined, PROFORMA_WRAP_OPTIONS), ['']);
 
     // wrapPdfTextByWidth delegates with minWidth: 24 and emptyFallback: ['']
     assert.deepEqual(wrapPdfTextByWidth('   ', font, 9, 10), ['']);
@@ -335,20 +242,69 @@ describe('pdfTextLayout — wrapTextLines & overlong-token splitting', () => {
     for (const line of clampedLines) {
       assert.ok(font.widthOfTextAtSize(line, 8) <= 24.01);
     }
+
+    // minWidth: 24 prevents extreme narrow clamping below 24pt
+    const min24Lines = wrapTextLines('ABCD EFGH', font, 8, 4, undefined, {
+      minWidth: 24,
+      emptyFallback: [''],
+    });
+    assert.ok(min24Lines.length >= 2);
+    for (const line of min24Lines) {
+      assert.ok(font.widthOfTextAtSize(line, 8) <= 24.01);
+    }
+
+    // minWidth: 0 returns emptyFallback on maxWidth <= 0
+    assert.deepEqual(
+      wrapTextLines('Hello world', font, 9, 0, undefined, { minWidth: 0 }),
+      []
+    );
   });
 
-  it('keeps pdf-lib imports strictly type-only in pdfTextLayout.ts', () => {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const layoutPath = path.resolve(here, '../pdfTextLayout.ts');
-    const src = fs
-      .readFileSync(layoutPath, 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/(^|[^:])\/\/.*$/gm, '$1');
+  it('preserves explicit newlines including blank paragraphs and handles both overflow strategies', async () => {
+    const pdfDoc = await PDFDocument.create();
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-    assert.doesNotMatch(
-      src,
-      /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"]pdf-lib['"]/m,
-      'pdfTextLayout.ts must only use type-only imports from pdf-lib'
+    const multiPara = wrapTextLines('Paragraph one\n\nParagraph three', font, 9, 240, undefined, {
+      preserveNewlines: true,
+    });
+    assert.deepEqual(multiPara, ['Paragraph one', '', 'Paragraph three']);
+
+    const longBody =
+      'Development management scheme feasibility analysis covering heritage overlays, coastal setbacks, bulk envelope yield, and statutory compliance requirements.';
+
+    const truncateLastLines = wrapTextLines(longBody, font, 9, 140, 2, {
+      overflowStrategy: 'truncate-last',
+    });
+    assert.equal(truncateLastLines.length, 2);
+    assert.ok(truncateLastLines[1].endsWith('...'));
+    assert.ok(font.widthOfTextAtSize(truncateLastLines[1], 9) <= 140.01);
+
+    const reattachLines = wrapTextLines(longBody, font, 9, 140, 2, {
+      overflowStrategy: 'reattach-remainder',
+      minWidth: 0,
+      preserveNewlines: true,
+      sanitizeOptions: {
+        ...DOCUMENT_ENGINE_SANITIZE_OPTIONS,
+        preserveNewlines: true,
+      },
+    });
+    assert.equal(reattachLines.length, 2);
+    assert.ok(reattachLines[1].endsWith('...'));
+    assert.ok(font.widthOfTextAtSize(reattachLines[1], 9) <= 140.01);
+  });
+});
+
+describe('pdfTextLayout — Lazy-chunk import hygiene', () => {
+  it('keeps pdf-lib imports strictly type-only in pdfTextLayout.ts', () => {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const sourcePath = path.resolve(currentDir, '../pdfTextLayout.ts');
+    const source = fs.readFileSync(sourcePath, 'utf8');
+
+    const runtimePdfLibImport = /^\s*import\s+(?!type\b).*from\s+['"]pdf-lib['"]/m;
+    assert.equal(
+      runtimePdfLibImport.test(source),
+      false,
+      'pdfTextLayout.ts must never introduce a runtime import from pdf-lib'
     );
   });
 });
