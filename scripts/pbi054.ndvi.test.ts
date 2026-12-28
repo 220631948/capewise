@@ -263,10 +263,11 @@ test('StacSentinelProvider forwards datetime, cloud cover query, and AbortSignal
 
   const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    const parsedUrl = new URL(url);
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
     calls.push({ url, body, hasSignal: Boolean(init?.signal) });
 
-    if (url.includes('earth-search.aws.element84.com')) {
+    if (parsedUrl.hostname === 'earth-search.aws.element84.com') {
       return new Response('unavailable', { status: 503 });
     }
     return new Response(JSON.stringify({
@@ -297,8 +298,8 @@ test('StacSentinelProvider forwards datetime, cloud cover query, and AbortSignal
   });
 
   assert.equal(calls.length, 2);
-  assert.match(calls[0].url, /earth-search\.aws\.element84\.com/);
-  assert.match(calls[1].url, /planetarycomputer\.microsoft\.com/);
+  assert.equal(new URL(calls[0].url).hostname, 'earth-search.aws.element84.com');
+  assert.equal(new URL(calls[1].url).hostname, 'planetarycomputer.microsoft.com');
   assert.equal(calls[0].hasSignal, true);
   assert.equal(calls[1].hasSignal, true);
   assert.equal(calls[0].body.datetime, '2026-10-15T00:00:00.000Z/2026-10-15T23:59:59.999Z');
