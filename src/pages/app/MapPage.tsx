@@ -218,6 +218,11 @@
  *     with event-driven open triggers from ContextualSpatialActionBar and RightDetailDrawer.
  *   - 2026-09-04 Valuation Appeal Engine: Mounted ValuationAppealStudioDrawer with
  *     event-driven triggers from ContextualSpatialActionBar and RightDetailDrawer.
+ *   - 2026-12-28: Gated terrainSpecification on isMapReady and mounted DEM
+ *     source presence, split aws-terrarium into aws-terrarium-dem and
+ *     aws-terrarium-dem-hillshade, passed maxPitch=75, preserved 3D pitch on
+ *     Reset North, replaced flat #1e293b buildings with token-driven vertical
+ *     gradient/height ramp + sky + directional light, and wired 3D controls.
  *   - 2026-09-04 Lighthouse 100%: Gated SourceManager on isMapReady to eliminate style diff warnings;
  *     aligned button aria-labels with visible text (Open Data, Table View, Search shortcut).
  *   - 2026-09-04 Performance & A11y: Code-split GuidedTour, DrawingStyleEditor, AnnotationEditor,
@@ -612,6 +617,20 @@ import {
   resolveMapCanvasBackgroundColor,
   resolveMapThemeConfig,
 } from './map/mapThemeSync';
+import {
+  AWS_TERRARIUM_DEM_TILE_URL,
+  DEFAULT_TERRAIN_EXAGGERATION,
+  HILLSHADE_DEM_SOURCE_ID,
+  MAP_3D_MAX_PITCH,
+  TERRAIN_DEM_SOURCE_ID,
+  build3DBuildingsPaint,
+  build3DLightSpecification,
+  build3DSkySpecification,
+  buildHillshadePaint,
+  clampTerrainExaggeration,
+  computeResetNorthCamera,
+  resolveTerrainSpecification,
+} from './map/map3dConfig';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -908,6 +927,9 @@ export const MapPage = () => {
     is3DMap, setIs3DMap,
     activeHeatmapMode, setActiveHeatmapMode,
   } = useMapRuntime(initialIs3D);
+  const [show3DBuildings, setShow3DBuildings] = useState(true);
+  const [terrainExaggeration, setTerrainExaggeration] = useState(DEFAULT_TERRAIN_EXAGGERATION);
+  const [hasTerrainDemSource, setHasTerrainDemSource] = useState(false);
   const mapMoveTimerRef = useRef<any>(null);
   const pendingOpacityRef = useRef<globalThis.Map<string, number>>(new globalThis.Map());
   const opacityRafRef = useRef<number | null>(null);
@@ -2422,17 +2444,33 @@ export const MapPage = () => {
     }));
   }, [isMotionReduced, setIs3DMap, setViewState]);
 
+  const handleToggle3DBuildings = useCallback(() => {
+    setShow3DBuildings((prev) => !prev);
+  }, []);
+
+  const handleTerrainExaggerationChange = useCallback((value: number) => {
+    setTerrainExaggeration(clampTerrainExaggeration(value));
+  }, []);
+
   const handleResetNorth = useCallback(() => {
+    const currentPitch = mapRef.current?.getPitch() ?? viewState.pitch ?? 0;
+    const target = computeResetNorthCamera({ is3DMap, currentPitch });
     if (mapRef.current) {
       mapRef.current.flyTo({
-        pitch: 0,
-        bearing: 0,
-        duration: 1000,
-        essential: true
+        pitch: target.pitch,
+        bearing: target.bearing,
+        duration: isMotionReduced ? 0 : 1000,
+        essential: true,
       });
-      setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
     }
-  }, [setViewState]);
+    setViewState((vs) => ({ ...vs, pitch: target.pitch, bearing: target.bearing }));
+    if (target.nextIs3DMap !== is3DMap) {
+      setIs3DMap(target.nextIs3DMap);
+    }
+    if (!target.nextIs3DMap) {
+      setActiveViewpoint(null);
+    }
+  }, [is3DMap, isMotionReduced, setIs3DMap, setViewState, viewState.pitch]);
 
   const handleJumpToLocation = useCallback((center: { lat: number; lng: number }, zoom = 15) => {
     if (mapRef.current) {
@@ -4946,9 +4984,111 @@ export const MapPage = () => {
     return candidateIds.filter(id => Boolean(map.getLayer(id)));
   }, [activeLayers, isMapReady, showSuburbScan]);
 
+  // Gate terrain activation on both isMapReady and mounted DEM source presence
+  // so MapLibre never receives a terrain spec before aws-terrarium-dem exists.
+  useEffect(() => {
+    const wantsTerrain = isMapReady && (showHillshade || is3DMap);
+    const map = mapRef.current?.getMap() as
+      | {
+          getSource?: (id: string) => unknown;
+          getTerrain?: () => unknown;
+          setTerrain?: (spec: unknown) => void;
+          on?: (event: string, cb: () => void) => void;
+          off?: (event: string, cb: () => void) => void;
+        }
+      | null
+      | undefined;
+
+    if (!wantsTerrain) {
+      setHasTerrainDemSource(false);
+      if (isMapReady && map?.getTerrain?.() && typeof map.setTerrain === 'function') {
+        map.setTerrain(null);
+      }
+      return;
+    }
+
+    if (!map || typeof map.getSource !== 'function') {
+      setHasTerrainDemSource(false);
+      return;
+    }
+
+    if (map.getSource(TERRAIN_DEM_SOURCE_ID)) {
+      setHasTerrainDemSource(true);
+      return;
+    }
+
+    setHasTerrainDemSource(false);
+    let cancelled = false;
+    const syncSourcePresence = () => {
+      if (cancelled) return;
+      if (map.getSource?.(TERRAIN_DEM_SOURCE_ID)) {
+        setHasTerrainDemSource(true);
+        map.off?.('sourcedata', syncSourcePresence);
+        map.off?.('styledata', syncSourcePresence);
+      }
+    };
+
+    map.on?.('sourcedata', syncSourcePresence);
+    map.on?.('styledata', syncSourcePresence);
+    const rafId = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(syncSourcePresence)
+      : null;
+
+    return () => {
+      cancelled = true;
+      map.off?.('sourcedata', syncSourcePresence);
+      map.off?.('styledata', syncSourcePresence);
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+    };
+  }, [isMapReady, showHillshade, is3DMap]);
+
+  // Clear MapLibre sky atmosphere when leaving 3D mode (react-map-gl only
+  // invokes map.setSky when the sky prop is truthy).
+  useEffect(() => {
+    if (!isMapReady || is3DMap) return;
+    const map = mapRef.current?.getMap() as
+      | { setSky?: (spec: unknown) => void }
+      | null
+      | undefined;
+    if (typeof map?.setSky === 'function') {
+      map.setSky(undefined);
+    }
+  }, [isMapReady, is3DMap]);
+
   const terrainSpecification = useMemo(
-    () => ((showHillshade || is3DMap) ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
-    [showHillshade, is3DMap]
+    () =>
+      resolveTerrainSpecification({
+        isMapReady,
+        is3DMap,
+        showHillshade,
+        hasTerrainDemSource,
+        exaggeration: terrainExaggeration,
+      }),
+    [isMapReady, is3DMap, showHillshade, hasTerrainDemSource, terrainExaggeration]
+  );
+
+  const map3DBuildingsPaint = useMemo(
+    () => build3DBuildingsPaint(isDarkSurface),
+    [isDarkSurface]
+  );
+
+  const hillshadePaint = useMemo(
+    () => buildHillshadePaint(),
+    // Re-resolve when theme polarity changes so semantic CSS tokens stay in sync
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isDarkSurface]
+  );
+
+  const map3DSkySpec = useMemo(
+    () => (isMapReady && is3DMap ? build3DSkySpecification(isDarkSurface) : undefined),
+    [isMapReady, is3DMap, isDarkSurface]
+  );
+
+  const map3DLightSpec = useMemo(
+    () => (isMapReady && is3DMap ? build3DLightSpecification(isDarkSurface) : undefined),
+    [isMapReady, is3DMap, isDarkSurface]
   );
 
   const getMapStyle = useCallback((theme: string) => ({
@@ -5683,12 +5823,15 @@ export const MapPage = () => {
                         padding={dynamicCameraPadding}
                         preserveDrawingBuffer={true}
                         initialViewState={initialViewStateRef.current}
+                        maxPitch={MAP_3D_MAX_PITCH}
                       onMove={onMove}
                       onMoveEnd={onMoveEnd}
                       onMouseMove={handleMapMouseMove}
                     onMouseLeave={handleViewportMouseLeave}
                     onLoad={handleViewportLoad}
                     terrain={terrainSpecification}
+                    sky={map3DSkySpec}
+                    light={map3DLightSpec}
                     onContextMenu={handleViewportContextMenu}
                     onIdle={handleViewportIdle}
                     onError={handleViewportError}
@@ -5772,32 +5915,38 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {/* Base Map AWS DEM terrain tiles for 3D/Hillshade rendering */}
+        {/* Dedicated AWS Terrarium DEM source for 3D terrain elevation */}
         {(showHillshade || is3DMap) && (
           <Source
-              id="aws-terrarium"
-              type="raster-dem"
-              tiles={["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"]}
-              encoding="terrarium"
-              tileSize={256}
-              maxzoom={15}
+            id={TERRAIN_DEM_SOURCE_ID}
+            type="raster-dem"
+            tiles={[AWS_TERRARIUM_DEM_TILE_URL]}
+            encoding="terrarium"
+            tileSize={256}
+            maxzoom={15}
+          />
+        )}
+
+        {/* Dedicated AWS Terrarium DEM source for hillshade (avoids tile-cache contention with terrain) */}
+        {showHillshade && (
+          <Source
+            id={HILLSHADE_DEM_SOURCE_ID}
+            type="raster-dem"
+            tiles={[AWS_TERRARIUM_DEM_TILE_URL]}
+            encoding="terrarium"
+            tileSize={256}
+            maxzoom={15}
           >
-            {showHillshade && (
-               <Layer
-                  id="hillshade-layer"
-                  type="hillshade"
-                  paint={{
-                      "hillshade-shadow-color": "#475569",
-                      "hillshade-highlight-color": "#ffffff",
-                      "hillshade-accent-color": "#cbd5e1"
-                  }}
-               />
-            )}
+            <Layer
+              id="hillshade-layer"
+              type="hillshade"
+              paint={hillshadePaint as any}
+            />
           </Source>
         )}
 
-        {/* 3D OpenFreeMap Buildings Extrusion Layer (active in 3D mode) */}
-        {is3DMap && (
+        {/* 3D OpenFreeMap Buildings Extrusion Layer (active in 3D mode when enabled) */}
+        {is3DMap && show3DBuildings && (
           <Source
             id="openfreemap-buildings"
             type="vector"
@@ -5809,12 +5958,7 @@ export const MapPage = () => {
               type="fill-extrusion"
               source-layer="building"
               minzoom={13}
-              paint={{
-                'fill-extrusion-color': '#1e293b',
-                'fill-extrusion-height': ['get', 'render_height'],
-                'fill-extrusion-base': ['get', 'render_min_height'],
-                'fill-extrusion-opacity': 0.65,
-              }}
+              paint={map3DBuildingsPaint as any}
             />
           </Source>
         )}
@@ -7162,6 +7306,10 @@ export const MapPage = () => {
               onLocateUser={handleLocateUser}
               onSelectViewpoint={handleSelectViewpoint}
               activeViewpoint={activeViewpoint}
+              show3DBuildings={show3DBuildings}
+              onToggle3DBuildings={handleToggle3DBuildings}
+              terrainExaggeration={terrainExaggeration}
+              onTerrainExaggerationChange={handleTerrainExaggerationChange}
             />
 
             <GuestMapTip />

@@ -69,6 +69,8 @@
  *     Zoom commands, style selection, overlay toggles, camera pitch mutations.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added compact 3D View Controls popover (3D buildings toggle
+ *     and terrain exaggeration slider) visible in unified 3D mode.
  *    - 2026-11-29 (unslop pass 8/9): quota status dot no longer pulses on threshold
  *     state alone - useQuotaMonitor exposes no in-flight probe, so a persistent
  *     pulse read as live work that was not happening (L1). Flyout section labels
@@ -129,14 +131,23 @@ import {
   Gauge,
   Globe,
   Navigation,
+  Building2,
+  Mountain,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import type { UnifiedBaseStyle, HeatmapMode } from '@/types/spatial';
 import { useQuotaMonitor } from '@/hooks/useQuotaMonitor';
 import { MapPresetSelector } from '@/components/map/MapPresetSelector';
+import { Switch } from '@/components/ui/Switch';
 import { useOptionalMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
 import { CAPE_TOWN_VIEWPOINTS, type Viewpoint } from '@/pages/app/map/capeTownViewpoints';
+import {
+  DEFAULT_TERRAIN_EXAGGERATION,
+  MAX_TERRAIN_EXAGGERATION,
+  MIN_TERRAIN_EXAGGERATION,
+} from '@/pages/app/map/map3dConfig';
 
 // Re-export HeatmapMode for consumers migrating from FloatingMapFAB
 export type { HeatmapMode } from '@/types/spatial';
@@ -182,6 +193,14 @@ export interface UnifiedMapControlStackProps {
   onSelectViewpoint?: (viewpoint: Viewpoint) => void;
   /** Currently active 3D viewpoint name or id */
   activeViewpoint?: string | null;
+  /** Whether 3D building extrusions are visible in 3D mode */
+  show3DBuildings?: boolean;
+  /** Toggle 3D building extrusions visibility */
+  onToggle3DBuildings?: () => void;
+  /** Current 3D terrain vertical exaggeration multiplier */
+  terrainExaggeration?: number;
+  /** Update 3D terrain vertical exaggeration multiplier */
+  onTerrainExaggerationChange?: (value: number) => void;
   /** Zoom to the browser's reported location; omit to hide the control */
   onLocate?: () => void;
   /** Active layer IDs for presets */
@@ -242,6 +261,10 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   onJumpToLocation,
   onSelectViewpoint,
   activeViewpoint = null,
+  show3DBuildings = true,
+  onToggle3DBuildings,
+  terrainExaggeration = DEFAULT_TERRAIN_EXAGGERATION,
+  onTerrainExaggerationChange,
   onLocate,
   activeLayers,
   setActiveLayers,
@@ -252,6 +275,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 }) => {
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
   const [viewpointsMenuOpen, setViewpointsMenuOpen] = useState(false);
+  const [controls3DOpen, setControls3DOpen] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
@@ -259,6 +283,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   useEffect(() => {
     if (!is3D) {
       setViewpointsMenuOpen(false);
+      setControls3DOpen(false);
     }
   }, [is3D]);
 
@@ -267,6 +292,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       if (e.key === 'Escape') {
         setLayersMenuOpen(false);
         setViewpointsMenuOpen(false);
+        setControls3DOpen(false);
         setQuotaExpanded(false);
       }
     };
@@ -274,6 +300,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setLayersMenuOpen(false);
         setViewpointsMenuOpen(false);
+        setControls3DOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -546,6 +573,96 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         )}
       </AnimatePresence>
 
+      {/* 3D View Controls Flyout Popover (only when 3D mode is active) */}
+      <AnimatePresence>
+        {is3D && controls3DOpen && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.15 }}
+            data-overlay-id="controls-3d-flyout"
+            role="region"
+            aria-label="3D View Controls"
+            className="absolute top-0 right-full mr-3 w-64 rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-border-default/70">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                3D View Controls
+              </span>
+              <button
+                type="button"
+                onClick={() => setControls3DOpen(false)}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-fg-secondary hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Close 3D view controls"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {/* 3D Buildings Toggle */}
+              <label
+                htmlFor="toggle-3d-buildings"
+                className={cn(
+                  'flex w-full min-h-[44px] items-center justify-between px-3 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer',
+                  show3DBuildings
+                    ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-semibold'
+                    : 'border-border-default/70 hover:bg-muted text-fg-secondary'
+                )}
+              >
+                <span className="flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
+                  <span>3D Buildings</span>
+                </span>
+                <Switch
+                  id="toggle-3d-buildings"
+                  checked={show3DBuildings}
+                  onCheckedChange={() => onToggle3DBuildings?.()}
+                  aria-label="Toggle 3D Buildings"
+                />
+              </label>
+
+              {/* Terrain Exaggeration Slider */}
+              <div className="pt-2 border-t border-border-default/70">
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor="terrain-exaggeration-slider"
+                    className="flex items-center gap-1.5 text-xs font-medium text-fg-primary"
+                  >
+                    <Mountain className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
+                    <span>Terrain Exaggeration</span>
+                  </label>
+                  <span
+                    data-testid="terrain-exaggeration-value"
+                    className="font-mono tabular-nums text-xs font-semibold text-fg-secondary"
+                  >
+                    {terrainExaggeration.toFixed(1)}×
+                  </span>
+                </div>
+                <input
+                  id="terrain-exaggeration-slider"
+                  type="range"
+                  min={MIN_TERRAIN_EXAGGERATION}
+                  max={MAX_TERRAIN_EXAGGERATION}
+                  step={0.1}
+                  value={terrainExaggeration}
+                  onChange={(e) => onTerrainExaggerationChange?.(Number(e.target.value))}
+                  aria-label="Terrain Exaggeration"
+                  className="w-full min-h-[44px] accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-lg"
+                />
+                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-fg-secondary -mt-1">
+                  <span>{MIN_TERRAIN_EXAGGERATION.toFixed(1)}×</span>
+                  <span>{DEFAULT_TERRAIN_EXAGGERATION.toFixed(1)}×</span>
+                  <span>{MAX_TERRAIN_EXAGGERATION.toFixed(1)}×</span>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Quota Monitor (collapsible pill) */}
       <div className="flex flex-col items-end gap-1">
         <button
@@ -615,7 +732,11 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         {/* Basemap / Overlays Menu Trigger */}
         <button
           type="button"
-          onClick={() => setLayersMenuOpen(!layersMenuOpen)}
+          onClick={() => {
+            setViewpointsMenuOpen(false);
+            setControls3DOpen(false);
+            setLayersMenuOpen(!layersMenuOpen);
+          }}
           aria-expanded={layersMenuOpen}
           aria-label="Toggle Basemap and Overlays menu"
           title="Basemap & Overlays"
@@ -652,6 +773,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             type="button"
             onClick={() => {
               setLayersMenuOpen(false);
+              setControls3DOpen(false);
               setViewpointsMenuOpen((prev) => !prev);
             }}
             aria-expanded={viewpointsMenuOpen}
@@ -664,6 +786,28 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             )}
           >
             <Globe className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
+
+        {/* Compact 3D View Controls Trigger (visible only in 3D mode) */}
+        {is3D && (
+          <button
+            type="button"
+            onClick={() => {
+              setLayersMenuOpen(false);
+              setViewpointsMenuOpen(false);
+              setControls3DOpen((prev) => !prev);
+            }}
+            aria-expanded={controls3DOpen}
+            aria-label="3D View Controls"
+            title="3D Buildings & Terrain Controls"
+            className={cn(
+              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              controls3DOpen && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+            )}
+          >
+            <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
 

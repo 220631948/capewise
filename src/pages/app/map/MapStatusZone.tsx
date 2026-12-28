@@ -40,6 +40,9 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Forwarded show3DBuildings, onToggle3DBuildings,
+ *     terrainExaggeration, and onTerrainExaggerationChange to
+ *     UnifiedMapControlStack for the compact 3D view controls popover.
  *   - 2026-12-27: Forward `isDarkSurface` to OverviewMiniMap so dark basemaps
  *     and dark-intelligence map themes both select dark overview tiles.
  *    - 2026-11-29 (unslop pass 8): bearing caption moved to sentence case with normal
@@ -120,6 +123,14 @@ export interface MapStatusZoneProps {
   onSelectViewpoint?: (viewpoint: Viewpoint) => void;
   /** Currently active 3D landmark viewpoint name or id. */
   activeViewpoint?: string | null;
+  /** Whether 3D building extrusions are visible in 3D mode. */
+  show3DBuildings?: boolean;
+  /** Toggle 3D building extrusions visibility. */
+  onToggle3DBuildings?: () => void;
+  /** Current 3D terrain vertical exaggeration multiplier. */
+  terrainExaggeration?: number;
+  /** Update 3D terrain vertical exaggeration multiplier. */
+  onTerrainExaggerationChange?: (value: number) => void;
 }
 
 export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
@@ -156,6 +167,10 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   onLocateUser,
   onSelectViewpoint,
   activeViewpoint = null,
+  show3DBuildings = true,
+  onToggle3DBuildings,
+  terrainExaggeration,
+  onTerrainExaggerationChange,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = useOptionalMapWorkspace();
@@ -323,6 +338,10 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             onLocate={onLocateUser}
             onSelectViewpoint={onSelectViewpoint}
             activeViewpoint={activeViewpoint}
+            show3DBuildings={show3DBuildings}
+            onToggle3DBuildings={onToggle3DBuildings}
+            terrainExaggeration={terrainExaggeration}
+            onTerrainExaggerationChange={onTerrainExaggerationChange}
             currentBaseMap={currentBaseMap}
             onSelectBaseMap={onSelectBaseMap}
             activeHeatmap={activeHeatmap}

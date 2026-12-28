@@ -23,6 +23,8 @@
  *   Input: map options, child layers, callbacks, and MapRefBridge.
  *   Output: mounted MapLibre canvas; onLoad releases queued camera intents.
  * CHANGE NOTES:
+ *   - 2026-12-28: Added maxPitch (default 75) so the 65° Table Mountain
+ *     viewpoint renders unclamped, and forwarded optional sky and light props.
  *   - 2026-10-30: MapLibre/CSS stay inside the dynamic chunk; named React
  *     wrappers are used instead of raw MapLibre constructors.
  * AI AGENT NOTES:
@@ -47,6 +49,7 @@ type MapViewportModuleProps = {
   padding?: unknown;
   preserveDrawingBuffer?: boolean;
   initialViewState?: unknown;
+  maxPitch?: number;
   onMove?: (event: any) => void;
   onMoveEnd?: (event: any) => void;
   onMouseMove?: (event: any) => void;
@@ -60,6 +63,8 @@ type MapViewportModuleProps = {
   mapStyle?: unknown;
   interactiveLayerIds?: string[];
   terrain?: unknown;
+  sky?: unknown;
+  light?: unknown;
   style?: React.CSSProperties;
   children?: React.ReactNode;
 };
@@ -74,6 +79,7 @@ const MapViewportModule = React.memo(function MapViewportModule({
   padding,
   preserveDrawingBuffer = true,
   initialViewState,
+  maxPitch = 75,
   onMove,
   onMoveEnd,
   onMouseMove,
@@ -87,6 +93,8 @@ const MapViewportModule = React.memo(function MapViewportModule({
   mapStyle,
   interactiveLayerIds,
   terrain,
+  sky,
+  light,
   style,
   children,
 }: MapViewportModuleProps) {
@@ -111,6 +119,7 @@ const MapViewportModule = React.memo(function MapViewportModule({
           padding={padding as never}
           {...(preserveDrawingBuffer ? { preserveDrawingBuffer: true } : {})}
           initialViewState={initialViewState as never}
+          maxPitch={maxPitch}
           onMove={onMove}
           onMoveEnd={onMoveEnd}
           onMouseMove={onMouseMove}
@@ -124,6 +133,8 @@ const MapViewportModule = React.memo(function MapViewportModule({
           mapStyle={mapStyle as never}
           interactiveLayerIds={interactiveLayerIds}
           terrain={terrain as never}
+          sky={sky as never}
+          light={light as never}
           style={style ?? DEFAULT_MAP_STYLE}
         >
           {children}
