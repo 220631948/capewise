@@ -35,6 +35,9 @@
  *   Output: PASS/FAIL report on stdout/stderr; exit 0 on parity, exit 1 on drift
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Exempted `npm run test:rules` from fast offline `package.json`
+ *     `scripts.gates` (requires Java 21 + `firebase-tools` in path-filtered
+ *     `jobs.rules-test`) while continuing to require it in `AGENTS.md` `## Quality gates`.
  *   - 2026-12-26: Created to eliminate false-green local gate runs and prevent
  *     future drift between CI, local scripts, and instruction surfaces.
  * ============================================================
@@ -76,6 +79,10 @@ const PACKAGE_GATES_EXEMPT = new Map([
   [
     'npm run build',
     'Full Vite+esbuild production build is intentionally run separately from fast local `npm run gates` (which checks `verify-lazy-chunk-boundaries.mjs --if-built`).',
+  ],
+  [
+    'npm run test:rules',
+    'Firestore rules emulator suite requires Java 21 and firebase-tools and runs in the path-filtered CI `jobs.rules-test` (intentionally outside fast offline `npm run gates`).',
   ],
 ]);
 

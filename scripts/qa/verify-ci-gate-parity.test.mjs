@@ -208,6 +208,49 @@ test('verifyCiGateParity fails closed on banned obsolete patterns in live instru
   );
 });
 
+test('verifyCiGateParity parses conditional rules-test job, exempts test:rules from package.json gates, and requires it in AGENTS.md', () => {
+  const ciWithRules = SAMPLE_CI_YML.replace(
+    '  gate:\n    name: CI & Security Checks\n    needs: [lint-typecheck-build, tests, security-compliance, functions-build]',
+    `  rules-changes:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo changed=true
+  rules-test:
+    needs: [rules-changes]
+    if: needs.rules-changes.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run test:rules
+  gate:
+    name: CI & Security Checks
+    needs: [lint-typecheck-build, tests, security-compliance, functions-build, rules-changes, rules-test]
+    if: always()`,
+  );
+
+  const missingInAgents = verifyCiGateParity({
+    ciYmlContent: ciWithRules,
+    packageJsonScripts: SAMPLE_SCRIPTS,
+    agentsMdContent: SAMPLE_AGENTS_MD,
+    instructionFiles: [],
+  });
+  assert.equal(missingInAgents.ok, false);
+  assert.deepEqual(missingInAgents.missingInPackageGates, []);
+  assert.deepEqual(missingInAgents.missingInAgentsMd, ['npm run test:rules']);
+
+  const aligned = verifyCiGateParity({
+    ciYmlContent: ciWithRules,
+    packageJsonScripts: SAMPLE_SCRIPTS,
+    agentsMdContent: SAMPLE_AGENTS_MD.replace(
+      '## Completion protocol',
+      'Firestore rules emulator tests:\n\n```bash\nnpm run test:rules\n```\n\n## Completion protocol',
+    ),
+    instructionFiles: [],
+  });
+  assert.equal(aligned.ok, true);
+  assert.deepEqual(aligned.missingInPackageGates, []);
+  assert.deepEqual(aligned.missingInAgentsMd, []);
+});
+
 test('verifyCiGateParity passes on the live repository files', () => {
   const ciYmlContent = readFileSync(resolve(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
   const pkg = JSON.parse(readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8'));

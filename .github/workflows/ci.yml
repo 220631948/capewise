@@ -22,11 +22,14 @@
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
+#   - jobs.rules-changes (path filter for firestore.rules, firebase.json, scripts/qa/rules-emulator-harness.*)
+#   - jobs.rules-test (conditional Firestore rules emulator suite with Java 21 + pinned firebase-tools@15.40.0)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
-#   - actions/setup-node@v4 (Node 24 LTS via .nvmrc + npm cache for functions/package-lock.json)
+#   - actions/checkout@v7.0.1, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - actions/setup-node@v7.2.0 (Node 24 LTS via .nvmrc + npm cache for functions/package-lock.json)
+#   - actions/setup-java@v5.7.0 (Temurin Java 21 for Firestore emulator in jobs.rules-test)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
@@ -67,6 +70,11 @@
 #     security-compliance to prevent drift between ci.yml, package.json gates, and live docs.
 #   - 2026-12-26: added fail-closed checks to jobs.functions-build verifying functions/lib/
 #     is untracked in git and firebase.json functions.predeploy runs npm ci + build.
+#   - 2026-12-28: added path-filtered `rules-changes` + `rules-test` jobs running
+#     `npm run test:rules` (Java 21 + pinned firebase-tools@15.40.0) when
+#     `firestore.rules`, `firebase.json`, or `scripts/qa/rules-emulator-harness.*`
+#     change, and hardened `jobs.gate` with `if: always()` + explicit fail-closed
+#     checks so skipped `rules-test` passes while failure/cancellation blocks merge.
 #   - 2026-12-26: added non-blocking `tests-quarantine` job (step-level `continue-on-error: true`
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
@@ -146,10 +154,10 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: npm run test:discover -- --shard="${SHARD}/4"
 
-      # Firestore Rules Tests (test:rules) requires the Firebase CLI +
-      # emulator (JDK + firebase-tools), which are not available on the
-      # GitHub runner. These are integration tests run separately with
-      # full infrastructure.
+      # Firestore Rules Emulator Tests (`npm run test:rules`) run in the
+      # path-filtered `rules-test` job when `firestore.rules`, `firebase.json`,
+      # or `scripts/qa/rules-emulator-harness.*` change so unrelated PRs skip
+      # Java 21 and emulator startup overhead.
 
   tests-quarantine:
     name: Tests (quarantined)
@@ -412,17 +420,119 @@ jobs:
       - name: Build functions
         run: npm --prefix functions run build
 
+  rules-changes:
+    name: Detect Firestore Rules Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.detect.outputs.changed }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect Firestore rules or emulator harness changes
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          changed="false"
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ]; then
+            if diff_files="$(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}" 2>/dev/null)"; then
+              if printf '%s\n' "$diff_files" | grep -Eq '^(firestore\.rules|firebase\.json|scripts/qa/rules-emulator-harness\.[^/]+)$'; then
+                changed="true"
+              fi
+            else
+              changed="true"
+            fi
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE_SHA" ] && [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            if diff_files="$(git diff --name-only "${PUSH_BEFORE_SHA}" "${CURRENT_SHA}" 2>/dev/null)"; then
+              if printf '%s\n' "$diff_files" | grep -Eq '^(firestore\.rules|firebase\.json|scripts/qa/rules-emulator-harness\.[^/]+)$'; then
+                changed="true"
+              fi
+            else
+              changed="true"
+            fi
+          else
+            # Fail closed on workflow_dispatch, merge_group, or initial/force push.
+            changed="true"
+          fi
+          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
+          echo "Firestore rules changed: ${changed}"
+
+  rules-test:
+    name: Firestore Rules Tests (Emulator)
+    needs: [rules-changes]
+    if: needs.rules-changes.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Setup Java 21 for Firestore emulator
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install pinned firebase-tools CLI
+        run: npm install -g firebase-tools@15.40.0
+
+      - name: Run Firestore security rules emulator tests
+        run: npm run test:rules
+
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]
+    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build, rules-changes, rules-test]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
-      - name: Confirm validation and accessibility checks passed
+      - name: Confirm validation, rules, and accessibility checks passed
+        shell: bash
+        env:
+          RES_LINT: ${{ needs.lint-typecheck-build.result }}
+          RES_TESTS: ${{ needs.tests.result }}
+          RES_SECURITY: ${{ needs.security-compliance.result }}
+          RES_A11Y: ${{ needs.a11y-audit.result }}
+          RES_FUNCTIONS: ${{ needs.functions-build.result }}
+          RES_RULES_CHANGES: ${{ needs.rules-changes.result }}
+          RES_RULES_TEST: ${{ needs.rules-test.result }}
         run: |
-          echo "lint-typecheck-build: ${{ needs.lint-typecheck-build.result }}"
-          echo "tests: ${{ needs.tests.result }}"
-          echo "security-compliance: ${{ needs.security-compliance.result }}"
-          echo "a11y-audit: ${{ needs.a11y-audit.result }}"
-          echo "functions-build: ${{ needs.functions-build.result }}"
+          set -euo pipefail
+          echo "lint-typecheck-build: ${RES_LINT}"
+          echo "tests: ${RES_TESTS}"
+          echo "security-compliance: ${RES_SECURITY}"
+          echo "a11y-audit: ${RES_A11Y}"
+          echo "functions-build: ${RES_FUNCTIONS}"
+          echo "rules-changes: ${RES_RULES_CHANGES}"
+          echo "rules-test: ${RES_RULES_TEST}"
+
+          for required in "$RES_LINT" "$RES_TESTS" "$RES_SECURITY" "$RES_A11Y" "$RES_FUNCTIONS" "$RES_RULES_CHANGES"; do
+            if [ "$required" != "success" ]; then
+              echo "ERROR: One or more required CI jobs did not succeed." >&2
+              exit 1
+            fi
+          done
+
+          if [ "$RES_RULES_TEST" != "success" ] && [ "$RES_RULES_TEST" != "skipped" ]; then
+            echo "ERROR: rules-test failed closed with result: ${RES_RULES_TEST}" >&2
+            exit 1
+          fi

@@ -34,6 +34,9 @@
  *   Input:  firestore.rules + fake principals + REST requests to the emulator
  *   Output: ALLOW|DENY lines with firestore.rules:NNN citations, SUMMARY tail
  * CHANGE NOTES:
+ *   - 2026-12-28: Added SCOPE 11 (allow/deny runtime assertions for billing
+ *     and report seal collections: `/subscriptions/{tenantId}`,
+ *     `/transactions/{txId}`, and `/report_seals/{sealId}`).
  *   - 2026-12-26: Added SCOPE 10 (superadmin/roles immutability on /users and
  *     /user_profiles create/update, tenantId immutability and update/delete
  *     split on /import_jobs and /import_jobs/rows, and ownerUid immutability +
@@ -258,6 +261,11 @@ async function runInner() {
       'project_evidence/ev-del': { ownerUid: 'u-su-a', title: 'Evidence Delete' },
       'property_attachments/att-A': { ownerUid: 'u-su-a', name: 'Attachment A' },
       'property_attachments/att-del': { ownerUid: 'u-su-a', name: 'Attachment Delete' },
+      // Scope 11 fixtures: commercial subscriptions, transactions, and report seals
+      'subscriptions/tenant-A': { tenantId: 'tenant-A', tier: 'pro', status: 'active' },
+      'subscriptions/tenant-B': { tenantId: 'tenant-B', tier: 'enterprise', status: 'active' },
+      'transactions/tx-A': { tenantId: 'tenant-A', amountCents: 19900, status: 'paid' },
+      'report_seals/seal-A': { tenantId: 'tenant-A', reportId: 'rep-A', sha256: 'abc123' },
     };
     for (const [path, data] of Object.entries(seeds)) {
       await db.doc(path).set(data);
@@ -729,6 +737,59 @@ async function runInner() {
     WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
+
+  // ═══ SCOPE 11 — billing & report seals (/subscriptions, /transactions, /report_seals) ═══
+  // 1. /subscriptions/{tenantId} (firestore.rules:626-629)
+  await assert('ALLOW', 'subscriptions/tenant-A read by same-tenant standard_user', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.SU_A));
+  await assert('ALLOW', 'subscriptions/tenant-A read by same-tenant tenant_admin', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.TA_A));
+  await assert('ALLOW', 'subscriptions/tenant-A read by super_admin', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.SUPER));
+  await assert('DENY', 'subscriptions/tenant-A read by cross-tenant standard_user', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.SU_B));
+  await assert('DENY', 'subscriptions/tenant-A read by anonymous', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.ANON));
+  await assert('DENY', 'subscriptions/tenant-A update by same-tenant tenant_admin (server-only write)', 'firestore.rules:subscriptions',
+    WRITE('subscriptions/tenant-A', P.TA_A, { tenantId: 'tenant-A', tier: 'enterprise', status: 'active' }, 'update'));
+  await assert('DENY', 'subscriptions/tenant-A update by super_admin (server-only write)', 'firestore.rules:subscriptions',
+    WRITE('subscriptions/tenant-A', P.SUPER, { tenantId: 'tenant-A', tier: 'enterprise', status: 'active' }, 'update'));
+  await assert('DENY', 'subscriptions/tenant-new create by super_admin (server-only write)', 'firestore.rules:subscriptions',
+    WRITE('subscriptions/tenant-new', P.SUPER, { tenantId: 'tenant-new', tier: 'pro', status: 'active' }, 'create'));
+  await assert('DENY', 'subscriptions/tenant-A delete by super_admin (server-only write)', 'firestore.rules:subscriptions',
+    DEL('subscriptions/tenant-A', P.SUPER));
+
+  // 2. /transactions/{txId} (firestore.rules:632-635)
+  await assert('ALLOW', 'transactions/tx-A read by super_admin', 'firestore.rules:transactions',
+    READ('transactions/tx-A', P.SUPER));
+  await assert('DENY', 'transactions/tx-A read by same-tenant tenant_admin', 'firestore.rules:transactions',
+    READ('transactions/tx-A', P.TA_A));
+  await assert('DENY', 'transactions/tx-A read by same-tenant standard_user', 'firestore.rules:transactions',
+    READ('transactions/tx-A', P.SU_A));
+  await assert('DENY', 'transactions/tx-A read by anonymous', 'firestore.rules:transactions',
+    READ('transactions/tx-A', P.ANON));
+  await assert('DENY', 'transactions/tx-new create by super_admin (server-only write)', 'firestore.rules:transactions',
+    WRITE('transactions/tx-new', P.SUPER, { tenantId: 'tenant-A', amountCents: 100, status: 'paid' }, 'create'));
+  await assert('DENY', 'transactions/tx-A update by super_admin (server-only write)', 'firestore.rules:transactions',
+    WRITE('transactions/tx-A', P.SUPER, { tenantId: 'tenant-A', amountCents: 0, status: 'refunded' }, 'update'));
+  await assert('DENY', 'transactions/tx-A delete by super_admin (server-only write)', 'firestore.rules:transactions',
+    DEL('transactions/tx-A', P.SUPER));
+
+  // 3. /report_seals/{sealId} (firestore.rules:638-641)
+  await assert('ALLOW', 'report_seals/seal-A read by super_admin', 'firestore.rules:report_seals',
+    READ('report_seals/seal-A', P.SUPER));
+  await assert('DENY', 'report_seals/seal-A read by same-tenant tenant_admin', 'firestore.rules:report_seals',
+    READ('report_seals/seal-A', P.TA_A));
+  await assert('DENY', 'report_seals/seal-A read by same-tenant standard_user', 'firestore.rules:report_seals',
+    READ('report_seals/seal-A', P.SU_A));
+  await assert('DENY', 'report_seals/seal-A read by anonymous', 'firestore.rules:report_seals',
+    READ('report_seals/seal-A', P.ANON));
+  await assert('DENY', 'report_seals/seal-new create by super_admin (server-only write)', 'firestore.rules:report_seals',
+    WRITE('report_seals/seal-new', P.SUPER, { tenantId: 'tenant-A', reportId: 'rep-new', sha256: 'def456' }, 'create'));
+  await assert('DENY', 'report_seals/seal-A update by super_admin (server-only write)', 'firestore.rules:report_seals',
+    WRITE('report_seals/seal-A', P.SUPER, { tenantId: 'tenant-A', reportId: 'rep-A', sha256: 'tampered' }, 'update'));
+  await assert('DENY', 'report_seals/seal-A delete by super_admin (server-only write)', 'firestore.rules:report_seals',
+    DEL('report_seals/seal-A', P.SUPER));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

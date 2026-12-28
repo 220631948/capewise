@@ -9,6 +9,9 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced fragile non-greedy regex block/function extractors
+ *     with the shared brace-depth parser (`scripts/qa/firestore-rules-parser.mjs`)
+ *     so nested `match` blocks and comments cannot truncate or spoof assertions.
  *   - 2026-12-26: Added static contract assertions for superadmin/roles
  *     immutability in isSelfEscalatingCreate(), /users/{uid}, and
  *     /user_profiles/{uid}; tenantId immutability and update/delete split on
@@ -39,14 +42,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  extractFunctionBlock,
+  extractMatchBlock,
+  extractMatchBlocks,
+} from './qa/firestore-rules-parser.mjs';
 
 const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
 const rulesContent = fs.readFileSync(rulesPath, 'utf8');
 
 test('Firestore Rules: Platform audit logs must be immutable and client-write denied', () => {
-  const platformMatch = rulesContent.match(/match\s+\/__platform__\/superadmin\/auditLogs\/\{logId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(platformMatch, 'Platform auditLogs rule match block must exist in firestore.rules');
-  const body = platformMatch[1];
+  const platformBlock = extractMatchBlock(rulesContent, '/__platform__/superadmin/auditLogs/{logId}');
+  assert.ok(platformBlock, 'Platform auditLogs rule match block must exist in firestore.rules');
+  const body = platformBlock.directBody;
 
   assert.ok(
     body.includes('allow get, list: if isSuperAdmin();') || body.includes('allow read: if isSuperAdmin();'),
@@ -67,9 +75,11 @@ test('Firestore Rules: Platform audit logs must be immutable and client-write de
 });
 
 test('Firestore Rules: Tenant audit logs must be immutable and deny client create/update/delete', () => {
-  const tenantMatch = rulesContent.match(/match\s+\/auditLogs\/\{logId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(tenantMatch, 'Tenant auditLogs rule match block must exist in firestore.rules');
-  const body = tenantMatch[1];
+  const tenantsBlock = extractMatchBlock(rulesContent, '/tenants/{tenantId}');
+  assert.ok(tenantsBlock, 'match /tenants/{tenantId} rule block must exist in firestore.rules');
+  const tenantBlock = extractMatchBlock(tenantsBlock.body, '/auditLogs/{logId}');
+  assert.ok(tenantBlock, 'Tenant auditLogs rule match block must exist in firestore.rules');
+  const body = tenantBlock.directBody;
 
   assert.ok(
     body.includes('isTenantAdmin(tenantId)') || body.includes('isSuperAdmin()'),
@@ -90,51 +100,53 @@ test('Firestore Rules: Tenant audit logs must be immutable and deny client creat
 });
 
 test('Firestore Rules: Tenant invites must be locked to client direct read/write', () => {
-  const inviteMatch = rulesContent.match(/match\s+\/tenant_invites\/\{code\}\s*\{([\s\S]*?)\}/);
-  assert.ok(inviteMatch, 'match /tenant_invites/{code} rule block must exist in firestore.rules');
-  const body = inviteMatch[1];
+  const inviteBlock = extractMatchBlock(rulesContent, '/tenant_invites/{code}');
+  assert.ok(inviteBlock, 'match /tenant_invites/{code} rule block must exist in firestore.rules');
+  const body = inviteBlock.directBody;
 
   assert.ok(
     body.includes('allow read, write: if false;'),
     'Tenant invites must deny direct client read and write (Admin SDK transactional redemption only)'
   );
 
-  const legacyInviteMatch = rulesContent.match(/match\s+\/invites\/\{inviteCode\}\s*\{([\s\S]*?)\}/);
-  assert.ok(legacyInviteMatch, 'match /invites/{inviteCode} rule block must exist in firestore.rules');
+  const legacyInviteBlock = extractMatchBlock(rulesContent, '/invites/{inviteCode}');
+  assert.ok(legacyInviteBlock, 'match /invites/{inviteCode} rule block must exist in firestore.rules');
   assert.ok(
-    legacyInviteMatch[1].includes('allow read, write: if false;'),
+    legacyInviteBlock.directBody.includes('allow read, write: if false;'),
     'Legacy invites must deny direct client read and write'
   );
 });
 
 test('Firestore Rules: Legacy audit logs and internal tenant audit logs must be immutable', () => {
-  const legacyLogsMatch = rulesContent.match(/match\s+\/audit_logs\/\{logId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(legacyLogsMatch, 'Legacy /audit_logs/{logId} match block must exist in firestore.rules');
+  const legacyLogsBlock = extractMatchBlock(rulesContent, '/audit_logs/{logId}');
+  assert.ok(legacyLogsBlock, 'Legacy /audit_logs/{logId} match block must exist in firestore.rules');
   assert.ok(
-    legacyLogsMatch[1].includes('allow get, list: if isSuperAdmin();'),
+    legacyLogsBlock.directBody.includes('allow get, list: if isSuperAdmin();'),
     'Legacy audit logs must allow read only to super_admin'
   );
   assert.ok(
-    legacyLogsMatch[1].includes('allow create, update, delete: if false;'),
+    legacyLogsBlock.directBody.includes('allow create, update, delete: if false;'),
     'Legacy audit logs must deny direct client create, update, and delete'
   );
 
-  const internalTenantLogsMatch = rulesContent.match(/match\s+\/system_internal\/auditLogs\/\{logId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(internalTenantLogsMatch, 'Internal tenant /system_internal/auditLogs/{logId} match block must exist in firestore.rules');
+  const tenantsBlock = extractMatchBlock(rulesContent, '/tenants/{tenantId}');
+  assert.ok(tenantsBlock, 'match /tenants/{tenantId} rule block must exist in firestore.rules');
+  const internalTenantLogsBlock = extractMatchBlock(tenantsBlock.body, '/system_internal/auditLogs/{logId}');
+  assert.ok(internalTenantLogsBlock, 'Internal tenant /system_internal/auditLogs/{logId} match block must exist in firestore.rules');
   assert.ok(
-    internalTenantLogsMatch[1].includes('allow create: if false;'),
+    internalTenantLogsBlock.directBody.includes('allow create: if false;'),
     'Internal tenant audit logs must deny client create'
   );
   assert.ok(
-    internalTenantLogsMatch[1].includes('allow update, delete: if false;'),
+    internalTenantLogsBlock.directBody.includes('allow update, delete: if false;'),
     'Internal tenant audit logs must deny update and delete completely'
   );
 });
 
 test('Firestore Rules: Platform impersonation logs must be readable only by super_admin and strictly immutable', () => {
-  const impersonationMatch = rulesContent.match(/match\s+\/impersonation_logs\/\{logId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(impersonationMatch, 'match /impersonation_logs/{logId} rule block must exist in firestore.rules');
-  const body = impersonationMatch[1];
+  const impersonationBlock = extractMatchBlock(rulesContent, '/impersonation_logs/{logId}');
+  assert.ok(impersonationBlock, 'match /impersonation_logs/{logId} rule block must exist in firestore.rules');
+  const body = impersonationBlock.directBody;
 
   assert.ok(
     body.includes('allow get, list: if isSuperAdmin();'),
@@ -155,14 +167,14 @@ test('Firestore Rules: Platform impersonation logs must be readable only by supe
 });
 
 test('Firestore Rules: /gis_reports/{reportId} has exactly one canonical match block scoped by tenant and solo-owner', () => {
-  const gisMatches = [...rulesContent.matchAll(/match\s+\/gis_reports\/\{reportId\}\s*\{([\s\S]*?)\n\s*\}/g)];
+  const gisBlocks = extractMatchBlocks(rulesContent, '/gis_reports/{reportId}');
   assert.equal(
-    gisMatches.length,
+    gisBlocks.length,
     1,
-    `firestore.rules must contain exactly 1 match /gis_reports/{reportId} block (found ${gisMatches.length})`
+    `firestore.rules must contain exactly 1 match /gis_reports/{reportId} block (found ${gisBlocks.length})`
   );
 
-  const body = gisMatches[0][1];
+  const body = gisBlocks[0].directBody;
   assert.ok(body.includes('isDocTenantMember()'), 'gis_reports read/update must allow isDocTenantMember()');
   assert.ok(body.includes('isDocOwner()'), 'gis_reports read/update must support solo-owner isDocOwner()');
   assert.ok(body.includes('isRequestTenantMatch()'), 'gis_reports create must enforce isRequestTenantMatch()');
@@ -172,9 +184,9 @@ test('Firestore Rules: /gis_reports/{reportId} has exactly one canonical match b
 });
 
 test('Firestore Rules: /report_seals/{sealId} restricts client reads to isSuperAdmin() and denies client writes', () => {
-  const sealMatch = rulesContent.match(/match\s+\/report_seals\/\{sealId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(sealMatch, 'match /report_seals/{sealId} rule block must exist in firestore.rules');
-  const body = sealMatch[1];
+  const sealBlock = extractMatchBlock(rulesContent, '/report_seals/{sealId}');
+  assert.ok(sealBlock, 'match /report_seals/{sealId} rule block must exist in firestore.rules');
+  const body = sealBlock.directBody;
 
   assert.match(
     body,
@@ -193,9 +205,11 @@ test('Firestore Rules: /report_seals/{sealId} restricts client reads to isSuperA
 });
 
 test('Firestore Rules: /tenants/{tenantId}/system_internal/quotaUsage allows tenant/super_admin read and denies all client writes', () => {
-  const quotaMatch = rulesContent.match(/match\s+\/system_internal\/quotaUsage\s*\{([\s\S]*?)\}/);
-  assert.ok(quotaMatch, 'match /system_internal/quotaUsage rule block must exist in firestore.rules');
-  const body = quotaMatch[1];
+  const tenantsBlock = extractMatchBlock(rulesContent, '/tenants/{tenantId}');
+  assert.ok(tenantsBlock, 'match /tenants/{tenantId} rule block must exist in firestore.rules');
+  const quotaBlock = extractMatchBlock(tenantsBlock.body, '/system_internal/quotaUsage');
+  assert.ok(quotaBlock, 'match /system_internal/quotaUsage rule block must exist in firestore.rules');
+  const body = quotaBlock.directBody;
 
   assert.match(
     body,
@@ -214,32 +228,34 @@ test('Firestore Rules: /tenants/{tenantId}/system_internal/quotaUsage allows ten
 });
 
 test('Firestore Rules: /tenants/{tenantId}/apiKeys/{keyId} and /api_key_hashes/{keyHash} deny all client reads and writes', () => {
-  const apiKeysMatch = rulesContent.match(/match\s+\/apiKeys\/\{keyId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(apiKeysMatch, 'match /apiKeys/{keyId} rule block must exist in firestore.rules');
+  const tenantsBlock = extractMatchBlock(rulesContent, '/tenants/{tenantId}');
+  assert.ok(tenantsBlock, 'match /tenants/{tenantId} rule block must exist in firestore.rules');
+  const apiKeysBlock = extractMatchBlock(tenantsBlock.body, '/apiKeys/{keyId}');
+  assert.ok(apiKeysBlock, 'match /apiKeys/{keyId} rule block must exist in firestore.rules');
   assert.match(
-    apiKeysMatch[1],
+    apiKeysBlock.directBody,
     /allow read:\s*if\s+false;/,
     '/tenants/{tenantId}/apiKeys/{keyId} must deny client reads'
   );
   assert.match(
-    apiKeysMatch[1],
+    apiKeysBlock.directBody,
     /allow write:\s*if\s+false;/,
     '/tenants/{tenantId}/apiKeys/{keyId} must deny client writes'
   );
 
-  const hashMatch = rulesContent.match(/match\s+\/api_key_hashes\/\{keyHash\}\s*\{([\s\S]*?)\}/);
-  assert.ok(hashMatch, 'match /api_key_hashes/{keyHash} rule block must exist in firestore.rules');
+  const hashBlock = extractMatchBlock(rulesContent, '/api_key_hashes/{keyHash}');
+  assert.ok(hashBlock, 'match /api_key_hashes/{keyHash} rule block must exist in firestore.rules');
   assert.match(
-    hashMatch[1],
+    hashBlock.directBody,
     /allow read,\s*write:\s*if\s+false;/,
     '/api_key_hashes/{keyHash} must deny all client reads and writes'
   );
 });
 
 test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdmin() only', () => {
-  const aiMatch = rulesContent.match(/match\s+\/ai_configurations\/\{docId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(aiMatch, 'match /ai_configurations/{docId} rule block must exist in firestore.rules');
-  const body = aiMatch[1];
+  const aiBlock = extractMatchBlock(rulesContent, '/ai_configurations/{docId}');
+  assert.ok(aiBlock, 'match /ai_configurations/{docId} rule block must exist in firestore.rules');
+  const body = aiBlock.directBody;
 
   assert.match(
     body,
@@ -259,79 +275,79 @@ test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdm
 
 test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCache split create/update and enforce isDocTenantMember() && isRequestTenantMatch() on update', () => {
   const collections = [
-    { name: '/erfs/{erfId}', pattern: /match\s+\/erfs\/\{erfId\}\s*\{([\s\S]*?)\n\s*\}/ },
-    { name: '/source_catalog/{sourceId}', pattern: /match\s+\/source_catalog\/\{sourceId\}\s*\{([\s\S]*?)\n\s*\}/ },
-    { name: '/propertyEnrichment/{docId}', pattern: /match\s+\/propertyEnrichment\/\{docId\}\s*\{([\s\S]*?)\n\s*\}/ },
-    { name: '/placeCache/{docId}', pattern: /match\s+\/placeCache\/\{docId\}\s*\{([\s\S]*?)\n\s*\}/ },
+    '/erfs/{erfId}',
+    '/source_catalog/{sourceId}',
+    '/propertyEnrichment/{docId}',
+    '/placeCache/{docId}',
   ];
 
-  for (const col of collections) {
-    const match = rulesContent.match(col.pattern);
-    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
-    const body = match[1];
+  for (const name of collections) {
+    const block = extractMatchBlock(rulesContent, name);
+    assert.ok(block, `match ${name} rule block must exist in firestore.rules`);
+    const body = block.directBody;
 
     assert.ok(
       !body.includes('allow create, update:'),
-      `${col.name} must split create and update into separate rules`
+      `${name} must split create and update into separate rules`
     );
     assert.match(
       body,
       /allow create:\s*if\s+isRequestTenantMatch\(\)/,
-      `${col.name} create must enforce isRequestTenantMatch()`
+      `${name} create must enforce isRequestTenantMatch()`
     );
     assert.match(
       body,
       /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\);/,
-      `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
+      `${name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
     );
     assert.ok(
       !body.includes('isRequestOwnerMatch()'),
-      `${col.name} must not use unscoped isRequestOwnerMatch()`
+      `${name} must not use unscoped isRequestOwnerMatch()`
     );
   }
 });
 
 test('Firestore Rules: /property_notes, /field_observations, and /property_leads remove unscoped owner fallbacks and enforce tenant checks on create/read/update', () => {
   const collections = [
-    { name: '/property_notes/{noteId}', pattern: /match\s+\/property_notes\/\{noteId\}\s*\{([\s\S]*?)\n\s*\}/ },
-    { name: '/field_observations/{obsId}', pattern: /match\s+\/field_observations\/\{obsId\}\s*\{([\s\S]*?)\n\s*\}/ },
-    { name: '/property_leads/{leadId}', pattern: /match\s+\/property_leads\/\{leadId\}\s*\{([\s\S]*?)\n\s*\}/ },
+    '/property_notes/{noteId}',
+    '/field_observations/{obsId}',
+    '/property_leads/{leadId}',
   ];
 
-  for (const col of collections) {
-    const match = rulesContent.match(col.pattern);
-    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
-    const body = match[1];
+  for (const name of collections) {
+    const block = extractMatchBlock(rulesContent, name);
+    assert.ok(block, `match ${name} rule block must exist in firestore.rules`);
+    const body = block.directBody;
 
     assert.match(
       body,
       /allow read:\s*if\s+isDocTenantMember\(\);/,
-      `${col.name} read must enforce isDocTenantMember() without unscoped || isDocOwner()`
+      `${name} read must enforce isDocTenantMember() without unscoped || isDocOwner()`
     );
     assert.match(
       body,
       /allow create:\s*if\s+isRequestTenantMatch\(\);/,
-      `${col.name} create must enforce isRequestTenantMatch() without unscoped || isRequestOwnerMatch()`
+      `${name} create must enforce isRequestTenantMatch() without unscoped || isRequestOwnerMatch()`
     );
     assert.match(
       body,
       /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)/,
-      `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
+      `${name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
     );
     assert.ok(
       !body.includes('isRequestOwnerMatch()'),
-      `${col.name} must not fall back to unscoped isRequestOwnerMatch()`
+      `${name} must not fall back to unscoped isRequestOwnerMatch()`
     );
   }
 });
 
 test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant-scoped isolation and tenantId immutability matching imported_geojson', () => {
-  const blockMatch = rulesContent.match(
-    /match\s+\/import_jobs\/\{jobId\}\s*\{([\s\S]*?)match\s+\/rows\/\{chunkId\}\s*\{([\s\S]*?)\}\s*\}/,
-  );
-  assert.ok(blockMatch, 'match /import_jobs/{jobId} with nested match /rows/{chunkId} must exist in firestore.rules');
-  const parentBody = blockMatch[1];
-  const rowsBody = blockMatch[2];
+  const parentBlock = extractMatchBlock(rulesContent, '/import_jobs/{jobId}');
+  assert.ok(parentBlock, 'match /import_jobs/{jobId} must exist in firestore.rules');
+  const rowsBlock = extractMatchBlock(parentBlock.body, '/rows/{chunkId}');
+  assert.ok(rowsBlock, 'nested match /rows/{chunkId} under /import_jobs/{jobId} must exist in firestore.rules');
+  const parentBody = parentBlock.directBody;
+  const rowsBody = rowsBlock.directBody;
 
   assert.match(parentBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
   assert.match(parentBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
@@ -369,9 +385,9 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
 });
 
 test('Firestore Rules: isSelfEscalatingCreate() blocks superadmin: true alongside isSuperAdmin, role, roles, and tenantId', () => {
-  const fnMatch = rulesContent.match(/function\s+isSelfEscalatingCreate\(\)\s*\{([\s\S]*?)\n\s*\}/);
-  assert.ok(fnMatch, 'isSelfEscalatingCreate() helper must exist in firestore.rules');
-  const body = fnMatch[1];
+  const fnBlock = extractFunctionBlock(rulesContent, 'isSelfEscalatingCreate');
+  assert.ok(fnBlock, 'isSelfEscalatingCreate() helper must exist in firestore.rules');
+  const body = fnBlock.body;
 
   assert.ok(
     body.includes("request.resource.data.get('superadmin', false) == true"),
@@ -392,46 +408,43 @@ test('Firestore Rules: isSelfEscalatingCreate() blocks superadmin: true alongsid
 });
 
 test('Firestore Rules: /users/{uid} and /user_profiles/{uid} freeze superadmin, roles, role, isSuperAdmin, and tenantId on update', () => {
-  const collections = [
-    { name: '/users/{uid}', pattern: /match\s+\/users\/\{uid\}\s*\{([\s\S]*?)\n\s*\}/ },
-    { name: '/user_profiles/{uid}', pattern: /match\s+\/user_profiles\/\{uid\}\s*\{([\s\S]*?)\n\s*\}/ },
-  ];
+  const collections = ['/users/{uid}', '/user_profiles/{uid}'];
 
-  for (const col of collections) {
-    const match = rulesContent.match(col.pattern);
-    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
-    const body = match[1];
+  for (const name of collections) {
+    const block = extractMatchBlock(rulesContent, name);
+    assert.ok(block, `match ${name} rule block must exist in firestore.rules`);
+    const body = block.directBody;
 
     const updateRule = body.match(/allow update:[\s\S]*?;/)?.[0];
-    assert.ok(updateRule, `${col.name} must define an allow update rule`);
-    assert.ok(updateRule.includes('isSuperAdmin()'), `${col.name} update must preserve isSuperAdmin() bypass`);
+    assert.ok(updateRule, `${name} must define an allow update rule`);
+    assert.ok(updateRule.includes('isSuperAdmin()'), `${name} update must preserve isSuperAdmin() bypass`);
     assert.ok(
       updateRule.includes("request.resource.data.get('superadmin', false) == resource.data.get('superadmin', false)"),
-      `${col.name} update must freeze superadmin`
+      `${name} update must freeze superadmin`
     );
     assert.ok(
       updateRule.includes("request.resource.data.get('roles', []) == resource.data.get('roles', [])"),
-      `${col.name} update must freeze roles`
+      `${name} update must freeze roles`
     );
     assert.ok(
       updateRule.includes("request.resource.data.get('isSuperAdmin', false) == resource.data.get('isSuperAdmin', false)"),
-      `${col.name} update must freeze isSuperAdmin`
+      `${name} update must freeze isSuperAdmin`
     );
     assert.ok(
       updateRule.includes("request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')"),
-      `${col.name} update must freeze tenantId`
+      `${name} update must freeze tenantId`
     );
     assert.ok(
       updateRule.includes("request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user')"),
-      `${col.name} update must freeze role`
+      `${name} update must freeze role`
     );
   }
 });
 
 test('Firestore Rules: isOwnerUnchanged() helper exists and pins ownerUid on update', () => {
-  const fnMatch = rulesContent.match(/function\s+isOwnerUnchanged\(\)\s*\{([\s\S]*?)\n\s*\}/);
-  assert.ok(fnMatch, 'isOwnerUnchanged() helper must exist in firestore.rules');
-  const body = fnMatch[1];
+  const fnBlock = extractFunctionBlock(rulesContent, 'isOwnerUnchanged');
+  assert.ok(fnBlock, 'isOwnerUnchanged() helper must exist in firestore.rules');
+  const body = fnBlock.body;
 
   assert.ok(body.includes('isSuperAdmin()'), 'isOwnerUnchanged() must preserve isSuperAdmin() bypass');
   assert.ok(
@@ -442,17 +455,17 @@ test('Firestore Rules: isOwnerUnchanged() helper exists and pins ownerUid on upd
 
 test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and /property_attachments split update/delete and pin ownerUid on update', () => {
   const collections = [
-    { name: '/tasks/{taskId}', pattern: /match\s+\/tasks\/\{taskId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'isDocOwner()' },
-    { name: '/watchlists/{watchlistId}', pattern: /match\s+\/watchlists\/\{watchlistId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'isDocOwner()' },
-    { name: '/match_logs/{logId}', pattern: /match\s+\/match_logs\/\{logId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'false' },
-    { name: '/project_evidence/{evidenceId}', pattern: /match\s+\/project_evidence\/\{evidenceId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
-    { name: '/property_attachments/{attachmentId}', pattern: /match\s+\/property_attachments\/\{attachmentId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
+    { name: '/tasks/{taskId}', superAdmin: false, allowDelete: 'isDocOwner()' },
+    { name: '/watchlists/{watchlistId}', superAdmin: false, allowDelete: 'isDocOwner()' },
+    { name: '/match_logs/{logId}', superAdmin: false, allowDelete: 'false' },
+    { name: '/project_evidence/{evidenceId}', superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
+    { name: '/property_attachments/{attachmentId}', superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
   ];
 
   for (const col of collections) {
-    const match = rulesContent.match(col.pattern);
-    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
-    const body = match[1];
+    const block = extractMatchBlock(rulesContent, col.name);
+    assert.ok(block, `match ${col.name} rule block must exist in firestore.rules`);
+    const body = block.directBody;
 
     assert.ok(!body.includes('allow read, write:'), `${col.name} must not combine read and write`);
     assert.ok(!body.includes('allow update, delete:'), `${col.name} must split update and delete into separate rules`);
