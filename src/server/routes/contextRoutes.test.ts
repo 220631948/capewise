@@ -63,6 +63,7 @@ import {
   createSeismicHandler,
   createEarthObservationGetHandler,
   createEarthObservationPostHandler,
+  computeDominantPollutant,
   type StacObservationProvider,
 } from './contextRoutes.ts';
 
@@ -119,9 +120,11 @@ afterEach(() => {
  */
 function stubHandlerFetch(responses: Array<{ ok?: boolean; status?: number; json?: unknown; text?: string }>) {
   const calls: string[] = [];
+  const inits: Array<RequestInit | undefined> = [];
   let i = 0;
-  globalThis.fetch = (async (url: any) => {
+  globalThis.fetch = (async (url: any, init?: RequestInit) => {
     calls.push(String(url));
+    inits.push(init);
     const r = responses[Math.min(i, responses.length - 1)];
     i += 1;
     const status = r.status ?? 200;
@@ -132,7 +135,7 @@ function stubHandlerFetch(responses: Array<{ ok?: boolean; status?: number; json
       text: async () => r.text ?? '',
     };
   }) as unknown as typeof fetch;
-  return calls;
+  return Object.assign(calls, { inits });
 }
 
 const unusedProvider: StacObservationProvider = {
@@ -267,10 +270,42 @@ test('air-quality answers modelled tier-1 evidence with [lon, lat] center and no
   assert.equal(body.status, 'available');
   assert.deepEqual(body.center, [18.42, -33.92], 'center must be EPSG:4326 [longitude, latitude]');
   assert.equal(body.measured, null, 'no OpenAQ key means no measured station');
-  assert.equal(body.current.dominantPollutant, 'carbon_monoxide', 'dominant is the highest finite value');
+  assert.equal(
+    body.current.dominantPollutant,
+    'ozone',
+    'dominant is threshold-normalized (WHO 2021), so ozone (60.4/100) outranks CO (220/4000)',
+  );
   assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
   assert.deepEqual(body.warnings, []);
   assert.match(body.current.attribution, /Not a CoCT station reading/);
+});
+
+test('computeDominantPollutant normalizes against WHO 2021 thresholds so high CO mass does not override other gases', () => {
+  assert.equal(
+    computeDominantPollutant({ pm2_5: 30, pm10: 20, nitrogen_dioxide: 10, ozone: 40, sulphur_dioxide: 5, carbon_monoxide: 500 }),
+    'pm2_5',
+  );
+  assert.equal(
+    computeDominantPollutant({ pm2_5: 5, pm10: 90, nitrogen_dioxide: 10, ozone: 40, sulphur_dioxide: 5, carbon_monoxide: 600 }),
+    'pm10',
+  );
+  assert.equal(
+    computeDominantPollutant({ pm2_5: 5, pm10: 15, nitrogen_dioxide: 50, ozone: 40, sulphur_dioxide: 5, carbon_monoxide: 600 }),
+    'nitrogen_dioxide',
+  );
+  assert.equal(
+    computeDominantPollutant({ pm2_5: 5, pm10: 15, nitrogen_dioxide: 10, ozone: 150, sulphur_dioxide: 5, carbon_monoxide: 600 }),
+    'ozone',
+  );
+  assert.equal(
+    computeDominantPollutant({ pm2_5: 5, pm10: 15, nitrogen_dioxide: 10, ozone: 40, sulphur_dioxide: 80, carbon_monoxide: 600 }),
+    'sulphur_dioxide',
+  );
+  assert.equal(
+    computeDominantPollutant({ pm2_5: 1, pm10: 1, nitrogen_dioxide: 1, ozone: 1, sulphur_dioxide: 1, carbon_monoxide: 5000 }),
+    'carbon_monoxide',
+  );
+  assert.equal(computeDominantPollutant({}), null);
 });
 
 test('air-quality warns when the modelled upstream fails and degrades to unavailable', async () => {
@@ -311,7 +346,7 @@ test('air-quality swallows an upstream throw into a warning and still answers 20
 
 const STATION_ISO = (offsetMs: number) => new Date(Date.now() - offsetMs).toISOString();
 
-/** Canned triple: Open-Meteo modelled, OpenAQ location lookup, OpenAQ latest. */
+/** Canned triple: Open-Meteo modelled, OpenAQ v3 location with sensors, OpenAQ v3 latest by sensorsId. */
 function stubAirQualityUpstream(opts: {
   stationLat: number;
   stationLon: number;
@@ -333,18 +368,19 @@ function stubAirQualityUpstream(opts: {
           name: 'Cape Town Station',
           coordinates: { latitude: opts.stationLat, longitude: opts.stationLon },
           datetimeLast: { utc: STATION_ISO(opts.ageMs) },
+          sensors: [
+            { id: 101, name: 'pm25 µg/m³', parameter: { id: 2, name: 'pm25', units: 'µg/m³' } },
+            { id: 102, name: 'no2 µg/m³', parameter: { id: 5, name: 'no2', units: 'µg/m³' } },
+          ],
         }],
       },
     },
     {
       json: {
-        results: [{
-          datetime: { utc: STATION_ISO(opts.ageMs) },
-          measurements: [
-            { parameter: 'pm25', value: 11.3 },
-            { parameter: 'no2', value: 14.0 },
-          ],
-        }],
+        results: [
+          { sensorsId: 101, value: 11.3, datetime: { utc: STATION_ISO(opts.ageMs) } },
+          { sensorsId: 102, value: 14.0, datetime: { utc: STATION_ISO(opts.ageMs) } },
+        ],
       },
     },
   ]);
@@ -382,6 +418,9 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
     assert.equal(calls.length, 3, 'modelled + location + latest = three upstream calls');
     assert.match(calls[1], /^https:\/\/api\.openaq\.org\/v3\/locations\?coordinates=-33\.92,18\.42&radius=10000/);
     assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/loc-1\/latest\?parameters=pm25,pm10,no2,o3,so2,co,bc$/);
+    for (const init of calls.inits) {
+      assert.ok(init?.signal instanceof AbortSignal, 'every external fetch must pass an AbortSignal timeout');
+    }
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -651,4 +690,24 @@ test('earth-observation maps Spatial failures to 400 and any other provider erro
   const err = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
   assert.equal(err.status, 500);
   assert.deepEqual(await err.json(), { error: 'STAC catalog timed out' });
+});
+
+test('weather, fires, and seismic external fetches all pass an AbortSignal timeout', async () => {
+  process.env.FIRMS_MAP_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const weatherCalls = stubHandlerFetch([{ json: { current: { temperature_2m: 20 } } }]);
+    await client('/api/context/weather?lat=-33.92&lon=18.42');
+    assert.ok(weatherCalls.inits[0]?.signal instanceof AbortSignal, 'weather fetch must pass AbortSignal');
+
+    const firesCalls = stubHandlerFetch([{ text: 'latitude,longitude\n-33.9,18.4\n' }]);
+    await client('/api/context/fires');
+    assert.ok(firesCalls.inits[0]?.signal instanceof AbortSignal, 'fires fetch must pass AbortSignal');
+
+    const seismicCalls = stubHandlerFetch([{ json: { features: [] } }]);
+    await client('/api/context/seismic');
+    assert.ok(seismicCalls.inits[0]?.signal instanceof AbortSignal, 'seismic fetch must pass AbortSignal');
+  } finally {
+    delete process.env.FIRMS_MAP_KEY;
+  }
 });

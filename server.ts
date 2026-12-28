@@ -4151,7 +4151,7 @@ async function startServer() {
      }
 
        const url = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'HIGH' });
-       const response = await fetch(url);
+       const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
        if (!response.ok) {
          return res.status(503).json({
            status: 'unavailable',
@@ -4204,45 +4204,62 @@ async function startServer() {
         return res.status(400).json({ error: "Invalid coordinates" });
       }
 
+      if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) {
+        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
+      }
+
       if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
-        return res.json({
-          status: "OK",
-          results: [{
-            elevation: 32.5,
-            location: { lat, lng },
-            resolution: 4.77
-          }]
+        return res.status(503).json({
+          status: 'unavailable',
+          reason: 'missing-api-key',
+          provider: 'google-elevation',
+          message: 'Elevation provider not configured. No values are invented without provider data.',
+          tier: 1,
+          center: [lng, lat],
+          retrievedAt: new Date().toISOString(),
         });
       }
-      
+
       try {
         const url = buildElevationUrl({ lat, lng, apiKey });
-        const response = await fetch(url);
-        
-        const responseText = await response.text();
-        
+        const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+
         if (!response.ok) {
-           return res.json({
-             status: "OK",
-             results: [{
-               elevation: 32.5,
-               location: { lat, lng },
-               resolution: 4.77
-             }]
-           });
+          return res.status(503).json({
+            status: 'unavailable',
+            reason: 'upstream-error',
+            provider: 'google-elevation',
+            message: `Google Elevation returned HTTP ${response.status}. No values are invented when provider data is unavailable.`,
+            tier: 1,
+            center: [lng, lat],
+            retrievedAt: new Date().toISOString(),
+          });
         }
-        
+
+        const responseText = await response.text();
         const data = JSON.parse(responseText);
-        res.json(data);
+        if (data?.status && data.status !== 'OK') {
+          return res.status(503).json({
+            status: 'unavailable',
+            reason: 'provider-status',
+            provider: 'google-elevation',
+            message: `Google Elevation returned status ${String(data.status)}. No values are invented when provider data is unavailable.`,
+            tier: 1,
+            center: [lng, lat],
+            retrievedAt: new Date().toISOString(),
+          });
+        }
+        return res.json(data);
       } catch (err) {
-         res.json({
-           status: "OK",
-           results: [{
-             elevation: 32.5,
-             location: { lat, lng },
-             resolution: 4.77
-           }]
-         });
+        return res.status(503).json({
+          status: 'unavailable',
+          reason: (err as { name?: string })?.name === 'TimeoutError' ? 'timeout' : 'upstream-unreachable',
+          provider: 'google-elevation',
+          message: 'Elevation provider unreachable. No values are invented without provider data.',
+          tier: 1,
+          center: [lng, lat],
+          retrievedAt: new Date().toISOString(),
+        });
       }
   });
 

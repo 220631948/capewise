@@ -182,18 +182,36 @@ describe('PBI-045 AC-045-09: the 25-day claim is gone', () => {
 // AC-045-10..11 — envSolar evidence contract
 // ---------------------------------------------------------------------------
 
-describe('PBI-045 AC-045-10: envSolar does not claim tier-1 evidence', () => {
-  it('returns no evidence item at tier >= 1', async () => {
-    const r: any = await envSolarTool.handler({ center: [18.4241, -33.9249] } as any, {} as any);
-    const tiered = (r.evidence ?? []).filter((e: any) => typeof e.tier === 'number' && e.tier >= 1);
-    assert.deepEqual(tiered, [], 'envSolar still emits tier-1 evidence for a lookup it never performs');
+describe('PBI-045 AC-045-10: envSolar does not claim tier-1 evidence without a verified provider lookup', () => {
+  it('returns no evidence item at tier >= 1 when unconfigured', async () => {
+    const prevPlatform = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    const prevLegacy = process.env.GOOGLE_SOLAR_API_KEY;
+    delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    delete process.env.GOOGLE_SOLAR_API_KEY;
+    try {
+      const r: any = await envSolarTool.handler({ center: [18.4241, -33.9249] } as any, {} as any);
+      const tiered = (r.evidence ?? []).filter((e: any) => typeof e.tier === 'number' && e.tier >= 1);
+      assert.deepEqual(tiered, [], 'envSolar must emit no tier-1 evidence without a verified response');
+    } finally {
+      if (prevPlatform !== undefined) process.env.GOOGLE_MAPS_PLATFORM_KEY = prevPlatform;
+      if (prevLegacy !== undefined) process.env.GOOGLE_SOLAR_API_KEY = prevLegacy;
+    }
   });
 
-  it('reports not-executed and names the proxy endpoint', async () => {
-    const r: any = await envSolarTool.handler({ center: [18.4241, -33.9249] } as any, {} as any);
-    const data = r.content?.[0]?.data ?? {};
-    assert.equal(data.status, 'not-executed');
-    assert.ok(String(data.endpoint ?? '').includes('/api/maps/solar'));
+  it('reports unavailable and names the proxy endpoint when unconfigured', async () => {
+    const prevPlatform = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    const prevLegacy = process.env.GOOGLE_SOLAR_API_KEY;
+    delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    delete process.env.GOOGLE_SOLAR_API_KEY;
+    try {
+      const r: any = await envSolarTool.handler({ center: [18.4241, -33.9249] } as any, {} as any);
+      const data = r.content?.[0]?.data ?? {};
+      assert.equal(data.status, 'unavailable');
+      assert.ok(String(data.endpoint ?? '').includes('/api/maps/solar'));
+    } finally {
+      if (prevPlatform !== undefined) process.env.GOOGLE_MAPS_PLATFORM_KEY = prevPlatform;
+      if (prevLegacy !== undefined) process.env.GOOGLE_SOLAR_API_KEY = prevLegacy;
+    }
   });
 });
 

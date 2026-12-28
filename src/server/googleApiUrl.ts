@@ -277,24 +277,112 @@ export function buildPlacePhotoUrl(params: {
   return assertUrlContract(url, 'https://maps.googleapis.com', '/maps/api/place/photo', true);
 }
 
+export interface EarthEngineLayerAsset {
+  layerId: string;
+  assetId: string;
+  bands: string[];
+  min: number;
+  max: number;
+  palette?: string[];
+  year?: number;
+}
+
+const LANDSAT_ANNUAL_PATTERN = /^landsat-annual-(\d{4})$/;
+
+/**
+ * Valid layer-to-asset mappings for Google Earth Engine REST API v1 map
+ * expressions. Supports the four catalogued layers plus 4-digit Landsat years.
+ */
+export const EARTH_ENGINE_LAYER_ASSETS: Record<string, Omit<EarthEngineLayerAsset, 'layerId' | 'year'>> = {
+  'sentinel2-ndvi': {
+    assetId: 'COPERNICUS/S2_SR_HARMONIZED',
+    bands: ['B8', 'B4'],
+    min: -0.2,
+    max: 0.8,
+    palette: ['#d73027', '#fee08b', '#1a9850'],
+  },
+  'dynamic-world-landcover': {
+    assetId: 'GOOGLE/DYNAMICWORLD/V1',
+    bands: ['label'],
+    min: 0,
+    max: 8,
+    palette: ['#419bdf', '#397d49', '#88b053', '#7a87c6', '#e49635', '#dfc35a', '#c4281b', '#a59b8f', '#b39fe1'],
+  },
+  'srtm-elevation': {
+    assetId: 'USGS/SRTMGL1_003',
+    bands: ['elevation'],
+    min: 0,
+    max: 1100,
+    palette: ['#0d3b66', '#2a9d8f', '#e9c46a', '#f4a261', '#e76f51'],
+  },
+};
+
+/**
+ * Resolve a validated Earth Engine layerId (from resolveEarthEngineMapId) to
+ * its backing Earth Engine asset ID and visualization parameters.
+ * Returns null if the layerId is not a supported catalogued layer.
+ */
+export function resolveEarthEngineLayerAsset(rawLayerOrYear: unknown): EarthEngineLayerAsset | null {
+  const layerId = resolveEarthEngineMapId(rawLayerOrYear);
+  const direct = EARTH_ENGINE_LAYER_ASSETS[layerId];
+  if (direct) {
+    return { layerId, ...direct };
+  }
+  const landsatMatch = LANDSAT_ANNUAL_PATTERN.exec(layerId);
+  if (landsatMatch) {
+    const year = Number(landsatMatch[1]);
+    return {
+      layerId,
+      assetId: year >= 2022 ? 'LANDSAT/LC09/C02/T1_L2' : 'LANDSAT/LC08/C02/T1_L2',
+      bands: ['SR_B4', 'SR_B3', 'SR_B2'],
+      min: 7000,
+      max: 25000,
+      year,
+    };
+  }
+  return null;
+}
+
+/**
+ * Build the Earth Engine REST API v1 map session creation URL:
+ * POST https://earthengine.googleapis.com/v1/projects/{projectId}/maps
+ */
+export function buildEarthEngineMapsCreateUrl(params: { projectId: unknown }): string {
+  const projectId = validateSingleSegmentId(params.projectId, 'projectId', 128);
+  const url = new URL(
+    `/v1/projects/${encodeURIComponent(projectId)}/maps`,
+    'https://earthengine.googleapis.com',
+  );
+  return assertUrlContract(
+    url,
+    'https://earthengine.googleapis.com',
+    `/v1/projects/${encodeURIComponent(projectId)}/maps`,
+    true,
+  );
+}
+
+/**
+ * Build an Earth Engine REST API v1 tile URL authenticated via OAuth2 Bearer
+ * header (never a `?key=` query string and never `/v1beta/projects/earthengine-public/maps/`).
+ */
 export function buildEarthEngineTileUrl(params: {
+  projectId: unknown;
   mapId: unknown;
   z: unknown;
   x: unknown;
   y: unknown;
-  apiKey: string;
 }): string {
+  const projectId = validateSingleSegmentId(params.projectId, 'projectId', 128);
   const mapId = validateSingleSegmentId(params.mapId, 'mapId', 256);
   const { z, x, y } = validateTileCoords(params.z, params.x, params.y);
   const url = new URL(
-    `/v1beta/projects/earthengine-public/maps/${encodeURIComponent(mapId)}/tiles/${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}`,
+    `/v1/projects/${encodeURIComponent(projectId)}/maps/${encodeURIComponent(mapId)}/tiles/${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}`,
     'https://earthengine.googleapis.com',
   );
-  url.searchParams.set('key', params.apiKey);
   return assertUrlContract(
     url,
     'https://earthengine.googleapis.com',
-    '/v1beta/projects/earthengine-public/maps/',
+    `/v1/projects/${encodeURIComponent(projectId)}/maps/`,
   );
 }
 

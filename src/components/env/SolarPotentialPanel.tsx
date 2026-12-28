@@ -64,31 +64,89 @@ export function solarBadgeLabel(state: SolarBadgeState): string {
   }
 }
 
+export interface SolarPanelConfig {
+  panelsCount?: number;
+  yearlyEnergyDcKwh?: number;
+}
+
+export interface DerivedSolarMetrics {
+  panelsCount: number;
+  kw: number;
+  roofArea: number;
+  yearlyEnergyDcKwh: number | null;
+  mwhPerYear: number | null;
+}
+
+/**
+ * Derive rooftop capacity and annual DC generation from Google Solar
+ * `solarPotential.solarPanelConfigs` (`yearlyEnergyDcKwh`) rather than a
+ * hardcoded area multiplier.
+ */
+export function deriveSolarMetrics(solar: {
+  maxArrayPanelsCount?: number;
+  maxArrayAreaMeters2?: number;
+  panelCapacityWatts?: number;
+  solarPanelConfigs?: SolarPanelConfig[];
+}): DerivedSolarMetrics {
+  const configs = Array.isArray(solar.solarPanelConfigs) ? solar.solarPanelConfigs : [];
+  const validConfigs = configs.filter(
+    (cfg) => typeof cfg?.yearlyEnergyDcKwh === 'number' && Number.isFinite(cfg.yearlyEnergyDcKwh) && cfg.yearlyEnergyDcKwh > 0,
+  );
+  const bestConfig = validConfigs.length > 0
+    ? validConfigs.reduce((best, curr) =>
+        (curr.yearlyEnergyDcKwh as number) > (best.yearlyEnergyDcKwh as number) ? curr : best,
+      )
+    : null;
+
+  const panelsCount =
+    typeof bestConfig?.panelsCount === 'number' && Number.isFinite(bestConfig.panelsCount)
+      ? bestConfig.panelsCount
+      : (solar.maxArrayPanelsCount || 0);
+  const panelCapacityWatts =
+    typeof solar.panelCapacityWatts === 'number' && Number.isFinite(solar.panelCapacityWatts) && solar.panelCapacityWatts > 0
+      ? solar.panelCapacityWatts
+      : 400;
+  const kw = (panelsCount * panelCapacityWatts) / 1000;
+  const roofArea = solar.maxArrayAreaMeters2 || 0;
+  const yearlyEnergyDcKwh = bestConfig ? (bestConfig.yearlyEnergyDcKwh as number) : null;
+  const mwhPerYear = yearlyEnergyDcKwh !== null ? yearlyEnergyDcKwh / 1000 : null;
+
+  return { panelsCount, kw, roofArea, yearlyEnergyDcKwh, mwhPerYear };
+}
+
 export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center }) => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
 
+  const centerLat = center?.lat;
+  const centerLng = center?.lng;
+
   useEffect(() => {
-    if (!center || typeof center.lat !== 'number' || typeof center.lng !== 'number' || isNaN(center.lat) || isNaN(center.lng)) return;
-    
+    if (typeof centerLat !== 'number' || typeof centerLng !== 'number' || isNaN(centerLat) || isNaN(centerLng)) return;
+
+    let cancelled = false;
+    const controller = new AbortController();
+
     const fetchSolar = async () => {
       setLoading(true);
       setError(null);
       setUnavailable(null);
       try {
-        if (Math.abs(center.lng) < 0.001 && Math.abs(center.lat) < 0.001) {
+        if (Math.abs(centerLng) < 0.001 && Math.abs(centerLat) < 0.001) {
           setUnavailable('Invalid location: Null-Island coordinates rejected.');
           return;
         }
         const res = await fetchWithAuthRetry('/api/maps/solar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(center)
+          body: JSON.stringify({ lat: centerLat, lng: centerLng }),
+          signal: controller.signal,
         });
-        
+
         const text = await res.text();
+        if (cancelled) return;
         let json: any = null;
         try {
           json = text ? JSON.parse(text) : null;
@@ -101,19 +159,25 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
           return;
         }
         if (!res.ok) {
-           throw new Error(json?.error?.message || json?.error || 'Failed to fetch solar data');
+          throw new Error(json?.error?.message || json?.error || 'Failed to fetch solar data');
         }
 
         setData(json);
       } catch (err: any) {
-        setError(err.message);
+        if (!cancelled && err?.name !== 'AbortError') {
+          setError(err.message);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchSolar();
-  }, [center]);
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [centerLat, centerLng]);
 
   if (loading) {
      return (
@@ -165,10 +229,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
     );
   }
 
-  const panelsCount = solar.maxArrayPanelsCount || 0;
-  const kw = panelsCount * 0.4;
-  const roofArea = solar.maxArrayAreaMeters2 || 0;
-  const mwhPerYear = (roofArea * 0.2 * 1500) / 1000;
+  const { panelsCount, kw, roofArea, mwhPerYear } = deriveSolarMetrics(solar);
 
   return (
     <Card className="p-4 bg-linear-to-br from-state-warning/10 to-state-warning/5 border border-state-warning/20 shadow-sm">
@@ -190,14 +251,16 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
          </div>
          <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
             <Battery className="h-4 w-4 text-state-success mb-1" />
-            <span className="text-sm font-bold text-fg-primary font-mono">{mwhPerYear.toFixed(1)} MWh</span>
+            <span className="text-sm font-bold text-fg-primary font-mono">
+              {mwhPerYear !== null ? `${mwhPerYear.toFixed(1)} MWh` : '—'}
+            </span>
             <span className="text-[9px] uppercase text-surface-500 font-medium">Annual Generation</span>
          </div>
       </div>
       
       <p className="text-[10px] text-fg-secondary leading-relaxed text-center px-2">
         Based on ~{panelsCount} viable solar panels on clear roof space ({Math.round(roofArea)} m²).
-        {' '}Heuristic conversion: 400 W/panel, 1500 kWh/m²·yr. Not authoritative engineering.
+        {' '}Annual DC yield derived from Google Solar API panel configurations. Not authoritative engineering.
       </p>
     </Card>
   );

@@ -111,14 +111,36 @@ async function runTests() {
   console.log('\n--- 2. Valid Agent Tool Execution (EPSG:4326 Cape Town CBD) ---');
   const cbdCoords: [number, number] = [18.4241, -33.9249];
 
-  const aqRes = await envAirQualityTool.handler({ center: cbdCoords }, mockCtx);
-  assert(Array.isArray(aqRes.evidence) && aqRes.evidence.length > 0, 'envAirQuality returns evidence items');
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      current: {
+        time: '2026-11-06T06:00',
+        us_aqi: 38,
+        pm2_5: 7.5,
+        pm10: 14.0,
+        nitrogen_dioxide: 6.0,
+        ozone: 55.0,
+        sulphur_dioxide: 1.5,
+        carbon_monoxide: 200,
+      },
+    }),
+  })) as unknown as typeof fetch;
+  let aqRes: any;
+  try {
+    aqRes = await envAirQualityTool.handler({ center: cbdCoords }, mockCtx);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+  assert(Array.isArray(aqRes.evidence) && aqRes.evidence.length > 0, 'envAirQuality returns evidence items after verified lookup');
   assert(aqRes.evidence[0].tier === 1, 'envAirQuality emits Tier-1 evidence');
   assert(envAirQualityTool.egress?.includes('api.openaq.org') ?? false, 'envAirQuality declares api.openaq.org in egress');
 
   const solarRes = await envSolarTool.handler({ center: cbdCoords }, mockCtx);
-  assert(solarRes.evidence.length === 0, 'envSolar emits no evidence for a lookup it does not perform');
-  assert((solarRes.content[0] as any).data.status === 'not-executed', 'envSolar reports not-executed');
+  assert(solarRes.evidence.length === 0, 'envSolar emits no evidence when provider key is unconfigured');
+  assert((solarRes.content[0] as any).data.status === 'unavailable', 'envSolar reports unavailable when unconfigured');
 
   const aiRes = await geminiAreaSummaryTool.handler({ center: cbdCoords, erfNumber: '1001' }, mockCtx);
   assert(aiRes.evidence[0].tier === 2, 'geminiAreaSummary emits Tier-2 interpretation evidence');

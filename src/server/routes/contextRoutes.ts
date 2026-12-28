@@ -58,6 +58,55 @@
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 
+export const UPSTREAM_FETCH_TIMEOUT_MS = 10_000;
+
+/**
+ * WHO 2021 Air Quality Guideline reference thresholds (µg/m³) used to normalize
+ * Open-Meteo pollutant concentrations before selecting `dominantPollutant`.
+ * Dividing by guideline thresholds prevents high raw mass gases (such as CO
+ * measured in hundreds of µg/m³) from masking elevated PM2.5, PM10, NO2, O3, or SO2.
+ */
+export const POLLUTANT_WHO_2021_THRESHOLDS_UG_M3 = {
+  pm2_5: 15,
+  pm10: 45,
+  nitrogen_dioxide: 25,
+  ozone: 100,
+  sulphur_dioxide: 40,
+  carbon_monoxide: 4000,
+} as const;
+
+export type OpenMeteoPollutantKey = keyof typeof POLLUTANT_WHO_2021_THRESHOLDS_UG_M3;
+
+export function computeDominantPollutant(
+  current: Record<string, unknown> | null | undefined,
+): OpenMeteoPollutantKey | null {
+  if (!current) return null;
+  const entries = (Object.keys(POLLUTANT_WHO_2021_THRESHOLDS_UG_M3) as OpenMeteoPollutantKey[])
+    .map((k) => {
+      const raw = current[k];
+      if (raw === null || raw === undefined || raw === '') return null;
+      const v = Number(raw);
+      if (!Number.isFinite(v) || v < 0) return null;
+      return { k, ratio: v / POLLUTANT_WHO_2021_THRESHOLDS_UG_M3[k] };
+    })
+    .filter((entry): entry is { k: OpenMeteoPollutantKey; ratio: number } => entry !== null)
+    .sort((a, b) => b.ratio - a.ratio);
+
+  return entries[0]?.k ?? null;
+}
+
+const OPENAQ_PARAMETER_ALIASES: Record<string, string> = {
+  pm25: 'pm25',
+  pm2_5: 'pm25',
+  'pm2.5': 'pm25',
+  pm10: 'pm10',
+  no2: 'no2',
+  o3: 'o3',
+  so2: 'so2',
+  co: 'co',
+  bc: 'bc',
+};
+
 export interface StacObservationProvider {
   getParcelObservation(lon: number, lat: number): Promise<unknown>;
 }
@@ -83,7 +132,7 @@ export function createWeatherHandler(): RequestHandler {
 
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
 
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS) });
       if (!response.ok) {
         return res.status(response.status).json({ error: `Open-Meteo returned HTTP ${response.status}` });
       }
@@ -117,7 +166,7 @@ export function createAirQualityHandler(): RequestHandler {
       let openMeteoError: string | null = null;
       try {
         const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS) });
         if (response.ok) {
           openMeteoData = await response.json();
         } else {
@@ -132,35 +181,74 @@ export function createAirQualityHandler(): RequestHandler {
       const openAqKey = process.env.OPENAQ_API_KEY;
       if (openAqKey) {
         try {
-          // OpenAQ v3 API: latest measurements near a coordinate
+          // OpenAQ v3 API: find closest location and its sensor metadata
           const aqUrl = `https://api.openaq.org/v3/locations?coordinates=${lat},${lon}&radius=10000&limit=1&sort=distance&order=asc`;
-          const aqRes = await fetch(aqUrl, { headers: { 'X-API-Key': openAqKey } });
+          const aqRes = await fetch(aqUrl, {
+            headers: { 'X-API-Key': openAqKey },
+            signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
+          });
           if (aqRes.ok) {
             const aqData = await aqRes.json();
             const loc = aqData?.results?.[0];
             if (loc) {
-              // Fetch latest measurements for this location
+              // Build sensorId -> { parameterName, units } lookup from OpenAQ v3 loc.sensors
+              const sensorMetaById = new Map<number, { parameterName: string; units?: string }>();
+              if (Array.isArray(loc.sensors)) {
+                for (const sensor of loc.sensors) {
+                  const sid = Number(sensor?.id);
+                  const rawParam = typeof sensor?.parameter?.name === 'string'
+                    ? sensor.parameter.name.trim().toLowerCase()
+                    : '';
+                  const normalizedParam = OPENAQ_PARAMETER_ALIASES[rawParam];
+                  if (Number.isFinite(sid) && normalizedParam) {
+                    sensorMetaById.set(sid, {
+                      parameterName: normalizedParam,
+                      units: typeof sensor?.parameter?.units === 'string' ? sensor.parameter.units : undefined,
+                    });
+                  }
+                }
+              }
+
+              // Fetch latest measurements for this location (OpenAQ v3: results[].sensorsId + results[].value)
               const measUrl = `https://api.openaq.org/v3/locations/${loc.id}/latest?parameters=pm25,pm10,no2,o3,so2,co,bc`;
-              const measRes = await fetch(measUrl, { headers: { 'X-API-Key': openAqKey } });
+              const measRes = await fetch(measUrl, {
+                headers: { 'X-API-Key': openAqKey },
+                signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS),
+              });
               if (measRes.ok) {
                 const measData = await measRes.json();
                 const params: Record<string, number> = {};
-                measData?.results?.[0]?.measurements?.forEach((m: any) => {
-                  params[m.parameter] = m.value;
-                });
-                const rawTimestamp = measData?.results?.[0]?.datetime?.utc
-                  || measData?.results?.[0]?.datetime
-                  || measData?.results?.[0]?.measurements?.[0]?.period?.datetimeTo?.utc
-                  || measData?.results?.[0]?.measurements?.[0]?.datetime
-                  || loc?.datetimeLast?.utc
-                  || loc?.datetimeLast;
-                const measTime = rawTimestamp ? new Date(rawTimestamp).getTime() : 0;
+                const parameterUnits: Record<string, string> = {};
+                let latestReadingMs = 0;
+
+                const results = Array.isArray(measData?.results) ? measData.results : [];
+                for (const item of results) {
+                  const sid = Number(item?.sensorsId ?? item?.sensorId);
+                  const meta = Number.isFinite(sid) ? sensorMetaById.get(sid) : undefined;
+                  const val = Number(item?.value);
+                  if (meta && Number.isFinite(val)) {
+                    params[meta.parameterName] = val;
+                    if (meta.units) {
+                      parameterUnits[meta.parameterName] = meta.units;
+                    }
+                    const itemTs = item?.datetime?.utc || (typeof item?.datetime === 'string' ? item.datetime : null);
+                    const parsedTs = itemTs ? new Date(itemTs).getTime() : 0;
+                    if (Number.isFinite(parsedTs) && parsedTs > latestReadingMs) {
+                      latestReadingMs = parsedTs;
+                    }
+                  }
+                }
+
+                const fallbackTimestamp = loc?.datetimeLast?.utc
+                  || (typeof loc?.datetimeLast === 'string' ? loc.datetimeLast : null);
+                const fallbackMs = fallbackTimestamp ? new Date(fallbackTimestamp).getTime() : 0;
+                const measTime = latestReadingMs > 0 ? latestReadingMs : fallbackMs;
                 const isFresh = Number.isFinite(measTime) && measTime > 0 && (Date.now() - measTime) <= 24 * 60 * 60 * 1000;
                 const distanceKm = Math.sqrt(
                   Math.pow(loc.coordinates.latitude - lat, 2) + Math.pow(loc.coordinates.longitude - lon, 2)
                 ) * 111; // rough km approximation
 
-                if (distanceKm <= 10 && isFresh) {
+                if (distanceKm <= 10 && isFresh && Object.keys(params).length > 0) {
                   measured = {
                     stationId: loc.id,
                     stationName: loc.name,
@@ -176,6 +264,7 @@ export function createAirQualityHandler(): RequestHandler {
                       co: params.co,
                       bc: params.bc,
                     },
+                    ...(Object.keys(parameterUnits).length > 0 ? { units: parameterUnits } : {}),
                     unit: 'µg/m³',
                     attribution: 'OpenAQ measured station',
                     role: 'measured',
@@ -191,11 +280,7 @@ export function createAirQualityHandler(): RequestHandler {
 
       // Build response with Open-Meteo base + OpenAQ measured when available
       const current = openMeteoData?.current ?? {};
-      const dominant =
-        (['pm2_5', 'pm10', 'nitrogen_dioxide', 'ozone', 'sulphur_dioxide', 'carbon_monoxide'] as const)
-          .map((k) => ({ k, v: Number(current[k]) }))
-          .filter((e) => Number.isFinite(e.v))
-          .sort((a, b) => b.v - a.v)[0]?.k ?? null;
+      const dominant = computeDominantPollutant(current);
 
       const hasModelled = openMeteoData !== null;
       const hasMeasured = measured !== null;
@@ -252,7 +337,7 @@ export function createFiresHandler(): RequestHandler {
 
       // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
       const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS) });
       if (!response.ok) {
         return res.json({ type: "FeatureCollection", features: [] });
       }
@@ -307,7 +392,7 @@ export function createSeismicHandler(): RequestHandler {
   return async (_req, res) => {
     try {
       const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_FETCH_TIMEOUT_MS) });
       if (!response.ok) {
         return res.status(response.status).json({ error: "USGS feed unreachable", features: [] });
       }
