@@ -96,20 +96,21 @@ Evidence Ladder:
 
 ---
 
-### EV-04: SARS National Transfer Duty Tax Tables (2024/2025)
-- **Source:** *South African Revenue Service (SARS) Transfer Duty Act No. 40 of 1949 (as amended 2024)*
-- **Date:** Verified 2026-09-05
-- **Capability Status:** ACTIVE / STATUTORY LAW
-- **Confidence:** 100% (National Legislation)
+### EV-04: SARS National Transfer Duty Tax Tables (2025/26 & 2026/27, effective 1 April 2025)
+- **Source:** *South African Revenue Service (SARS) Transfer Duty Act No. 40 of 1949 (as amended effective 1 April 2025; supersedes 2024/25 R1,100,000 threshold)*
+- **Date:** Verified 2026-12-28
+- **Capability Status:** ACTIVE / STATUTORY LAW (Shipped at `/transfer-costs` via `src/utils/transferCostCalculator.ts`)
+- **Confidence:** 100% (National Legislation for SARS Transfer Duty; indicative advisory schedules for conveyancing, bond registration, and Deeds Office levies)
 - **Evidence:**
-  - Value R0 – R1,100,000: 0% (100% Exempt from Transfer Duty).
-  - Value R1,100,001 – R1,512,500: 3% of the value above R1,100,000.
-  - Value R1,512,501 – R2,117,500: R12,375 + 6% of the value above R1,512,500.
-  - Value R2,117,501 – R2,722,500: R48,675 + 8% of the value above R2,117,500.
-  - Value R2,722,501 – R12,100,000: R97,075 + 11% of the value above R2,722,501.
-  - Value > R12,100,000: R1,128,600 + 13% of the value above R12,100,000.
+  - Value R0 – R1,210,000: 0% (100% Exempt from Transfer Duty).
+  - Value R1,210,001 – R1,663,800: 3% of the value above R1,210,000.
+  - Value R1,663,801 – R2,329,300: R13,614 + 6% of the value above R1,663,800.
+  - Value R2,329,301 – R2,994,800: R53,544 + 8% of the value above R2,329,300.
+  - Value R2,994,801 – R13,310,000: R106,784 + 11% of the value above R2,994,800.
+  - Value > R13,310,000: R1,241,456 + 13% of the value above R13,310,000.
+  - VAT-inclusive vendor/developer sales: 0% Transfer Duty under Section 9(15) of the Transfer Duty Act No. 40 of 1949.
 - **Implications for CapeWise:**
-  Automated in CapeWise acquisition and transaction calculators. First-time homebuyers and developers receive instant closing cost projections without relying on third-party attorney fee tables.
+  Shipped in the public `/transfer-costs` calculator (`src/utils/transferCostCalculator.ts`, `src/pages/TransferCostsPage.tsx`), pairing deterministic SARS transfer duty and VAT-exemption handling with indicative conveyancing attorney fees, bond registration fees, Deeds Office levies, monthly bond amortization, and live CoCT FY2026/27 municipal rates via `computeCoctRates()`. Attorney and bond registration tariffs are explicitly labeled as indicative estimates and do not replace formal attorney quotations or SARS assessments.
 
 ---
 

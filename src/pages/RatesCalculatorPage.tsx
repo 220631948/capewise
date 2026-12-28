@@ -36,7 +36,7 @@
 
 import React, { useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Calculator, Link as LinkIcon } from 'lucide-react';
+import { ArrowRight, Calculator, Link as LinkIcon } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   RatesCalculatorPanel,
@@ -48,6 +48,7 @@ import {
   parseRatesMeterSize,
   parseRatesValuation,
 } from '@/utils/ratesCalculatorUrl';
+import { buildTransferCostPath } from '@/utils/transferCostUrl';
 
 export const RatesCalculatorPage: React.FC = () => {
   useRouteMeta({
@@ -134,6 +135,33 @@ export const RatesCalculatorPage: React.FC = () => {
           hasExplicitUrlParams={hasExplicitUrlParams}
           onStateChange={handleStateChange}
         />
+
+        <aside
+          aria-label="Transfer duty and bond cost calculator"
+          className="rounded-2xl border border-primary-500/35 bg-elevated p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="space-y-1">
+            <h2 className="text-sm font-bold text-fg-primary">
+              Buying in Cape Town? Estimate SARS Transfer Duty &amp; Bond Costs
+            </h2>
+            <p className="text-xs text-fg-secondary">
+              Calculate upfront transfer duty, conveyancing and bond registration fees, monthly
+              bond repayments, and CoCT FY2026/27 holding costs before signing an Offer to Purchase.
+            </p>
+          </div>
+          <Link
+            to={buildTransferCostPath({
+              price: initialValuationZar,
+              cat: initialCategory,
+              erf: initialErf,
+              suburb: initialSuburb,
+            })}
+            className="shrink-0 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-bold px-4 py-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Open Transfer Cost Calculator
+            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </Link>
+        </aside>
 
         <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
           <span>

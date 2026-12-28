@@ -71,7 +71,7 @@ FeatureServer (ArcGIS item a9a32e2ecc074b318ee0ad136fb7e2af).
 | Water & Electricity Tariff Slabs | **FULL** | NONE | NONE | NONE | NONE | NONE | NONE | NONE |
 | Comparable Sales Benchmark (CMA)| **FULL** | **FULL** | PARTIAL | NONE | PARTIAL | PARTIAL | NONE | NONE |
 | Investment ROI / Cash Flow Model| **FULL** | NONE | NONE | **FULL** | NONE | NONE | NONE | NONE |
-| Transfer Duty & Bond Cost Engine| **FULL** | PARTIAL | PARTIAL | **FULL** | NONE | NONE | NONE | NONE |
+| Transfer Duty & Bond Cost Engine| **FULL** (`/transfer-costs`, SARS 2025/26–2026/27 eff. 1 Apr 2025 + indicative conveyancing/bond/Deeds Office estimates + CoCT FY2026/27 rates) | PARTIAL | PARTIAL | **FULL** | NONE | NONE | NONE | NONE |
 | **4. SPATIAL BUFFER & ANALYTICS** | | | | | | | | |
 | Deterministic 500m Buffer Engine| **FULL** | NONE | NONE | NONE | NONE | NONE | NONE | PARTIAL |
 | Stormwater & Flood Catchments | **FULL** | NONE | NONE | NONE | NONE | NONE | NONE | PARTIAL |
