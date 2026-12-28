@@ -403,6 +403,10 @@ import {
   resolveOptionalCheckoutRedirectUrl,
   validateCheckoutRedirectUrl,
 } from './src/server/http/checkoutUrls.ts';
+import {
+  captureWebhookRawBody,
+  type RawBodyRequest,
+} from './src/server/http/webhookRawBody.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -528,7 +532,7 @@ import {
   listPublicPlans,
   calculateVatBreakdownZar,
 } from './src/services/billing/planCatalog.ts';
-import { isPlanTier } from './src/services/billing/types.ts';
+import { isPlanTier, type PlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
@@ -1131,7 +1135,7 @@ async function startServer() {
     port: PORT,
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
-  app.use(express.json());
+  app.use(express.json({ verify: captureWebhookRawBody }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
   // Exact-host allowlist (no wildcard suffix matching)
@@ -3048,7 +3052,7 @@ async function startServer() {
     }
   });
 
-  // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
+  // 2. Incoming PSP Webhook (PayFast ITN & Stripe events: recurring subscriptions & single-parcel dossiers)
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
     if (!db) {
@@ -3056,7 +3060,11 @@ async function startServer() {
     }
 
     const payload = req.body;
-    if (!payload || Object.keys(payload).length === 0) {
+    const rawBody = (req as RawBodyRequest).rawBody;
+    const hasParsedPayload =
+      Boolean(payload) && typeof payload === 'object' && Object.keys(payload).length > 0;
+    const hasRawBody = Buffer.isBuffer(rawBody) && rawBody.length > 0;
+    if (!hasParsedPayload && !hasRawBody) {
       return res.status(400).json({ error: "Missing webhook payload" });
     }
 
@@ -3079,24 +3087,18 @@ async function startServer() {
           code: 'PSP_NOT_CONFIGURED',
         });
       }
-      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
+      const verificationPayload = hasRawBody ? rawBody : payload;
+      const isValid = await paymentService.verifyWebhookSignature(req.headers, verificationPayload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
 
-      const isSubscriptionWebhook =
-        payload.custom_str3 === 'subscription' ||
-        String(payload.subscription_type || '') === '1' ||
-        (typeof payload.custom_str1 === 'string' && isPlanTier(payload.custom_str2));
+      const normalized = paymentService.normalizeWebhookEvent(payload);
+      if (!normalized) {
+        return res.status(200).json({ received: true, ignored: true });
+      }
 
-      if (isSubscriptionWebhook) {
-        const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
-        const planId = payload.custom_str2 || payload.planId;
-        const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
-        const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
-        const normalizedStatus =
-          rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
-
+      if (normalized.kind === 'subscription') {
         const processor = new SubscriptionWebhookProcessor({
           db,
           cancelPriorSubscription:
@@ -3106,13 +3108,13 @@ async function startServer() {
         });
         const subResult = await Promise.race([
           processor.process({
-            tenantId,
-            planId,
-            gatewayPaymentId,
-            gatewayId: provider.name || 'payfast',
-            status: normalizedStatus,
-            amountZar: Number(payload.amount_gross || payload.amountZar || 0),
-            subscriptionToken: typeof payload.token === 'string' ? payload.token : null,
+            tenantId: normalized.tenantId || '',
+            planId: (normalized.planId || '') as PlanTier,
+            gatewayPaymentId: normalized.gatewayPaymentId,
+            gatewayId: normalized.provider || provider.name || 'payfast',
+            status: normalized.status,
+            amountZar: normalized.amountZar,
+            subscriptionToken: normalized.subscriptionToken,
           }),
           new Promise<never>((_, reject) =>
             setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
@@ -3132,13 +3134,9 @@ async function startServer() {
         });
       }
 
-      const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
-      const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
-      const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
-      const custom_str1 = payload.custom_str1 || payload.uid;
-      const custom_str2 = payload.custom_str2 || payload.sg26;
-      const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
+      const pspReference = normalized.pspReference || `${normalized.provider}_${Date.now()}`;
+      const amountZar = normalized.amountZar > 0 ? normalized.amountZar : 199;
+      const buyerEmail = normalized.buyerEmail || 'buyer@example.com';
 
       // A Firestore transaction never rejects when the backend is unreachable — it
       // never settles, so the webhook would hang with no response at all. Bound
@@ -3146,15 +3144,16 @@ async function startServer() {
       const result = await Promise.race([
         paymentService.processWebhookPayment({
           pspReference,
-          sessionId: payload.sessionId || pspReference,
+          sessionId: normalized.sessionId || pspReference,
           amountZar,
-          status: status as any,
+          status: normalized.status,
           buyerEmail,
-          uid: custom_str1,
-          sg26: custom_str2,
-          erfNumber: payload.item_name || 'Parcel',
-          suburb: 'Cape Town',
-          profile: custom_str3 as DossierProfile,
+          uid: normalized.uid ?? undefined,
+          sg26: normalized.sg26 ?? undefined,
+          erfNumber: normalized.erfNumber || 'Parcel',
+          suburb: normalized.suburb || 'Cape Town',
+          profile: normalized.profile,
+          metadata: normalized.metadata,
         }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
@@ -7397,7 +7396,10 @@ async function startServer() {
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
   app.post('/api/commercial/webhook/payment', async (req, res) => {
     try {
-      const rawBody = req.body || {};
+      const parsedBody = req.body || {};
+      const rawBody = (req as RawBodyRequest).rawBody;
+      const verificationPayload =
+        Buffer.isBuffer(rawBody) && rawBody.length > 0 ? rawBody : parsedBody;
       const headers = req.headers as Record<string, any>;
 
       const gateway = getPaymentGateway();
@@ -7405,32 +7407,26 @@ async function startServer() {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
-      // Normalize both PayFast ITN form payloads and JSON webhook payloads
-      const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
-      const pspReference = String(rawBody.pf_payment_id || rawBody.pspReference || rawBody.m_payment_id || '').trim();
-      const sessionId = String(
-        rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
-      ).trim();
-      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
-      const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
-      const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
-      const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
-      const profile = (
-        String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim() === 'TIER_2_FEASIBILITY'
-          ? 'TIER_2_FEASIBILITY'
-          : 'TIER_1_FACTUAL'
-      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
-      const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
-
-      // Verify cryptographic signature via the configured payment provider
-      const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
+      // Verify cryptographic signature via the configured payment provider using exact raw bytes when present
+      const signatureValid = await gateway.verifyWebhookSignature(headers, verificationPayload);
       if (!signatureValid) {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
       }
 
-      if (normalizedStatus !== 'COMPLETE') {
+      const normalized = gateway.normalizeWebhookEvent(parsedBody);
+      if (!normalized || normalized.status !== 'COMPLETE') {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
       }
+
+      const pspReference = normalized.pspReference;
+      const sessionId = normalized.sessionId;
+      const amountZar = normalized.amountZar;
+      const buyerEmail = normalized.buyerEmail;
+      const erfNumber = normalized.erfNumber;
+      const suburb = normalized.suburb || 'Cape Town';
+      const profile = normalized.profile;
+      const sg26 = normalized.sg26 ?? undefined;
+      const uid = normalized.uid ?? undefined;
 
       const db = getDb();
       if (!db) {
@@ -7488,7 +7484,7 @@ async function startServer() {
           zoningCode: matchedParcel?.zoning,
           address: matchedParcel?.address,
           coordinates: matchedParcel?.coordinates,
-          tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
+          tenantId: uid ? `tenant_${uid}` : 'public',
         },
         { sealStore, blobStore }
       );
@@ -7502,10 +7498,10 @@ async function startServer() {
         erfNumber: fulfilled.sealRecord.erfNumber,
         suburb: fulfilled.sealRecord.allotmentArea,
         profile,
-        uid: rawBody.uid,
+        uid,
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
-        metadata: rawBody?.metadata,
+        metadata: normalized.metadata,
       };
 
       const result = await gateway.processWebhookPayment(payload as any);

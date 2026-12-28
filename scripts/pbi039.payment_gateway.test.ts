@@ -806,4 +806,367 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken(''), false);
     });
   });
+
+  describe('Stripe checkout metadata/subscription encoding, multi-v1 raw-body verification & event normalization', () => {
+    const testWebhookSecret = 'test_stripe_webhook_signing_key_unit';
+
+    test('26. Stripe createSession encodes bracketed metadata[key] for single-parcel dossier without JSON stringifying metadata', async () => {
+      let capturedBody: URLSearchParams | null = null;
+      const provider = new StripePaymentProvider({
+        secretKey: 'test_stripe_api_key_unit',
+        webhookSecret: testWebhookSecret,
+        fetchFn: async (_input, init) => {
+          capturedBody = new URLSearchParams(String(init?.body ?? ''));
+          return new Response(
+            JSON.stringify({
+              id: 'cs_test_dossier_0001',
+              url: 'https://checkout.stripe.com/c/pay/cs_test_dossier_0001',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        },
+      });
+
+      const result = await provider.createSession({
+        amountZar: 450,
+        reference: 'ord_dossier_ref_01',
+        buyerEmail: 'buyer@capewise.test',
+        itemName: 'CapeWise Feasibility Dossier (Erf 55443 Claremont)',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        customFields: {
+          erfNumber: '55443',
+          suburb: 'Claremont',
+          profile: 'TIER_2_FEASIBILITY',
+          sg26: 'C01600010005544300000',
+          uid: 'user_uid_42',
+        },
+      });
+
+      assert.equal(result.sessionId, 'cs_test_dossier_0001');
+      assert.ok(capturedBody, 'fetch should receive form-encoded URLSearchParams');
+      const params = capturedBody as URLSearchParams;
+      assert.equal(params.get('mode'), 'payment');
+      assert.equal(params.get('line_items[0][price_data][currency]'), 'zar');
+      assert.equal(params.get('line_items[0][price_data][unit_amount]'), '45000');
+      assert.equal(params.get('metadata'), null, 'must never send JSON-stringified metadata');
+      assert.equal(params.get('metadata[reference]'), 'ord_dossier_ref_01');
+      assert.equal(params.get('metadata[buyer_email]'), 'buyer@capewise.test');
+      assert.equal(params.get('metadata[erf_number]'), '55443');
+      assert.equal(params.get('metadata[suburb]'), 'Claremont');
+      assert.equal(params.get('metadata[profile]'), 'TIER_2_FEASIBILITY');
+      assert.equal(params.get('metadata[sg26]'), 'C01600010005544300000');
+      assert.equal(params.get('metadata[uid]'), 'user_uid_42');
+      assert.equal(params.get('line_items[0][price_data][recurring][interval]'), null);
+    });
+
+    test('27. Stripe createSession configures subscription mode, recurring monthly ZAR price data, and subscription_data metadata', async () => {
+      let capturedBody: URLSearchParams | null = null;
+      const provider = new StripePaymentProvider({
+        secretKey: 'test_stripe_api_key_unit',
+        webhookSecret: testWebhookSecret,
+        fetchFn: async (_input, init) => {
+          capturedBody = new URLSearchParams(String(init?.body ?? ''));
+          return new Response(
+            JSON.stringify({
+              id: 'cs_test_sub_0001',
+              url: 'https://checkout.stripe.com/c/pay/cs_test_sub_0001',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        },
+      });
+
+      const stripeGateway = new PaymentGatewayService({
+        provider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      const session = await stripeGateway.createSubscriptionCheckoutSession({
+        planId: 'pro',
+        tenantId: 'tenant_alpha',
+        userId: 'user_admin_1',
+        buyerEmail: 'admin@alpha.test',
+        returnUrl: 'https://capewise.co.za/app/settings?tab=billing',
+        cancelUrl: 'https://capewise.co.za/app/settings?tab=billing',
+      });
+
+      assert.equal(session.sessionId, 'cs_test_sub_0001');
+      assert.ok(capturedBody);
+      const params = capturedBody as URLSearchParams;
+      assert.equal(params.get('mode'), 'subscription');
+      assert.equal(params.get('line_items[0][price_data][currency]'), 'zar');
+      assert.equal(params.get('line_items[0][price_data][unit_amount]'), '29900');
+      assert.equal(params.get('line_items[0][price_data][recurring][interval]'), 'month');
+      assert.equal(params.get('line_items[0][price_data][recurring][interval_count]'), '1');
+      assert.equal(params.get('metadata[tenant_id]'), 'tenant_alpha');
+      assert.equal(params.get('metadata[plan_id]'), 'pro');
+      assert.equal(params.get('metadata[custom_str1]'), 'tenant_alpha');
+      assert.equal(params.get('metadata[custom_str2]'), 'pro');
+      assert.equal(params.get('metadata[custom_str3]'), 'subscription');
+      assert.equal(params.get('subscription_data[metadata][tenant_id]'), 'tenant_alpha');
+      assert.equal(params.get('subscription_data[metadata][plan_id]'), 'pro');
+    });
+
+    test('28. Stripe verifyWebhook verifies exact raw UTF-8 Buffer bytes, supports multi-v1 key rotation, and rejects parsed objects', async () => {
+      const provider = new StripePaymentProvider({
+        secretKey: 'test_stripe_api_key_unit',
+        webhookSecret: testWebhookSecret,
+      });
+
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      // Deliberately non-canonical JSON formatting so JSON.stringify(JSON.parse(raw)) differs
+      const rawJson = '{\n  "id": "evt_raw_bytes_1",\n  "type": "checkout.session.completed",\n  "data": { "object": { "id": "cs_test_raw_1" } }\n}';
+      const rawBuf = Buffer.from(rawJson, 'utf8');
+
+      const validSig = crypto
+        .createHmac('sha256', testWebhookSecret)
+        .update(`${timestamp}.`, 'utf8')
+        .update(rawBuf)
+        .digest('hex');
+      const oldRotatedSig = crypto
+        .createHmac('sha256', 'previous_rotated_webhook_signing_key')
+        .update(`${timestamp}.`, 'utf8')
+        .update(rawBuf)
+        .digest('hex');
+
+      // Single valid signature over raw Buffer succeeds
+      assert.equal(
+        await provider.verifyWebhook({ 'stripe-signature': `t=${timestamp},v1=${validSig}` }, rawBuf),
+        true
+      );
+
+      // Multi-v1 rotation: matching signature first, stale/old key second
+      assert.equal(
+        await provider.verifyWebhook(
+          { 'stripe-signature': `t=${timestamp},v1=${validSig},v1=${oldRotatedSig}` },
+          rawBuf
+        ),
+        true
+      );
+
+      // Multi-v1 rotation: old key first, matching signature second
+      assert.equal(
+        await provider.verifyWebhook(
+          { 'stripe-signature': `t=${timestamp},v1=${oldRotatedSig},v1=${validSig}` },
+          rawBuf
+        ),
+        true
+      );
+
+      // Multi-v1 rotation: no matching signature fails
+      assert.equal(
+        await provider.verifyWebhook(
+          { 'stripe-signature': `t=${timestamp},v1=${oldRotatedSig},v1=${'0'.repeat(64)}` },
+          rawBuf
+        ),
+        false
+      );
+
+      // Parsed/re-serialized object must be rejected even if signature was valid for raw bytes
+      const parsedObj = JSON.parse(rawJson);
+      assert.equal(
+        await provider.verifyWebhook({ 'stripe-signature': `t=${timestamp},v1=${validSig}` }, parsedObj),
+        false
+      );
+
+      // Tampered raw bytes (e.g. canonicalized JSON) must fail verification
+      const reserializedBuf = Buffer.from(JSON.stringify(parsedObj), 'utf8');
+      assert.equal(
+        await provider.verifyWebhook({ 'stripe-signature': `t=${timestamp},v1=${validSig}` }, reserializedBuf),
+        false
+      );
+    });
+
+    test('29. Stripe normalizeWebhookEvent maps checkout.session.completed, invoice.paid, and customer.subscription.deleted', () => {
+      const provider = new StripePaymentProvider({
+        secretKey: 'test_stripe_api_key_unit',
+        webhookSecret: testWebhookSecret,
+      });
+
+      // 1. Single-parcel dossier checkout.session.completed
+      const dossierEvent = provider.normalizeWebhookEvent({
+        id: 'evt_dossier_1',
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            id: 'cs_test_dossier_norm_1',
+            mode: 'payment',
+            payment_status: 'paid',
+            payment_intent: 'pi_dossier_1',
+            amount_total: 45000,
+            customer_details: { email: 'buyer@capewise.test' },
+            metadata: {
+              reference: 'ord_ref_1',
+              erf_number: '1029',
+              suburb: 'Camps Bay',
+              profile: 'TIER_2_FEASIBILITY',
+              sg26: 'C01600010000102900000',
+              uid: 'uid_buyer_1',
+            },
+          },
+        },
+      });
+      assert.ok(dossierEvent);
+      assert.equal(dossierEvent.provider, 'stripe');
+      assert.equal(dossierEvent.kind, 'dossier');
+      assert.equal(dossierEvent.status, 'COMPLETE');
+      assert.equal(dossierEvent.pspReference, 'pi_dossier_1');
+      assert.equal(dossierEvent.sessionId, 'cs_test_dossier_norm_1');
+      assert.equal(dossierEvent.amountZar, 450);
+      assert.equal(dossierEvent.buyerEmail, 'buyer@capewise.test');
+      assert.equal(dossierEvent.erfNumber, '1029');
+      assert.equal(dossierEvent.suburb, 'Camps Bay');
+      assert.equal(dossierEvent.profile, 'TIER_2_FEASIBILITY');
+      assert.equal(dossierEvent.sg26, 'C01600010000102900000');
+      assert.equal(dossierEvent.uid, 'uid_buyer_1');
+
+      // 2. Subscription checkout.session.completed
+      const subCheckout = provider.normalizeWebhookEvent({
+        id: 'evt_sub_checkout_1',
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            id: 'cs_test_sub_norm_1',
+            mode: 'subscription',
+            payment_status: 'paid',
+            subscription: 'sub_stripe_001',
+            amount_total: 29900,
+            customer_email: 'admin@alpha.test',
+            metadata: {
+              tenant_id: 'tenant_alpha',
+              plan_id: 'pro',
+              custom_str3: 'subscription',
+            },
+          },
+        },
+      });
+      assert.ok(subCheckout);
+      assert.equal(subCheckout.kind, 'subscription');
+      assert.equal(subCheckout.status, 'COMPLETE');
+      assert.equal(subCheckout.tenantId, 'tenant_alpha');
+      assert.equal(subCheckout.planId, 'pro');
+      assert.equal(subCheckout.subscriptionToken, 'sub_stripe_001');
+      assert.equal(subCheckout.amountZar, 299);
+
+      // 3. Subscription renewal invoice.paid
+      const invoicePaid = provider.normalizeWebhookEvent({
+        id: 'evt_inv_paid_1',
+        type: 'invoice.paid',
+        data: {
+          object: {
+            id: 'in_stripe_001',
+            status: 'paid',
+            paid: true,
+            amount_paid: 66000,
+            customer_email: 'admin@alpha.test',
+            subscription: 'sub_stripe_001',
+            payment_intent: 'pi_renewal_001',
+            subscription_details: {
+              metadata: {
+                tenant_id: 'tenant_alpha',
+                plan_id: 'team',
+              },
+            },
+          },
+        },
+      });
+      assert.ok(invoicePaid);
+      assert.equal(invoicePaid.kind, 'subscription');
+      assert.equal(invoicePaid.status, 'COMPLETE');
+      assert.equal(invoicePaid.gatewayPaymentId, 'pi_renewal_001');
+      assert.equal(invoicePaid.tenantId, 'tenant_alpha');
+      assert.equal(invoicePaid.planId, 'team');
+      assert.equal(invoicePaid.subscriptionToken, 'sub_stripe_001');
+      assert.equal(invoicePaid.amountZar, 660);
+
+      // 4. Subscription cancellation customer.subscription.deleted
+      const subDeleted = provider.normalizeWebhookEvent({
+        id: 'evt_sub_del_1',
+        type: 'customer.subscription.deleted',
+        data: {
+          object: {
+            id: 'sub_stripe_001',
+            status: 'canceled',
+            metadata: {
+              tenant_id: 'tenant_alpha',
+              plan_id: 'team',
+              buyer_email: 'admin@alpha.test',
+            },
+          },
+        },
+      });
+      assert.ok(subDeleted);
+      assert.equal(subDeleted.kind, 'subscription');
+      assert.equal(subDeleted.status, 'CANCELLED');
+      assert.equal(subDeleted.tenantId, 'tenant_alpha');
+      assert.equal(subDeleted.planId, 'team');
+      assert.equal(subDeleted.subscriptionToken, 'sub_stripe_001');
+
+      // 5. Unrecognized Stripe event returns null
+      assert.equal(
+        provider.normalizeWebhookEvent({
+          id: 'evt_other_1',
+          type: 'customer.created',
+          data: { object: { id: 'cus_123' } },
+        }),
+        null
+      );
+    });
+
+    test('30. PayFast normalizeWebhookEvent maps flat ITN subscription and dossier payloads', () => {
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase: 'test_pf_signing_secret',
+        isSandbox: true,
+      });
+
+      const subItn = pfProvider.normalizeWebhookEvent({
+        pf_payment_id: 'pf_pay_777',
+        m_payment_id: 'sub_tenant_beta_abc',
+        payment_status: 'COMPLETE',
+        amount_gross: '299.00',
+        email_address: 'owner@beta.test',
+        custom_str1: 'tenant_beta',
+        custom_str2: 'pro',
+        custom_str3: 'subscription',
+        subscription_type: '1',
+        token: 'pf_sub_ref_999',
+      });
+      assert.ok(subItn);
+      assert.equal(subItn.provider, 'payfast');
+      assert.equal(subItn.kind, 'subscription');
+      assert.equal(subItn.status, 'COMPLETE');
+      assert.equal(subItn.tenantId, 'tenant_beta');
+      assert.equal(subItn.planId, 'pro');
+      assert.equal(subItn.gatewayPaymentId, 'pf_pay_777');
+      assert.equal(subItn.subscriptionToken, 'pf_sub_ref_999');
+      assert.equal(subItn.amountZar, 299);
+
+      const dossierItn = pfProvider.normalizeWebhookEvent({
+        pf_payment_id: 'pf_pay_888',
+        m_payment_id: 'ord_dossier_888',
+        payment_status: 'COMPLETE',
+        amount_gross: '199.00',
+        email_address: 'buyer@beta.test',
+        custom_str1: '55443',
+        custom_str2: 'Claremont',
+        custom_str3: 'TIER_1_FACTUAL',
+        custom_str4: 'C01600010005544300000',
+      });
+      assert.ok(dossierItn);
+      assert.equal(dossierItn.provider, 'payfast');
+      assert.equal(dossierItn.kind, 'dossier');
+      assert.equal(dossierItn.status, 'COMPLETE');
+      assert.equal(dossierItn.pspReference, 'pf_pay_888');
+      assert.equal(dossierItn.sessionId, 'pf_ord_dossier_888');
+      assert.equal(dossierItn.erfNumber, '55443');
+      assert.equal(dossierItn.suburb, 'Claremont');
+      assert.equal(dossierItn.profile, 'TIER_1_FACTUAL');
+      assert.equal(dossierItn.sg26, 'C01600010005544300000');
+      assert.equal(dossierItn.amountZar, 199);
+    });
+  });
 });

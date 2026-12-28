@@ -31,6 +31,12 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (Stripe raw-body & webhook normalizer): added NormalizedWebhookEvent and
+ *     IPaymentProvider.normalizeWebhookEvent across PayFast, Stripe, and Mock providers;
+ *     updated StripePaymentProvider.createSession to emit bracketed metadata[key] fields,
+ *     customFields/customStr1..4, and recurring monthly subscription mode; updated
+ *     StripePaymentProvider.verifyWebhook to verify exact raw bytes and support multi-v1
+ *     signing-secret rotation.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -69,6 +75,7 @@
 
 import crypto from 'node:crypto';
 import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
+import { isPlanTier } from '../billing/types.js';
 import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
@@ -205,8 +212,33 @@ export interface CreateProviderSessionParams {
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    uid?: string;
   };
   subscription?: PaymentSessionSubscriptionOptions;
+}
+
+export type NormalizedWebhookKind = 'subscription' | 'dossier';
+export type NormalizedWebhookStatus = 'COMPLETE' | 'CANCELLED' | 'FAILED';
+
+export interface NormalizedWebhookEvent {
+  provider: string;
+  eventType: string;
+  kind: NormalizedWebhookKind;
+  status: NormalizedWebhookStatus;
+  pspReference: string;
+  sessionId: string;
+  gatewayPaymentId: string;
+  amountZar: number;
+  buyerEmail: string;
+  tenantId: string | null;
+  planId: string | null;
+  subscriptionToken: string | null;
+  erfNumber: string;
+  suburb: string;
+  profile: DossierProfile;
+  sg26: string | null;
+  uid: string | null;
+  metadata?: Record<string, unknown>;
 }
 
 const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
@@ -283,6 +315,7 @@ export interface IPaymentProvider {
   name: string;
   createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }>;
   verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean>;
+  normalizeWebhookEvent(payload: unknown): NormalizedWebhookEvent | null;
   updateSubscriptionAmount?(params: {
     token: string;
     amountZar: number;
@@ -331,6 +364,132 @@ function appendReturnSessionId(returnUrl: string, sessionId: string): string {
   }
 }
 
+function parseWebhookPayloadObject(payload: unknown): Record<string, unknown> | null {
+  if (!payload) return null;
+  if (Buffer.isBuffer(payload)) {
+    try {
+      const parsed: unknown = JSON.parse(payload.toString('utf8'));
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof payload === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(payload);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof payload === 'object' && !Array.isArray(payload)) {
+    return payload as Record<string, unknown>;
+  }
+  return null;
+}
+
+function normalizeDossierProfile(value: unknown): DossierProfile {
+  return String(value ?? '').trim() === 'TIER_2_FEASIBILITY'
+    ? 'TIER_2_FEASIBILITY'
+    : 'TIER_1_FACTUAL';
+}
+
+function normalizeFlatWebhookEvent(
+  providerName: string,
+  payload: unknown
+): NormalizedWebhookEvent | null {
+  const body = parseWebhookPayloadObject(payload);
+  if (!body || Object.keys(body).length === 0) return null;
+
+  const rawStatus = String(body.payment_status || body.status || '').trim().toUpperCase();
+  const status: NormalizedWebhookStatus =
+    rawStatus === 'COMPLETE'
+      ? 'COMPLETE'
+      : rawStatus === 'CANCELLED'
+        ? 'CANCELLED'
+        : 'FAILED';
+
+  const isSubscription =
+    body.custom_str3 === 'subscription' ||
+    String(body.subscription_type || '') === '1' ||
+    (typeof body.custom_str1 === 'string' && isPlanTier(body.custom_str2));
+
+  const buyerEmail = String(body.email_address || body.buyerEmail || '').trim();
+  const amountZar = Number(body.amount_gross ?? body.amountZar ?? 0);
+
+  if (isSubscription) {
+    const tenantId = String(body.custom_str1 || body.tenantId || '').trim() || null;
+    const planId = String(body.custom_str2 || body.planId || '').trim() || null;
+    const gatewayPaymentId = String(
+      body.pf_payment_id || body.m_payment_id || body.pspReference || ''
+    ).trim();
+    const sessionId = String(
+      body.sessionId || (body.m_payment_id ? `pf_${body.m_payment_id}` : gatewayPaymentId)
+    ).trim();
+    const subscriptionToken =
+      typeof body.token === 'string' && body.token.trim() ? body.token.trim() : null;
+
+    return {
+      provider: providerName,
+      eventType: `${providerName}.subscription.${status.toLowerCase()}`,
+      kind: 'subscription',
+      status,
+      pspReference: gatewayPaymentId,
+      sessionId,
+      gatewayPaymentId,
+      amountZar: Number.isFinite(amountZar) ? amountZar : 0,
+      buyerEmail,
+      tenantId,
+      planId,
+      subscriptionToken,
+      erfNumber: '',
+      suburb: 'Cape Town',
+      profile: 'TIER_1_FACTUAL',
+      sg26: null,
+      uid: null,
+      metadata: body.metadata && typeof body.metadata === 'object' ? (body.metadata as Record<string, unknown>) : undefined,
+    };
+  }
+
+  const pspReference = String(
+    body.pf_payment_id || body.pspReference || body.m_payment_id || ''
+  ).trim();
+  const sessionId = String(
+    body.sessionId || (body.m_payment_id ? `pf_${body.m_payment_id}` : pspReference)
+  ).trim();
+  const erfNumber = String(body.custom_str1 || body.erfNumber || body.item_name || '').trim();
+  const suburb = String(body.custom_str2 || body.suburb || 'Cape Town').trim();
+  const profile = normalizeDossierProfile(body.custom_str3 || body.profile);
+  const sg26Raw = body.custom_str4 || body.sg26;
+  const sg26 = sg26Raw ? String(sg26Raw).trim() : null;
+  const uid = body.uid ? String(body.uid).trim() : null;
+
+  return {
+    provider: providerName,
+    eventType: `${providerName}.payment.${status.toLowerCase()}`,
+    kind: 'dossier',
+    status,
+    pspReference,
+    sessionId,
+    gatewayPaymentId: pspReference,
+    amountZar: Number.isFinite(amountZar) ? amountZar : 0,
+    buyerEmail,
+    tenantId: null,
+    planId: null,
+    subscriptionToken: null,
+    erfNumber,
+    suburb,
+    profile,
+    sg26,
+    uid,
+    metadata: body.metadata && typeof body.metadata === 'object' ? (body.metadata as Record<string, unknown>) : undefined,
+  };
+}
+
 export class MockPaymentProvider implements IPaymentProvider {
   name = 'mock';
 
@@ -343,6 +502,10 @@ export class MockPaymentProvider implements IPaymentProvider {
 
   async verifyWebhook(_headers: Record<string, any>, _rawBody: any): Promise<boolean> {
     return true;
+  }
+
+  normalizeWebhookEvent(payload: unknown): NormalizedWebhookEvent | null {
+    return normalizeFlatWebhookEvent(this.name, payload);
   }
 
   async updateSubscriptionAmount(params: {
@@ -648,9 +811,10 @@ export class PayFastPaymentProvider implements IPaymentProvider {
   }
 
   async verifyWebhook(_headers: Record<string, any>, rawBody: any): Promise<boolean> {
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
+    const parsedBody = parseWebhookPayloadObject(rawBody);
+    if (!parsedBody) return false;
     if (!this.config.passphrase || !this.config.passphrase.trim()) return false;
-    const { signature, ...rest } = rawBody;
+    const { signature, ...rest } = parsedBody;
     if (!signature || typeof signature !== 'string') return false;
 
     const passphraseSuffix = `&passphrase=${encodeURIComponent(this.config.passphrase.trim()).replace(/%20/g, '+')}`;
@@ -676,6 +840,18 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const sortedOrderString = [...nonEmptyKeys].sort().map(encodeEntry).join('&') + passphraseSuffix;
     return compareDigest(sortedOrderString);
   }
+
+  normalizeWebhookEvent(payload: unknown): NormalizedWebhookEvent | null {
+    return normalizeFlatWebhookEvent(this.name, payload);
+  }
+}
+
+function extractStripeObjectId(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (value && typeof value === 'object' && 'id' in value && typeof (value as { id?: unknown }).id === 'string') {
+    return String((value as { id: string }).id).trim();
+  }
+  return '';
 }
 
 /**
@@ -692,34 +868,95 @@ export class StripePaymentProvider implements IPaymentProvider {
     private config: {
       secretKey: string;
       webhookSecret?: string;
+      fetchFn?: typeof fetch;
     }
   ) {}
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
-    const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const isSubscription = Boolean(params.subscription);
+    const amountZar = isSubscription && params.subscription
+      ? params.subscription.recurringAmountZar
+      : params.amountZar;
+
+    const formEntries: Record<string, string> = {
+      'payment_method_types[0]': 'card',
+      'line_items[0][price_data][currency]': 'zar',
+      'line_items[0][price_data][product_data][name]': params.itemName,
+      'line_items[0][price_data][unit_amount]': Math.round(amountZar * 100).toString(),
+      'line_items[0][quantity]': '1',
+      mode: isSubscription ? 'subscription' : 'payment',
+      success_url: params.returnUrl,
+      cancel_url: params.cancelUrl,
+      client_reference_id: params.reference,
+      'metadata[reference]': params.reference,
+      'metadata[buyer_email]': params.buyerEmail,
+    };
+
+    if (params.buyerEmail) {
+      formEntries.customer_email = params.buyerEmail;
+    }
+
+    if (params.customFields?.erfNumber) {
+      formEntries['metadata[erf_number]'] = params.customFields.erfNumber;
+    }
+    if (params.customFields?.suburb) {
+      formEntries['metadata[suburb]'] = params.customFields.suburb;
+    }
+    if (params.customFields?.profile) {
+      formEntries['metadata[profile]'] = params.customFields.profile;
+    }
+    if (params.customFields?.sg26) {
+      formEntries['metadata[sg26]'] = params.customFields.sg26;
+    }
+    if (params.customFields?.uid) {
+      formEntries['metadata[uid]'] = params.customFields.uid;
+    }
+
+    if (params.customStr1) {
+      formEntries['metadata[custom_str1]'] = params.customStr1;
+    }
+    if (params.customStr2) {
+      formEntries['metadata[custom_str2]'] = params.customStr2;
+    }
+    if (params.customStr3) {
+      formEntries['metadata[custom_str3]'] = params.customStr3;
+    }
+    if (params.customStr4) {
+      formEntries['metadata[custom_str4]'] = params.customStr4;
+    }
+
+    if (isSubscription) {
+      formEntries['line_items[0][price_data][recurring][interval]'] = 'month';
+      formEntries['line_items[0][price_data][recurring][interval_count]'] = '1';
+      formEntries['metadata[billing_mode]'] = 'subscription';
+      formEntries['subscription_data[metadata][reference]'] = params.reference;
+      formEntries['subscription_data[metadata][buyer_email]'] = params.buyerEmail;
+      if (params.customStr1) {
+        formEntries['metadata[tenant_id]'] = params.customStr1;
+        formEntries['subscription_data[metadata][tenant_id]'] = params.customStr1;
+        formEntries['subscription_data[metadata][custom_str1]'] = params.customStr1;
+      }
+      if (params.customStr2) {
+        formEntries['metadata[plan_id]'] = params.customStr2;
+        formEntries['subscription_data[metadata][plan_id]'] = params.customStr2;
+        formEntries['subscription_data[metadata][custom_str2]'] = params.customStr2;
+      }
+      if (params.customStr3) {
+        formEntries['subscription_data[metadata][custom_str3]'] = params.customStr3;
+      }
+      if (params.customStr4) {
+        formEntries['subscription_data[metadata][custom_str4]'] = params.customStr4;
+      }
+    }
+
+    const fetchImpl = this.config.fetchFn ?? fetch;
+    const response = await fetchImpl('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.config.secretKey}`,
         'Content-Type': 'application/x-www-form-urlencoded',
       },
-      body: new URLSearchParams({
-        'payment_method_types[0]': 'card',
-        'line_items[0][price_data][currency]': 'zar',
-        'line_items[0][price_data][product_data][name]': params.itemName,
-        'line_items[0][price_data][unit_amount]': Math.round(params.amountZar * 100).toString(),
-        'line_items[0][quantity]': '1',
-        mode: 'payment',
-        success_url: params.returnUrl,
-        cancel_url: params.cancelUrl,
-        metadata: JSON.stringify({ reference: params.reference, buyer_email: params.buyerEmail }),
-      }),
+      body: new URLSearchParams(formEntries),
     });
 
     if (!response.ok) {
@@ -735,25 +972,31 @@ export class StripePaymentProvider implements IPaymentProvider {
   }
 
   async verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean> {
-    if (!rawBody || !headers || typeof headers !== 'object') return false;
-    if (!this.config.webhookSecret || !this.config.webhookSecret.trim()) return false;
-    const signature = headers['stripe-signature'];
-    if (typeof signature !== 'string' || !signature) return false;
+    if (!headers || typeof headers !== 'object') return false;
+    const webhookSecret = this.config.webhookSecret?.trim();
+    if (!webhookSecret) return false;
+    if (typeof rawBody !== 'string' && !Buffer.isBuffer(rawBody)) return false;
 
-    // Stripe webhook signature format: t=timestamp,v1=hmac,v0=...
-    const parts = signature.split(',');
+    const payloadBuf = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody, 'utf8');
+    if (payloadBuf.length === 0) return false;
+
+    const signatureHeader = headers['stripe-signature'] ?? headers['Stripe-Signature'];
+    if (typeof signatureHeader !== 'string' || !signatureHeader) return false;
+
+    // Stripe webhook signature format: t=timestamp,v1=hmac[,v1=rotated_hmac][,v0=...]
+    const parts = signatureHeader.split(',');
     let timestamp = '';
-    let v1 = '';
+    const v1Signatures: string[] = [];
     for (const part of parts) {
       const trimmed = part.trim();
       const eqIdx = trimmed.indexOf('=');
       if (eqIdx === -1) continue;
       const key = trimmed.slice(0, eqIdx).trim();
       const value = trimmed.slice(eqIdx + 1).trim();
-      if (key === 't') timestamp = value;
-      if (key === 'v1') v1 = value;
+      if (key === 't' && value) timestamp = value;
+      if (key === 'v1' && value) v1Signatures.push(value);
     }
-    if (!timestamp || !v1 || !/^\d+$/.test(timestamp)) return false;
+    if (!timestamp || v1Signatures.length === 0 || !/^\d+$/.test(timestamp)) return false;
 
     const parsedTimestamp = Number(timestamp);
     const nowSeconds = Math.floor(Date.now() / 1000);
@@ -761,17 +1004,198 @@ export class StripePaymentProvider implements IPaymentProvider {
       return false;
     }
 
-    const payload = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
-    const signedPayload = `${timestamp}.${payload}`;
     const expectedSignature = crypto
-      .createHmac('sha256', this.config.webhookSecret)
-      .update(signedPayload)
+      .createHmac('sha256', webhookSecret)
+      .update(`${timestamp}.`, 'utf8')
+      .update(payloadBuf)
       .digest('hex');
+    const expectedBuf = Buffer.from(expectedSignature, 'utf8');
 
-    const expectedBuf = Buffer.from(expectedSignature, 'utf-8');
-    const providedBuf = Buffer.from(v1, 'utf-8');
-    if (expectedBuf.length !== providedBuf.length) return false;
-    return crypto.timingSafeEqual(expectedBuf, providedBuf);
+    let matched = false;
+    for (const candidate of v1Signatures) {
+      const providedBuf = Buffer.from(candidate.toLowerCase(), 'utf8');
+      if (expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+        matched = true;
+      }
+    }
+    return matched;
+  }
+
+  normalizeWebhookEvent(payload: unknown): NormalizedWebhookEvent | null {
+    const event = parseWebhookPayloadObject(payload);
+    if (!event || typeof event.type !== 'string') return null;
+
+    const eventType = event.type.trim();
+    const eventId = typeof event.id === 'string' ? event.id.trim() : '';
+    const eventData =
+      event.data && typeof event.data === 'object' && !Array.isArray(event.data)
+        ? (event.data as Record<string, unknown>)
+        : null;
+    const obj =
+      eventData && eventData.object && typeof eventData.object === 'object' && !Array.isArray(eventData.object)
+        ? (eventData.object as Record<string, unknown>)
+        : null;
+    if (!obj) return null;
+
+    const asRecord = (val: unknown): Record<string, unknown> =>
+      val && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : {};
+
+    if (eventType === 'checkout.session.completed') {
+      const metadata = asRecord(obj.metadata);
+      const customerDetails = asRecord(obj.customer_details);
+      const subscriptionId = extractStripeObjectId(obj.subscription);
+      const paymentIntentId = extractStripeObjectId(obj.payment_intent);
+      const sessionId = typeof obj.id === 'string' ? obj.id.trim() : '';
+
+      const paymentStatus = String(obj.payment_status ?? '').trim().toLowerCase();
+      const sessionStatus = String(obj.status ?? '').trim().toLowerCase();
+      const status: NormalizedWebhookStatus =
+        paymentStatus === 'paid' ||
+        paymentStatus === 'no_payment_required' ||
+        (!paymentStatus && sessionStatus === 'complete')
+          ? 'COMPLETE'
+          : sessionStatus === 'expired'
+            ? 'CANCELLED'
+            : 'FAILED';
+
+      const tenantCandidate = String(metadata.tenant_id || metadata.custom_str1 || '').trim();
+      const planCandidate = String(metadata.plan_id || metadata.custom_str2 || '').trim();
+      const isSubscription =
+        obj.mode === 'subscription' ||
+        Boolean(subscriptionId) ||
+        metadata.billing_mode === 'subscription' ||
+        metadata.custom_str3 === 'subscription' ||
+        (Boolean(tenantCandidate) && isPlanTier(planCandidate));
+
+      const amountZar = typeof obj.amount_total === 'number' ? obj.amount_total / 100 : 0;
+      const buyerEmail = String(
+        customerDetails.email || obj.customer_email || metadata.buyer_email || ''
+      ).trim();
+      const gatewayPaymentId = paymentIntentId || sessionId || eventId;
+
+      if (isSubscription) {
+        return {
+          provider: this.name,
+          eventType,
+          kind: 'subscription',
+          status,
+          pspReference: gatewayPaymentId,
+          sessionId: sessionId || gatewayPaymentId,
+          gatewayPaymentId,
+          amountZar,
+          buyerEmail,
+          tenantId: tenantCandidate || null,
+          planId: planCandidate || null,
+          subscriptionToken: subscriptionId || null,
+          erfNumber: '',
+          suburb: 'Cape Town',
+          profile: 'TIER_1_FACTUAL',
+          sg26: null,
+          uid: null,
+          metadata,
+        };
+      }
+
+      return {
+        provider: this.name,
+        eventType,
+        kind: 'dossier',
+        status,
+        pspReference: gatewayPaymentId,
+        sessionId: sessionId || gatewayPaymentId,
+        gatewayPaymentId,
+        amountZar,
+        buyerEmail,
+        tenantId: null,
+        planId: null,
+        subscriptionToken: null,
+        erfNumber: String(metadata.erf_number || metadata.erfNumber || metadata.custom_str1 || '').trim(),
+        suburb: String(metadata.suburb || metadata.custom_str2 || 'Cape Town').trim(),
+        profile: normalizeDossierProfile(metadata.profile || metadata.custom_str3),
+        sg26: String(metadata.sg26 || metadata.custom_str4 || '').trim() || null,
+        uid: String(metadata.uid || '').trim() || null,
+        metadata,
+      };
+    }
+
+    if (eventType === 'invoice.paid') {
+      const lines = asRecord(obj.lines);
+      const firstLine = Array.isArray(lines.data) && lines.data.length > 0 ? asRecord(lines.data[0]) : {};
+      const subDetails = asRecord(obj.subscription_details);
+      const parentObj = asRecord(obj.parent);
+      const parentSubDetails = asRecord(parentObj.subscription_details);
+      const mergedMeta: Record<string, unknown> = {
+        ...asRecord(obj.metadata),
+        ...asRecord(firstLine.metadata),
+        ...asRecord(subDetails.metadata),
+        ...asRecord(parentSubDetails.metadata),
+      };
+      const subscriptionId =
+        extractStripeObjectId(obj.subscription) ||
+        extractStripeObjectId(parentSubDetails.subscription);
+      const paymentIntentId = extractStripeObjectId(obj.payment_intent);
+      const invoiceId = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const gatewayPaymentId = paymentIntentId || invoiceId || eventId;
+      const invoiceStatus = String(obj.status ?? '').trim().toLowerCase();
+      const status: NormalizedWebhookStatus =
+        obj.paid === false || (invoiceStatus && invoiceStatus !== 'paid') ? 'FAILED' : 'COMPLETE';
+      const amountCents =
+        typeof obj.amount_paid === 'number'
+          ? obj.amount_paid
+          : typeof obj.total === 'number'
+            ? obj.total
+            : 0;
+
+      return {
+        provider: this.name,
+        eventType,
+        kind: 'subscription',
+        status,
+        pspReference: gatewayPaymentId,
+        sessionId: invoiceId || gatewayPaymentId,
+        gatewayPaymentId,
+        amountZar: amountCents / 100,
+        buyerEmail: String(obj.customer_email || mergedMeta.buyer_email || '').trim(),
+        tenantId: String(mergedMeta.tenant_id || mergedMeta.custom_str1 || '').trim() || null,
+        planId: String(mergedMeta.plan_id || mergedMeta.custom_str2 || '').trim() || null,
+        subscriptionToken: subscriptionId || null,
+        erfNumber: '',
+        suburb: 'Cape Town',
+        profile: 'TIER_1_FACTUAL',
+        sg26: null,
+        uid: null,
+        metadata: mergedMeta,
+      };
+    }
+
+    if (eventType === 'customer.subscription.deleted') {
+      const metadata = asRecord(obj.metadata);
+      const subscriptionId = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const gatewayPaymentId = eventId || subscriptionId;
+
+      return {
+        provider: this.name,
+        eventType,
+        kind: 'subscription',
+        status: 'CANCELLED',
+        pspReference: gatewayPaymentId,
+        sessionId: subscriptionId || gatewayPaymentId,
+        gatewayPaymentId,
+        amountZar: 0,
+        buyerEmail: String(metadata.buyer_email || '').trim(),
+        tenantId: String(metadata.tenant_id || metadata.custom_str1 || '').trim() || null,
+        planId: String(metadata.plan_id || metadata.custom_str2 || '').trim() || null,
+        subscriptionToken: subscriptionId || null,
+        erfNumber: '',
+        suburb: 'Cape Town',
+        profile: 'TIER_1_FACTUAL',
+        sg26: null,
+        uid: null,
+        metadata,
+      };
+    }
+
+    return null;
   }
 }
 
@@ -982,6 +1406,14 @@ export class PaymentGatewayService {
   }
 
   /**
+   * Normalize a verified provider webhook payload into a provider-agnostic domain event.
+   */
+  public normalizeWebhookEvent(payload: unknown): NormalizedWebhookEvent | null {
+    if (!this.provider) return null;
+    return this.provider.normalizeWebhookEvent(payload);
+  }
+
+  /**
    * Create an unauthenticated or authenticated commercial checkout session.
    */
   async createCheckoutSession(params: CreateCheckoutParams): Promise<CheckoutSessionResult> {
@@ -1008,6 +1440,7 @@ export class PaymentGatewayService {
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        uid: params.uid,
       },
     });
 
