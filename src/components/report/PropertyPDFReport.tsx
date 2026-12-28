@@ -519,16 +519,22 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
                 <p className="text-[10px] text-surface-500 font-bold uppercase">Site Coverage Ceiling</p>
                 <p className="text-base font-bold text-surface-800 mt-1">
-                  {planningSection.developmentRights.coveragePct}%
+                  {planningSection.developmentRights.coveragePct !== null
+                    ? `${planningSection.developmentRights.coveragePct}%`
+                    : 'Unverified'}
                 </p>
                 <p className="text-[10px] text-surface-500">
-                  Max {planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²
+                  {planningSection.developmentRights.maxCoverageSqm !== null
+                    ? `Max ${planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²`
+                    : 'Unverified'}
                 </p>
               </div>
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
                 <p className="text-[10px] text-surface-500 font-bold uppercase">Max Permissible Bulk</p>
                 <p className="text-base font-bold text-surface-800 mt-1">
-                  {planningSection.developmentRights.maxGfaSqm.toLocaleString()} m²
+                  {planningSection.developmentRights.maxGfaSqm !== null
+                    ? `${planningSection.developmentRights.maxGfaSqm.toLocaleString()} m²`
+                    : 'Unverified'}
                 </p>
                 <p className="text-[10px] text-surface-500">Gross Floor Area (GFA)</p>
               </div>
@@ -613,19 +619,25 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                 <div>
                   <span className="text-[10px] text-surface-500 block">Street Boundary</span>
                   <span className="font-bold font-mono text-surface-800">
-                    {planningSection.developmentRights.setbacks.streetSetbackM.toFixed(1)}m
+                    {planningSection.developmentRights.setbacks.streetSetbackM !== null
+                      ? `${planningSection.developmentRights.setbacks.streetSetbackM.toFixed(1)}m`
+                      : 'Unverified'}
                   </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-surface-500 block">Common Boundary</span>
                   <span className="font-bold font-mono text-surface-800">
-                    {planningSection.developmentRights.setbacks.commonSetbackM.toFixed(1)}m
+                    {planningSection.developmentRights.setbacks.commonSetbackM !== null
+                      ? `${planningSection.developmentRights.setbacks.commonSetbackM.toFixed(1)}m`
+                      : 'Unverified'}
                   </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-surface-500 block">Rear Boundary</span>
                   <span className="font-bold font-mono text-surface-800">
-                    {planningSection.developmentRights.setbacks.rearSetbackM.toFixed(1)}m
+                    {planningSection.developmentRights.setbacks.rearSetbackM !== null
+                      ? `${planningSection.developmentRights.setbacks.rearSetbackM.toFixed(1)}m`
+                      : 'Unverified'}
                   </span>
                 </div>
               </div>

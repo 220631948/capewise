@@ -18,6 +18,7 @@ import {
   computeNormativeRuleHash,
   STATUTORY_SCHEME_VERSIONS,
 } from './statutoryVersions';
+import { getDmsZoningRules } from './dms2015RulesMatrix';
 import { ReportSealStore } from '../reports/ReportSealStore';
 import { db } from '../../lib/firebase';
 import { isValidSg26 } from './PermitwiseJobService';
@@ -26,6 +27,8 @@ export interface RegulatoryCurrencyReport {
   sg26: string;
   zoningCode: string;
   isCurrent: boolean;
+  status: 'verified' | 'unverified';
+  unverified: boolean;
   evaluatedAt: string;
   currentSchemeVersion: string;
   assessedSchemeVersion: string;
@@ -58,7 +61,7 @@ export class StatutoryCurrencyService {
   ): Promise<RegulatoryCurrencyReport> {
     const evaluatedAt = new Date().toISOString();
     const store = sealStore || new ReportSealStore({ db: db as any });
-    let zoningCode = query.zoningCode?.trim().toUpperCase() || 'SR1';
+    let zoningCode = query.zoningCode?.trim().toUpperCase() || '';
     let assessedVersionId = query.assessedSchemeVersion;
     let sealedAt = query.sealedAt;
     let supersededBySealId: string | undefined;
@@ -111,6 +114,27 @@ export class StatutoryCurrencyService {
     const currentHash = computeNormativeRuleHash(zoningCode, currentVersion.versionId);
     const assessedHash = computeNormativeRuleHash(zoningCode, assessedVersionId);
 
+    // Fail closed when zoningCode is missing or unrecognized in the DMS matrix
+    if (!zoningCode || currentHash === null || assessedHash === null) {
+      return {
+        sg26: query.sg26,
+        zoningCode: zoningCode || 'UNVERIFIED',
+        isCurrent: false,
+        status: 'unverified',
+        unverified: true,
+        evaluatedAt,
+        currentSchemeVersion: currentVersion.versionId,
+        assessedSchemeVersion: assessedVersionId,
+        amendmentDetected: false,
+        affectedFields: [],
+        discountedReassessmentAvailable: false,
+        discountedPriceZar: 99,
+        sealId: query.sealId,
+        supersededBySealId,
+      };
+    }
+
+    const resolvedZoneCode = getDmsZoningRules(zoningCode).code;
     const isCurrent = currentHash === assessedHash && !supersededBySealId;
     const amendmentDetected = !isCurrent;
 
@@ -119,15 +143,15 @@ export class StatutoryCurrencyService {
 
     if (amendmentDetected) {
       summaryOfChanges =
-        currentVersion.summaryOfChanges[zoningCode] ||
+        currentVersion.summaryOfChanges[resolvedZoneCode] ||
         currentVersion.summaryOfChanges['ALL'] ||
         'Statutory development rules updated under municipal by-law amendment.';
 
-      if (zoningCode === 'SR1') {
+      if (resolvedZoneCode === 'SR1') {
         affectedFields.push('secondDwellingParking', 'wallHeightMeasuringPoints');
-      } else if (zoningCode === 'GR2' || zoningCode === 'GR4') {
+      } else if (resolvedZoneCode === 'GR2' || resolvedZoneCode === 'GR4') {
         affectedFields.push('inclusionaryIncentives', 'microUnitDensity');
-      } else if (zoningCode.startsWith('GB') || zoningCode.startsWith('MU')) {
+      } else if (resolvedZoneCode.startsWith('GB') || resolvedZoneCode.startsWith('MU')) {
         affectedFields.push('activeFrontages', 'parkingRatios');
       } else {
         affectedFields.push('generalProvisions');
@@ -136,8 +160,10 @@ export class StatutoryCurrencyService {
 
     return {
       sg26: query.sg26,
-      zoningCode,
+      zoningCode: resolvedZoneCode,
       isCurrent,
+      status: 'verified',
+      unverified: false,
       evaluatedAt,
       currentSchemeVersion: currentVersion.versionId,
       assessedSchemeVersion: assessedVersionId,

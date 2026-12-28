@@ -76,28 +76,39 @@ export function listSchemeVersions(): StatutorySchemeVersion[] {
  * Extracts normative statutory constraints for a given zoning code and computes
  * an immutable, deterministic SHA-256 hash.
  *
+ * Returns null (fail-closed) when zoningCode is missing or unrecognized in the DMS matrix.
  * Excludes cosmetic text, comments, and non-normative descriptions to prevent
- * false invalidation of historical dossiers.
+ * false invalidation of historical dossiers, and never substitutes SR1 defaults for absent fields.
  */
-export function computeNormativeRuleHash(zoningCode: string, versionId?: string): string {
-  const normZone = zoningCode?.trim().toUpperCase() || 'SR1';
+export function computeNormativeRuleHash(zoningCode?: string, versionId?: string): string | null {
+  const normZone = zoningCode?.trim().toUpperCase();
+  if (!normZone) {
+    return null;
+  }
+
   const targetVersion = versionId ? getStatutorySchemeVersion(versionId) : getCurrentSchemeVersion();
   const rules = getDmsZoningRules(normZone);
 
-  // Canonical normative representation
+  if (!rules || rules.category === 'OTHER') {
+    return null;
+  }
+
+  // Canonical normative representation (no SR1 defaults injected for omitted fields)
   const canonicalNormativeState = {
     code: rules.code,
     category: rules.category,
-    maxFloorFactor: rules.maxFloorFactor ?? 1.0,
-    maxCoveragePct: rules.maxCoveragePct ?? 50,
-    maxHeightM: rules.maxHeightM ?? 10.0,
-    streetSetbackM: rules.streetSetbackM ?? 3.5,
-    commonSetbackM: rules.commonSetbackM ?? 3.0,
-    parkingRules: {
-      standardRatio: rules.parkingRules?.standardRatio ?? 1.0,
-      pt1Ratio: rules.parkingRules?.pt1Ratio ?? 0.5,
-      pt2Ratio: rules.parkingRules?.pt2Ratio ?? 0.0,
-    },
+    maxFloorFactor: rules.maxFloorFactor ?? null,
+    maxCoveragePct: rules.maxCoveragePct ?? null,
+    maxHeightM: rules.maxHeightM ?? null,
+    streetSetbackM: rules.streetSetbackM ?? null,
+    commonSetbackM: rules.commonSetbackM ?? null,
+    parkingRules: rules.parkingRules
+      ? {
+          standardRatio: rules.parkingRules.standardRatio ?? null,
+          pt1Ratio: rules.parkingRules.pt1Ratio ?? null,
+          pt2Ratio: rules.parkingRules.pt2Ratio ?? null,
+        }
+      : null,
     primaryUses: (rules.primaryUses || []).map((u) => u.useName).sort(),
     additionalUses: (rules.additionalUses || []).map((u) => u.useName).sort(),
     consentUses: (rules.consentUses || []).map((u) => u.useName).sort(),

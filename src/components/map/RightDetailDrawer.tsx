@@ -492,13 +492,17 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     return evaluateFloodAndWaterTableRisk(sub, elevation, feature.floodHazardArea, c);
   }, [feature, elevation]);
 
-  // DMS 2015 Zoning Development Envelope
+  // DMS 2015 Zoning Development Envelope (fail closed when zoning or parcel area is missing/unmapped)
   const zoningEnvelope = useMemo(() => {
-    const rawArea = feature?.areaSqm || (feature?.properties as any)?.['SHAPE.STArea()'] || 500;
-    const numArea = Number(rawArea) > 0 ? Number(rawArea) : 500;
-    const zCode = feature?.zoning || 'SR1';
+    const rawArea = feature?.areaSqm ?? (feature?.properties as any)?.['SHAPE.STArea()'];
+    const numArea = Number(rawArea);
+    const zCode = feature?.zoning?.trim();
+    if (!zCode || !Number.isFinite(numArea) || numArea <= 0) return null;
+
     const params = getDmsZoningParams(zCode);
-    const bulk = calculateStatutoryBulk({ parcelAreaM2: numArea, zoningCode: zCode });
+    if (!params) return null;
+
+    const bulk = calculateStatutoryBulk({ parcelAreaM2: numArea, zoningCode: params.code });
 
     return {
       zoningCode: params.code,
@@ -1105,15 +1109,17 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 : feature.areaSqm
                 ? DataConfidenceTier.COMPUTED
                 : DataConfidenceTier.UNAVAILABLE,
-              zoningEnvelope: {
-                zoningCode: zoningEnvelope.zoningCode,
-                description: String(feature.zoningCategory || zoningEnvelope.zoningCode),
-                floorFactor: zoningEnvelope.floorFactor,
-                maxHeightMeters: zoningEnvelope.maxHeightM,
-                maxCoveragePercent: zoningEnvelope.coveragePct,
-                primaryPermittedUses: [zoningEnvelope.primaryUses],
-                riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
-              },
+              zoningEnvelope: zoningEnvelope
+                ? {
+                    zoningCode: zoningEnvelope.zoningCode,
+                    description: String(feature.zoningCategory || zoningEnvelope.zoningCode),
+                    floorFactor: zoningEnvelope.floorFactor,
+                    maxHeightMeters: zoningEnvelope.maxHeightM,
+                    maxCoveragePercent: zoningEnvelope.coveragePct,
+                    primaryPermittedUses: [zoningEnvelope.primaryUses],
+                    riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
+                  }
+                : undefined,
               notes: `Zoning: ${feature.zoning || 'N/A'} • Extent: ${
                 feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0
               }m²`,

@@ -576,49 +576,63 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
               {/* 3. Land Use & Zoning */}
               {hasZoningInfo && (
-                <div className="bg-elevated p-2.5 rounded-xl border border-border-default space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Land Use Zoning</span>
-                      <span className="text-xs font-bold text-fg-primary block mt-0.5">{zoningDetails.name}</span>
+                zoningDetails ? (
+                  <div className="bg-elevated p-2.5 rounded-xl border border-border-default space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Land Use Zoning</span>
+                        <span className="text-xs font-bold text-fg-primary block mt-0.5">{zoningDetails.name}</span>
+                      </div>
+                      <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/30 px-2 py-0.5 rounded text-xs tabular-nums font-mono font-bold">
+                        {zoningDetails.code}
+                      </span>
                     </div>
-                    <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/30 px-2 py-0.5 rounded text-xs tabular-nums font-mono font-bold">
-                      {zoningDetails.code}
-                    </span>
-                  </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 text-xs pt-1.5 border-t border-border-default">
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Category</span>
-                      <span className="text-primary-700 dark:text-primary-300 font-semibold">{zoningDetails.category}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Height Limit</span>
-                      <span className="text-fg-secondary tabular-nums font-mono font-semibold">{zoningDetails.maxHeight}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Max Coverage</span>
-                      <span className="text-primary-700 dark:text-primary-300 tabular-nums font-mono font-semibold">{zoningDetails.maxCoverage}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">FAR / Floor Factor</span>
-                      <span className="text-state-warning tabular-nums font-mono font-semibold">{zoningDetails.far}</span>
-                    </div>
-                  </div>
-
-                  {zoningDetails.primaryUses && zoningDetails.primaryUses.length > 0 && (
-                    <div className="pt-1.5 border-t border-border-default">
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Primary Permitted Uses</span>
-                      <div className="flex flex-wrap gap-1">
-                        {zoningDetails.primaryUses.map((use, i) => (
-                          <span key={i} className="bg-muted text-fg-secondary text-[10px] px-1.5 py-0.5 rounded border border-border-default">
-                            {use}
-                          </span>
-                        ))}
+                    <div className="grid grid-cols-2 gap-1.5 text-xs pt-1.5 border-t border-border-default">
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Category</span>
+                        <span className="text-primary-700 dark:text-primary-300 font-semibold">{zoningDetails.category}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Height Limit</span>
+                        <span className="text-fg-secondary tabular-nums font-mono font-semibold">{zoningDetails.maxHeight}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Max Coverage</span>
+                        <span className="text-primary-700 dark:text-primary-300 tabular-nums font-mono font-semibold">{zoningDetails.maxCoverage}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">FAR / Floor Factor</span>
+                        <span className="text-state-warning tabular-nums font-mono font-semibold">{zoningDetails.far}</span>
                       </div>
                     </div>
-                  )}
-                </div>
+
+                    {zoningDetails.primaryUses && zoningDetails.primaryUses.length > 0 && (
+                      <div className="pt-1.5 border-t border-border-default">
+                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Primary Permitted Uses</span>
+                        <div className="flex flex-wrap gap-1">
+                          {zoningDetails.primaryUses.map((use, i) => (
+                            <span key={i} className="bg-muted text-fg-secondary text-[10px] px-1.5 py-0.5 rounded border border-border-default">
+                              {use}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="bg-elevated p-2.5 rounded-xl border border-state-warning-border space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Land Use Zoning</span>
+                      <span className="bg-state-warning-bg text-state-warning border border-state-warning-border px-2 py-0.5 rounded text-[10px] font-mono font-bold">
+                        {zoningRaw ? String(zoningRaw) : 'UNVERIFIED'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-fg-secondary leading-relaxed">
+                      Zoning rules are unverified or not mapped in the DMS 2015 summary table. Confirm against the official City of Cape Town zoning scheme extract.
+                    </p>
+                  </div>
+                )
               )}
             </div>
           )}

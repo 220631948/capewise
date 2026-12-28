@@ -45,13 +45,35 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   onNavigateToDossier,
 }) => {
   const parcelAreaM2 = useMemo(() => {
-    const raw = Number(feature.areaSqm) || Number((feature.properties as any)?.['SHAPE.STArea()']) || 540;
-    return raw > 0 ? raw : 540;
+    const raw = Number(feature.areaSqm ?? (feature.properties as any)?.['SHAPE.STArea()']);
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
   }, [feature]);
 
-  const zoningCode = feature.zoning || 'SR1';
+  const zoningCode = feature.zoning?.trim() || '';
   const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
-  const statutoryBulk = useMemo(() => calculateStatutoryBulk({ parcelAreaM2, zoningCode }), [parcelAreaM2, zoningCode]);
+  const statutoryBulk = useMemo(
+    () =>
+      baseParams && parcelAreaM2 !== null
+        ? calculateStatutoryBulk({ parcelAreaM2, zoningCode: baseParams.code })
+        : null,
+    [parcelAreaM2, baseParams]
+  );
+
+  if (!baseParams || !statutoryBulk || parcelAreaM2 === null) {
+    return (
+      <div className="bg-elevated border border-state-warning-border rounded-xl p-4 space-y-2">
+        <div className="flex items-center gap-2 text-state-warning font-semibold text-xs uppercase tracking-wider">
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          <span>3D Building Envelope Unverified</span>
+        </div>
+        <p className="text-xs text-fg-secondary leading-relaxed">
+          {!baseParams
+            ? `Zoning code${zoningCode ? ` (${zoningCode})` : ''} is missing or unmapped in the DMS 2015 schedule. Confirm the official zoning extract before evaluating 3D bulk.`
+            : 'Verified parcel extent (m²) is unavailable for this erf. 3D bulk limits are withheld rather than assuming a default area.'}
+        </p>
+      </div>
+    );
+  }
 
   const hasHeightDeparture = proposedHeightM !== undefined && proposedHeightM > statutoryBulk.maxPermissibleHeightMeters;
   const heightDelta = hasHeightDeparture ? (proposedHeightM! - statutoryBulk.maxPermissibleHeightMeters).toFixed(1) : '0';

@@ -453,10 +453,10 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 Site Coverage
               </span>
               <p className="text-sm font-bold text-fg-primary mt-0.5">
-                {devRights.coveragePct}%
+                {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'Unverified'}
               </p>
               <span className="text-[10px] text-surface-400">
-                Max {devRights.maxCoverageSqm.toLocaleString()} m²
+                {devRights.maxCoverageSqm !== null ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²` : 'Unverified'}
               </span>
             </div>
           </div>
@@ -538,10 +538,10 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 Coverage
               </span>
               <p className="text-sm font-bold text-fg-primary mt-0.5">
-                {devRights.coveragePct}%
+                {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'Unverified'}
               </p>
               <span className="text-[10px] text-surface-400">
-                Max {devRights.maxCoverageSqm.toLocaleString()} m²
+                {devRights.maxCoverageSqm !== null ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²` : 'Unverified'}
               </span>
             </div>
           </div>
@@ -567,18 +567,23 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         </div>
       )}
 
-      {/* Fallback for General / Other Zones */}
+      {/* Fallback for General / Other / Unverified Zones */}
       {!isResidential && !isCommercialOrMixed && (
+        devRights.unverified ? (
+          <div className="p-3 rounded-lg border border-state-warning-border bg-state-warning-bg text-xs text-fg-secondary leading-relaxed">
+            Development rights for <span className="font-mono font-bold">{devRights.zoningCode}</span> are unverified in the DMS 2015 schedule. Coverage, floor factor, GFA, and setback limits are withheld until confirmed against the official municipal zoning extract.
+          </div>
+        ) : (
         <div className="grid grid-cols-2 gap-2">
           <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
             <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
               Coverage Ceiling
             </span>
             <p className="text-sm font-bold text-fg-primary mt-0.5">
-              {devRights.coveragePct}%
+              {devRights.coveragePct !== null ? `${devRights.coveragePct}%` : 'Unverified'}
             </p>
             <span className="text-[10px] text-surface-400">
-              Max {devRights.maxCoverageSqm.toLocaleString()} m²
+              {devRights.maxCoverageSqm !== null ? `Max ${devRights.maxCoverageSqm.toLocaleString()} m²` : 'Unverified'}
             </span>
           </div>
 
@@ -587,11 +592,12 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               Max GFA
             </span>
             <p className="text-sm font-bold text-fg-primary mt-0.5">
-              {devRights.maxGfaSqm.toLocaleString()} m²
+              {devRights.maxGfaSqm !== null ? `${devRights.maxGfaSqm.toLocaleString()} m²` : 'Unverified'}
             </p>
             <span className="text-[10px] text-surface-400">Total floor area</span>
           </div>
         </div>
+        )
       )}
 
       {/* Zone C: Setbacks Breakdown */}
@@ -603,19 +609,19 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
           <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
             <span className="text-[10px] text-surface-500 block">Street Setback</span>
             <span className="text-xs font-bold font-mono text-fg-primary">
-              {devRights.setbacks.streetSetbackM.toFixed(1)}m
+              {devRights.setbacks.streetSetbackM !== null ? `${devRights.setbacks.streetSetbackM.toFixed(1)}m` : 'Unverified'}
             </span>
           </div>
           <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
             <span className="text-[10px] text-surface-500 block">Common Boundary</span>
             <span className="text-xs font-bold font-mono text-fg-primary">
-              {devRights.setbacks.commonSetbackM.toFixed(1)}m
+              {devRights.setbacks.commonSetbackM !== null ? `${devRights.setbacks.commonSetbackM.toFixed(1)}m` : 'Unverified'}
             </span>
           </div>
           <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
             <span className="text-[10px] text-surface-500 block">Rear Boundary</span>
             <span className="text-xs font-bold font-mono text-fg-primary">
-              {devRights.setbacks.rearSetbackM.toFixed(1)}m
+              {devRights.setbacks.rearSetbackM !== null ? `${devRights.setbacks.rearSetbackM.toFixed(1)}m` : 'Unverified'}
             </span>
           </div>
         </div>

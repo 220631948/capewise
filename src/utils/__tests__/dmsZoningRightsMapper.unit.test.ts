@@ -47,11 +47,26 @@ describe('dmsZoningRightsMapper', () => {
     assert.ok(zoning.primaryRights.length > 0);
   });
 
+  it('resolves post-2025 R1 and R2 aliases to SR1 and SR2', () => {
+    const r1 = mapDmsZoningRights('R1');
+    assert.strictEqual(r1.zoningResolved, true);
+    assert.strictEqual(r1.zoning.code, 'SR1');
+    assert.ok(r1.baseParams !== null);
+    assert.strictEqual(r1.baseParams?.code, 'SR1');
+
+    const r2 = mapDmsZoningRights('R2');
+    assert.strictEqual(r2.zoningResolved, true);
+    assert.strictEqual(r2.zoning.code, 'SR2');
+    assert.ok(r2.baseParams !== null);
+    assert.strictEqual(r2.baseParams?.code, 'SR2');
+  });
+
   it('fails closed when zoning code is empty or whitespace', () => {
     for (const emptyCode of ['', '   ']) {
-      const { zoningResolved, zoning } = mapDmsZoningRights(emptyCode);
+      const { zoningResolved, zoning, baseParams } = mapDmsZoningRights(emptyCode);
 
       assert.strictEqual(zoningResolved, false);
+      assert.strictEqual(baseParams, null);
       assert.strictEqual(zoning.code, 'UNAVAILABLE');
       assert.strictEqual(zoning.schemeName, 'Not confirmed against the CoCT DMS 2015 scheme map');
       assert.strictEqual(zoning.category, 'UNAVAILABLE');
@@ -62,9 +77,10 @@ describe('dmsZoningRightsMapper', () => {
   });
 
   it('fails closed when zoning code is unrecognized by DMS 2015 matrix (category === OTHER)', () => {
-    const { zoningResolved, zoning } = mapDmsZoningRights('UNRECOGNIZED_ZONE_XYZ');
+    const { zoningResolved, zoning, baseParams } = mapDmsZoningRights('UNRECOGNIZED_ZONE_XYZ');
 
     assert.strictEqual(zoningResolved, false);
+    assert.strictEqual(baseParams, null);
     assert.strictEqual(zoning.code, 'UNAVAILABLE');
     assert.strictEqual(zoning.schemeName, 'Not confirmed against the CoCT DMS 2015 scheme map');
     assert.strictEqual(zoning.category, 'UNAVAILABLE');

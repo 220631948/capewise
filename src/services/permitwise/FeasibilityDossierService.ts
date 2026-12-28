@@ -232,7 +232,10 @@ export class FeasibilityDossierService {
       payload.statutoryEnvelope = zoningResolved
         ? (() => {
             const baseParams = getDmsZoningParams(zoningCode);
-            const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
+            if (!baseParams || !Number.isFinite(extentM2) || extentM2 <= 0) {
+              return undefined;
+            }
+            const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode: baseParams.code });
             return {
               permissibleHeightM: bulk.maxPermissibleHeightMeters,
               permissibleGfaM2: bulk.gfaM2,

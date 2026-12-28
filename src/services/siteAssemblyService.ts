@@ -199,7 +199,42 @@ export function calculateScenarioBulk(
   zoningCode: string,
   overrides?: Partial<BulkScenario>
 ): BulkScenario {
-  const zoning: ZoningRestrictionDetails = getZoningDetails(zoningCode);
+  const zoning: ZoningRestrictionDetails | null = getZoningDetails(zoningCode);
+
+  if (!zoning) {
+    const cleanCode = zoningCode?.trim().toUpperCase() || 'UNVERIFIED';
+    const far = overrides?.far ?? 0;
+    const maxHeightMeters = overrides?.maxHeightMeters ?? 0;
+    const maxCoveragePercent = overrides?.maxCoveragePercent ?? 0;
+    const permissibleGlaSqm = Math.round(combinedAreaSqm * far);
+    const groundFloorFootprintSqm = Math.round(combinedAreaSqm * (maxCoveragePercent / 100));
+    const estimatedStoreys = maxHeightMeters > 0 ? Math.max(1, Math.floor(maxHeightMeters / 3.2)) : 0;
+
+    return {
+      id: overrides?.id || `scenario-${cleanCode.toLowerCase()}`,
+      name: overrides?.name || `Unverified Zoning (${cleanCode})`,
+      zoningCode: cleanCode,
+      zoningName: `Unverified Zoning (${cleanCode})`,
+      far,
+      maxHeightMeters,
+      maxCoveragePercent,
+      permissibleGlaSqm,
+      groundFloorFootprintSqm,
+      estimatedStoreys,
+      estimatedResidentialUnits: 0,
+      requiredParkingBays: 0,
+      estimatedGdvZar: 0,
+      monthlyRatesZar: 0,
+      primaryUses: [],
+      setbacks: {
+        street: 'Unverified — consult municipal zoning scheme',
+        side: 'Unverified — consult municipal zoning scheme',
+        rear: 'Unverified — consult municipal zoning scheme',
+      },
+      ...overrides,
+    };
+  }
+
   const parsedFar = parseFloat(zoning.far) || 1.0;
   const far = overrides?.far !== undefined ? overrides.far : parsedFar;
 

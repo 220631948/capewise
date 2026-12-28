@@ -709,16 +709,24 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
 
 /**
  * Resolves statutory DMS 2015 zoning rules with normalized zoning code lookup.
+ * Supports post-2025 CoCT MPBL residential aliases (R1 -> SR1, R2 -> SR2).
  */
 export function getDmsZoningRules(code: string): DmsZoneRules {
   if (!code || typeof code !== 'string') {
     return createFallbackRules('UNKNOWN');
   }
 
-  // Normalize code: uppercase, trim, strip prefixes or descriptions
+  // Normalize code: uppercase, trim, and map post-2025 R1/R2 aliases
   const cleanCode = code.trim().toUpperCase();
+  const normalizedCode =
+    cleanCode === 'R1' || /(^|[^A-Z0-9])R1([^A-Z0-9]|$)/.test(cleanCode)
+      ? 'SR1'
+      : cleanCode === 'R2' || /(^|[^A-Z0-9])R2([^A-Z0-9]|$)/.test(cleanCode)
+        ? 'SR2'
+        : cleanCode;
+
   const matchKey = Object.keys(DMS_2015_RULES_MATRIX).find(
-    (key) => cleanCode === key || cleanCode.startsWith(key)
+    (key) => normalizedCode === key || normalizedCode.startsWith(key)
   );
 
   if (matchKey && DMS_2015_RULES_MATRIX[matchKey]) {

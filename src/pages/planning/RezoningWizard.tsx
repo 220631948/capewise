@@ -280,15 +280,21 @@ export const RezoningWizard: React.FC = () => {
     };
   }, [urlProjectId, urlDossierId]);
 
-  const currentBulk = calculateStatutoryBulk({
-    parcelAreaM2: Math.max(state.extentM2, 10),
-    zoningCode: state.currentZoning,
-  });
+  const currentBulk = (() => {
+    try {
+      return calculateStatutoryBulk({
+        parcelAreaM2: Math.max(state.extentM2, 10),
+        zoningCode: state.currentZoning,
+      });
+    } catch {
+      return null;
+    }
+  })();
 
   // Departures calculation
-  const heightDeparture = state.proposedHeightMeters > currentBulk.maxPermissibleHeightMeters;
-  const coverageDeparture = state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
-  const setbackDeparture = state.commonBoundarySetbackMeters < (currentBulk.setbacks?.commonBoundaryMeters ?? 3.0);
+  const heightDeparture = currentBulk ? state.proposedHeightMeters > currentBulk.maxPermissibleHeightMeters : false;
+  const coverageDeparture = currentBulk ? state.proposedCoveragePercent > currentBulk.maxCoveragePercent : false;
+  const setbackDeparture = currentBulk ? state.commonBoundarySetbackMeters < (currentBulk.setbacks?.commonBoundaryMeters ?? 3.0) : false;
 
   const handleErfLookup = async () => {
     if (!state.erfNumber.trim()) return;

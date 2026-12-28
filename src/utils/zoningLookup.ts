@@ -333,34 +333,64 @@ export const COCT_DMS_ZONING_OPTIONS: readonly ZoningCodeOption[] = ZONING_KEYS.
 const CACHE_LIMIT = 500;
 const zoningLookupCache = new Map<string, ZoningRestrictionDetails>();
 
+// Pre-compiled word-boundary RegExps for safe exact zone token matching
+const ZONING_KEY_REGEX_MAP = new Map<string, RegExp>(
+  ZONING_KEYS.map((key) => [key, new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`, 'i')])
+);
+const R1_ALIAS_REGEX = /(^|[^A-Z0-9])R1([^A-Z0-9]|$)/i;
+const R2_ALIAS_REGEX = /(^|[^A-Z0-9])R2([^A-Z0-9]|$)/i;
+const EXPLICIT_ZONE_CODE_REGEX = /(^|[^A-Z0-9])(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|OS[1-3]|LB[12]|CO[12]|TR[12]|AG|UT|RU)([^A-Z0-9]|$)/i;
+
 /**
  * Resolves comprehensive City of Cape Town statutory zoning details from any zoning string or code.
- * Optimized with module-level key list and bounded Map cache for O(1) resolution performance.
+ * Returns null (fail-closed) for empty or unmapped zoning codes instead of substituting SR1.
+ * Optimized with module-level key list and bounded Map cache for verified entries only.
  */
-export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
-  if (!zoningRaw) {
-    return ZONING_DATABASE.SR1;
+export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails | null {
+  if (!zoningRaw || !zoningRaw.trim()) {
+    return null;
   }
 
-  const cached = zoningLookupCache.get(zoningRaw);
+  const str = zoningRaw.toUpperCase().trim();
+
+  const cached = zoningLookupCache.get(str);
   if (cached) {
     return cached;
   }
 
-  const str = zoningRaw.toUpperCase().trim();
   let result: ZoningRestrictionDetails | undefined;
 
-  // Direct code match check
-  for (const key of ZONING_KEYS) {
-    if (str.includes(key) || str.startsWith(key)) {
-      result = ZONING_DATABASE[key];
-      break;
+  // 1. Direct exact key match
+  if (Object.prototype.hasOwnProperty.call(ZONING_DATABASE, str)) {
+    result = ZONING_DATABASE[str];
+  }
+
+  // 2. Word-boundary token match against known keys
+  if (!result) {
+    for (const [key, regex] of ZONING_KEY_REGEX_MAP.entries()) {
+      if (regex.test(str)) {
+        result = ZONING_DATABASE[key];
+        break;
+      }
     }
   }
 
+  // 3. Post-2025 CoCT MPBL residential alias resolution (R1 -> SR1, R2 -> SR2)
   if (!result) {
-    // Name keyword fallback checks
-    if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
+    if (R1_ALIAS_REGEX.test(str)) {
+      result = ZONING_DATABASE.SR1;
+    } else if (R2_ALIAS_REGEX.test(str)) {
+      result = ZONING_DATABASE.SR2;
+    }
+  }
+
+  // 4. Name keyword fallback checks (only when no explicit unmapped DMS code is present)
+  if (!result && !EXPLICIT_ZONE_CODE_REGEX.test(str)) {
+    if (str.includes('SINGLE RESIDENTIAL 2') || str.includes('INCREMENTAL')) {
+      result = ZONING_DATABASE.SR2;
+    } else if (str.includes('SINGLE RESIDENTIAL')) {
+      result = ZONING_DATABASE.SR1;
+    } else if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
       result = ZONING_DATABASE.GB1;
     } else if (str.includes('MIXED')) {
       result = ZONING_DATABASE.MU1;
@@ -372,20 +402,17 @@ export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
       result = ZONING_DATABASE.CO1;
     } else if (str.includes('PARK') || str.includes('OPEN SPACE') || str.includes('CONSERVATION')) {
       result = ZONING_DATABASE.OS1;
-    } else {
-      // Default fallback
-      result = {
-        ...ZONING_DATABASE.SR1,
-        name: zoningRaw.length > 3 ? zoningRaw : `Zoning Code (${zoningRaw})`,
-        code: str.slice(0, 6) || 'SR1'
-      };
     }
+  }
+
+  if (!result) {
+    return null;
   }
 
   if (zoningLookupCache.size >= CACHE_LIMIT) {
     zoningLookupCache.clear();
   }
-  zoningLookupCache.set(zoningRaw, result);
+  zoningLookupCache.set(str, result);
 
   return result;
 }

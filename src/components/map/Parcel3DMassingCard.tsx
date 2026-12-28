@@ -106,45 +106,46 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   const [internalApplySetbacks, setInternalApplySetbacks] = useState<boolean>(false);
   const effectiveApplySetbacks = propApplySetbacks ?? internalApplySetbacks;
 
-  // Extract parcel area safely
+  // Extract parcel area safely (fail closed when missing or non-positive)
   const parcelAreaSqm = useMemo(() => {
     const featAny = feature as unknown as Record<string, unknown>;
     const rawArea =
-      feature.areaSqm ||
-      (feature.properties as Record<string, unknown>)?.[`SHAPE.STArea()`] ||
-      featAny?.extentSqm ||
-      500;
+      feature.areaSqm ??
+      (feature.properties as Record<string, unknown>)?.[`SHAPE.STArea()`] ??
+      featAny?.extentSqm;
     const num = Number(rawArea);
-    return !isNaN(num) && num > 0 ? Math.round(num) : 500;
+    return Number.isFinite(num) && num > 0 ? Math.round(num) : null;
   }, [feature]);
 
   const zoningCode = useMemo(() => {
-    return feature.zoning || 'SR1';
+    return feature.zoning?.trim() || '';
   }, [feature.zoning]);
-
-  const bulkEnvelope = useMemo(() => {
-    return calculateStatutoryBulk({
-      parcelAreaM2: parcelAreaSqm,
-      zoningCode,
-      heightOption: heightMode
-    });
-  }, [parcelAreaSqm, zoningCode, heightMode]);
 
   const baseZoneParams = useMemo(() => {
     return getDmsZoningParams(zoningCode);
   }, [zoningCode]);
 
+  const bulkEnvelope = useMemo(() => {
+    if (!baseZoneParams || parcelAreaSqm === null) return null;
+    return calculateStatutoryBulk({
+      parcelAreaM2: parcelAreaSqm,
+      zoningCode: baseZoneParams.code,
+      heightOption: heightMode
+    });
+  }, [parcelAreaSqm, baseZoneParams, heightMode]);
+
   // Calculate statutory setback envelope & buildable footprint polygon
   const buildableFootprint = useMemo<BuildableFootprintResult | null>(() => {
+    if (!baseZoneParams || parcelAreaSqm === null) return null;
     const featAny = feature as unknown as Record<string, unknown>;
     const geom = featAny?.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon | undefined;
     if (!geom) return null;
     try {
-      return calculateBuildableFootprint(geom, zoningCode, parcelAreaSqm);
+      return calculateBuildableFootprint(geom, baseZoneParams.code, parcelAreaSqm);
     } catch {
       return null;
     }
-  }, [feature, zoningCode, parcelAreaSqm]);
+  }, [feature, baseZoneParams, parcelAreaSqm]);
 
   const handleToggleSetbacks = (apply: boolean) => {
     setInternalApplySetbacks(apply);
@@ -155,6 +156,22 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       })
     );
   };
+
+  if (!baseZoneParams || !bulkEnvelope || parcelAreaSqm === null) {
+    return (
+      <div className={cn('p-4 rounded-xl border border-state-warning-border bg-state-warning-bg text-surface-800 space-y-2', className)}>
+        <div className="flex items-center gap-2 text-state-warning font-semibold text-sm">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>3D Massing Envelope Unavailable</span>
+        </div>
+        <p className="text-xs text-surface-700 leading-relaxed">
+          {!baseZoneParams
+            ? `Zoning classification${zoningCode ? ` (${zoningCode})` : ''} is unverified or not mapped in the City of Cape Town DMS 2015 schedule. Confirm the official municipal zoning extract before modelling 3D bulk.`
+            : 'Verified parcel extent (m²) is unavailable for this erf. 3D envelope extrusion is skipped rather than estimating an area.'}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className={cn('space-y-4 text-surface-800', className)}>

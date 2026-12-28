@@ -108,16 +108,18 @@ export function buildZoningEnvelopeFromCode(rawCode?: string | null): ZoningEnve
 
   if (KNOWN_DMS_CODES.has(code)) {
     const details = getZoningDetails(code);
-    return {
-      zoningCode: details.code,
-      description: details.name,
-      category: details.category,
-      floorFactor: parseLeadingNumber(details.far),
-      maxHeightMeters: parseLeadingNumber(details.maxHeight),
-      maxCoveragePercent: parseLeadingNumber(details.maxCoverage),
-      primaryPermittedUses: [...details.primaryUses],
-      riskTier: DataConfidenceTier.ESTIMATED,
-    };
+    if (details) {
+      return {
+        zoningCode: details.code,
+        description: details.name,
+        category: details.category,
+        floorFactor: parseLeadingNumber(details.far),
+        maxHeightMeters: parseLeadingNumber(details.maxHeight),
+        maxCoveragePercent: parseLeadingNumber(details.maxCoverage),
+        primaryPermittedUses: [...details.primaryUses],
+        riskTier: DataConfidenceTier.ESTIMATED,
+      };
+    }
   }
 
   const metrics = STRUCTURED_ZONING_METRICS[code];

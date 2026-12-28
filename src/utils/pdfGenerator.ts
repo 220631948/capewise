@@ -317,62 +317,89 @@ export async function buildPropertyPDFReportBytes(
     borderWidth: 1,
   });
 
-  page.drawText(`Zoning Scheme Code: ${zoningDetails.code}`, {
-    x: col1X,
-    y: cursorY - 18,
-    size: 10,
-    font: fontHelveticaBold,
-    color: colorPrimary,
-  });
+  if (zoningDetails) {
+    page.drawText(`Zoning Scheme Code: ${zoningDetails.code}`, {
+      x: col1X,
+      y: cursorY - 18,
+      size: 10,
+      font: fontHelveticaBold,
+      color: colorPrimary,
+    });
 
-  page.drawText(`Zoning Description: ${zoningDetails.name}`, {
-    x: col1X,
-    y: cursorY - 33,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+    page.drawText(`Zoning Description: ${zoningDetails.name}`, {
+      x: col1X,
+      y: cursorY - 33,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    });
 
-  page.drawText(`Category: ${zoningDetails.category}`, {
-    x: col1X,
-    y: cursorY - 48,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+    page.drawText(`Category: ${zoningDetails.category}`, {
+      x: col1X,
+      y: cursorY - 48,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
 
-  // Grid of parameters
-  page.drawText(`Max Building Height: ${zoningDetails.maxHeight}`, {
-    x: col1X,
-    y: cursorY - 68,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+    // Grid of parameters
+    page.drawText(`Max Building Height: ${zoningDetails.maxHeight}`, {
+      x: col1X,
+      y: cursorY - 68,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    });
 
-  page.drawText(`Floor Factor (FAR): ${zoningDetails.far}`, {
-    x: col1X,
-    y: cursorY - 83,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+    page.drawText(`Floor Factor (FAR): ${zoningDetails.far}`, {
+      x: col1X,
+      y: cursorY - 83,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    });
 
-  page.drawText(`Max Site Coverage: ${zoningDetails.maxCoverage}`, {
-    x: col2X,
-    y: cursorY - 68,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+    page.drawText(`Max Site Coverage: ${zoningDetails.maxCoverage}`, {
+      x: col2X,
+      y: cursorY - 68,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    });
 
-  page.drawText(`Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`, {
-    x: col1X,
-    y: cursorY - 98,
-    size: 8.5,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+    page.drawText(`Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`, {
+      x: col1X,
+      y: cursorY - 98,
+      size: 8.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+  } else {
+    const rawCodeDisplay = data.zoningCode?.trim() || 'UNAVAILABLE';
+    page.drawText(`Zoning Scheme Code: ${rawCodeDisplay} (UNVERIFIED)`, {
+      x: col1X,
+      y: cursorY - 22,
+      size: 10,
+      font: fontHelveticaBold,
+      color: colorPrimary,
+    });
+
+    page.drawText('Status: Zoning classification is unverified or not mapped in the CoCT DMS 2015 summary table.', {
+      x: col1X,
+      y: cursorY - 44,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    });
+
+    page.drawText('Max Building Height / FAR / Coverage / Setbacks: Unavailable — confirm official municipal zoning extract.', {
+      x: col1X,
+      y: cursorY - 66,
+      size: 8.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+  }
 
   cursorY -= 130;
 

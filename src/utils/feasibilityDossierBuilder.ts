@@ -139,7 +139,7 @@ export async function buildBaseFeasibilityDossierPayload(
   const canonicalPayload = {
     erf,
     extentM2,
-    zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
+    zoningCode: zoningResolved ? zoning.code : 'ZONING_UNAVAILABLE',
     sg26Code,
     valuationZar: hasValuation ? rawValuation : 0,
     profile,

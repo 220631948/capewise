@@ -1785,15 +1785,17 @@ export const MapPage = () => {
     if (selectedErf?.geometry) {
       try {
         const featAny = selectedErf as Record<string, any>;
-        const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
+        const rawArea = selectedErf.areaSqm ?? featAny?.['SHAPE.STArea()'] ?? featAny?.extentSqm;
+        const parsedArea = Number(rawArea);
         const envelopeFeat = createZoningEnvelopeFeature({
           id: selectedErf.id,
           erfNumber: selectedErf.erfNumber,
-          areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
-          zoning: selectedErf.zoning || 'SR1',
+          areaSqm: Number.isFinite(parsedArea) && parsedArea > 0 ? parsedArea : undefined,
+          zoning: selectedErf.zoning,
           geometry: selectedErf.geometry,
           applySetbacks: is3dSetbacksActive
         });
+        if (!envelopeFeat) return null;
         return {
           type: "FeatureCollection" as const,
           features: [envelopeFeat]
@@ -1811,10 +1813,11 @@ export const MapPage = () => {
           const envelopeFeat = createZoningEnvelopeFeature({
             id: 'assembled-site',
             areaSqm: combinedAreaSqm,
-            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
+            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning,
             geometry: mergedGeometry.geometry,
             applySetbacks: is3dSetbacksActive
           });
+          if (!envelopeFeat) return null;
           return {
             type: "FeatureCollection" as const,
             features: [envelopeFeat]

@@ -43,18 +43,21 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   erfNumber = '1029',
   className,
 }) => {
-  // Baseline DMS 2015 params
+  // Baseline DMS 2015 params (fail closed when zoning or parcel area is unverified)
   const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
   const baseBulk = useMemo(
-    () => calculateStatutoryBulk({ parcelAreaM2, zoningCode }),
-    [parcelAreaM2, zoningCode]
+    () =>
+      baseParams && Number.isFinite(parcelAreaM2) && parcelAreaM2 > 0
+        ? calculateStatutoryBulk({ parcelAreaM2, zoningCode: baseParams.code })
+        : null,
+    [parcelAreaM2, baseParams]
   );
 
   // User simulation overrides
-  const [simHeight, setSimHeight] = useState<number>(baseBulk.maxPermissibleHeightMeters);
-  const [simCoverage, setSimCoverage] = useState<number>(baseBulk.maxCoveragePercent);
-  const [streetSetback, setStreetSetback] = useState<number>(baseParams.setbacks.streetMeters);
-  const [commonSetback, setCommonSetback] = useState<number>(baseParams.setbacks.commonBoundaryMeters);
+  const [simHeight, setSimHeight] = useState<number>(baseBulk?.maxPermissibleHeightMeters ?? 0);
+  const [simCoverage, setSimCoverage] = useState<number>(baseBulk?.maxCoveragePercent ?? 0);
+  const [streetSetback, setStreetSetback] = useState<number>(baseParams?.setbacks.streetMeters ?? 0);
+  const [commonSetback, setCommonSetback] = useState<number>(baseParams?.setbacks.commonBoundaryMeters ?? 0);
   const [solarHour, setSolarHour] = useState<number>(12); // Solar hour (12 = solar noon)
   const [solarMonth, setSolarMonth] = useState<number>(6); // 6 = June (Winter solstice, longest shadow)
 
@@ -66,7 +69,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   }, [parcelAreaM2, simCoverage, simHeight]);
 
   const simFar = useMemo(() => {
-    return Math.round((simGfa / parcelAreaM2) * 100) / 100;
+    return parcelAreaM2 > 0 ? Math.round((simGfa / parcelAreaM2) * 100) / 100 : 0;
   }, [simGfa, parcelAreaM2]);
 
   // Southern Hemisphere Solar Calculation for Cape Town (Latitude ≈ -33.92°)
@@ -104,6 +107,25 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
       shadowDirection: direction,
     };
   }, [solarHour, solarMonth]);
+
+  if (!baseParams || !baseBulk) {
+    return (
+      <div
+        className={cn(
+          'w-full flex flex-col gap-2 p-4 bg-elevated border border-state-warning-border rounded-xl text-fg-primary',
+          className
+        )}
+      >
+        <div className="flex items-center gap-2 text-state-warning font-semibold text-sm">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>3D Massing Simulator Unavailable</span>
+        </div>
+        <p className="text-xs text-fg-secondary leading-relaxed">
+          Zoning parameters{zoningCode ? ` for ${zoningCode}` : ''} or parcel extent could not be verified against the DMS 2015 schedule. Confirm municipal zoning before running massing simulations.
+        </p>
+      </div>
+    );
+  }
 
   const handleReset = () => {
     setSimHeight(baseBulk.maxPermissibleHeightMeters);

@@ -133,12 +133,12 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
   const zoningRaw = asString(feature.zoning);
   const zoningCategory = asString(feature.zoningCategory);
   const zoningScheme = asString(feature.zoningScheme) ?? SCHEME_DEFAULT;
-  const baseCode = extractBaseCode(zoningRaw, zoningCategory) ?? zoningEnvelope.zoningCode;
-  const envelopeCode = zoningEnvelope.zoningCode || baseCode;
+  const baseCode = extractBaseCode(zoningRaw, zoningCategory) ?? zoningEnvelope?.zoningCode ?? null;
+  const envelopeCode = zoningEnvelope?.zoningCode || baseCode;
 
   const marketValuation = feature.lastValuation ?? feature.marketValuation ?? feature.valuationZar ?? null;
   const extentM2 = feature.areaSqm ?? feature.extentSqm ?? feature.extentM2 ?? null;
-  const usesRaw = zoningEnvelope.primaryUses;
+  const usesRaw = zoningEnvelope?.primaryUses ?? '';
   const permittedUses = usesRaw.split(',').map((u: string) => u.trim()).filter(Boolean);
 
   const zoningFeaturePresent = feature.zoningFeature != null;
@@ -158,7 +158,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
             'text-xs font-mono font-bold px-2.5 py-0.5 rounded-full border shrink-0',
             zoningCategoryToken(baseCode)
           )}>
-            {baseCode ?? envelopeCode ?? '—'}
+            {baseCode ?? envelopeCode ?? 'UNVERIFIED'}
           </span>
         </div>
 
@@ -176,13 +176,17 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
           </span>
           <span className="text-[10px] text-surface-400">•</span>
           <ConfidenceBadge
-            tier={DataConfidenceTier.COMPUTED}
-            source="DMS 2015 rule table — indicative bulk parameters, not a municipal zoning certificate"
+            tier={zoningEnvelope ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE}
+            source={
+              zoningEnvelope
+                ? 'DMS 2015 rule table — indicative bulk parameters, not a municipal zoning certificate'
+                : 'Zoning classification or parcel extent is unverified — consult official municipal zoning extract'
+            }
           />
         </div>
 
         {/* Statutory disclaimer */}
-        {zoningEnvelope.disclaimer && (
+        {zoningEnvelope?.disclaimer && (
           <p className="text-[11px] text-fg-secondary leading-relaxed border-t border-border-default/60 pt-2">
             {zoningEnvelope.disclaimer}
           </p>
@@ -190,6 +194,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       </div>
 
       {/* ── Development parameters grid ── */}
+      {zoningEnvelope ? (
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <div className="col-span-2 sm:col-span-3 bg-muted/70 p-3 rounded-lg border border-border-default/60 text-center">
           <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Floor Factor</div>
@@ -243,6 +248,11 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
           <div className="text-[10px] text-surface-500">boundary</div>
         </div>
       </div>
+      ) : (
+        <div className="p-3 rounded-xl border border-state-warning-border bg-state-warning-bg text-xs text-fg-secondary leading-relaxed">
+          Statutory DMS 2015 bulk parameters are unavailable because the parcel zoning code or land extent could not be verified. Consult the official City of Cape Town zoning scheme extract.
+        </div>
+      )}
 
       {/* ── Extent & valuation strip ── */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
