@@ -105,7 +105,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
               {liveMetrics.vegetationNdvi ?? 'Unavailable'}
             </p>
             {liveMetrics.vegetationSource && (
-              <div className="mt-2 text-[9px] text-surface-400">
+              <div className="mt-2 text-caption text-surface-400">
                 Source: {liveMetrics.vegetationSource}
               </div>
             )}
@@ -120,7 +120,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
               {liveMetrics.heatExposure ?? 'Unavailable'}
             </p>
             {liveMetrics.heatSource && (
-              <div className="mt-2 text-[9px] text-surface-400">
+              <div className="mt-2 text-caption text-surface-400">
                 Source: {liveMetrics.heatSource}
               </div>
             )}
@@ -135,7 +135,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
               {liveMetrics.waterContext ?? 'Unavailable'}
             </p>
             {liveMetrics.waterSource && (
-              <div className="mt-2 text-[9px] text-surface-400">
+              <div className="mt-2 text-caption text-surface-400">
                 {liveMetrics.waterSource}
               </div>
             )}
@@ -150,7 +150,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
               {liveMetrics.terrainSlope ?? 'Unavailable'}
             </p>
             {liveMetrics.terrainSource && (
-              <div className="mt-2 text-[9px] text-surface-400">
+              <div className="mt-2 text-caption text-surface-400">
                 {liveMetrics.terrainSource}
               </div>
             )}

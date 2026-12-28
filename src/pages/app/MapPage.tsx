@@ -500,7 +500,11 @@ import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, co
 import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import {
   extractValidLngLat,
+  hasMapHandoffIntent,
+  resolveMapHandoff,
 } from "@/lib/mapNavigationState";
+import { useMotionPreference } from "@/contexts/MotionPreferenceContext";
+import { findCapeTownViewpoint, type Viewpoint } from "./map/capeTownViewpoints";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
@@ -516,6 +520,7 @@ import {
   resolveSavedMapParcel,
 } from "@/components/map/workspace/savedMapRestore";
 import { useMapFilters } from "@/hooks/useMapFilters";
+import { useViewportCadastreHydration } from "@/hooks/useViewportCadastreHydration";
 import {
   MapFilterEngineBridge,
   computeFilterFitBounds,
@@ -725,7 +730,13 @@ export const MapPage = () => {
     initialSession,
     activeLayers, setActiveLayersRaw,
     urlOverrides,
+    initialIs3D,
+    initialViewpoint,
   } = useMapSessionBinding();
+  const { isMotionReduced } = useMotionPreference();
+  const [activeViewpoint, setActiveViewpoint] = useState<string | null>(
+    () => initialViewpoint?.name ?? null
+  );
   const importLayerParam = useMemo(
     () => parseImportLayerParam(searchParams),
     [searchParams],
@@ -896,7 +907,7 @@ export const MapPage = () => {
     isMapReady, setIsMapReady,
     is3DMap, setIs3DMap,
     activeHeatmapMode, setActiveHeatmapMode,
-  } = useMapRuntime();
+  } = useMapRuntime(initialIs3D);
   const mapMoveTimerRef = useRef<any>(null);
   const pendingOpacityRef = useRef<globalThis.Map<string, number>>(new globalThis.Map());
   const opacityRafRef = useRef<number | null>(null);
@@ -1275,6 +1286,11 @@ export const MapPage = () => {
     return () => clearTimeout(handler);
   }, [throttledCoords.latitude, throttledCoords.longitude, viewState.zoom, setViewportBBox]);
 
+  useViewportCadastreHydration({
+    bbox: viewportBBox,
+    zoom: viewState.zoom,
+  });
+
   // 3. Database Subscriptions & Fetching Hooks
   const {
     drawings,
@@ -1559,13 +1575,67 @@ export const MapPage = () => {
   const isPanelExpandedSyncRef = useRef(isPanelExpanded);
   isPanelExpandedSyncRef.current = isPanelExpanded;
 
-  // Synchronize URL search params (?erf, ?tab, ?importLayer) with MapPage state
+  // Synchronize URL search params (?erf, ?tab, ?importLayer, ?view, ?viewpoint) with MapPage state
+  const lastUrl3DViewRef = useRef<string | null>(initialIs3D ? '3d' : null);
+  const lastUrlViewpointRef = useRef<string | null>(initialViewpoint?.id ?? null);
   useEffect(() => {
     const erfParam = searchParams.get('erf');
     const tabParam = searchParams.get('tab');
     const locationParam = searchParams.get('location');
     const importLayerParam = searchParams.get('importLayer');
+    const viewParam = searchParams.get('view')?.trim().toLowerCase() ?? null;
+    const viewpointParam = searchParams.get('viewpoint');
     const currentSelectedErf = selectedErfSyncRef.current;
+
+    if (viewParam === '3d' && lastUrl3DViewRef.current !== '3d') {
+      lastUrl3DViewRef.current = '3d';
+      setIs3DMap(true);
+      if (!searchParams.get('base')) {
+        setBaseMap('hybrid');
+      }
+      if (mapRef.current && !viewpointParam) {
+        mapRef.current.flyTo({
+          pitch: 55,
+          bearing: 30,
+          duration: isMotionReduced ? 0 : 1200,
+          essential: true,
+        });
+      }
+      setViewState((vs) => ({
+        ...vs,
+        pitch: vs.pitch && vs.pitch > 0 ? vs.pitch : 55,
+        bearing: vs.bearing || 30,
+      }));
+    } else if (viewParam !== '3d') {
+      lastUrl3DViewRef.current = viewParam;
+    }
+
+    const matchedViewpoint = findCapeTownViewpoint(viewpointParam);
+    if (matchedViewpoint && lastUrlViewpointRef.current !== matchedViewpoint.id) {
+      lastUrlViewpointRef.current = matchedViewpoint.id;
+      setActiveViewpoint(matchedViewpoint.name);
+      setIs3DMap(true);
+      if (mapRef.current) {
+        mapRef.current.flyTo({
+          center: [matchedViewpoint.lng, matchedViewpoint.lat],
+          zoom: matchedViewpoint.zoom,
+          pitch: matchedViewpoint.tilt,
+          bearing: matchedViewpoint.heading,
+          duration: isMotionReduced ? 0 : 1200,
+          essential: true,
+        });
+      }
+      setViewState((vs) => ({
+        ...vs,
+        longitude: matchedViewpoint.lng,
+        latitude: matchedViewpoint.lat,
+        zoom: matchedViewpoint.zoom,
+        pitch: matchedViewpoint.tilt,
+        bearing: matchedViewpoint.heading,
+      }));
+    } else if (!viewpointParam) {
+      lastUrlViewpointRef.current = null;
+    }
 
     if (importLayerParam) {
       setActiveLayersRaw((prev) =>
@@ -1608,11 +1678,15 @@ export const MapPage = () => {
             if (record) {
               setSelectedErf(record as ParcelRecord);
               setDrawerOpen(true);
+              if (viewParam === '3d' && !tabParam) {
+                setRightDrawerTab('massing3d');
+              }
               if (mapRef.current && record.center) {
                 mapRef.current.flyTo({
                   center: [record.center.lng, record.center.lat],
                   zoom: 17,
-                  duration: 1200,
+                  ...(viewParam === '3d' ? { pitch: 55, bearing: 30 } : {}),
+                  duration: isMotionReduced ? 0 : 1200,
                 });
               }
             } else {
@@ -1647,7 +1721,7 @@ export const MapPage = () => {
       cancelled = true;
       abortController.abort();
     };
-  }, [searchParams, setActiveLayersRaw, setDrawerOpen, setRightDrawerTab, setSearchParams, setSelectedErf, toast]);
+  }, [searchParams, isMotionReduced, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
 
   // Synchronize watchlist URL filter params (?allotmentArea, ?zoning) on load and fly to matching suburb bounds
   const lastWatchlistBoundsKeyRef = useRef<string>('');
@@ -1730,8 +1804,9 @@ export const MapPage = () => {
       zoom: Number(viewState.zoom.toFixed(2)),
       activeLayers,
       baseMap: baseMap as string,
+      is3D: is3DMap,
     }),
-    [viewState.latitude, viewState.longitude, viewState.zoom, activeLayers, baseMap]
+    [viewState.latitude, viewState.longitude, viewState.zoom, activeLayers, baseMap, is3DMap]
   );
   const debouncedUrlSyncSnapshot = useDebouncedValue(urlSyncSnapshot, 500);
   const hasSkippedInitialUrlSyncRef = useRef(false);
@@ -1761,8 +1836,9 @@ export const MapPage = () => {
       zoom: currentView.zoom,
       activeLayers,
       baseMap: baseMap as string,
+      is3D: is3DMap,
     });
-  }, [searchParams, activeLayers, baseMap]);
+  }, [searchParams, activeLayers, baseMap, is3DMap]);
 
   const handleShareMapLink = useCallback(async (): Promise<boolean> => {
     const shareUrl = getMapShareUrl();
@@ -1811,7 +1887,7 @@ export const MapPage = () => {
 
   const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
     const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
-    if (!isMassingTabActive && !is3dEnvelopeActive) return null;
+    if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap) return null;
 
     // 1. Primary path: Single selected parcel
     if (selectedErf?.geometry) {
@@ -1858,7 +1934,7 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, selectedErf, assembledParcels, envelopeScenario]);
+  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
 
   const {
     liveMeasurement, setLiveMeasurement,
@@ -2068,6 +2144,14 @@ export const MapPage = () => {
 
   // R3: Dynamic Camera Tilt & Perspective Coordination for 3D Massing
   const selectedErfId = selectedErf?.id;
+  const prevSelectedErfIdFor3DRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (is3DMap && drawerOpen && selectedErfId && selectedErfId !== prevSelectedErfIdFor3DRef.current) {
+      setRightDrawerTab('massing3d');
+    }
+    prevSelectedErfIdFor3DRef.current = selectedErfId;
+  }, [is3DMap, drawerOpen, selectedErfId, setRightDrawerTab]);
+
   useEffect(() => {
     if (!mapRef.current || !isMapReady) return;
     const currentSelectedErf = selectedErfSyncRef.current;
@@ -2107,7 +2191,7 @@ export const MapPage = () => {
           // Safeguard
         }
       }
-    } else if (!drawerOpen || rightDrawerTab === 'overview' || rightDrawerTab === 'env') {
+    } else if (!is3DMap && (!drawerOpen || rightDrawerTab === 'overview' || rightDrawerTab === 'env')) {
       try {
         const currentPitch = mapRef.current.getPitch();
         if (currentPitch > 5) {
@@ -2122,7 +2206,7 @@ export const MapPage = () => {
         // Safeguard
       }
     }
-  }, [drawerOpen, rightDrawerTab, selectedErfId, isMapReady]);
+  }, [drawerOpen, rightDrawerTab, selectedErfId, isMapReady, is3DMap]);
 
   // Synthetic planning overlays (zonation, landUse, heritage, d3ZoningIntensity)
   // are imported from ./map/mapOverlayRegistry to preserve modularity and bundle hygiene (Phase 3.3).
@@ -2294,7 +2378,7 @@ export const MapPage = () => {
           mapRef.current.flyTo({
             pitch: 55,
             bearing: 30,
-            duration: 1500,
+            duration: isMotionReduced ? 0 : 1500,
             essential: true
           });
           setViewState(vs => ({ ...vs, pitch: 55, bearing: 30 }));
@@ -2302,15 +2386,41 @@ export const MapPage = () => {
           mapRef.current.flyTo({
             pitch: 0,
             bearing: 0,
-            duration: 1200,
+            duration: isMotionReduced ? 0 : 1200,
             essential: true
           });
           setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
         }
       }
+      if (!next) {
+        setActiveViewpoint(null);
+      }
       return next;
     });
-  }, [setIs3DMap, setViewState]);
+  }, [isMotionReduced, setIs3DMap, setViewState]);
+
+  const handleSelectViewpoint = useCallback((vp: Viewpoint) => {
+    setIs3DMap(true);
+    setActiveViewpoint(vp.name);
+    if (mapRef.current) {
+      mapRef.current.flyTo({
+        center: [vp.lng, vp.lat],
+        zoom: vp.zoom,
+        pitch: vp.tilt,
+        bearing: vp.heading,
+        duration: isMotionReduced ? 0 : 1200,
+        essential: true,
+      });
+    }
+    setViewState((vs) => ({
+      ...vs,
+      longitude: vp.lng,
+      latitude: vp.lat,
+      zoom: vp.zoom,
+      pitch: vp.tilt,
+      bearing: vp.heading,
+    }));
+  }, [isMotionReduced, setIs3DMap, setViewState]);
 
   const handleResetNorth = useCallback(() => {
     if (mapRef.current) {
@@ -2712,7 +2822,7 @@ export const MapPage = () => {
       mapInitRef.current = true;
       // Only apply defaults if location.state or shared URL params didn't override bounds
       const state = location.state as any;
-      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation) {
+      if (!urlOverrides.hasCamera && !hasMapHandoffIntent(state) && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -3465,16 +3575,38 @@ export const MapPage = () => {
       setShowBuffer(true);
     }
 
-    if (Array.isArray(resolved.activateLayers) && resolved.activateLayers.length > 0) {
-      setActiveLayers((prev) => Array.from(new Set([...prev, ...resolved.activateLayers])));
+    const typedHandoff = resolveMapHandoff(location.state);
+    if (typedHandoff.showBuffer) {
+      setShowBuffer(true);
+    }
+    if (typedHandoff.viewMode === '3d') {
+      setIs3DMap(true);
+    } else if (typedHandoff.viewMode === '2d') {
+      setIs3DMap(false);
+    }
+    if (typedHandoff.drawerTab) {
+      setRightDrawerTab(typedHandoff.drawerTab as RightDetailDrawerTab);
+    }
+
+    const layersToActivate = Array.from(
+      new Set([
+        ...(Array.isArray(resolved.activateLayers) ? resolved.activateLayers : []),
+        ...typedHandoff.activateLayers,
+      ])
+    );
+    if (layersToActivate.length > 0) {
+      setActiveLayers((prev) => Array.from(new Set([...prev, ...layersToActivate])));
     }
 
     const moveCamera = (center: [number, number], zoom: number) => {
+      const pitch = typedHandoff.viewMode === '3d' ? 55 : undefined;
+      const bearing = typedHandoff.viewMode === '3d' ? 30 : undefined;
       if (mapRef.current) {
         mapRef.current.flyTo({
           center,
           zoom,
-          duration: 1500,
+          ...(pitch !== undefined ? { pitch, bearing } : {}),
+          duration: isMotionReduced ? 0 : 1500,
           essential: true,
         });
       } else {
@@ -3483,22 +3615,44 @@ export const MapPage = () => {
           longitude: center[0],
           latitude: center[1],
           zoom,
+          ...(pitch !== undefined ? { pitch, bearing } : {}),
         }));
       }
     };
 
     const focusResolution =
-      !stateA?.queryErfNumber && stateA?.focusErf !== undefined
+      !typedHandoff.intent && !stateA?.queryErfNumber && stateA?.focusErf !== undefined
         ? resolveFocusErfHandoff(stateA.focusErf)
         : null;
 
-    const intent = focusResolution?.kind === 'focusErf'
-      ? { mode: 'focus_parcel' as const, parcel: focusResolution.parcel, targetCoordinates: stateA?.targetCoordinates, targetZoom: stateA?.targetZoom }
-      : focusResolution?.kind === 'queryErfNumber'
-        ? { mode: 'query_erf' as const, erfNumber: focusResolution.erfNumber, fallbackCenter: stateA?.targetCoordinates, fallbackZoom: stateA?.targetZoom }
-        : null;
+    const intent = typedHandoff.intent
+      ? typedHandoff.intent.mode === 'focus_parcel'
+        ? {
+            mode: 'focus_parcel' as const,
+            parcel: typedHandoff.intent.parcel,
+            targetCoordinates: typedHandoff.intent.targetCoordinates,
+            targetZoom: typedHandoff.intent.targetZoom,
+          }
+        : typedHandoff.intent.mode === 'lookup_erf'
+          ? {
+              mode: 'query_erf' as const,
+              erfNumber: typedHandoff.intent.erfNumber,
+              fallbackCenter: typedHandoff.intent.fallbackCenter,
+              fallbackZoom: typedHandoff.intent.fallbackZoom,
+            }
+          : {
+              mode: 'camera' as const,
+              center: typedHandoff.intent.center,
+              zoom: typedHandoff.intent.zoom,
+            }
+      : focusResolution?.kind === 'focusErf'
+        ? { mode: 'focus_parcel' as const, parcel: focusResolution.parcel, targetCoordinates: stateA?.targetCoordinates, targetZoom: stateA?.targetZoom }
+        : focusResolution?.kind === 'queryErfNumber'
+          ? { mode: 'query_erf' as const, erfNumber: focusResolution.erfNumber, fallbackCenter: stateA?.targetCoordinates, fallbackZoom: stateA?.targetZoom }
+          : null;
 
     const effectiveQueryErfNumber =
+      (intent?.mode === 'query_erf' ? intent.erfNumber : undefined) ||
       stateA?.queryErfNumber ||
       (focusResolution?.kind === 'queryErfNumber' ? focusResolution.erfNumber : undefined);
 
@@ -3553,6 +3707,8 @@ export const MapPage = () => {
         }
       };
       fetchErfByNumber();
+    } else if (intent?.mode === 'camera') {
+      moveCamera(intent.center, intent.zoom ?? 15);
     } else if (intent?.mode === 'focus_parcel') {
       const focusedParcel = intent.parcel;
       const erfKey = focusedParcel.id || focusedParcel.erfNumber || JSON.stringify(focusedParcel.center);
@@ -3679,7 +3835,7 @@ export const MapPage = () => {
       }
     }
     return () => { cancelled = true; };
-  }, [location.state, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setSelectedErf, setShowBuffer, setViewState, toast]);
+  }, [location.state, isMotionReduced, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSelectedErf, setShowBuffer, setViewState, toast]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
@@ -4791,8 +4947,8 @@ export const MapPage = () => {
   }, [activeLayers, isMapReady, showSuburbScan]);
 
   const terrainSpecification = useMemo(
-    () => (showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
-    [showHillshade]
+    () => ((showHillshade || is3DMap) ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
+    [showHillshade, is3DMap]
   );
 
   const getMapStyle = useCallback((theme: string) => ({
@@ -5637,6 +5793,29 @@ export const MapPage = () => {
                   }}
                />
             )}
+          </Source>
+        )}
+
+        {/* 3D OpenFreeMap Buildings Extrusion Layer (active in 3D mode) */}
+        {is3DMap && (
+          <Source
+            id="openfreemap-buildings"
+            type="vector"
+            url="https://tiles.openfreemap.org/planet"
+            attribution="Buildings © OpenStreetMap contributors via OpenFreeMap"
+          >
+            <Layer
+              id="capewise-3d-buildings-fill"
+              type="fill-extrusion"
+              source-layer="building"
+              minzoom={13}
+              paint={{
+                'fill-extrusion-color': '#1e293b',
+                'fill-extrusion-height': ['get', 'render_height'],
+                'fill-extrusion-base': ['get', 'render_min_height'],
+                'fill-extrusion-opacity': 0.65,
+              }}
+            />
           </Source>
         )}
 
@@ -6981,6 +7160,8 @@ export const MapPage = () => {
               showGeoprocessing={showGeoprocessing}
               isTableDrawerOpen={isSpreadsheetOpen}
               onLocateUser={handleLocateUser}
+              onSelectViewpoint={handleSelectViewpoint}
+              activeViewpoint={activeViewpoint}
             />
 
             <GuestMapTip />
