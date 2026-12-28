@@ -277,6 +277,88 @@ export function buildCadastrePmtilesDescriptor(
   });
 }
 
+export type CadastrePmtilesConfigState =
+  | {
+      ok: true;
+      status: 'active';
+      descriptor: CadastrePmtilesDescriptor;
+    }
+  | {
+      ok: false;
+      status: 'disabled';
+      code: 'PMTILES_DISABLED';
+      message: string;
+    }
+  | {
+      ok: false;
+      status: 'absent';
+      code: 'PMTILES_MANIFEST_ABSENT';
+      message: string;
+    }
+  | {
+      ok: false;
+      status: 'invalid';
+      code: 'PMTILES_CONFIG_INVALID';
+      message: string;
+    };
+
+/**
+ * Pure in-memory validator for the cadastral PMTiles runtime configuration.
+ * Validates the kill switch, manifest JSON, and public base URL without
+ * issuing outbound storage requests. Shared by the descriptor, health,
+ * metadata, and legacy PBF fallback routes so they cannot drift out of sync.
+ */
+export function resolveCadastrePmtilesConfig(
+  env: Record<string, string | undefined> = process.env,
+): CadastrePmtilesConfigState {
+  if (env.PMTILES_CADASTRE_ENABLED !== 'true') {
+    return {
+      ok: false,
+      status: 'disabled',
+      code: 'PMTILES_DISABLED',
+      message: 'Cadastral vector tile archive is not enabled.',
+    };
+  }
+
+  const rawManifest = env.PMTILES_CADASTRE_MANIFEST?.trim();
+  if (!rawManifest) {
+    return {
+      ok: false,
+      status: 'absent',
+      code: 'PMTILES_MANIFEST_ABSENT',
+      message: 'Cadastral vector tile archive manifest is not available.',
+    };
+  }
+
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(rawManifest);
+  } catch {
+    return {
+      ok: false,
+      status: 'invalid',
+      code: 'PMTILES_CONFIG_INVALID',
+      message: 'Cadastral vector tile archive configuration is invalid.',
+    };
+  }
+
+  const descriptor = buildCadastrePmtilesDescriptor(manifest, env.PMTILES_CADASTRE_PUBLIC_BASE_URL);
+  if (!descriptor.ok) {
+    return {
+      ok: false,
+      status: 'invalid',
+      code: 'PMTILES_CONFIG_INVALID',
+      message: 'Cadastral vector tile archive configuration is invalid.',
+    };
+  }
+
+  return {
+    ok: true,
+    status: 'active',
+    descriptor: descriptor.value,
+  };
+}
+
 export type CadastrePmtilesDescriptorHandler = (req: Request, res: Response) => void;
 
 /**
@@ -288,45 +370,18 @@ export function createCadastrePmtilesDescriptorHandler(
   env: Record<string, string | undefined> = process.env,
 ): CadastrePmtilesDescriptorHandler {
   return (_req, res) => {
-    if (env.PMTILES_CADASTRE_ENABLED !== 'true') {
-      res.status(404).json({
-        code: 'PMTILES_DISABLED',
-        message: 'Cadastral vector tile archive is not enabled.',
-      });
-      return;
-    }
-
-    const rawManifest = env.PMTILES_CADASTRE_MANIFEST?.trim();
-    if (!rawManifest) {
-      res.status(404).json({
-        code: 'PMTILES_MANIFEST_ABSENT',
-        message: 'Cadastral vector tile archive manifest is not available.',
-      });
-      return;
-    }
-
-    let manifest: unknown;
-    try {
-      manifest = JSON.parse(rawManifest);
-    } catch {
-      res.status(503).json({
-        code: 'PMTILES_CONFIG_INVALID',
-        message: 'Cadastral vector tile archive configuration is invalid.',
-      });
-      return;
-    }
-
-    const descriptor = buildCadastrePmtilesDescriptor(manifest, env.PMTILES_CADASTRE_PUBLIC_BASE_URL);
-    if (!descriptor.ok) {
-      res.status(503).json({
-        code: 'PMTILES_CONFIG_INVALID',
-        message: 'Cadastral vector tile archive configuration is invalid.',
+    const config = resolveCadastrePmtilesConfig(env);
+    if ('code' in config) {
+      const httpStatus = config.status === 'invalid' ? 503 : 404;
+      res.status(httpStatus).json({
+        code: config.code,
+        message: config.message,
       });
       return;
     }
 
     res.setHeader('Cache-Control', 'public, max-age=300');
-    res.status(200).json(descriptor.value);
+    res.status(200).json(config.descriptor);
   };
 }
 

@@ -177,6 +177,22 @@ export function resolveCadastreTileStrategy(
   };
 }
 
+/**
+ * Pure MapLibre error predicate: returns true when a vector tile source error
+ * on `expectedSourceId` indicates the tile endpoint is unauthorized (401/403)
+ * or retired in favor of static PMTiles (410), triggering GeoJSON fallback.
+ */
+export function shouldFallbackOnVectorTileError(
+  evt: { sourceId?: string; error?: { status?: number } } | null | undefined,
+  expectedSourceId: string,
+): boolean {
+  const status = evt?.error?.status;
+  return (
+    evt?.sourceId === expectedSourceId &&
+    (status === 401 || status === 403 || status === 410)
+  );
+}
+
 export const TILE_CAPABLE_LAYERS = new Set([
   'erf_boundaries',
   'cadastre',
@@ -474,8 +490,7 @@ export const ActiveVectorLayer: React.FC<{
     if (!mapInstance) return;
     const expectedSourceId = `src-${layerId}`;
     const handleMapError = (evt: { sourceId?: string; error?: { status?: number } }) => {
-      const status = evt?.error?.status;
-      if (evt?.sourceId === expectedSourceId && (status === 401 || status === 403)) {
+      if (shouldFallbackOnVectorTileError(evt, expectedSourceId)) {
         setVectorTileFailed(true);
       }
     };

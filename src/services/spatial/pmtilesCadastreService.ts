@@ -34,9 +34,53 @@ import {
   PMTILES_COCT_BOUNDS,
   isWithinCadastreBounds,
 } from '../../types/cadastreTiles.js';
+import type { CadastrePmtilesDescriptor } from '../../types/pmtiles.js';
 
 export const PMTILES_VERSION = 3;
 export const PMTILES_HEADER_SIZE_BYTES = 127;
+export const PMTILES_CADASTRE_VECTOR_LAYER_ID = 'properties';
+export const PMTILES_CADASTRE_DEFAULT_MIN_ZOOM = 8;
+export const PMTILES_CADASTRE_DEFAULT_MAX_ZOOM = 15;
+
+/**
+ * Derive TileJSON-style PMTiles metadata from a validated cadastral descriptor.
+ * Uses the canonical `properties` vector layer and descriptor zoom bounds (8-15).
+ */
+export function buildCadastreMetadataFromDescriptor(
+  descriptor: CadastrePmtilesDescriptor,
+): PmtilesMetadata {
+  return {
+    name: descriptor.layerId,
+    description: 'City of Cape Town Serverless Cadastral Vector Tiles (PMTiles v3)',
+    version: descriptor.schemaVersion,
+    attribution: descriptor.attribution,
+    type: 'overlay',
+    format: 'pbf',
+    minzoom: descriptor.minzoom,
+    maxzoom: descriptor.maxzoom,
+    bounds: [
+      PMTILES_COCT_BOUNDS.minLon,
+      PMTILES_COCT_BOUNDS.minLat,
+      PMTILES_COCT_BOUNDS.maxLon,
+      PMTILES_COCT_BOUNDS.maxLat,
+    ],
+    center: [18.4241, -33.9249, Math.min(14, descriptor.maxzoom)],
+    vector_layers: [
+      {
+        id: PMTILES_CADASTRE_VECTOR_LAYER_ID,
+        description: 'Statutory property cadastral boundaries and zoning envelopes',
+        minzoom: descriptor.minzoom,
+        maxzoom: descriptor.maxzoom,
+        fields: {
+          OBJECTID: 'Number',
+          SG26_CODE: 'String',
+          STR_NAME: 'String',
+          ZONING: 'String',
+        },
+      },
+    ],
+  };
+}
 
 /**
  * Parses a 127-byte PMTiles v3 binary header.
@@ -202,8 +246,8 @@ export class PmtilesCadastreService {
         internalCompression: 'gzip',
         tileCompression: 'gzip',
         tileType: 'mvt',
-        minZoom: 13,
-        maxZoom: 18,
+        minZoom: PMTILES_CADASTRE_DEFAULT_MIN_ZOOM,
+        maxZoom: PMTILES_CADASTRE_DEFAULT_MAX_ZOOM,
         minLon: PMTILES_COCT_BOUNDS.minLon,
         minLat: PMTILES_COCT_BOUNDS.minLat,
         maxLon: PMTILES_COCT_BOUNDS.maxLon,
@@ -250,7 +294,7 @@ export class PmtilesCadastreService {
       center: [header.centerLon, header.centerLat, header.centerZoom],
       vector_layers: [
         {
-          id: 'parcels',
+          id: PMTILES_CADASTRE_VECTOR_LAYER_ID,
           description: 'Statutory property cadastral boundaries and zoning envelopes',
           minzoom: header.minZoom,
           maxzoom: header.maxZoom,

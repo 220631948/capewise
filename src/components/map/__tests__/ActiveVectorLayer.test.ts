@@ -19,7 +19,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ActiveVectorLayer, TILE_CAPABLE_LAYERS } from '../ActiveVectorLayer';
+import {
+  ActiveVectorLayer,
+  TILE_CAPABLE_LAYERS,
+  shouldFallbackOnVectorTileError,
+} from '../ActiveVectorLayer';
 import { resolveApiUrl } from '../../../utils/apiConfig';
 
 test('1. ActiveVectorLayer exports a valid React component', () => {
@@ -79,5 +83,31 @@ test('4. Tile URL resolution formats correct PBF tile endpoint path', () => {
   assert.ok(
     resolved.endsWith('/api/tiles/properties/{z}/{x}/{y}.pbf'),
     `Resolved URL must preserve the PBF endpoint template: ${resolved}`
+  );
+});
+
+test('5. shouldFallbackOnVectorTileError triggers GeoJSON fallback on HTTP 410 alongside 401 and 403', () => {
+  const expectedSourceId = 'src-erf_boundaries';
+
+  for (const status of [401, 403, 410]) {
+    assert.strictEqual(
+      shouldFallbackOnVectorTileError({ sourceId: expectedSourceId, error: { status } }, expectedSourceId),
+      true,
+      `Expected HTTP ${status} on ${expectedSourceId} to trigger GeoJSON fallback`,
+    );
+  }
+
+  for (const status of [404, 500, 503]) {
+    assert.strictEqual(
+      shouldFallbackOnVectorTileError({ sourceId: expectedSourceId, error: { status } }, expectedSourceId),
+      false,
+      `Expected HTTP ${status} not to trigger auth/410 fallback`,
+    );
+  }
+
+  assert.strictEqual(
+    shouldFallbackOnVectorTileError({ sourceId: 'src-other_layer', error: { status: 410 } }, expectedSourceId),
+    false,
+    'Errors from unrelated sources must not trigger fallback for this layer',
   );
 });

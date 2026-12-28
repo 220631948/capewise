@@ -46,6 +46,7 @@ import vtpbf from 'vt-pbf';
 import type { AuthedRequest } from '../authGuard';
 import { buildPropertiesTileCacheKey } from '../http/tileCache';
 import type { PropertyTileService } from '../tiles/propertyTileService';
+import { resolveCadastrePmtilesConfig } from '../../services/tiles/pmtilesDescriptor';
 import {
   isValidLonLatPosition,
   type FirestoreDbLike,
@@ -239,8 +240,11 @@ export function createPropertiesTileFallbackHandler(
 
   return async (req, res) => {
     const env = deps.env ?? process.env;
-    // Kill-switch gate: live fallback is ONLY active when PMTiles is explicitly disabled.
-    if (env.PMTILES_CADASTRE_ENABLED === 'true') {
+    // Kill-switch gate: return 410 ONLY when PMTiles is enabled AND its
+    // manifest + public base URL validate via resolveCadastrePmtilesConfig.
+    // Otherwise serve legacy tenant-scoped PBF tiles so authenticated map
+    // sessions do not deadlock during PMTiles misconfiguration.
+    if (resolveCadastrePmtilesConfig(env).ok) {
       res.setHeader('Cache-Control', 'private, no-store');
       res.status(410).json({
         code: 'PMTILES_ACTIVE_USE_STATIC_TILES',

@@ -30,7 +30,9 @@ import {
   createCadastrePmtilesDescriptorHandler,
   parseCadastreArchiveManifest,
   parseCadastrePmtilesDescriptor,
+  resolveCadastrePmtilesConfig,
 } from '../src/services/tiles/pmtilesDescriptor';
+import { PmtilesCadastreService } from '../src/services/spatial/pmtilesCadastreService';
 import { buildCoctPmtiles, parseTippecanoeVersion } from './tiles/build-coct-pmtiles';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -312,6 +314,53 @@ test('T6/T7 descriptor route is 404 when disabled/absent, 503 when invalid, and 
   assert.equal(valid.state.headers['Cache-Control'], 'public, max-age=300');
   const body = JSON.stringify(valid.state.body);
   assert.equal(/sig=|AccountKey|secret|tenant/i.test(body), false);
+});
+
+test('T6b resolveCadastrePmtilesConfig returns structured state and PmtilesCadastreService defaults match properties 8-15', async () => {
+  const disabled = resolveCadastrePmtilesConfig({});
+  assert.equal(disabled.ok, false);
+  if ('code' in disabled) {
+    assert.equal(disabled.status, 'disabled');
+    assert.equal(disabled.code, 'PMTILES_DISABLED');
+  }
+
+  const absent = resolveCadastrePmtilesConfig({ PMTILES_CADASTRE_ENABLED: 'true' });
+  assert.equal(absent.ok, false);
+  if ('code' in absent) {
+    assert.equal(absent.status, 'absent');
+    assert.equal(absent.code, 'PMTILES_MANIFEST_ABSENT');
+  }
+
+  const invalid = resolveCadastrePmtilesConfig({
+    PMTILES_CADASTRE_ENABLED: 'true',
+    PMTILES_CADASTRE_MANIFEST: JSON.stringify(validManifest),
+    PMTILES_CADASTRE_PUBLIC_BASE_URL: 'http://insecure.example/tiles/',
+  });
+  assert.equal(invalid.ok, false);
+  if ('code' in invalid) {
+    assert.equal(invalid.status, 'invalid');
+    assert.equal(invalid.code, 'PMTILES_CONFIG_INVALID');
+  }
+
+  const active = resolveCadastrePmtilesConfig({
+    PMTILES_CADASTRE_ENABLED: 'true',
+    PMTILES_CADASTRE_MANIFEST: JSON.stringify(validManifest),
+    PMTILES_CADASTRE_PUBLIC_BASE_URL: publicBase,
+  });
+  assert.equal(active.ok, true);
+  if ('descriptor' in active) {
+    assert.equal(active.status, 'active');
+    assert.deepEqual(active.descriptor, validDescriptor);
+  }
+
+  const service = new PmtilesCadastreService();
+  const header = await service.getHeader();
+  assert.equal(header.minZoom, 8);
+  assert.equal(header.maxZoom, 15);
+  const meta = await service.getMetadata();
+  assert.equal(meta.minzoom, 8);
+  assert.equal(meta.maxzoom, 15);
+  assert.equal(meta.vector_layers[0]?.id, 'properties');
 });
 
 test('T8 server mounts the descriptor publicly behind a limiter and never behind requireAuth', () => {
