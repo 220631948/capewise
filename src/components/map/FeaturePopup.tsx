@@ -59,7 +59,7 @@
  */
 import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
-import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon } from 'lucide-react';
+import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon, Crosshair, ShieldCheck } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { getZoningDetails } from '@/utils/zoningLookup';
@@ -95,6 +95,7 @@ export interface FeaturePopupProps {
   onBookmark: () => void;
   onVerify: () => void;
   onOpenDrawer?: () => void;
+  onOpenOsint?: () => void;
   onStartMeasure?: () => void;
   onFindSimilar?: (attributes: {
     erfNo: string;
@@ -117,7 +118,9 @@ export interface FeaturePopupProps {
 export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   popupInfo,
   onBookmark,
+  onVerify,
   onOpenDrawer,
+  onOpenOsint,
   onStartMeasure,
   onFindSimilar,
   fetchLiveRecord,
@@ -943,6 +946,26 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   title="Measure distances"
                 >
                   <Ruler className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" /> Measure
+                </button>
+              )}
+              <button 
+                type="button"
+                onClick={onVerify}
+                className="min-h-[44px] px-3 py-2 bg-state-warning-bg border border-state-warning-border text-state-warning text-xs rounded-xl hover:bg-muted font-semibold transition-colors flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                title="Verify or correct feature coordinates"
+              >
+                <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
+                Verify Location
+              </button>
+              {onOpenOsint && (
+                <button
+                  type="button"
+                  onClick={onOpenOsint}
+                  className="min-h-[44px] px-3 py-2 bg-muted border border-border-default text-fg-primary text-xs rounded-xl hover:bg-elevated font-semibold transition-colors flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  title="Open OSINT provenance and verification tab"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                  Inspect OSINT
                 </button>
               )}
               <button 

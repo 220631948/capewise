@@ -67,6 +67,7 @@ import {
   Layers,
   MapPin,
   Flag,
+  ShieldCheck,
 } from 'lucide-react';
 import { buildSupportUrl } from '@/lib/supportTickets';
 import { Button } from '@/components/ui/Button';
@@ -156,16 +157,29 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
 const SectionalUnitsTab = lazy(() =>
   import('@/components/map/drawer/SectionalUnitsTab').then((m) => ({ default: m.SectionalUnitsTab }))
 );
+const OsintTab = lazy(() =>
+  import('@/components/map/drawer/OsintTab').then((m) => ({ default: m.OsintTab }))
+);
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
 const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
+
+export interface OsintFeatureInfo {
+  layerId: string;
+  feature: any;
+  lngLat?: [number, number] | null;
+}
 
 export interface RightDetailDrawerProps {
   className?: string;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
   feature?: ParcelRecord | null;
+  /** Optional OSINT feature payload for standalone or popup-triggered OSINT inspection. */
+  osintFeatureInfo?: OsintFeatureInfo | null;
+  /** Callback to launch OsintVerificationModal for a feature from the OSINT tab. */
+  onInitiateOsintVerification?: (info: { layerId: string; feature: any }) => void;
   selectedParcels?: ParcelRecord[];
   onClearSelection?: () => void;
   onSelectSingleParcel?: (parcel: ParcelRecord) => void;
@@ -208,6 +222,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   isOpen,
   setIsOpen,
   feature,
+  osintFeatureInfo,
+  onInitiateOsintVerification,
   selectedParcels,
   showBuffer,
   setShowBuffer,
@@ -249,7 +265,14 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         (t) => t.id === 'overview' || t.id === 'valuation' || t.id === 'deals'
       );
     }
-    const tabs: DrawerTab[] = [...CANONICAL_DRAWER_TABS];
+    const tabs: DrawerTab[] = [
+      ...CANONICAL_DRAWER_TABS,
+      {
+        id: 'osint' as CanonicalDrawerTab,
+        label: 'OSINT & Provenance',
+        short: 'OSINT',
+      },
+    ];
     if (hasSectionalScheme) {
       tabs.push({
         id: 'scheme-units' as CanonicalDrawerTab,
@@ -260,9 +283,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     return tabs;
   }, [isDrawing, selectedParcels, hasSectionalScheme]);
 
+  const activeTabKey = String(activeTab);
   const candidateActiveTab: CanonicalDrawerTab =
-    String(activeTab) === 'scheme-units'
-      ? ('scheme-units' as CanonicalDrawerTab)
+    activeTabKey === 'scheme-units' || activeTabKey === 'osint'
+      ? (activeTabKey as CanonicalDrawerTab)
       : normalizedActiveTab;
   const resolvedActiveTab = resolveValidDrawerTab(candidateActiveTab, drawerTabs);
 
@@ -1033,6 +1057,29 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               <TabsContent value="deals" className="mt-0">
                 <DrawerTabSection tab="deals" tabContext={tabContext} />
               </TabsContent>
+              <TabsContent value="osint" className="mt-0">
+                <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading OSINT provenance...</div>}>
+                  <OsintTab
+                    layerId={osintFeatureInfo?.layerId || 'parcel-cadastre'}
+                    feature={osintFeatureInfo?.feature ?? feature.parcelFeature ?? feature}
+                    fallbackLngLat={osintFeatureInfo?.lngLat ?? feature.center ?? null}
+                    parcelId={feature.id ? String(feature.id) : null}
+                    onInitiateLocationCorrection={
+                      onInitiateOsintVerification
+                        ? () =>
+                            onInitiateOsintVerification({
+                              layerId: osintFeatureInfo?.layerId || 'parcel-cadastre',
+                              feature: osintFeatureInfo?.feature ?? feature.parcelFeature ?? feature,
+                            })
+                        : undefined
+                    }
+                    onOpenNotes={() => {
+                      setActiveTab('notes');
+                      setIsEditingNote(true);
+                    }}
+                  />
+                </Suspense>
+              </TabsContent>
             </>
           )}
         </DrawerErrorBoundary>
@@ -1219,6 +1266,61 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
             </Suspense>
           </div>
         </div>
+      </DrawerErrorBoundary>
+    );
+  }
+
+  if (!props.feature && props.osintFeatureInfo) {
+    const osintOnlyTabs: DrawerTab[] = [
+      { id: 'osint' as CanonicalDrawerTab, label: 'OSINT & Provenance', short: 'OSINT' },
+    ];
+    const osintLayerLabel = props.osintFeatureInfo.layerId
+      .replace(/^layer-/, '')
+      .replace(/_/g, ' ')
+      .trim() || 'Feature';
+    const osintResetKey = `osint:${props.osintFeatureInfo.layerId}:${String(
+      props.osintFeatureInfo.feature?.properties?.OBJECTID ??
+        props.osintFeatureInfo.feature?.properties?.id ??
+        props.osintFeatureInfo.feature?.id ??
+        'feature',
+    )}`;
+
+    return (
+      <DrawerErrorBoundary resetKey={osintResetKey}>
+        <DrawerShell
+          isOpen={props.isOpen}
+          setIsOpen={props.setIsOpen}
+          title={
+            <>
+              <ShieldCheck className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              <span className="capitalize font-bold break-words">OSINT: {osintLayerLabel}</span>
+            </>
+          }
+          tabs={osintOnlyTabs}
+          activeTab={'osint' as CanonicalDrawerTab}
+          onTabChange={() => {}}
+          className={props.className}
+        >
+          <TabsContent value="osint" className="mt-0">
+            <Suspense fallback={<div className="p-4 text-xs text-fg-secondary">Loading OSINT provenance...</div>}>
+              <OsintTab
+                layerId={props.osintFeatureInfo.layerId}
+                feature={props.osintFeatureInfo.feature}
+                fallbackLngLat={props.osintFeatureInfo.lngLat ?? null}
+                parcelId={null}
+                onInitiateLocationCorrection={
+                  props.onInitiateOsintVerification
+                    ? () =>
+                        props.onInitiateOsintVerification?.({
+                          layerId: props.osintFeatureInfo!.layerId,
+                          feature: props.osintFeatureInfo!.feature,
+                        })
+                    : undefined
+                }
+              />
+            </Suspense>
+          </TabsContent>
+        </DrawerShell>
       </DrawerErrorBoundary>
     );
   }

@@ -32,7 +32,6 @@ test('overlayRegistryStore defaults isMiniMapOpen to false and enforces single a
 
   const rightDrawers: MajorOverlayId[] = [
     'right-drawer',
-    'osint-drawer',
     'gis-agent',
     'market-chat',
     'suitability-studio',

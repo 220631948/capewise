@@ -77,7 +77,6 @@ export interface HudExclusiveExpandRecord {
 
 export type MajorOverlayId =
   | 'right-drawer'
-  | 'osint-drawer'
   | 'gis-agent'
   | 'similar-parcels'
   | 'compare-modal'

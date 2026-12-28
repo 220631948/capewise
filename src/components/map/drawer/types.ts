@@ -87,8 +87,11 @@ export type LegacyDrawerTab =
   | 'zoning'
   | 'intelligence';
 
+/** Contextual tabs mounted dynamically alongside the 6 canonical tabs */
+export type ContextualDrawerTab = 'scheme-units' | 'osint';
+
 /** All possible tab identifiers in the RightDetailDrawer */
-export type RightDetailDrawerTab = CanonicalDrawerTab | LegacyDrawerTab;
+export type RightDetailDrawerTab = CanonicalDrawerTab | LegacyDrawerTab | ContextualDrawerTab;
 
 /**
  * Normalizes any tab identifier (including legacy flat tabs)
@@ -138,16 +141,17 @@ export interface DrawerTab {
 
 /**
  * Resolves the active tab against the rendered tabs list synchronously.
- * Preserves 'scheme-units' when present in `tabs`, normalizes legacy tab IDs,
+ * Preserves 'scheme-units' and 'osint' when present in `tabs`, normalizes legacy tab IDs,
  * and falls back to 'overview' (or the first available tab) when unavailable.
  */
 export function resolveValidDrawerTab(
   activeTab: string | null | undefined,
   tabs: readonly DrawerTab[],
 ): CanonicalDrawerTab {
+  const activeKey = String(activeTab ?? '');
   const candidate =
-    String(activeTab) === 'scheme-units'
-      ? ('scheme-units' as CanonicalDrawerTab)
+    activeKey === 'scheme-units' || activeKey === 'osint'
+      ? (activeKey as CanonicalDrawerTab)
       : normalizeDrawerTab(activeTab);
 
   if (tabs.some((tab) => String(tab.id) === String(candidate))) {

@@ -57,7 +57,7 @@
  */
 
 import React, { useCallback } from 'react';
-import { Info, Scale, Coins, Trees, FileStack, Layers } from 'lucide-react';
+import { Info, Scale, Coins, Trees, FileStack, Layers, ShieldCheck } from 'lucide-react';
 import { TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { cn } from '@/lib/utils';
 import type { DrawerTab, CanonicalDrawerTab, RightDetailDrawerTab } from './types';
@@ -78,6 +78,7 @@ const TAB_ICONS: Record<string, React.ElementType> = {
   valuation: Coins,
   environment: Trees,
   deals: FileStack,
+  osint: ShieldCheck,
 };
 
 export interface DrawerTabBarProps {

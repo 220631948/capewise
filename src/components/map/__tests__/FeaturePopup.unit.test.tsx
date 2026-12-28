@@ -407,6 +407,60 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     assert.deepEqual(findBlockedFallbackHosts(env!.dom.window.document.body.innerHTML), []);
   });
 
+  it('wires Verify Location to onVerify and Inspect OSINT to onOpenOsint', async () => {
+    env = setupDom();
+    const { createRoot } = await import('react-dom/client');
+    const { FeaturePopupContent } = await import('../FeaturePopup');
+
+    let verifyCount = 0;
+    let osintCount = 0;
+
+    const root = createRoot(env.container);
+    await act(async () => {
+      root.render(
+        React.createElement(FeaturePopupContent, {
+          popupInfo: {
+            lngLat: [18.4241, -33.9249],
+            layerId: 'layer-coct_clinics',
+            feature: {
+              id: '55',
+              geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+              properties: { OBJECTID: 55, ERF_NO: '12345', SUBURB: 'Sea Point' },
+            },
+          },
+          onClose: () => {},
+          onBookmark: () => {},
+          onVerify: () => {
+            verifyCount += 1;
+          },
+          onOpenOsint: () => {
+            osintCount += 1;
+          },
+          fetchFn: async () => new Response(JSON.stringify({ available: false }), { status: 200 }),
+        }),
+      );
+    });
+
+    const buttons = Array.from(env.container.querySelectorAll('button'));
+    const verifyBtn = buttons.find((b) => b.textContent?.includes('Verify Location'));
+    const osintBtn = buttons.find((b) => b.textContent?.includes('Inspect OSINT'));
+
+    assert.ok(verifyBtn, 'should render Verify Location button');
+    assert.ok(osintBtn, 'should render Inspect OSINT button');
+
+    await act(async () => {
+      verifyBtn.click();
+      osintBtn.click();
+    });
+
+    assert.strictEqual(verifyCount, 1);
+    assert.strictEqual(osintCount, 1);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
   it('contains zero images.unsplash.com or placehold.co URLs in FeaturePopup.tsx', () => {
     const source = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/map/FeaturePopup.tsx'),

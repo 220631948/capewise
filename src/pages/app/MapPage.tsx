@@ -328,7 +328,6 @@ import {
    AddBookmarkDialog,
    AddDealDialog,
    SaveMapDialog,
-   OsintDrawer,
    OsintVerificationModal,
    PropertyComparisonModal,
    ExportDataModal,
@@ -1605,7 +1604,7 @@ export const MapPage = () => {
       // Canonical ids + legacy aliases that normalizeDrawerTab still accepts.
       const validTabs = [
         'overview', 'planning', 'zoning', 'valuation', 'environment', 'deals',
-        'env', 'massing3d', 'documents', 'scheme-units',
+        'env', 'massing3d', 'documents', 'scheme-units', 'osint',
       ];
       if (validTabs.includes(tabParam.toLowerCase())) {
         setRightDrawerTab(tabParam.toLowerCase() as RightDetailDrawerTab);
@@ -1842,25 +1841,16 @@ export const MapPage = () => {
     }
   }, [toastMsg, setToastMsg]);
   
-  // OSINT state
+  // OSINT state (verification modal + optional standalone/popup feature context for RightDetailDrawer OSINT tab)
   const [osintPending, setOsintPending] = useState<{layerId: string, feature: any} | null>(null);
-  const [osintDrawerInfo, setOsintDrawerInfo] = useState<{layerId: string, feature: any} | null>(null);
-  const isRightDrawerActive = Boolean(drawerOpen || osintDrawerInfo);
+  const [osintInspectInfo, setOsintInspectInfo] = useState<{layerId: string, feature: any, lngLat?: [number, number] | null} | null>(null);
   // Task-2 perf: the RightDetailDrawer subtree (drawer + recharts + pdf-lib,
   // ~680KB) is React.lazy, but the desktop panel renders detailDrawerContent
   // unconditionally — so an ungated tree would fetch it on first paint anyway.
   // Mount only on first open; latched so close/reopen keeps drawer state.
   useEffect(() => {
-    if (drawerOpen || osintDrawerInfo) setDrawerMounted(true);
-  }, [drawerOpen, osintDrawerInfo, setDrawerMounted]);
-  // Claim the canonical activeMajorOverlay slot when OSINT drawer opens
-  useEffect(() => {
-    if (osintDrawerInfo && !osintPending) {
-      setActiveMajorOverlay('osint-drawer');
-    } else if (!osintDrawerInfo && useOverlayRegistry.getState().activeMajorOverlay === 'osint-drawer') {
-      setActiveMajorOverlay('none');
-    }
-  }, [osintDrawerInfo, osintPending, setActiveMajorOverlay]);
+    if (drawerOpen) setDrawerMounted(true);
+  }, [drawerOpen, setDrawerMounted]);
 
   // Reconcile local right-drawer booleans whenever activeMajorOverlay changes
   // (e.g., switching from RightDetailDrawer to SuitabilityStudio or pressing Escape).
@@ -1881,11 +1871,9 @@ export const MapPage = () => {
     if (activeMajorOverlay !== 'market-chat' && showMarketChat) {
       setShowMarketChat(false);
     }
-    if (activeMajorOverlay !== 'osint-drawer' && osintDrawerInfo) {
-      setOsintDrawerInfo(null);
-    }
     if (activeMajorOverlay !== 'right-drawer' && drawerOpen) {
       setDrawerOpen(false);
+      setOsintInspectInfo(null);
     }
   }, [
     activeMajorOverlay,
@@ -1893,7 +1881,6 @@ export const MapPage = () => {
     isValuationAppealStudioOpen,
     showGisAgent,
     showMarketChat,
-    osintDrawerInfo,
     drawerOpen,
     setShowGisAgent,
     setShowMarketChat,
@@ -4194,12 +4181,9 @@ export const MapPage = () => {
         if (useOverlayRegistry.getState().handleGlobalEscape()) {
           return;
         }
-        if (osintDrawerInfo) {
-          setOsintDrawerInfo(null);
-          return;
-        }
         if (drawerOpen) {
           setDrawerOpen(false);
+          setOsintInspectInfo(null);
           return;
         }
         if (popupInfo || selectedErf) {
@@ -4215,7 +4199,7 @@ export const MapPage = () => {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
+  }, [spatialSelection, contextMenu, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
   const handleDeleteDrawing = () => {
     if (selectedDrawingId) {
       handleDeleteRailDrawing(selectedDrawingId);
@@ -5156,6 +5140,7 @@ export const MapPage = () => {
   const handleSetRightDrawerOpen = useCallback((open: boolean) => {
     if (!open) {
       setDrawerOpen(false);
+      setOsintInspectInfo(null);
       if (selectedParcelsList.length > 1) {
         clearSpatialSelection();
       }
@@ -6902,6 +6887,16 @@ export const MapPage = () => {
                     onOpenDrawer={() => {
                       setDrawerOpen(true);
                     }}
+                    onOpenOsint={() => {
+                      setOsintInspectInfo({
+                        layerId: popupInfo.layerId,
+                        feature: popupInfo.feature,
+                        lngLat: popupInfo.lngLat,
+                      });
+                      setRightDrawerTab('osint');
+                      setDrawerOpen(true);
+                      setPopupInfo(null);
+                    }}
                     onStartMeasure={() => {
                       setIsMeasuringMode(true);
                     }}
@@ -7270,7 +7265,6 @@ export const MapPage = () => {
                   featureInfo={osintPending}
                   onVerifyComplete={() => {
                      setOsintPending(null);
-                     setOsintDrawerInfo(null);
                   }}
                 />
               </Suspense>
@@ -7445,28 +7439,17 @@ export const MapPage = () => {
         detailDrawerContent={
           // Task-2 perf: gate the lazy drawer subtree on first open and canonical activeMajorOverlay
           // so at most one right-side drawer mounts in the DOM at any time.
-          drawerMounted && (activeMajorOverlay === 'osint-drawer' || activeMajorOverlay === 'right-drawer') ? (
+          drawerMounted && activeMajorOverlay === 'right-drawer' ? (
           <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
             <div className="h-full w-full">
-            {activeMajorOverlay === 'osint-drawer' && osintDrawerInfo ? (
-              <OsintDrawer
-                isOpen={Boolean(osintDrawerInfo && !osintPending)}
-                onClose={() => {
-                  setOsintDrawerInfo(null);
-                  if (useOverlayRegistry.getState().activeMajorOverlay === 'osint-drawer') {
-                    setActiveMajorOverlay('none');
-                  }
-                }}
-                featureInfo={osintDrawerInfo}
-                onInitiateLocationCorrection={() => {
-                  setOsintPending(osintDrawerInfo);
-                }}
-              />
-            ) : activeMajorOverlay === 'right-drawer' ? (
               <RightDetailDrawer
                 isOpen={drawerOpen || selectedParcelsList.length > 1}
                 setIsOpen={handleSetRightDrawerOpen}
                 feature={drawerFeature}
+                osintFeatureInfo={osintInspectInfo}
+                onInitiateOsintVerification={(info) => {
+                  setOsintPending(info);
+                }}
                 selectedParcels={selectedParcelsList}
                 onClearSelection={handleClearSpatialSelection}
                 onSelectSingleParcel={handleSelectSingleParcel}
@@ -7493,7 +7476,6 @@ export const MapPage = () => {
                 isInert={false}
                 onOpenRatesCalculator={openRatesCalculator}
               />
-            ) : null}
             </div>
           </Suspense>
           ) : null
@@ -7502,8 +7484,7 @@ export const MapPage = () => {
         isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
         isLayerOpen={isPanelExpanded && !isMapFullscreen}
         isDetailOpen={Boolean(
-          (activeMajorOverlay === 'right-drawer' && (drawerOpen || selectedParcelsList.length > 1)) ||
-          (activeMajorOverlay === 'osint-drawer' && osintDrawerInfo && !osintPending)
+          activeMajorOverlay === 'right-drawer' && (drawerOpen || selectedParcelsList.length > 1)
         )}
         onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -7511,12 +7492,12 @@ export const MapPage = () => {
         onToggleDetail={(open) => {
           if (!open) {
             setDrawerOpen(false);
-            setOsintDrawerInfo(null);
+            setOsintInspectInfo(null);
             if (selectedParcelsList.length > 1) {
               spatialSelection.clear();
             }
             const current = useOverlayRegistry.getState().activeMajorOverlay;
-            if (current === 'right-drawer' || current === 'osint-drawer') {
+            if (current === 'right-drawer') {
               setActiveMajorOverlay('none');
             }
           } else {
