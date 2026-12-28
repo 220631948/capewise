@@ -348,3 +348,124 @@ test('usePlanningWorkspace retry() re-issues request preserving suburb and erfId
     dom.cleanup();
   }
 });
+
+test('usePlanningWorkspace does not refetch when infraUnits changes and buildInfrastructureScenario updates locally', async () => {
+  const dom = setupDom();
+  try {
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify(makeWorkspaceFixture('Sea Point', '12345')), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const [{ createRoot }, { usePlanningWorkspace }, { buildInfrastructureScenario }] =
+      await Promise.all([
+        import('react-dom/client'),
+        import('../usePlanningWorkspace'),
+        import('@/services/planning/InfrastructureDemandService'),
+      ]);
+
+    let setUnits!: (next: number) => void;
+    let latestUnits = 120;
+
+    function Harness() {
+      const [units, setUnitsState] = React.useState(120);
+      setUnits = setUnitsState;
+      latestUnits = units;
+      usePlanningWorkspace({
+        infraUnits: units,
+        getIdToken: async () => 'test-bearer-token',
+        fetchImpl,
+      });
+      return null;
+    }
+
+    let root!: Root;
+    await act(async () => {
+      root = createRoot(dom.container);
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/planning?suburb=Sea+Point&erf=12345'] },
+          React.createElement(Harness),
+        ),
+      );
+    });
+
+    assert.equal(urls.length, 1, 'Initial mount should issue exactly one workspace fetch');
+
+    // Change infraUnits multiple times — must trigger zero additional workspace requests
+    for (const nextUnits of [250, 500, 1200, 2500]) {
+      await act(async () => {
+        setUnits(nextUnits);
+      });
+    }
+
+    assert.equal(latestUnits, 2500);
+    assert.equal(
+      urls.length,
+      1,
+      'Changing infraUnits must trigger zero additional GET /api/planning/workspace requests',
+    );
+
+    // Verify shared pure buildInfrastructureScenario produces deterministic local projections
+    const baseline = buildInfrastructureScenario(
+      'Sea Point',
+      {
+        suburb: 'Sea Point',
+        medianValueZar: 6800000,
+        propertyCount: 4120,
+        medianLandExtentM2: 239,
+        zarPerSqm: 28500,
+        valueChangePct: 12.4,
+        source: 'CoCT GV2025 Valuation Roll',
+        lastUpdated: '2026-12-28',
+      },
+      120,
+      'tenant-alpha',
+      '2026-12-28T12:00:00.000Z',
+    );
+    const stressed = buildInfrastructureScenario(
+      'Sea Point',
+      {
+        suburb: 'Sea Point',
+        medianValueZar: 6800000,
+        propertyCount: 4120,
+        medianLandExtentM2: 239,
+        zarPerSqm: 28500,
+        valueChangePct: 12.4,
+        source: 'CoCT GV2025 Valuation Roll',
+        lastUpdated: '2026-12-28',
+      },
+      600,
+      'tenant-alpha',
+      '2026-12-28T12:00:00.000Z',
+    );
+
+    assert.equal(baseline.result.input.projectedNewUnits, 120);
+    assert.equal(baseline.result.projected.bottlenecksIdentified.length, 0);
+    assert.equal(stressed.result.input.projectedNewUnits, 600);
+    assert(
+      stressed.result.projected.peakElectricityDemandMva > baseline.result.projected.peakElectricityDemandMva,
+    );
+    assert(
+      stressed.result.projected.bottlenecksIdentified.some(
+        (b) => b.network === 'electrical_substation' && b.severity === 'critical',
+      ),
+      '600 units must trigger electrical_substation critical bottleneck',
+    );
+    assert(
+      stressed.result.projected.bottlenecksIdentified.some((b) => b.network === 'social_amenity'),
+      '600 units must trigger social_amenity classroom bottleneck',
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
+  } finally {
+    dom.cleanup();
+  }
+});

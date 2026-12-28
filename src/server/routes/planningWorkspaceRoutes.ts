@@ -33,6 +33,7 @@
  *   - createPlanningCommunityUpvoteHandler()
  *   - createPlanningChangeVerificationPatchHandler()
  *   - createPlanningReportPostHandler()
+ *   - resetPlanningWorkspaceCachesForTest()
  *   - stripPopiaPii(), validatePlanningLngLat()
  *
  * DEPENDENCIES:
@@ -44,7 +45,7 @@
  *   - ../../services/suburbRegistryService.ts (getSuburbList)
  *   - ../../services/planning/PlanningScreeningService.ts
  *   - ../../services/planning/HousingSuitabilityService.ts
- *   - ../../services/planning/InfrastructureDemandService.ts (DEFAULT_UTILITY_COEFFICIENTS)
+ *   - ../../services/planning/InfrastructureDemandService.ts (buildInfrastructureScenario)
  *   - ../../services/planning/PlanningAgentRuntime.ts
  *   - ../../utils/capeTownMunicipalSearch.ts (CAPE_TOWN_MUNICIPAL_AREAS)
  *   - ../authGuard.ts (AuthedRequest)
@@ -59,14 +60,19 @@
  *     synthetic Retreat fixtures, and ephemeral in-memory stores.
  *   - 2026-12-27: Replaced polynomial email regex in stripPopiaPii with a
  *     linear-time scanner to prevent ReDoS on repeated '%' inputs.
+ *   - 2026-12-28: Added bounded LRU/TTL single-flight caches for BigQuery spatial
+ *     summaries and CoCT ArcGIS cadastre lookups, explicit BigQuery jobTimeoutMs
+ *     guard, Stage 1+2 parallelization when suburb/center are known, and shared
+ *     buildInfrastructureScenario import.
  *
  * AI AGENT NOTES:
  *   - Derive tenantId exclusively from req.auth.identity / decodedToken; never
  *     read tenantId from req.body or req.query.
  *   - Respect COCT_COMMERCIAL_CLEARANCE_APPROVED (default false) by excluding
  *     unverified municipal map layers and returning availability: 'gated'.
- *   - Keep BigQuery guardrails (maximumBytesBilled, useLegacySql: false,
+ *   - Keep BigQuery guardrails (maximumBytesBilled, jobTimeoutMs, useLegacySql: false,
  *     parameterMode: 'NAMED') on every spatial aggregation query.
+ *   - Never cache tenant-scoped Firestore reads or transient BigQuery/ArcGIS errors.
  * ============================================================
  */
 
@@ -83,7 +89,7 @@ import {
   HousingSuitabilityService,
   DEFAULT_HOUSING_WEIGHTS,
 } from '../../services/planning/HousingSuitabilityService.ts';
-import { DEFAULT_UTILITY_COEFFICIENTS } from '../../services/planning/InfrastructureDemandService.ts';
+import { buildInfrastructureScenario } from '../../services/planning/InfrastructureDemandService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
@@ -93,8 +99,6 @@ import type {
   CivicFeedbackCategory,
   FifteenMinuteCityProfile,
   HazardRiskFactor,
-  InfrastructureScenarioInput,
-  InfrastructureScenarioResult,
   ModerationState,
   ObservatoryMetric,
   ParcelClimateResilienceProfile,
@@ -108,6 +112,11 @@ import type {
 
 export const PLANNING_COMMUNITY_COLLECTION = 'planning_community_submissions';
 export const PLANNING_CHANGE_COLLECTION = 'planning_change_observations';
+export const BIGQUERY_JOB_TIMEOUT_MS = 8_000;
+export const BIGQUERY_SPATIAL_CACHE_TTL_MS = 5 * 60 * 1000;
+export const BIGQUERY_SPATIAL_CACHE_MAX_ENTRIES = 256;
+export const CADASTRE_PARCEL_CACHE_TTL_MS = 5 * 60 * 1000;
+export const CADASTRE_PARCEL_CACHE_MAX_ENTRIES = 500;
 
 const DEFAULT_SUBURB = 'Cape Town';
 const CAPE_TOWN_CBD_CENTER: [number, number] = [18.4241, -33.9249];
@@ -159,6 +168,7 @@ export interface PlanningBigQueryQueryOptions {
   parameterMode: 'NAMED';
   useLegacySql: false;
   maximumBytesBilled: string;
+  jobTimeoutMs: number;
 }
 
 export interface PlanningBigQueryClientLike {
@@ -179,8 +189,130 @@ export interface PlanningWorkspaceDependencies {
   now?: () => Date;
 }
 
+interface BoundedCacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+/**
+ * Bounded LRU + TTL cache with single-flight in-flight deduplication.
+ * Mirrors ProxyLruCache eviction bounds and suburbRegistryService generation guards.
+ */
+class BoundedTtlSingleFlightCache<T> {
+  private readonly entries = new Map<string, BoundedCacheEntry<T>>();
+  private readonly inFlight = new Map<string, Promise<T>>();
+  private generation = 0;
+  private readonly maxEntries: number;
+  private readonly ttlMs: number;
+
+  constructor(maxEntries: number, ttlMs: number) {
+    this.maxEntries = maxEntries;
+    this.ttlMs = ttlMs;
+  }
+
+  get(key: string, nowMs: number): T | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (nowMs >= entry.expiresAt) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    // Refresh LRU recency by moving key to the most-recently-used tail.
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.value;
+  }
+
+  set(key: string, value: T, nowMs: number): void {
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+    }
+    if (this.maxEntries <= 0) return;
+    while (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.entries.delete(oldestKey);
+    }
+    this.entries.set(key, {
+      value,
+      expiresAt: nowMs + this.ttlMs,
+    });
+  }
+
+  async getOrLoad(
+    key: string,
+    getNowMs: () => number,
+    shouldCache: (value: T) => boolean,
+    loader: () => Promise<T>,
+  ): Promise<T> {
+    const cached = this.get(key, getNowMs());
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const existingInFlight = this.inFlight.get(key);
+    if (existingInFlight) {
+      return existingInFlight;
+    }
+
+    const requestGeneration = this.generation;
+    const promise = (async () => {
+      const result = await loader();
+      if (requestGeneration === this.generation && shouldCache(result)) {
+        this.set(key, result, getNowMs());
+      }
+      return result;
+    })();
+
+    this.inFlight.set(key, promise);
+    try {
+      return await promise;
+    } finally {
+      if (this.inFlight.get(key) === promise) {
+        this.inFlight.delete(key);
+      }
+    }
+  }
+
+  clear(): void {
+    this.generation += 1;
+    this.entries.clear();
+    this.inFlight.clear();
+  }
+}
+
+type CadastreParcelLookupResult = {
+  parcel: ParcelRecord | null;
+  status: 'live' | 'empty' | 'unavailable';
+};
+
+type BigQuerySpatialSummaryResult = {
+  featureCount: number;
+  amenityCount: number;
+  available: boolean;
+};
+
+const bigQuerySpatialCache = new BoundedTtlSingleFlightCache<BigQuerySpatialSummaryResult>(
+  BIGQUERY_SPATIAL_CACHE_MAX_ENTRIES,
+  BIGQUERY_SPATIAL_CACHE_TTL_MS,
+);
+
+const cadastreParcelCache = new BoundedTtlSingleFlightCache<CadastreParcelLookupResult>(
+  CADASTRE_PARCEL_CACHE_MAX_ENTRIES,
+  CADASTRE_PARCEL_CACHE_TTL_MS,
+);
+
 export function resetCommunityRateBucketsForTest(): void {
   communitySubmitRateBuckets.clear();
+}
+
+/**
+ * Test-only helper clearing bounded BigQuery spatial and CoCT cadastre caches
+ * and in-flight maps so hermetic unit tests remain isolated across cases.
+ */
+export function resetPlanningWorkspaceCachesForTest(): void {
+  bigQuerySpatialCache.clear();
+  cadastreParcelCache.clear();
 }
 
 function isEmailLocalChar(code: number): boolean {
@@ -482,7 +614,8 @@ function extractRingCentroid(geometry: any): [number, number] | null {
 async function fetchAllowlistedCadastreParcel(
   erfId: string,
   fetchImpl: typeof fetch,
-): Promise<{ parcel: ParcelRecord | null; status: 'live' | 'empty' | 'unavailable' }> {
+  getNowMs: () => number = Date.now,
+): Promise<CadastreParcelLookupResult> {
   const trimmed = erfId.trim();
   const baseUrl = CCT_UPSTREAMS.parcels;
   const target = new URL(`${baseUrl}/query`);
@@ -506,117 +639,136 @@ async function fetchAllowlistedCadastreParcel(
   target.searchParams.set('resultRecordCount', '1');
   target.searchParams.set('f', 'json');
 
-  try {
-    const response = await fetchImpl(target.toString(), {
-      method: 'GET',
-      redirect: 'manual',
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(CADASTRE_TIMEOUT_MS),
-    });
+  const cacheKey = trimmed;
 
-    if (response.status >= 300 && response.status < 400) {
-      return { parcel: null, status: 'unavailable' };
-    }
-    if (!response.ok) {
-      return { parcel: null, status: 'unavailable' };
-    }
+  return cadastreParcelCache.getOrLoad(
+    cacheKey,
+    getNowMs,
+    (result) => result.status === 'live' || result.status === 'empty',
+    async () => {
+      try {
+        const response = await fetchImpl(target.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(CADASTRE_TIMEOUT_MS),
+        });
 
-    const payload = (await response.json()) as {
-      features?: Array<{ attributes?: Record<string, unknown>; geometry?: unknown }>;
-    };
-    const feature = payload?.features?.[0];
-    if (!feature || !feature.attributes) {
-      return { parcel: null, status: 'empty' };
-    }
+        if (response.status >= 300 && response.status < 400) {
+          return { parcel: null, status: 'unavailable' };
+        }
+        if (!response.ok) {
+          return { parcel: null, status: 'unavailable' };
+        }
 
-    const attrs = feature.attributes;
-    const centroid = extractRingCentroid(feature.geometry);
-    if (!centroid) {
-      return { parcel: null, status: 'empty' };
-    }
+        const payload = (await response.json()) as {
+          features?: Array<{ attributes?: Record<string, unknown>; geometry?: unknown }>;
+        };
+        const feature = payload?.features?.[0];
+        if (!feature || !feature.attributes) {
+          return { parcel: null, status: 'empty' };
+        }
 
-    const erfNumber = String(attrs.PRTY_NMBR ?? attrs.OBJECTID ?? trimmed);
-    const suburbName = String(attrs.OFC_SBRB_NAME ?? DEFAULT_SUBURB).trim() || DEFAULT_SUBURB;
-    const streetNo = attrs.ADR_NO ? `${String(attrs.ADR_NO).trim()} ` : '';
-    const streetName = attrs.STR_NAME ? String(attrs.STR_NAME).trim() : '';
-    const address = streetName
-      ? `${streetNo}${streetName}, ${suburbName}`
-      : `Erf ${erfNumber}, ${suburbName}`;
+        const attrs = feature.attributes;
+        const centroid = extractRingCentroid(feature.geometry);
+        if (!centroid) {
+          return { parcel: null, status: 'empty' };
+        }
 
-    const parcel: ParcelRecord = {
-      id: `cct-${String(attrs.OBJECTID ?? erfNumber)}`,
-      erfNumber,
-      allotmentArea: suburbName,
-      suburb: suburbName,
-      municipality: 'City of Cape Town',
-      address,
-      center: { lng: centroid[0], lat: centroid[1] },
-      status: 'live',
-      zoning: typeof attrs.ZONING === 'string' && attrs.ZONING.trim() ? attrs.ZONING.trim() : 'Unspecified',
-      areaSqm: typeof attrs.Shape__Area === 'number' && Number.isFinite(attrs.Shape__Area)
-        ? Math.round(attrs.Shape__Area)
-        : undefined,
-      properties: attrs,
-    };
+        const erfNumber = String(attrs.PRTY_NMBR ?? attrs.OBJECTID ?? trimmed);
+        const suburbName = String(attrs.OFC_SBRB_NAME ?? DEFAULT_SUBURB).trim() || DEFAULT_SUBURB;
+        const streetNo = attrs.ADR_NO ? `${String(attrs.ADR_NO).trim()} ` : '';
+        const streetName = attrs.STR_NAME ? String(attrs.STR_NAME).trim() : '';
+        const address = streetName
+          ? `${streetNo}${streetName}, ${suburbName}`
+          : `Erf ${erfNumber}, ${suburbName}`;
 
-    return { parcel, status: 'live' };
-  } catch {
-    return { parcel: null, status: 'unavailable' };
-  }
+        const parcel: ParcelRecord = {
+          id: `cct-${String(attrs.OBJECTID ?? erfNumber)}`,
+          erfNumber,
+          allotmentArea: suburbName,
+          suburb: suburbName,
+          municipality: 'City of Cape Town',
+          address,
+          center: { lng: centroid[0], lat: centroid[1] },
+          status: 'live',
+          zoning: typeof attrs.ZONING === 'string' && attrs.ZONING.trim() ? attrs.ZONING.trim() : 'Unspecified',
+          areaSqm: typeof attrs.Shape__Area === 'number' && Number.isFinite(attrs.Shape__Area)
+            ? Math.round(attrs.Shape__Area)
+            : undefined,
+          properties: attrs,
+        };
+
+        return { parcel, status: 'live' };
+      } catch {
+        return { parcel: null, status: 'unavailable' };
+      }
+    },
+  );
 }
 
 async function queryBigQuerySpatialSummary(
   center: [number, number],
   deps: PlanningWorkspaceDependencies,
-): Promise<{ featureCount: number; amenityCount: number; available: boolean }> {
+): Promise<BigQuerySpatialSummaryResult> {
   const createClient =
     deps.createBigQueryClient ?? (() => new BigQuery() as unknown as PlanningBigQueryClientLike);
   const minLng = Number((center[0] - WORKSPACE_BBOX_HALF_SPAN_DEG).toFixed(5));
   const maxLng = Number((center[0] + WORKSPACE_BBOX_HALF_SPAN_DEG).toFixed(5));
   const minLat = Number((center[1] - WORKSPACE_BBOX_HALF_SPAN_DEG).toFixed(5));
   const maxLat = Number((center[1] + WORKSPACE_BBOX_HALF_SPAN_DEG).toFixed(5));
+  const cacheKey = `${minLng.toFixed(5)},${minLat.toFixed(5)},${maxLng.toFixed(5)},${maxLat.toFixed(5)}`;
+  const getNowMs = () => (deps.now ? deps.now().getTime() : Date.now());
 
-  try {
-    let client = deps.getBigQueryClient?.() ?? null;
-    if (!client) {
-      client = createClient();
-      deps.setBigQueryClient?.(client);
-    }
+  return bigQuerySpatialCache.getOrLoad(
+    cacheKey,
+    getNowMs,
+    (result) => result.available,
+    async () => {
+      try {
+        let client = deps.getBigQueryClient?.() ?? null;
+        if (!client) {
+          client = createClient();
+          deps.setBigQueryClient?.(client);
+        }
 
-    const query = `
-      SELECT
-        COUNT(*) AS feature_count,
-        COUNTIF(EXISTS(SELECT 1 FROM UNNEST(all_tags) t WHERE t.key = 'amenity')) AS amenity_count
-      FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
-      WHERE ST_INTERSECTS(
-        geometry,
-        ST_MAKEPOLYGON(ST_MAKELINE([
-          ST_GEOGPOINT(@minLng, @minLat),
-          ST_GEOGPOINT(@maxLng, @minLat),
-          ST_GEOGPOINT(@maxLng, @maxLat),
-          ST_GEOGPOINT(@minLng, @maxLat),
-          ST_GEOGPOINT(@minLng, @minLat)
-        ]))
-      )
-    `;
+        const query = `
+          SELECT
+            COUNT(*) AS feature_count,
+            COUNTIF(EXISTS(SELECT 1 FROM UNNEST(all_tags) t WHERE t.key = 'amenity')) AS amenity_count
+          FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
+          WHERE ST_INTERSECTS(
+            geometry,
+            ST_MAKEPOLYGON(ST_MAKELINE([
+              ST_GEOGPOINT(@minLng, @minLat),
+              ST_GEOGPOINT(@maxLng, @minLat),
+              ST_GEOGPOINT(@maxLng, @maxLat),
+              ST_GEOGPOINT(@minLng, @maxLat),
+              ST_GEOGPOINT(@minLng, @minLat)
+            ]))
+          )
+        `;
 
-    const [rows] = await client.query({
-      query,
-      params: { minLng, minLat, maxLng, maxLat },
-      parameterMode: 'NAMED',
-      useLegacySql: false,
-      maximumBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
-    });
+        const [rows] = await client.query({
+          query,
+          params: { minLng, minLat, maxLng, maxLat },
+          parameterMode: 'NAMED',
+          useLegacySql: false,
+          maximumBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
+          jobTimeoutMs: BIGQUERY_JOB_TIMEOUT_MS,
+        });
 
-    const first = rows?.[0];
-    return {
-      featureCount: Number(first?.feature_count) || 0,
-      amenityCount: Number(first?.amenity_count) || 0,
-      available: true,
-    };
-  } catch {
-    return { featureCount: 0, amenityCount: 0, available: false };
-  }
+        const first = rows?.[0];
+        return {
+          featureCount: Number(first?.feature_count) || 0,
+          amenityCount: Number(first?.amenity_count) || 0,
+          available: true,
+        };
+      } catch {
+        return { featureCount: 0, amenityCount: 0, available: false };
+      }
+    },
+  );
 }
 
 function buildObservatoryMetrics(
@@ -724,110 +876,6 @@ function buildObservatoryMetrics(
       };
 
   return { metrics, provenance };
-}
-
-function buildInfrastructureScenario(
-  suburb: string,
-  suburbStats: PlanningSuburbSummary | null,
-  projectedNewUnits: number,
-  tenantId: string,
-  nowIso: string,
-): { result: InfrastructureScenarioResult; provenance: StudioProvenance } {
-  const coeff = DEFAULT_UTILITY_COEFFICIENTS;
-  const existingUnits = Math.max(100, suburbStats?.propertyCount ?? 2500);
-  const existingPopulation = Math.round(existingUnits * 3.2);
-  const existingWaterKlDay = Number(((existingPopulation * coeff.potableWaterLpdPerCapita) / 1000).toFixed(1));
-  const existingPowerMva = Number(((existingUnits * coeff.electricityPeakKvaPerUnit) / 1000).toFixed(2));
-
-  const newUnits = projectedNewUnits;
-  const newPop = Math.round(newUnits * 3.4);
-
-  const waterDailyKl = Number(((newPop * coeff.potableWaterLpdPerCapita) / 1000).toFixed(1));
-  const sanitationDailyKl = Number(((newPop * coeff.sanitationFlowLpdPerCapita) / 1000).toFixed(1));
-  const peakPowerMva = Number(((newUnits * coeff.electricityPeakKvaPerUnit) / 1000).toFixed(2));
-  const weeklyWasteTonnes = Number(((newUnits * coeff.solidWasteKgPerWeekPerHousehold) / 1000).toFixed(2));
-  const requiredSchoolClassrooms = Math.ceil((newUnits * (coeff.schoolSeatsPer100Households / 100)) / 35);
-  const weeklyClinicHours = Math.ceil(((newPop * coeff.clinicVisitsPerCapitaAnnual) / 52) * 0.35);
-
-  const waterDeltaPct = Number(((waterDailyKl / Math.max(1, existingWaterKlDay)) * 100).toFixed(1));
-  const sanitationDeltaPct = Number(((sanitationDailyKl / Math.max(1, existingWaterKlDay * 0.8)) * 100).toFixed(1));
-
-  const bottlenecks: InfrastructureScenarioResult['projected']['bottlenecksIdentified'] = [];
-
-  if (waterDeltaPct > 8.0) {
-    bottlenecks.push({
-      network: 'water_reticulation',
-      severity: 'moderate',
-      description: `Projected +${waterDailyKl} kL/day increases potable water demand by +${waterDeltaPct}% above the ${suburb} baseline.`,
-      suggestedCapitalProject: `CoCT Water & Sanitation Directorate: Assess local reticulation feeder main capacity for ${suburb}.`,
-    });
-  }
-
-  if (peakPowerMva > 1.5) {
-    bottlenecks.push({
-      network: 'electrical_substation',
-      severity: 'critical',
-      description: `Peak demand addition of +${peakPowerMva} MVA requires bulk feeder review for the ${suburb} distribution network.`,
-      suggestedCapitalProject: `CoCT Energy Directorate: Conduct 11kV substation firm-capacity assessment for ${suburb}.`,
-    });
-  }
-
-  if (requiredSchoolClassrooms >= 6) {
-    bottlenecks.push({
-      network: 'social_amenity',
-      severity: 'moderate',
-      description: `Projected population growth in ${suburb} requires approximately ${requiredSchoolClassrooms} additional classrooms.`,
-      suggestedCapitalProject: `Western Cape Education Department: Evaluate school capacity expansion within the ${suburb} catchment.`,
-    });
-  }
-
-  const input: InfrastructureScenarioInput = {
-    scenarioName: `Infill Densification Assessment (${suburb})`,
-    targetSuburbOrDistrict: suburb,
-    projectedNewUnits: newUnits,
-    projectedNewPopulation: newPop,
-    targetDensityUnitsPerHa: 55,
-    implementationYear: 2026,
-  };
-
-  const result: InfrastructureScenarioResult = {
-    id: `infra-${Date.now()}`,
-    input,
-    baseline: {
-      existingPopulation,
-      existingUnits,
-      existingWaterKlDay,
-      existingPowerMva,
-    },
-    projected: {
-      waterDailyDemandKilolitres: waterDailyKl,
-      waterBaselineComparisonDeltaPct: waterDeltaPct,
-      sanitationDailyEffluentKilolitres: sanitationDailyKl,
-      sanitationBaselineDeltaPct: sanitationDeltaPct,
-      peakElectricityDemandMva: peakPowerMva,
-      solidWasteWeeklyTonnes: weeklyWasteTonnes,
-      requiredSchoolClassrooms,
-      requiredPrimaryHealthCareHoursWeekly: weeklyClinicHours,
-      bottlenecksIdentified: bottlenecks,
-    },
-    differenceSummary: `Scenario for ${suburb} adds +${newUnits} units (+${newPop} people), increasing potable water demand by +${waterDailyKl} kL/day (+${waterDeltaPct}%) and grid load by +${peakPowerMva} MVA.`,
-    confidenceScore: suburbStats ? 85 : 65,
-    generatedAt: nowIso,
-    tenantId,
-  };
-
-  const provenance: StudioProvenance = {
-    source: suburbStats ? `CSIR Red Book Coefficients + ${suburbStats.source}` : 'CSIR Red Book Coefficients (Metro Baseline)',
-    custodian: 'CapeWise Engineering Model (Advisory)',
-    lastUpdated: suburbStats?.lastUpdated ?? nowIso.slice(0, 10),
-    version: 'CSIR-2025.1',
-    availability: 'derived',
-    note: suburbStats
-      ? `Baseline scaled to ${suburbStats.propertyCount.toLocaleString()} registered properties in ${suburb}.`
-      : 'Using Cape Town metro-average baseline; suburb valuation roll count unavailable.',
-  };
-
-  return { result, provenance };
 }
 
 function buildAccessibilityProfile(
@@ -1181,15 +1229,34 @@ export function createPlanningWorkspaceGetHandler(
       const dateOnly = nowIso.slice(0, 10);
       const commercialClearanceApproved = isCleared();
 
-      // 1. Live suburb directory & optional allowlisted parcel lookup in parallel
-      const [suburbsResult, parcelLookup] = await Promise.all([
-        loadSuburbs()
-          .then((list) => ({ ok: true as const, list }))
-          .catch(() => ({ ok: false as const, list: [] as SuburbListItem[] })),
-        rawErfId
-          ? fetchAllowlistedCadastreParcel(rawErfId, fetchImpl)
-          : Promise.resolve({ parcel: null, status: 'empty' as const }),
-      ]);
+      const getNowMs = () => now().getTime();
+      const db = deps.getDb();
+
+      // 1. Start Stage 1 (suburb directory & optional allowlisted parcel lookup)
+      //    and eagerly start independent Stage 2 queries whenever suburb or
+      //    explicit coordinates are already known from query parameters.
+      const eagerSuburb = rawSuburb || (!rawErfId ? DEFAULT_SUBURB : null);
+      const eagerCenter: [number, number] | null =
+        explicitCenter ?? (!rawErfId && eagerSuburb ? resolveSuburbCenter(eagerSuburb) : null);
+
+      const suburbsPromise = loadSuburbs()
+        .then((list) => ({ ok: true as const, list }))
+        .catch(() => ({ ok: false as const, list: [] as SuburbListItem[] }));
+      const parcelPromise = rawErfId
+        ? fetchAllowlistedCadastreParcel(rawErfId, fetchImpl, getNowMs)
+        : Promise.resolve({ parcel: null, status: 'empty' as const });
+
+      const eagerCommunityPromise = eagerSuburb
+        ? fetchTenantCommunitySubmissions(db, verified.tenantId, eagerSuburb)
+        : null;
+      const eagerChangePromise = eagerSuburb
+        ? fetchTenantChangeObservations(db, verified.tenantId, eagerSuburb)
+        : null;
+      const eagerBqPromise = eagerCenter
+        ? queryBigQuerySpatialSummary(eagerCenter, deps)
+        : null;
+
+      const [suburbsResult, parcelLookup] = await Promise.all([suburbsPromise, parcelPromise]);
 
       const activeParcel = parcelLookup.parcel;
       const requestedSuburb = rawSuburb || activeParcel?.suburb || DEFAULT_SUBURB;
@@ -1220,12 +1287,23 @@ export function createPlanningWorkspaceGetHandler(
           ? [activeParcel.center.lng, activeParcel.center.lat]
           : resolveSuburbCenter(resolvedSuburb));
 
-      // 2. Tenant-scoped Firestore reads + guarded BigQuery spatial summary in parallel
-      const db = deps.getDb();
+      // 2. Reuse eager Stage 2 promises when resolved suburb/center match, or fall back
+      //    sequentially when rawErfId resolved parcel suburb/centroid in Stage 1.
+      const suburbMatchedEager =
+        eagerSuburb !== null && normalizeName(resolvedSuburb) === normalizeName(eagerSuburb);
+      const centerMatchedEager =
+        eagerCenter !== null && center[0] === eagerCenter[0] && center[1] === eagerCenter[1];
+
       const [communityResult, changeResult, bqSummary] = await Promise.all([
-        fetchTenantCommunitySubmissions(db, verified.tenantId, resolvedSuburb),
-        fetchTenantChangeObservations(db, verified.tenantId, resolvedSuburb),
-        queryBigQuerySpatialSummary(center, deps),
+        suburbMatchedEager && eagerCommunityPromise
+          ? eagerCommunityPromise
+          : fetchTenantCommunitySubmissions(db, verified.tenantId, resolvedSuburb),
+        suburbMatchedEager && eagerChangePromise
+          ? eagerChangePromise
+          : fetchTenantChangeObservations(db, verified.tenantId, resolvedSuburb),
+        centerMatchedEager && eagerBqPromise
+          ? eagerBqPromise
+          : queryBigQuerySpatialSummary(center, deps),
       ]);
 
       // 3. Assemble studio payloads with explicit provenance

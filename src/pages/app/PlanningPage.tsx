@@ -33,6 +33,7 @@
  *   - @/hooks/useErfSearch
  *   - @/hooks/useSuburbDirectory
  *   - @/services/planning/HousingSuitabilityService
+ *   - @/services/planning/InfrastructureDemandService
  *   - @/types/planning
  *   - lucide-react, @/components/ui/Button, @/components/ui/useToast
  *
@@ -52,6 +53,8 @@
  *     fixtures to unified GET /api/planning/workspace hook with live Erf search,
  *     dynamic /api/suburbs directory, provenance badges, Firestore civic/change
  *     persistence, and working Retry recovery.
+ *   - 2026-12-28: Computed Infrastructure Demand scenario metrics locally via useMemo
+ *     using shared buildInfrastructureScenario so unit changes trigger zero refetches.
  *
  * AI AGENT NOTES:
  *   - All spatial references adhere to EPSG:4326 [lng, lat] with Null Island rejected.
@@ -71,6 +74,7 @@ import {
   HousingSuitabilityService,
   DEFAULT_HOUSING_WEIGHTS,
 } from '@/services/planning/HousingSuitabilityService';
+import { buildInfrastructureScenario } from '@/services/planning/InfrastructureDemandService';
 import type {
   AutomatedPlanningReport,
   CivicFeedbackCategory,
@@ -283,7 +287,6 @@ export const PlanningPage: React.FC = () => {
 
   // Studio data derived from unified server workspace payload
   const metrics = workspace?.studios.observatory.metrics ?? [];
-  const infraResult = workspace?.studios.infrastructure.result ?? null;
   const hotspots = workspace?.studios.hotspots.clusters ?? [];
   const changes = workspace?.studios.change.observations ?? [];
   const communityPosts = workspace?.studios.community.submissions ?? [];
@@ -291,6 +294,22 @@ export const PlanningPage: React.FC = () => {
   const climateProfile = workspace?.studios.climate.profile ?? null;
   const screeningResult = workspace?.studios.screening.assessment ?? null;
   const agentActivities = workspace?.agentActivities ?? [];
+
+  // Infrastructure scenario: recompute locally via shared pure function without workspace refetch
+  const infraResult = useMemo(() => {
+    if (!workspace) return null;
+    const serverResult = workspace.studios.infrastructure.result;
+    if (serverResult && serverResult.input.projectedNewUnits === appliedInfraUnits) {
+      return serverResult;
+    }
+    return buildInfrastructureScenario(
+      workspace.suburb || selectedGeography,
+      workspace.suburbStats,
+      appliedInfraUnits,
+      workspace.tenantId,
+      workspace.generatedAt,
+    ).result;
+  }, [workspace, selectedGeography, appliedInfraUnits]);
 
   // Housing MCDA scores: re-weight resolved active parcel locally without synthetic demo store
   const housingScores: HousingSuitabilityScore[] = useMemo(() => {

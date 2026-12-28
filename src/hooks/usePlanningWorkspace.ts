@@ -38,10 +38,12 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Initial creation replacing PlanningPage multi-step useEffect waterfall.
+ *   - 2026-12-28: Removed infraUnits from workspace fetch useEffect dependencies so
+ *     local infrastructure scenario recalculations trigger zero workspace refetches.
  *
  * AI AGENT NOTES:
- *   - Always cancel stale requests via AbortController when suburb, erfId, or
- *     infraUnits changes or on unmount.
+ *   - Always cancel stale requests via AbortController when suburb or erfId
+ *     changes or on unmount.
  *   - Never fabricate Retreat/Cafda fallback data when the API fails.
  * ============================================================
  */
@@ -145,6 +147,8 @@ export function usePlanningWorkspace(
   getIdTokenRef.current = getIdToken;
   const fetchImplRef = useRef(fetchImpl);
   fetchImplRef.current = fetchImpl;
+  const infraUnitsRef = useRef(infraUnits);
+  infraUnitsRef.current = infraUnits;
 
   const buildAuthHeaders = useCallback(async (includeJson = false): Promise<Record<string, string>> => {
     const token = await getIdTokenRef.current();
@@ -168,8 +172,9 @@ export function usePlanningWorkspace(
         const params = new URLSearchParams();
         if (suburb) params.set('suburb', suburb);
         if (erfId) params.set('erfId', erfId);
-        if (Number.isFinite(infraUnits) && infraUnits > 0) {
-          params.set('infraUnits', String(Math.round(infraUnits)));
+        const initialInfraUnits = infraUnitsRef.current;
+        if (Number.isFinite(initialInfraUnits) && initialInfraUnits > 0) {
+          params.set('infraUnits', String(Math.round(initialInfraUnits)));
         }
 
         const headers = await buildAuthHeaders(false);
@@ -219,7 +224,7 @@ export function usePlanningWorkspace(
     return () => {
       controller.abort();
     };
-  }, [suburb, erfId, infraUnits, reloadNonce, buildAuthHeaders]);
+  }, [suburb, erfId, reloadNonce, buildAuthHeaders]);
 
   const setSuburb = useCallback(
     (nextSuburb: string) => {

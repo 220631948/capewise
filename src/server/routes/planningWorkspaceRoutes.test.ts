@@ -51,17 +51,22 @@ import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
 import {
   PLANNING_COMMUNITY_COLLECTION,
   PLANNING_CHANGE_COLLECTION,
+  BIGQUERY_JOB_TIMEOUT_MS,
+  BIGQUERY_SPATIAL_CACHE_TTL_MS,
+  BIGQUERY_SPATIAL_CACHE_MAX_ENTRIES,
   createPlanningWorkspaceGetHandler,
   createPlanningCommunityPostHandler,
   createPlanningCommunityUpvoteHandler,
   createPlanningChangeVerificationPatchHandler,
   createPlanningReportPostHandler,
   resetCommunityRateBucketsForTest,
+  resetPlanningWorkspaceCachesForTest,
   stripPopiaPii,
   type PlanningBigQueryClientLike,
   type PlanningBigQueryQueryOptions,
 } from './planningWorkspaceRoutes.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
+import type { PlanningWorkspaceResponse } from '../../types/planning.ts';
 
 const FIXED_DATE = new Date('2026-12-27T12:00:00.000Z');
 
@@ -199,8 +204,13 @@ interface StartServerOptions {
   db?: Firestore | null;
   commercialClearanceApproved?: boolean;
   suburbs?: SuburbListItem[];
+  getSuburbList?: () => Promise<SuburbListItem[]>;
   fetchImpl?: typeof fetch;
   bqRows?: Array<{ feature_count?: number; amenity_count?: number }>;
+  bqQueryImpl?: (
+    queryOpts: PlanningBigQueryQueryOptions,
+  ) => Promise<[Array<{ feature_count?: unknown; amenity_count?: unknown }>]>;
+  now?: () => Date;
 }
 
 async function startTestServer(opts: StartServerOptions = {}) {
@@ -210,6 +220,9 @@ async function startTestServer(opts: StartServerOptions = {}) {
   const mockBqClient: PlanningBigQueryClientLike = {
     async query(queryOpts: PlanningBigQueryQueryOptions) {
       capturedQueries.push(queryOpts);
+      if (opts.bqQueryImpl) {
+        return opts.bqQueryImpl(queryOpts);
+      }
       return [opts.bqRows ?? [{ feature_count: 145, amenity_count: 24 }]];
     },
   };
@@ -246,7 +259,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
 
   const deps = {
     getDb: () => (opts.db === undefined ? createMockFirestore().db : opts.db),
-    getSuburbList: async () => opts.suburbs ?? MOCK_SUBURBS,
+    getSuburbList: opts.getSuburbList ?? (async () => opts.suburbs ?? MOCK_SUBURBS),
     getBigQueryClient: () => cachedBq,
     setBigQueryClient: (c: PlanningBigQueryClientLike) => {
       cachedBq = c;
@@ -261,7 +274,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
         })),
     isCommercialClearanceApproved: () => opts.commercialClearanceApproved ?? false,
     increment: (n: number) => ({ __inc: n }),
-    now: () => FIXED_DATE,
+    now: opts.now ?? (() => FIXED_DATE),
   };
 
   const testPlanningLimiter = rateLimit({
@@ -315,6 +328,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
 
 afterEach(async () => {
   resetCommunityRateBucketsForTest();
+  resetPlanningWorkspaceCachesForTest();
   if (server) {
     const s = server;
     server = undefined;
@@ -704,3 +718,402 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
   );
 });
+
+const SAMPLE_PARCEL_FEATURE = {
+  attributes: {
+    OBJECTID: 4412,
+    PRTY_NMBR: '12345',
+    OFC_SBRB_NAME: 'Sea Point',
+    ADR_NO: '42',
+    STR_NAME: 'Main Road',
+    ZONING: 'GB4',
+    Shape__Area: 820,
+  },
+  geometry: {
+    rings: [
+      [
+        [18.388, -33.916],
+        [18.389, -33.916],
+        [18.389, -33.917],
+        [18.388, -33.917],
+        [18.388, -33.916],
+      ],
+    ],
+  },
+};
+
+test('GET /api/planning/workspace caches BigQuery and ArcGIS lookups within TTL and expires after TTL', async () => {
+  let currentMs = FIXED_DATE.getTime();
+  let arcgisCalls = 0;
+
+  const { baseUrl, capturedQueries } = await startTestServer({
+    now: () => new Date(currentMs),
+    fetchImpl: async () => {
+      arcgisCalls += 1;
+      return new Response(JSON.stringify({ features: [SAMPLE_PARCEL_FEATURE] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+
+  const url = `${baseUrl}/api/planning/workspace?suburb=Sea+Point&erfId=12345&lng=18.3885&lat=-33.9165`;
+  const firstRes = await fetch(url);
+  assert.equal(firstRes.status, 200);
+  const firstBody = (await firstRes.json()) as PlanningWorkspaceResponse;
+
+  const secondRes = await fetch(url);
+  assert.equal(secondRes.status, 200);
+  const secondBody = (await secondRes.json()) as PlanningWorkspaceResponse;
+
+  assert.equal(capturedQueries.length, 1, 'Second sequential call within TTL must reuse cached BigQuery result');
+  assert.equal(arcgisCalls, 1, 'Second sequential call within TTL must reuse cached ArcGIS parcel');
+  assert.deepEqual(secondBody.activeParcel, firstBody.activeParcel, 'Cached ArcGIS parcel must match');
+  assert.deepEqual(secondBody.suburbStats, firstBody.suburbStats, 'Suburb stats must match');
+  assert.deepEqual(secondBody.center, firstBody.center, 'Resolved center must match');
+  assert.deepEqual(secondBody.studios.observatory, firstBody.studios.observatory, 'Cached observatory metrics must match');
+  assert.deepEqual(secondBody.studios.infrastructure, firstBody.studios.infrastructure, 'Infrastructure scenario must match');
+  assert.deepEqual(secondBody.studios.accessibility, firstBody.studios.accessibility, 'Accessibility profile must match');
+  assert.deepEqual(
+    secondBody.studios.screening.assessment?.ruleEvaluations,
+    firstBody.studios.screening.assessment?.ruleEvaluations,
+    'Screening rule evaluations must match',
+  );
+
+  // Advance clock past TTL and verify both upstream services are re-queried
+  currentMs += BIGQUERY_SPATIAL_CACHE_TTL_MS + 1;
+  const thirdRes = await fetch(url);
+  assert.equal(thirdRes.status, 200);
+  assert.equal(capturedQueries.length, 2, 'Expired BigQuery cache entry must refresh');
+  assert.equal(arcgisCalls, 2, 'Expired ArcGIS cache entry must refresh');
+});
+
+test('GET /api/planning/workspace coalesces 10 concurrent identical requests into 1 BigQuery scan and 1 ArcGIS fetch', async () => {
+  let arcgisCalls = 0;
+
+  const { baseUrl, capturedQueries } = await startTestServer({
+    bqQueryImpl: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return [[{ feature_count: 312, amenity_count: 41 }]];
+    },
+    fetchImpl: async () => {
+      arcgisCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return new Response(JSON.stringify({ features: [SAMPLE_PARCEL_FEATURE] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+
+  const url = `${baseUrl}/api/planning/workspace?suburb=Sea+Point&erfId=12345&lng=18.3885&lat=-33.9165`;
+  const responses = await Promise.all(
+    Array.from({ length: 10 }, () =>
+      fetch(url).then((r) => r.json() as Promise<PlanningWorkspaceResponse>),
+    ),
+  );
+
+  assert.equal(capturedQueries.length, 1, '10 concurrent requests must coalesce into 1 BigQuery scan');
+  assert.equal(arcgisCalls, 1, '10 concurrent requests must coalesce into 1 ArcGIS fetch');
+
+  for (const body of responses) {
+    assert.equal(body.success, true);
+    assert.equal(body.activeParcel?.erfNumber, '12345');
+    const osmMetric = body.studios.observatory.metrics.find(
+      (m) => m.indicatorKey === 'osm_mapped_features',
+    );
+    assert.equal(osmMetric?.currentValue, 312);
+  }
+});
+
+test('GET /api/planning/workspace passes jobTimeoutMs, handles timeout errors, and never caches transient BigQuery or ArcGIS failures', async () => {
+  let bqAttempt = 0;
+  let arcgisAttempt = 0;
+
+  const { baseUrl, capturedQueries } = await startTestServer({
+    bqQueryImpl: async () => {
+      bqAttempt += 1;
+      if (bqAttempt === 1) {
+        const timeoutErr = new Error('Job execution timed out after 8000 ms');
+        timeoutErr.name = 'TimeoutError';
+        throw timeoutErr;
+      }
+      return [[{ feature_count: 222, amenity_count: 19 }]];
+    },
+    fetchImpl: async () => {
+      arcgisAttempt += 1;
+      if (arcgisAttempt === 1) {
+        return new Response('Upstream error', { status: 503 });
+      }
+      return new Response(JSON.stringify({ features: [SAMPLE_PARCEL_FEATURE] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+
+  const url = `${baseUrl}/api/planning/workspace?suburb=Sea+Point&erfId=12345&lng=18.3885&lat=-33.9165`;
+
+  // First call fails on both BigQuery (timeout) and ArcGIS (503)
+  const firstRes = await fetch(url);
+  assert.equal(firstRes.status, 200);
+  const firstBody = (await firstRes.json()) as PlanningWorkspaceResponse;
+  assert.equal(capturedQueries.length, 1);
+  assert.equal(capturedQueries[0].jobTimeoutMs, BIGQUERY_JOB_TIMEOUT_MS);
+  assert.equal(firstBody.activeParcel, null);
+  assert.equal(firstBody.studios.screening.provenance.availability, 'unavailable');
+  assert.equal(
+    firstBody.studios.observatory.metrics.some(
+      (m) => m.indicatorKey === 'osm_mapped_features',
+    ),
+    false,
+    'BigQuery timeout must return available: false and omit OSM metric',
+  );
+
+  // Second call retries both upstream services because transient failures were not cached
+  const secondRes = await fetch(url);
+  assert.equal(secondRes.status, 200);
+  const secondBody = (await secondRes.json()) as PlanningWorkspaceResponse;
+  assert.equal(capturedQueries.length, 2, 'Transient BigQuery failure must not be cached');
+  assert.equal(arcgisAttempt, 2, 'Transient ArcGIS failure must not be cached');
+  assert.equal(secondBody.activeParcel?.erfNumber, '12345');
+  const osmMetric = secondBody.studios.observatory.metrics.find(
+    (m) => m.indicatorKey === 'osm_mapped_features',
+  );
+  assert.equal(osmMetric?.currentValue, 222);
+});
+
+test('GET /api/planning/workspace enforces bounded LRU eviction on BigQuery spatial cache', async () => {
+  const { baseUrl, capturedQueries } = await startTestServer();
+
+  // Fill cache beyond BIGQUERY_SPATIAL_CACHE_MAX_ENTRIES with distinct coordinates
+  const totalUnique = BIGQUERY_SPATIAL_CACHE_MAX_ENTRIES + 5;
+  for (let i = 0; i < totalUnique; i += 1) {
+    const lng = (18.3 + i * 0.001).toFixed(5);
+    const res = await fetch(
+      `${baseUrl}/api/planning/workspace?suburb=Sea+Point&lng=${lng}&lat=-33.91650`,
+    );
+    assert.equal(res.status, 200);
+  }
+  assert.equal(capturedQueries.length, totalUnique);
+
+  // The oldest coordinate (i = 0) must have been evicted -> triggers a fresh BigQuery call
+  const evictedRes = await fetch(
+    `${baseUrl}/api/planning/workspace?suburb=Sea+Point&lng=18.30000&lat=-33.91650`,
+  );
+  assert.equal(evictedRes.status, 200);
+  assert.equal(capturedQueries.length, totalUnique + 1, 'Oldest entry must be evicted when cache exceeds maxEntries');
+
+  // The most recent coordinate (i = totalUnique - 1) must still be cached -> zero new BigQuery calls
+  const newestLng = (18.3 + (totalUnique - 1) * 0.001).toFixed(5);
+  const cachedRes = await fetch(
+    `${baseUrl}/api/planning/workspace?suburb=Sea+Point&lng=${newestLng}&lat=-33.91650`,
+  );
+  assert.equal(cachedRes.status, 200);
+  assert.equal(capturedQueries.length, totalUnique + 1, 'Most recent entry must remain cached');
+});
+
+test('GET /api/planning/workspace starts Stage 2 in parallel with Stage 1 when suburb and lng/lat are supplied, and falls back sequentially for erfId-only lookups', async () => {
+  // Part A: explicit suburb + lng/lat -> Stage 2 starts BEFORE Stage 1 resolves
+  let resolveStage1!: () => void;
+  const stage1Gate = new Promise<void>((resolve) => {
+    resolveStage1 = resolve;
+  });
+  let bqStartedBeforeStage1Finished = false;
+  let firestoreStartedBeforeStage1Finished = false;
+  let stage1Finished = false;
+
+  const baseDb = createMockFirestore().db;
+  const trackingDb = {
+    collection(name: string) {
+      if (!stage1Finished) {
+        firestoreStartedBeforeStage1Finished = true;
+      }
+      return baseDb.collection(name);
+    },
+  } as unknown as Firestore;
+
+  const parallelServer = await startTestServer({
+    db: trackingDb,
+    getSuburbList: async () => {
+      await stage1Gate;
+      stage1Finished = true;
+      return MOCK_SUBURBS;
+    },
+    fetchImpl: async () => {
+      await stage1Gate;
+      return new Response(JSON.stringify({ features: [SAMPLE_PARCEL_FEATURE] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    bqQueryImpl: async () => {
+      if (!stage1Finished) {
+        bqStartedBeforeStage1Finished = true;
+      }
+      return [[{ feature_count: 99, amenity_count: 10 }]];
+    },
+  });
+
+  const parallelReq = fetch(
+    `${parallelServer.baseUrl}/api/planning/workspace?suburb=Sea+Point&erfId=12345&lng=18.3885&lat=-33.9165`,
+  );
+
+  // Allow microtasks to kick off Stage 1 and Stage 2 while Stage 1 is still blocked
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(bqStartedBeforeStage1Finished, true, 'BigQuery must start in parallel with Stage 1 when lng/lat are explicit');
+  assert.equal(firestoreStartedBeforeStage1Finished, true, 'Firestore reads must start in parallel with Stage 1 when suburb is explicit');
+
+  resolveStage1();
+  const parallelRes = await parallelReq;
+  assert.equal(parallelRes.status, 200);
+
+  // Close first server and reset caches before Part B
+  resetPlanningWorkspaceCachesForTest();
+  if (server) {
+    const s = server;
+    server = undefined;
+    await new Promise<void>((resolve) => s.close(() => resolve()));
+  }
+
+  // Part B: erfId-only (no suburb, no lng/lat) -> Stage 2 waits for Stage 1 parcel centroid/suburb
+  let parcelResolved = false;
+  let bqWaitedForParcel = false;
+  const sequentialServer = await startTestServer({
+    fetchImpl: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      parcelResolved = true;
+      return new Response(JSON.stringify({ features: [SAMPLE_PARCEL_FEATURE] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    bqQueryImpl: async () => {
+      bqWaitedForParcel = parcelResolved;
+      return [[{ feature_count: 77, amenity_count: 8 }]];
+    },
+  });
+
+  const seqRes = await fetch(`${sequentialServer.baseUrl}/api/planning/workspace?erfId=12345`);
+  assert.equal(seqRes.status, 200);
+  const seqBody = (await seqRes.json()) as PlanningWorkspaceResponse;
+  assert.equal(bqWaitedForParcel, true, 'erfId-only lookup must wait for Stage 1 parcel centroid before querying BigQuery');
+  assert.equal(seqBody.suburb, 'Sea Point');
+});
+
+test('GET /api/planning/workspace keeps tenant-scoped Firestore reads uncached and isolated across tenants while sharing spatial caches', async () => {
+  const { db } = createMockFirestore({
+    [PLANNING_COMMUNITY_COLLECTION]: {
+      'pin-alpha': {
+        tenantId: 'tenant-alpha',
+        suburb: 'Sea Point',
+        category: 'public_lighting_concern',
+        title: 'Alpha only pin',
+        description: 'Visible only to tenant-alpha.',
+        geometryType: 'Point',
+        coordinates: [18.389, -33.916],
+        moderationState: 'approved',
+        upvotes: 1,
+        anonymisedAuthorTag: 'Resident #101',
+        createdAt: '2026-12-26T10:00:00.000Z',
+      },
+      'pin-beta': {
+        tenantId: 'tenant-beta',
+        suburb: 'Sea Point',
+        category: 'public_lighting_concern',
+        title: 'Beta only pin',
+        description: 'Visible only to tenant-beta.',
+        geometryType: 'Point',
+        coordinates: [18.389, -33.916],
+        moderationState: 'approved',
+        upvotes: 2,
+        anonymisedAuthorTag: 'Resident #202',
+        createdAt: '2026-12-26T11:00:00.000Z',
+      },
+    },
+  });
+
+  let bqCalls = 0;
+  let arcgisCalls = 0;
+
+  const alphaServer = await startTestServer({
+    db,
+    auth: {
+      decodedToken: { uid: 'uid-alpha', tenantId: 'tenant-alpha' },
+      identity: {
+        uid: 'uid-alpha',
+        tenantId: 'tenant-alpha',
+        isSuperAdmin: false,
+        roles: ['planner'],
+        workspaceRole: 'admin',
+      },
+    } as unknown as Partial<AuthedRequest['auth']>,
+    bqQueryImpl: async () => {
+      bqCalls += 1;
+      return [[{ feature_count: 180, amenity_count: 25 }]];
+    },
+    fetchImpl: async () => {
+      arcgisCalls += 1;
+      return new Response(JSON.stringify({ features: [SAMPLE_PARCEL_FEATURE] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+
+  const alphaRes = await fetch(
+    `${alphaServer.baseUrl}/api/planning/workspace?suburb=Sea+Point&erfId=12345&lng=18.3885&lat=-33.9165`,
+  );
+  assert.equal(alphaRes.status, 200);
+  const alphaBody = (await alphaRes.json()) as PlanningWorkspaceResponse;
+  assert.deepEqual(
+    alphaBody.studios.community.submissions.map((s) => s.id),
+    ['pin-alpha'],
+  );
+
+  // Close alpha server without clearing caches, then query as tenant-beta
+  if (server) {
+    const s = server;
+    server = undefined;
+    await new Promise<void>((resolve) => s.close(() => resolve()));
+  }
+
+  const betaServer = await startTestServer({
+    db,
+    auth: {
+      decodedToken: { uid: 'uid-beta', tenantId: 'tenant-beta' },
+      identity: {
+        uid: 'uid-beta',
+        tenantId: 'tenant-beta',
+        isSuperAdmin: false,
+        roles: ['planner'],
+        workspaceRole: 'admin',
+      },
+    } as unknown as Partial<AuthedRequest['auth']>,
+    bqQueryImpl: async () => {
+      bqCalls += 1;
+      return [[{ feature_count: 180, amenity_count: 25 }]];
+    },
+    fetchImpl: async () => {
+      arcgisCalls += 1;
+      return new Response(JSON.stringify({ features: [SAMPLE_PARCEL_FEATURE] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+
+  const betaRes = await fetch(
+    `${betaServer.baseUrl}/api/planning/workspace?suburb=Sea+Point&erfId=12345&lng=18.3885&lat=-33.9165`,
+  );
+  assert.equal(betaRes.status, 200);
+  const betaBody = (await betaRes.json()) as PlanningWorkspaceResponse;
+  assert.deepEqual(
+    betaBody.studios.community.submissions.map((s) => s.id),
+    ['pin-beta'],
+    'Tenant-scoped Firestore reads must never leak across tenants',
+  );
+  assert.equal(bqCalls, 1, 'Public BigQuery spatial summary should be reused from cache');
+  assert.equal(arcgisCalls, 1, 'Public ArcGIS parcel should be reused from cache');
+});
+
