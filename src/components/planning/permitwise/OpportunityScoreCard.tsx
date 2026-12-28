@@ -195,7 +195,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                 <Sparkles className="w-3.5 h-3.5" />
                 Development Opportunity Score
               </span>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-warning-bg text-state-warning border border-state-warning-border">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-caption font-bold bg-state-warning-bg text-state-warning border border-state-warning-border">
                 Unverified Scenario Analysis
               </span>
             </div>
