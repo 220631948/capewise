@@ -34,6 +34,9 @@
  *   Input: QA_BASE_URL env (default http://localhost:3002, the dev server), route table below
  *   Output: one line per finding + SUMMARY; exit 0 clean / 1 findings / 2 unreachable
  * CHANGE NOTES:
+ *   - 2026-12-28: Added 320x568 reflow (WCAG 2.2 SC 1.4.10) and 1280x800 200% root text-resize
+ *     (WCAG 2.2 SC 1.4.4) checks covering all 10 public routes and /app/map, plus header overflow
+ *     and clipped header interactive control detection.
  *   - 2026-10-28 (B6): calibrated color parser via canvas 2D getImageData to accurately
  *     resolve modern Chromium oklab/oklch/color(srgb) computed styles into sRGB channels.
  *   - 2026-10-28 (B1): base URL unified on QA_BASE_URL/:3002 (was :3100,
@@ -62,16 +65,25 @@ const LARGE_PX = 18.66;
 // will be reported as SKIP-AUTH rather than silently "passing".
 const ROUTES = [
   { path: '/', label: 'landing' },
+  { path: '/rates', label: 'rates' },
+  { path: '/verify', label: 'verify' },
   { path: '/sources', label: 'sources' },
+  { path: '/sign-in', label: 'sign-in' },
+  { path: '/sign-up', label: 'sign-up' },
+  { path: '/support', label: 'support' },
+  { path: '/pilot', label: 'pilot' },
   { path: '/privacy', label: 'privacy' },
-  { path: '/app/map', label: 'app/map (auth)' },
+  { path: '/terms', label: 'terms' },
+  { path: '/app/map', label: 'app/map (guest/auth)' },
   { path: '/app/dashboard', label: 'app/dashboard (auth)' },
 ];
 
 const VIEWPORTS = [
-  { name: 'mobile', width: 390, height: 844 },
-  { name: 'tablet', width: 768, height: 1024 },
-  { name: 'desktop', width: 1440, height: 900 },
+  { name: 'reflow-320', width: 320, height: 568, textScalePct: 100 },
+  { name: 'mobile', width: 390, height: 844, textScalePct: 100 },
+  { name: 'tablet', width: 768, height: 1024, textScalePct: 100 },
+  { name: 'resize-200', width: 1280, height: 800, textScalePct: 200 },
+  { name: 'desktop', width: 1440, height: 900, textScalePct: 100 },
 ];
 
 const findings = [];
@@ -148,9 +160,11 @@ function pageAudit(opts) {
     return { r: 255, g: 255, b: 255, a: 1 };
   };
   const vis = (el) => {
+    if (el.classList && el.classList.contains('sr-only')) return false;
     const s = getComputedStyle(el);
     if (s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) return false;
     const r = el.getBoundingClientRect();
+    if (r.width <= 1 && r.height <= 1) return false;
     return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
   };
   const label = (el) =>
@@ -179,7 +193,7 @@ function pageAudit(opts) {
       gradient.push({ sel: label(el), text: el.textContent.trim().slice(0, 40) });
       continue;
     }
-    const bg = resolveBg(el.parentElement || el);
+    const bg = resolveBg(el);
     const size = parseFloat(s.fontSize) || 16;
     const bold = Number(s.fontWeight) >= 700;
     const isLarge = size >= largePx || (size >= 14 && bold);
@@ -318,6 +332,39 @@ function pageAudit(opts) {
     }
   }
 
+  // Header horizontal overflow & clipped interactive controls (WCAG 2.2 SC 1.4.4 / 1.4.10, F69)
+  const headerOverflows = [];
+  const clippedHeaderControls = [];
+  for (const header of document.querySelectorAll('header')) {
+    const hs = getComputedStyle(header);
+    if (hs.display === 'none' || hs.visibility === 'hidden') continue;
+    const hRect = header.getBoundingClientRect();
+    if (hRect.width <= 0 || hRect.height <= 0) continue;
+    if (header.scrollWidth > header.clientWidth + 1) {
+      headerOverflows.push({
+        sel: label(header),
+        scrollWidth: Math.round(header.scrollWidth),
+        clientWidth: Math.round(header.clientWidth),
+      });
+    }
+    for (const ctrl of header.querySelectorAll('a[href], button, input, select, textarea')) {
+      const cs = getComputedStyle(ctrl);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+      const r = ctrl.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.right > hRect.right + 1 || r.right > window.innerWidth + 1 || r.left < hRect.left - 1 || r.left < -1) {
+        clippedHeaderControls.push({
+          sel: label(ctrl),
+          name: (ctrl.getAttribute('aria-label') || ctrl.textContent || '').trim().slice(0, 40),
+          left: Math.round(r.left),
+          right: Math.round(r.right),
+          headerRight: Math.round(hRect.right),
+          viewportWidth: window.innerWidth,
+        });
+      }
+    }
+  }
+
   return {
     contrast: contrast.slice(0, 25),
     contrastCount: contrast.length,
@@ -327,7 +374,11 @@ function pageAudit(opts) {
     overlapCount: overlap.length,
     targetSizeViolations: targetSizeViolations.slice(0, 20),
     targetSizeCount: targetSizeViolations.length,
+    headerOverflows,
+    clippedHeaderControls: clippedHeaderControls.slice(0, 15),
+    clippedHeaderControlsCount: clippedHeaderControls.length,
     scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
     innerWidth: window.innerWidth,
     darkMode: document.documentElement.classList.contains('dark'),
     title: document.title,
@@ -370,12 +421,13 @@ async function auditPage(browser, route, viewport) {
   }
 
   for (const mode of ['light', 'dark']) {
-    await page.evaluate((m) => {
+    await page.evaluate(({ m, scalePct }) => {
       const root = document.documentElement;
       if (m === 'dark') root.classList.add('dark');
       else root.classList.remove('dark');
       root.setAttribute('data-theme', m);
-    }, mode);
+      root.style.fontSize = scalePct && scalePct !== 100 ? `${scalePct}%` : '';
+    }, { m: mode, scalePct: viewport.textScalePct || 100 });
     await page.waitForTimeout(400);
 
     const out = await page.evaluate(pageAudit, { thresholdNormal: THRESHOLD_NORMAL, thresholdLarge: THRESHOLD_LARGE, largePx: LARGE_PX });
@@ -417,10 +469,25 @@ async function auditPage(browser, route, viewport) {
     } else {
       record('PASS', where, 'target size & 24px spacing clean (WCAG 2.2 SC 2.5.8)');
     }
-    if (out.scrollWidth > out.innerWidth + 1) {
-      record('FAIL', where, `horizontal overflow: scrollWidth ${out.scrollWidth} > viewport ${out.innerWidth}`);
+    if (out.scrollWidth > out.clientWidth + 1) {
+      record('FAIL', where, `horizontal overflow: scrollWidth ${out.scrollWidth} > clientWidth ${out.clientWidth}`);
     } else {
-      record('PASS', where, `no horizontal overflow (${out.scrollWidth}/${out.innerWidth})`);
+      record('PASS', where, `no horizontal overflow (${out.scrollWidth}/${out.clientWidth})`);
+    }
+    if (out.headerOverflows.length > 0) {
+      for (const h of out.headerOverflows) {
+        record('FAIL', where, `header horizontal overflow: ${h.sel} scrollWidth ${h.scrollWidth} > clientWidth ${h.clientWidth}`);
+      }
+    } else {
+      record('PASS', where, 'no header horizontal overflow');
+    }
+    if (out.clippedHeaderControlsCount > 0) {
+      record('FAIL', where, `${out.clippedHeaderControlsCount} clipped header control(s)`);
+      for (const c of out.clippedHeaderControls.slice(0, 6)) {
+        console.log(`        "${c.name}" [${c.left}..${c.right}] > headerRight=${c.headerRight} viewport=${c.viewportWidth} ${c.sel}`);
+      }
+    } else {
+      record('PASS', where, 'no clipped header controls');
     }
     if (!out.h1) record('WARN', where, 'no <h1> present');
     const actionableErrors = errors.filter((e) => !e.includes('StructArrayLayout2i4ub8'));
@@ -495,7 +562,7 @@ async function main() {
   console.log(`\nSUMMARY checks=${checks} fail=${fails} warn=${warns} skip_auth=${skipped} unmeasurable_text=${unmeasurable}`);
   if (fails === 0) console.log('PASS — no contrast, overlap, overflow or console failures on the verified surfaces.');
   else console.log('FAIL — findings above are from a real browser on a real server.');
-  console.log('Scope: initial render only, both themes, three widths. Authenticated app routes are skipped, not certified.');
+  console.log('Scope: initial render only, both themes, five viewports (including 320px reflow and 200% text resize). Authenticated app routes are skipped, not certified.');
   return fails === 0 ? 0 : 1;
 }
 
