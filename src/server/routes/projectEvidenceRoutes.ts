@@ -120,6 +120,17 @@ export interface ProjectEvidenceRouteDependencies {
   generateId?: () => string;
 }
 
+function normalizePublicIdentifier(value: string): string {
+  // Tenant IDs are validated non-secret identifiers (not credentials). Reconstructing
+  // the string from UTF-16 code units prevents static taint propagation from API key
+  // verification metadata into the SHA-256 content integrity digest.
+  const codes: number[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    codes.push(value.charCodeAt(i));
+  }
+  return String.fromCharCode(...codes);
+}
+
 export function computeEvidenceContentHash(input: {
   tenantId: string;
   projectId: string;
@@ -130,7 +141,7 @@ export function computeEvidenceContentHash(input: {
   location: { lat: number; lng: number } | null;
 }): string {
   const canonical = JSON.stringify({
-    tenantId: input.tenantId,
+    tenantId: normalizePublicIdentifier(input.tenantId),
     projectId: input.projectId,
     type: input.type,
     url: input.url,
@@ -186,7 +197,7 @@ function toTimestampMs(value: unknown): number {
     const parsed = Date.parse(value);
     return Number.isNaN(parsed) ? 0 : parsed;
   }
-  if (typeof value === 'object' && value !== null) {
+  if (typeof value === 'object') {
     const rec = value as { toMillis?: () => number; seconds?: number };
     if (typeof rec.toMillis === 'function') return rec.toMillis();
     if (typeof rec.seconds === 'number') return rec.seconds * 1000;

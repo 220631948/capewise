@@ -22,6 +22,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { createRequireAuth, type RequesterIdentity } from '../authGuard.ts';
 import {
   createListVerifiedLocationsHandler,
@@ -207,8 +208,26 @@ async function withVerifiedLocationsServer(
     now: () => options.fixedNow ?? new Date('2026-12-28T10:00:00.000Z'),
   };
 
-  app.get('/api/osint/verified-locations', requireAuth, createListVerifiedLocationsHandler(deps));
-  app.post('/api/osint/verified-locations', requireAuth, createUpsertVerifiedLocationHandler(deps));
+  const testVerifiedLocationsLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  app.get(
+    '/api/osint/verified-locations',
+    testVerifiedLocationsLimiter,
+    requireAuth,
+    createListVerifiedLocationsHandler(deps),
+  );
+  app.post(
+    '/api/osint/verified-locations',
+    testVerifiedLocationsLimiter,
+    requireAuth,
+    createUpsertVerifiedLocationHandler(deps),
+  );
 
   const srv = http.createServer(app);
   srv.listen(0);

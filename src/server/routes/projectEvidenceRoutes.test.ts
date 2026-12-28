@@ -20,6 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { createRequireAuth, type RequesterIdentity } from '../authGuard.ts';
 import {
   computeEvidenceContentHash,
@@ -130,9 +131,32 @@ async function withEvidenceServer(
     generateId: options.nextId ?? (() => `ev-${++counter}`),
   };
 
-  app.get('/api/project-evidence', requireAuth, createListProjectEvidenceHandler(deps));
-  app.post('/api/project-evidence', requireAuth, createCreateProjectEvidenceHandler(deps));
-  app.delete('/api/project-evidence/:evidenceId', requireAuth, createDeleteProjectEvidenceHandler(deps));
+  const testEvidenceLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  app.get(
+    '/api/project-evidence',
+    testEvidenceLimiter,
+    requireAuth,
+    createListProjectEvidenceHandler(deps),
+  );
+  app.post(
+    '/api/project-evidence',
+    testEvidenceLimiter,
+    requireAuth,
+    createCreateProjectEvidenceHandler(deps),
+  );
+  app.delete(
+    '/api/project-evidence/:evidenceId',
+    testEvidenceLimiter,
+    requireAuth,
+    createDeleteProjectEvidenceHandler(deps),
+  );
 
   const srv = http.createServer(app);
   srv.listen(0);
