@@ -211,14 +211,12 @@ export class AgentEngine {
             const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
             if (!stepCheck.allowed) {
               badges.push('budget-limited');
-              error = stepCheck.reason || 'Step exceeded budget limits';
               break;
             }
 
             const reservation = governor.reserve(tool.costEstimateCent);
             if (!reservation.allowed) {
               badges.push('budget-limited');
-              error = reservation.reason || 'Step exceeded budget limits';
               break;
             }
             reservedCent = reservation.reservedCent;
