@@ -74,6 +74,10 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added dedicated HUD overlay portal root (z-drawer) inside the map viewport
+ *     host, exposed its ref/node via MapWorkspaceProvider, portaled critical alerts
+ *     (ParcelLookupErrorAlert and utility buffer proximity alerts) into it, and migrated
+ *     the simulated fixture banner to the canonical z-banner utility.
  *   - 2026-12-24: Support `?importLayer=<layerId>` deep links from `/app/import`:
  *     activates `imported_geojson`, preserves it across profile defaults without
  *     overriding viewState, and fits bounds once the target layer loads.
@@ -311,6 +315,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityUtils";
 import { IconButton } from "@/components/ui/IconButton";
@@ -500,7 +505,11 @@ import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, co
 import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import {
   extractValidLngLat,
+  hasMapHandoffIntent,
+  resolveMapHandoff,
 } from "@/lib/mapNavigationState";
+import { useMotionPreference } from "@/contexts/MotionPreferenceContext";
+import { findCapeTownViewpoint, type Viewpoint } from "./map/capeTownViewpoints";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
@@ -516,6 +525,7 @@ import {
   resolveSavedMapParcel,
 } from "@/components/map/workspace/savedMapRestore";
 import { useMapFilters } from "@/hooks/useMapFilters";
+import { useViewportCadastreHydration } from "@/hooks/useViewportCadastreHydration";
 import {
   MapFilterEngineBridge,
   computeFilterFitBounds,
@@ -601,6 +611,12 @@ import { MapSearchZone } from './map/MapSearchZone';
 import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
 import { MapStatusZone } from './map/MapStatusZone';
+import {
+  deriveDefaultBaseMap,
+  hasPersistedLocalBaseMap,
+  resolveMapCanvasBackgroundColor,
+  resolveMapThemeConfig,
+} from './map/mapThemeSync';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -701,9 +717,15 @@ export function resolveFocusErfHandoff(focusErf: unknown): FocusErfHandoffResolu
 
 export const MapPage = () => {
   useRouteMeta({ title: 'Interactive Map — CapeWise GIS' });
-  const { isMapFullscreen, setIsMapFullscreen } = useTheme();
+  const { isMapFullscreen, setIsMapFullscreen, resolvedTheme } = useTheme();
   const mapRef = useRef<any>(null);
   if (!mapRef.current) mapRef.current = createMapRefBridge();
+  const hudOverlayPortalRef = useRef<HTMLDivElement | null>(null);
+  const [hudOverlayPortalElement, setHudOverlayPortalElement] = useState<HTMLDivElement | null>(null);
+  const setHudOverlayPortalHost = useCallback((node: HTMLDivElement | null) => {
+    hudOverlayPortalRef.current = node;
+    setHudOverlayPortalElement(node);
+  }, []);
   const drawRef = useRef<MapboxDraw>(null);
   // Task-2 perf: draw mode requested while DrawControl is still loading its
   // deferred chunk — flushed to the control in handleDrawReady (see below).
@@ -719,7 +741,13 @@ export const MapPage = () => {
     initialSession,
     activeLayers, setActiveLayersRaw,
     urlOverrides,
+    initialIs3D,
+    initialViewpoint,
   } = useMapSessionBinding();
+  const { isMotionReduced } = useMotionPreference();
+  const [activeViewpoint, setActiveViewpoint] = useState<string | null>(
+    () => initialViewpoint?.name ?? null
+  );
   const importLayerParam = useMemo(
     () => parseImportLayerParam(searchParams),
     [searchParams],
@@ -845,9 +873,35 @@ export const MapPage = () => {
     { showErrorToast: false },
   );
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
-  const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
-    () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
+  const initialHasLocalBaseMapRef = useRef<boolean | null>(null);
+  if (initialHasLocalBaseMapRef.current === null) {
+    initialHasLocalBaseMapRef.current = hasPersistedLocalBaseMap();
+  }
+  const hasManualBaseMapOverrideRef = useRef<boolean>(
+    urlOverrides.hasBaseMap || Boolean(initialHasLocalBaseMapRef.current)
   );
+  const [baseMap, setBaseMapState] = useState<import('@/types/spatial').UnifiedBaseStyle>(() =>
+    deriveDefaultBaseMap(resolvedTheme, {
+      urlBaseMap: urlOverrides.hasBaseMap
+        ? (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle)
+        : null,
+      savedBaseMap: initialHasLocalBaseMapRef.current
+        ? (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle)
+        : null,
+    })
+  );
+  const setBaseMap = useCallback(
+    (updater: React.SetStateAction<import('@/types/spatial').UnifiedBaseStyle>) => {
+      hasManualBaseMapOverrideRef.current = true;
+      setBaseMapState(updater);
+    },
+    []
+  );
+  useEffect(() => {
+    if (hasManualBaseMapOverrideRef.current) return;
+    const nextDefault = deriveDefaultBaseMap(resolvedTheme);
+    setBaseMapState((prev) => (prev === nextDefault ? prev : nextDefault));
+  }, [resolvedTheme]);
 
   // Slice 1 Stage 1: map runtime + lifecycle state extracted to
   // src/pages/app/map/useMapRuntime.ts (commit 3). Loaders, effects and
@@ -864,7 +918,7 @@ export const MapPage = () => {
     isMapReady, setIsMapReady,
     is3DMap, setIs3DMap,
     activeHeatmapMode, setActiveHeatmapMode,
-  } = useMapRuntime();
+  } = useMapRuntime(initialIs3D);
   const mapMoveTimerRef = useRef<any>(null);
   const pendingOpacityRef = useRef<globalThis.Map<string, number>>(new globalThis.Map());
   const opacityRafRef = useRef<number | null>(null);
@@ -1243,6 +1297,11 @@ export const MapPage = () => {
     return () => clearTimeout(handler);
   }, [throttledCoords.latitude, throttledCoords.longitude, viewState.zoom, setViewportBBox]);
 
+  useViewportCadastreHydration({
+    bbox: viewportBBox,
+    zoom: viewState.zoom,
+  });
+
   // 3. Database Subscriptions & Fetching Hooks
   const {
     drawings,
@@ -1527,13 +1586,67 @@ export const MapPage = () => {
   const isPanelExpandedSyncRef = useRef(isPanelExpanded);
   isPanelExpandedSyncRef.current = isPanelExpanded;
 
-  // Synchronize URL search params (?erf, ?tab, ?importLayer) with MapPage state
+  // Synchronize URL search params (?erf, ?tab, ?importLayer, ?view, ?viewpoint) with MapPage state
+  const lastUrl3DViewRef = useRef<string | null>(initialIs3D ? '3d' : null);
+  const lastUrlViewpointRef = useRef<string | null>(initialViewpoint?.id ?? null);
   useEffect(() => {
     const erfParam = searchParams.get('erf');
     const tabParam = searchParams.get('tab');
     const locationParam = searchParams.get('location');
     const importLayerParam = searchParams.get('importLayer');
+    const viewParam = searchParams.get('view')?.trim().toLowerCase() ?? null;
+    const viewpointParam = searchParams.get('viewpoint');
     const currentSelectedErf = selectedErfSyncRef.current;
+
+    if (viewParam === '3d' && lastUrl3DViewRef.current !== '3d') {
+      lastUrl3DViewRef.current = '3d';
+      setIs3DMap(true);
+      if (!searchParams.get('base')) {
+        setBaseMap('hybrid');
+      }
+      if (mapRef.current && !viewpointParam) {
+        mapRef.current.flyTo({
+          pitch: 55,
+          bearing: 30,
+          duration: isMotionReduced ? 0 : 1200,
+          essential: true,
+        });
+      }
+      setViewState((vs) => ({
+        ...vs,
+        pitch: vs.pitch && vs.pitch > 0 ? vs.pitch : 55,
+        bearing: vs.bearing || 30,
+      }));
+    } else if (viewParam !== '3d') {
+      lastUrl3DViewRef.current = viewParam;
+    }
+
+    const matchedViewpoint = findCapeTownViewpoint(viewpointParam);
+    if (matchedViewpoint && lastUrlViewpointRef.current !== matchedViewpoint.id) {
+      lastUrlViewpointRef.current = matchedViewpoint.id;
+      setActiveViewpoint(matchedViewpoint.name);
+      setIs3DMap(true);
+      if (mapRef.current) {
+        mapRef.current.flyTo({
+          center: [matchedViewpoint.lng, matchedViewpoint.lat],
+          zoom: matchedViewpoint.zoom,
+          pitch: matchedViewpoint.tilt,
+          bearing: matchedViewpoint.heading,
+          duration: isMotionReduced ? 0 : 1200,
+          essential: true,
+        });
+      }
+      setViewState((vs) => ({
+        ...vs,
+        longitude: matchedViewpoint.lng,
+        latitude: matchedViewpoint.lat,
+        zoom: matchedViewpoint.zoom,
+        pitch: matchedViewpoint.tilt,
+        bearing: matchedViewpoint.heading,
+      }));
+    } else if (!viewpointParam) {
+      lastUrlViewpointRef.current = null;
+    }
 
     if (importLayerParam) {
       setActiveLayersRaw((prev) =>
@@ -1576,11 +1689,15 @@ export const MapPage = () => {
             if (record) {
               setSelectedErf(record as ParcelRecord);
               setDrawerOpen(true);
+              if (viewParam === '3d' && !tabParam) {
+                setRightDrawerTab('massing3d');
+              }
               if (mapRef.current && record.center) {
                 mapRef.current.flyTo({
                   center: [record.center.lng, record.center.lat],
                   zoom: 17,
-                  duration: 1200,
+                  ...(viewParam === '3d' ? { pitch: 55, bearing: 30 } : {}),
+                  duration: isMotionReduced ? 0 : 1200,
                 });
               }
             } else {
@@ -1615,7 +1732,7 @@ export const MapPage = () => {
       cancelled = true;
       abortController.abort();
     };
-  }, [searchParams, setActiveLayersRaw, setDrawerOpen, setRightDrawerTab, setSearchParams, setSelectedErf, toast]);
+  }, [searchParams, isMotionReduced, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
 
   // Synchronize watchlist URL filter params (?allotmentArea, ?zoning) on load and fly to matching suburb bounds
   const lastWatchlistBoundsKeyRef = useRef<string>('');
@@ -1698,8 +1815,9 @@ export const MapPage = () => {
       zoom: Number(viewState.zoom.toFixed(2)),
       activeLayers,
       baseMap: baseMap as string,
+      is3D: is3DMap,
     }),
-    [viewState.latitude, viewState.longitude, viewState.zoom, activeLayers, baseMap]
+    [viewState.latitude, viewState.longitude, viewState.zoom, activeLayers, baseMap, is3DMap]
   );
   const debouncedUrlSyncSnapshot = useDebouncedValue(urlSyncSnapshot, 500);
   const hasSkippedInitialUrlSyncRef = useRef(false);
@@ -1729,8 +1847,9 @@ export const MapPage = () => {
       zoom: currentView.zoom,
       activeLayers,
       baseMap: baseMap as string,
+      is3D: is3DMap,
     });
-  }, [searchParams, activeLayers, baseMap]);
+  }, [searchParams, activeLayers, baseMap, is3DMap]);
 
   const handleShareMapLink = useCallback(async (): Promise<boolean> => {
     const shareUrl = getMapShareUrl();
@@ -1779,7 +1898,7 @@ export const MapPage = () => {
 
   const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
     const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
-    if (!isMassingTabActive && !is3dEnvelopeActive) return null;
+    if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap) return null;
 
     // 1. Primary path: Single selected parcel
     if (selectedErf?.geometry) {
@@ -1826,7 +1945,7 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, selectedErf, assembledParcels, envelopeScenario]);
+  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
 
   const {
     liveMeasurement, setLiveMeasurement,
@@ -2036,6 +2155,14 @@ export const MapPage = () => {
 
   // R3: Dynamic Camera Tilt & Perspective Coordination for 3D Massing
   const selectedErfId = selectedErf?.id;
+  const prevSelectedErfIdFor3DRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (is3DMap && drawerOpen && selectedErfId && selectedErfId !== prevSelectedErfIdFor3DRef.current) {
+      setRightDrawerTab('massing3d');
+    }
+    prevSelectedErfIdFor3DRef.current = selectedErfId;
+  }, [is3DMap, drawerOpen, selectedErfId, setRightDrawerTab]);
+
   useEffect(() => {
     if (!mapRef.current || !isMapReady) return;
     const currentSelectedErf = selectedErfSyncRef.current;
@@ -2075,7 +2202,7 @@ export const MapPage = () => {
           // Safeguard
         }
       }
-    } else if (!drawerOpen || rightDrawerTab === 'overview' || rightDrawerTab === 'env') {
+    } else if (!is3DMap && (!drawerOpen || rightDrawerTab === 'overview' || rightDrawerTab === 'env')) {
       try {
         const currentPitch = mapRef.current.getPitch();
         if (currentPitch > 5) {
@@ -2090,7 +2217,7 @@ export const MapPage = () => {
         // Safeguard
       }
     }
-  }, [drawerOpen, rightDrawerTab, selectedErfId, isMapReady]);
+  }, [drawerOpen, rightDrawerTab, selectedErfId, isMapReady, is3DMap]);
 
   // Synthetic planning overlays (zonation, landUse, heritage, d3ZoningIntensity)
   // are imported from ./map/mapOverlayRegistry to preserve modularity and bundle hygiene (Phase 3.3).
@@ -2262,7 +2389,7 @@ export const MapPage = () => {
           mapRef.current.flyTo({
             pitch: 55,
             bearing: 30,
-            duration: 1500,
+            duration: isMotionReduced ? 0 : 1500,
             essential: true
           });
           setViewState(vs => ({ ...vs, pitch: 55, bearing: 30 }));
@@ -2270,15 +2397,41 @@ export const MapPage = () => {
           mapRef.current.flyTo({
             pitch: 0,
             bearing: 0,
-            duration: 1200,
+            duration: isMotionReduced ? 0 : 1200,
             essential: true
           });
           setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
         }
       }
+      if (!next) {
+        setActiveViewpoint(null);
+      }
       return next;
     });
-  }, [setIs3DMap, setViewState]);
+  }, [isMotionReduced, setIs3DMap, setViewState]);
+
+  const handleSelectViewpoint = useCallback((vp: Viewpoint) => {
+    setIs3DMap(true);
+    setActiveViewpoint(vp.name);
+    if (mapRef.current) {
+      mapRef.current.flyTo({
+        center: [vp.lng, vp.lat],
+        zoom: vp.zoom,
+        pitch: vp.tilt,
+        bearing: vp.heading,
+        duration: isMotionReduced ? 0 : 1200,
+        essential: true,
+      });
+    }
+    setViewState((vs) => ({
+      ...vs,
+      longitude: vp.lng,
+      latitude: vp.lat,
+      zoom: vp.zoom,
+      pitch: vp.tilt,
+      bearing: vp.heading,
+    }));
+  }, [isMotionReduced, setIs3DMap, setViewState]);
 
   const handleResetNorth = useCallback(() => {
     if (mapRef.current) {
@@ -2604,52 +2757,12 @@ export const MapPage = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [setActiveLayers, profile]);
 
-  const themeConfig = useMemo(() => {
-    switch (mapTheme) {
-      case 'dark-intelligence':
-        return {
-          cadastreColor: '#38bdf8', // sky-400
-          cadastreWidth: 1.2,
-          cadastreOpacity: 0.8,
-          basinOpacity: 0.1,
-          highContrast: true,
-          labelColor: '#94a3b8',
-          basemapSaturation: -1,
-          basemapContrast: 0.1,
-          basemapBrightness: 0.8,
-          invertBasemap: true,
-          selectionColor: '#fbbf24'
-        };
-      case 'high-contrast-review':
-        return {
-          cadastreColor: '#fbbf24', // amber-400
-          cadastreWidth: 2.0,
-          cadastreOpacity: 1,
-          basinOpacity: 0.2,
-          highContrast: true,
-          labelColor: '#ffffff',
-          basemapSaturation: -1,
-          basemapContrast: 0.3,
-          basemapBrightness: 1,
-          invertBasemap: false,
-          selectionColor: '#f59e0b'
-        };
-      default: // analyst-neutral
-        return {
-          cadastreColor: '#f43f5e', // rose-500 erf outline visible on satellite/hybrid
-          cadastreWidth: 1.5,
-          cadastreOpacity: 1,
-          basinOpacity: 0.3,
-          highContrast: false,
-          labelColor: '#1e293b',
-          basemapSaturation: 0,
-          basemapContrast: 0,
-          basemapBrightness: 1,
-          invertBasemap: false,
-          selectionColor: '#ef4444'
-        };
-    }
-  }, [mapTheme]);
+  const isDarkSurface = mapTheme === 'dark-intelligence' || baseMap === 'dark';
+
+  const themeConfig = useMemo(
+    () => resolveMapThemeConfig(mapTheme, isDarkSurface),
+    [mapTheme, isDarkSurface]
+  );
 
   
   
@@ -2720,7 +2833,7 @@ export const MapPage = () => {
       mapInitRef.current = true;
       // Only apply defaults if location.state or shared URL params didn't override bounds
       const state = location.state as any;
-      if (!urlOverrides.hasCamera && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation) {
+      if (!urlOverrides.hasCamera && !hasMapHandoffIntent(state) && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
@@ -2763,7 +2876,7 @@ export const MapPage = () => {
       }
       initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState, urlOverrides, importLayerParam]);
+  }, [profile, layerPrefs, location.state, setActiveLayers, setBaseMap, setLayerOpacities, setMapTheme, setViewState, urlOverrides, importLayerParam]);
 
   const handleToggleLayer = useCallback((layerId: string) => {
     setActiveLayers((prev) => {
@@ -2840,6 +2953,7 @@ export const MapPage = () => {
   const lastSyncedBaseMapRef = useRef<string>('');
   useEffect(() => {
     if (isLighthouseAudit) return;
+    if (!hasManualBaseMapOverrideRef.current) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       if (baseMap !== prefs.baseMap && lastSyncedBaseMapRef.current !== baseMap) {
@@ -3472,16 +3586,38 @@ export const MapPage = () => {
       setShowBuffer(true);
     }
 
-    if (Array.isArray(resolved.activateLayers) && resolved.activateLayers.length > 0) {
-      setActiveLayers((prev) => Array.from(new Set([...prev, ...resolved.activateLayers])));
+    const typedHandoff = resolveMapHandoff(location.state);
+    if (typedHandoff.showBuffer) {
+      setShowBuffer(true);
+    }
+    if (typedHandoff.viewMode === '3d') {
+      setIs3DMap(true);
+    } else if (typedHandoff.viewMode === '2d') {
+      setIs3DMap(false);
+    }
+    if (typedHandoff.drawerTab) {
+      setRightDrawerTab(typedHandoff.drawerTab as RightDetailDrawerTab);
+    }
+
+    const layersToActivate = Array.from(
+      new Set([
+        ...(Array.isArray(resolved.activateLayers) ? resolved.activateLayers : []),
+        ...typedHandoff.activateLayers,
+      ])
+    );
+    if (layersToActivate.length > 0) {
+      setActiveLayers((prev) => Array.from(new Set([...prev, ...layersToActivate])));
     }
 
     const moveCamera = (center: [number, number], zoom: number) => {
+      const pitch = typedHandoff.viewMode === '3d' ? 55 : undefined;
+      const bearing = typedHandoff.viewMode === '3d' ? 30 : undefined;
       if (mapRef.current) {
         mapRef.current.flyTo({
           center,
           zoom,
-          duration: 1500,
+          ...(pitch !== undefined ? { pitch, bearing } : {}),
+          duration: isMotionReduced ? 0 : 1500,
           essential: true,
         });
       } else {
@@ -3490,22 +3626,44 @@ export const MapPage = () => {
           longitude: center[0],
           latitude: center[1],
           zoom,
+          ...(pitch !== undefined ? { pitch, bearing } : {}),
         }));
       }
     };
 
     const focusResolution =
-      !stateA?.queryErfNumber && stateA?.focusErf !== undefined
+      !typedHandoff.intent && !stateA?.queryErfNumber && stateA?.focusErf !== undefined
         ? resolveFocusErfHandoff(stateA.focusErf)
         : null;
 
-    const intent = focusResolution?.kind === 'focusErf'
-      ? { mode: 'focus_parcel' as const, parcel: focusResolution.parcel, targetCoordinates: stateA?.targetCoordinates, targetZoom: stateA?.targetZoom }
-      : focusResolution?.kind === 'queryErfNumber'
-        ? { mode: 'query_erf' as const, erfNumber: focusResolution.erfNumber, fallbackCenter: stateA?.targetCoordinates, fallbackZoom: stateA?.targetZoom }
-        : null;
+    const intent = typedHandoff.intent
+      ? typedHandoff.intent.mode === 'focus_parcel'
+        ? {
+            mode: 'focus_parcel' as const,
+            parcel: typedHandoff.intent.parcel,
+            targetCoordinates: typedHandoff.intent.targetCoordinates,
+            targetZoom: typedHandoff.intent.targetZoom,
+          }
+        : typedHandoff.intent.mode === 'lookup_erf'
+          ? {
+              mode: 'query_erf' as const,
+              erfNumber: typedHandoff.intent.erfNumber,
+              fallbackCenter: typedHandoff.intent.fallbackCenter,
+              fallbackZoom: typedHandoff.intent.fallbackZoom,
+            }
+          : {
+              mode: 'camera' as const,
+              center: typedHandoff.intent.center,
+              zoom: typedHandoff.intent.zoom,
+            }
+      : focusResolution?.kind === 'focusErf'
+        ? { mode: 'focus_parcel' as const, parcel: focusResolution.parcel, targetCoordinates: stateA?.targetCoordinates, targetZoom: stateA?.targetZoom }
+        : focusResolution?.kind === 'queryErfNumber'
+          ? { mode: 'query_erf' as const, erfNumber: focusResolution.erfNumber, fallbackCenter: stateA?.targetCoordinates, fallbackZoom: stateA?.targetZoom }
+          : null;
 
     const effectiveQueryErfNumber =
+      (intent?.mode === 'query_erf' ? intent.erfNumber : undefined) ||
       stateA?.queryErfNumber ||
       (focusResolution?.kind === 'queryErfNumber' ? focusResolution.erfNumber : undefined);
 
@@ -3560,6 +3718,8 @@ export const MapPage = () => {
         }
       };
       fetchErfByNumber();
+    } else if (intent?.mode === 'camera') {
+      moveCamera(intent.center, intent.zoom ?? 15);
     } else if (intent?.mode === 'focus_parcel') {
       const focusedParcel = intent.parcel;
       const erfKey = focusedParcel.id || focusedParcel.erfNumber || JSON.stringify(focusedParcel.center);
@@ -3686,7 +3846,7 @@ export const MapPage = () => {
       }
     }
     return () => { cancelled = true; };
-  }, [location.state, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setSelectedErf, setShowBuffer, setViewState, toast]);
+  }, [location.state, isMotionReduced, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSelectedErf, setShowBuffer, setViewState, toast]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
@@ -4772,11 +4932,11 @@ export const MapPage = () => {
         id: 'background',
         type: 'background' as const,
         paint: {
-          'background-color': mapTheme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
+          'background-color': resolveMapCanvasBackgroundColor(isDarkSurface)
         }
       }
     ]
-  }), [mapTheme]);
+  }), [isDarkSurface]);
 
   const memoizedInteractiveLayerIds = useMemo(() => {
     if (!isMapReady) return [];
@@ -4798,8 +4958,8 @@ export const MapPage = () => {
   }, [activeLayers, isMapReady, showSuburbScan]);
 
   const terrainSpecification = useMemo(
-    () => (showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
-    [showHillshade]
+    () => ((showHillshade || is3DMap) ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
+    [showHillshade, is3DMap]
   );
 
   const getMapStyle = useCallback((theme: string) => ({
@@ -4812,11 +4972,13 @@ export const MapPage = () => {
         id: 'background',
         type: 'background' as const,
         paint: {
-          'background-color': theme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
+          'background-color': resolveMapCanvasBackgroundColor(
+            isDarkSurface || theme === 'dark-intelligence'
+          )
         }
       }
     ]
-  }), []);
+  }), [isDarkSurface]);
 
   // Stable callbacks and memoized payloads for memoized workspace panels
   // (MapWorkspacePanels, MapRightRail, RightDetailDrawer) so high-frequency
@@ -5214,7 +5376,10 @@ export const MapPage = () => {
   }
 
   return (
-    <MapWorkspaceProvider>
+    <MapWorkspaceProvider
+      hudOverlayPortalRef={hudOverlayPortalRef}
+      hudOverlayPortalElement={hudOverlayPortalElement}
+    >
       <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
@@ -5437,7 +5602,7 @@ export const MapPage = () => {
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
-                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-surface-950 overflow-hidden mb-6">
+                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-inverse overflow-hidden mb-6">
                       <svg
                         className="w-full h-full"
                         viewBox="0 0 400 240"
@@ -5468,7 +5633,7 @@ export const MapPage = () => {
                         </g>
                         {/* Center marker */}
                         <circle cx="200" cy="160" r="3" fill="#ffffff" />
-                        <text x="200" y="175" font-family="monospace" font-size="10" fill="#0e98d9" text-anchor="middle">18.4241° E · 33.9249° S</text>
+                        <text x="200" y="175" fontFamily="monospace" fontSize="10" fill="#0e98d9" textAnchor="middle">18.4241° E · 33.9249° S</text>
                       </svg>
                     </div>
                     <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
@@ -5645,6 +5810,29 @@ export const MapPage = () => {
           </Source>
         )}
 
+        {/* 3D OpenFreeMap Buildings Extrusion Layer (active in 3D mode) */}
+        {is3DMap && (
+          <Source
+            id="openfreemap-buildings"
+            type="vector"
+            url="https://tiles.openfreemap.org/planet"
+            attribution="Buildings © OpenStreetMap contributors via OpenFreeMap"
+          >
+            <Layer
+              id="capewise-3d-buildings-fill"
+              type="fill-extrusion"
+              source-layer="building"
+              minzoom={13}
+              paint={{
+                'fill-extrusion-color': '#1e293b',
+                'fill-extrusion-height': ['get', 'render_height'],
+                'fill-extrusion-base': ['get', 'render_min_height'],
+                'fill-extrusion-opacity': 0.65,
+              }}
+            />
+          </Source>
+        )}
+
         {historicalYear !== null && (
           <React.Fragment key={`ee-historical-${historicalYear}`}>
             <Source 
@@ -5748,7 +5936,7 @@ export const MapPage = () => {
           {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
             <div
               role="status"
-              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-fg-primary text-xs font-semibold shadow-sm backdrop-blur-sm"
+              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-banner px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-fg-primary text-xs font-semibold shadow-sm backdrop-blur-sm"
             >
               Simulated Fixture Geometry — Not Official Deeds/CMA Sales
             </div>
@@ -6978,6 +7166,7 @@ export const MapPage = () => {
               onUpdateInjectedLayerOpacity={handleUpdateInjectedLayerOpacity}
               viewportBBox={viewportBBox}
               mapTheme={mapTheme}
+              isDarkSurface={isDarkSurface}
               getMapStyle={getMapStyle}
               handleMiniMapClick={handleMiniMapClick}
               isMapReady={isMapReady}
@@ -6985,6 +7174,8 @@ export const MapPage = () => {
               showGeoprocessing={showGeoprocessing}
               isTableDrawerOpen={isSpreadsheetOpen}
               onLocateUser={handleLocateUser}
+              onSelectViewpoint={handleSelectViewpoint}
+              activeViewpoint={activeViewpoint}
             />
 
             <GuestMapTip />
@@ -7253,7 +7444,7 @@ export const MapPage = () => {
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 
-                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none animate-in fade-in duration-200 uppercase"
+                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none motion-enter-fade uppercase"
                  style={{ 
                    left: mousePos.x + 15,
                    top: mousePos.y + 15,
@@ -7283,7 +7474,7 @@ export const MapPage = () => {
                    title="Google Maps Authorization Issue"
                    titleAsHeading
                    titleClassName="text-xs font-bold text-state-error"
-                   className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
+                   className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md motion-enter-up pointer-events-auto gap-3"
                  >
                    <p className="text-[10px] text-state-error mt-1 leading-relaxed">
                      The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
@@ -7353,14 +7544,14 @@ export const MapPage = () => {
           </AnimatePresence>
         </div>
 
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] pointer-events-none flex flex-col items-center gap-2">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
             {isFetchingFeature && (
               <motion.div
                 initial={{ y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -20, opacity: 0 }}
-                className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
+                className="relative z-status bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
@@ -7368,46 +7559,6 @@ export const MapPage = () => {
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.4s]"></span>
                 </div>
                 <span>Querying Cadastre Source...</span>
-              </motion.div>
-            )}
-
-            {!isFetchingFeature && parcelLookupError && (
-              <motion.div
-                key="parcel-lookup-error"
-                initial={{ y: -12, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: -12, opacity: 0 }}
-              >
-                <ParcelLookupErrorAlert
-                  error={parcelLookupError}
-                  isRetrying={isFetchingFeature}
-                  onRetry={() => void fetchParcelAtCoordinates(parcelLookupError.lng, parcelLookupError.lat)}
-                  onDismiss={() => setParcelLookupError(null)}
-                />
-              </motion.div>
-            )}
-
-            {proximityAlert && (
-              <motion.div
-                initial={{ scale: 0.9, y: -10, opacity: 0 }}
-                animate={{ scale: 1, y: 0, opacity: 1 }}
-                exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)]"
-              >
-                <InlineAlert
-                  variant="error"
-                  emphasis="solid"
-                  title="Critical Utility Buffer Proximity Alert"
-                  titleClassName="block uppercase tracking-wider text-[11px] font-bold"
-                  icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
-                  onDismiss={() => setProximityAlert(null)}
-                  dismissLabel="Dismiss alert"
-                  className="backdrop-blur shadow-xl ring-2 ring-state-error/20"
-                >
-                  <p className="leading-normal font-medium">
-                    Your drawn shape lies within <span className="font-bold">{proximityAlert.distance}m</span> of <span className="font-bold underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
-                  </p>
-                </InlineAlert>
               </motion.div>
             )}
           </AnimatePresence>
@@ -7439,6 +7590,70 @@ export const MapPage = () => {
             </div>
           )}
               </div>
+
+              {/* Portaled Critical Alerts (rendered into map-hud-overlay-portal above all HUD zones) */}
+              {(() => {
+                const criticalAlertsContent = (
+                  <div
+                    data-overlay-id="map-critical-alerts"
+                    className="absolute top-28 left-1/2 -translate-x-1/2 z-drawer pointer-events-none flex flex-col items-center gap-2 max-w-[calc(100%-1.5rem)]"
+                  >
+                    <AnimatePresence>
+                      {!isFetchingFeature && parcelLookupError && (
+                        <motion.div
+                          key="parcel-lookup-error"
+                          initial={{ y: -12, opacity: 0 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          exit={{ y: -12, opacity: 0 }}
+                        >
+                          <ParcelLookupErrorAlert
+                            error={parcelLookupError}
+                            isRetrying={isFetchingFeature}
+                            onRetry={() => void fetchParcelAtCoordinates(parcelLookupError.lng, parcelLookupError.lat)}
+                            onDismiss={() => setParcelLookupError(null)}
+                          />
+                        </motion.div>
+                      )}
+
+                      {proximityAlert && (
+                        <motion.div
+                          key="proximity-alert"
+                          initial={{ scale: 0.9, y: -10, opacity: 0 }}
+                          animate={{ scale: 1, y: 0, opacity: 1 }}
+                          exit={{ scale: 0.9, y: -10, opacity: 0 }}
+                          className="pointer-events-auto max-w-[320px] relative z-drawer"
+                        >
+                          <InlineAlert
+                            variant="error"
+                            emphasis="solid"
+                            title="Critical Utility Buffer Proximity Alert"
+                            titleClassName="block uppercase tracking-wider text-[11px] font-bold"
+                            icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
+                            onDismiss={() => setProximityAlert(null)}
+                            dismissLabel="Dismiss alert"
+                            className="backdrop-blur shadow-xl ring-2 ring-state-error/20"
+                          >
+                            <p className="leading-normal font-medium">
+                              Your drawn shape lies within <span className="font-bold">{proximityAlert.distance}m</span> of <span className="font-bold underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                            </p>
+                          </InlineAlert>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+                return hudOverlayPortalElement
+                  ? createPortal(criticalAlertsContent, hudOverlayPortalElement)
+                  : criticalAlertsContent;
+              })()}
+
+              {/* Dedicated Top-Level HUD Overlay Portal Root (inside map viewport host for standard + fullscreen modes) */}
+              <div
+                ref={setHudOverlayPortalHost}
+                data-overlay-id="map-hud-overlay-portal"
+                data-testid="map-hud-overlay-portal"
+                className="pointer-events-none absolute inset-0 z-drawer"
+              />
             </div>
           </div>
         }
@@ -7699,7 +7914,7 @@ export const MapPage = () => {
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-state-warning/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-state-warning/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 motion-enter-up max-w-xl w-[92%] sm:w-auto"
         >
           <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
             <AlertTriangle className="w-4 h-4" />

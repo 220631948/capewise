@@ -4,14 +4,27 @@ PURPOSE: Canonical Tailwind v4 token contract - surface range, valid shades, sem
   colors, map layer ordering, and archived theme files (AGENTS.md §7 detail layer).
 CANONICAL-FOR: src/index.css, src/**/*.tsx, src/components/ui/**, src/components/map/**,
   src/pages/app/**
-LAST-VERIFIED: 2026-10-02
-CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/design-tokens.md during instruction-system refactor; fact corrections applied
+LAST-VERIFIED: 2026-12-27
+CHANGE NOTES:
+  - 2026-12-27: documented unlocked variable font weight axes (Inter 100 900, JetBrains Mono 400 800) and 10px text-caption compact typography floor.
+  - 2026-10-02: promoted from .claude/rules/design-tokens.md during instruction-system refactor; fact corrections applied
 -->
 
 # Design System and Token Contract
 
 `src/index.css` is the single source of truth: Tailwind CSS v4 `@theme` plus `:root` and
 `.dark` CSS variables. Do not create parallel theme or color files.
+
+## Typography and Variable Fonts
+
+- Self-hosted variable fonts in `public/assets/fonts/` declare their full native OpenType `wght`
+  axes in `src/index.css`: `Inter` (`100 900`), `Space Grotesk` (`300 700`), and `JetBrains Mono`
+  (`400 800`) so bold monospace readouts never trigger browser faux-bolding.
+- Prefer semantic `@theme` typography utilities (`text-display-xl/lg/md`, `text-h1/h2/h3`,
+  `text-body`, `text-small`, `text-meta`, `text-caption`).
+- `text-caption` (`0.625rem` / `10px`) is the minimum compact floor for dense GIS badges,
+  keyboard hints, and metadata captions. Sub-10px arbitrary `text-[...px]` utilities are forbidden
+  in non-exempt source files and enforced by `npm run ui:tokens`.
 
 ## Canonical primary
 

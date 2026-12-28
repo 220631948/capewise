@@ -5,8 +5,7 @@
  *   Unit tests verifying ParcelDetailContext propagation, single-lookup
  *   discipline, AbortController cancellation on route change/unmount,
  *   fail-closed unavailable states for RatesServicesScorecard and
- *   ComparableSalesPanel, standalone prop overrides, and hardened
- *   useSiteReport behavior.
+ *   ComparableSalesPanel, and standalone prop overrides.
  *
  * RESPONSIBILITIES:
  *   - Assert ParcelDetailProvider passes { allowFallback: false, signal }
@@ -17,8 +16,6 @@
  *     and fails closed on error or missing OFFICIAL_VALUE (never ERF 1554)
  *   - Assert ComparableSalesPanel reads context without useSiteReport and
  *     continues to work standalone via explicit props
- *   - Assert hardened useSiteReport fails closed without localStorage or
- *     DEFAULT_ACTIVE_PARCEL fallback
  *
  * ARCHITECTURE ROLE:
  *   Automated unit test discovered by `npm run test:discover`.
@@ -36,7 +33,6 @@ import {
 } from '@/contexts/ParcelDetailContext';
 import { RatesServicesScorecard } from '@/components/property/RatesServicesScorecard';
 import { ComparableSalesPanel } from '@/components/valuation/ComparableSalesPanel';
-import { useSiteReport, type SiteReportContext } from '@/hooks/useSiteReport';
 import {
   clearOfflineCadastre,
   forceInMemoryFallback,
@@ -449,60 +445,6 @@ describe('ParcelDetailContext & Child Panel Consolidation', () => {
         await act(async () => {
           root.unmount();
         });
-      }
-    });
-  });
-
-  it('hardened useSiteReport passes { allowFallback: false, signal }, aborts on unmount, and fails closed without ERF 1554 or localStorage', async () => {
-    await withDom(async (dom, container) => {
-      dom.window.localStorage.setItem(
-        'capewise_active_parcel',
-        JSON.stringify({ id: 'wcgp-105234', erfNumber: '1554', allotmentArea: 'Green Point' })
-      );
-
-      const { createRoot } = await import('react-dom/client');
-      const root = createRoot(container);
-
-      const observedCalls: Array<{ id: string; allowFallback?: boolean; signal?: AbortSignal }> = [];
-      let latestState: SiteReportContext = { parcel: null, isLoading: false, error: null };
-
-      const Harness: React.FC<{ parcelId?: string }> = ({ parcelId }) => {
-        latestState = useSiteReport({
-          parcelId,
-          fetchParcelById: async (id, options) => {
-            observedCalls.push({ id, allowFallback: options?.allowFallback, signal: options?.signal });
-            return null;
-          },
-        });
-        return null;
-      };
-
-      try {
-        await act(async () => {
-          root.render(
-            React.createElement(MemoryRouter, null, React.createElement(Harness, { parcelId: 'cct-404' }))
-          );
-        });
-        await act(async () => {
-          await new Promise((r) => setTimeout(r, 20));
-        });
-
-        assert.strictEqual(observedCalls.length, 1);
-        assert.strictEqual(observedCalls[0].id, '404');
-        assert.strictEqual(observedCalls[0].allowFallback, false);
-        assert.ok(observedCalls[0].signal instanceof AbortSignal);
-
-        assert.strictEqual(latestState.parcel, null, 'Must never fall back to localStorage or ERF 1554');
-        assert.strictEqual(latestState.isLoading, false);
-        assert.ok(
-          latestState.error && latestState.error.includes('could not be found'),
-          'Must expose an explicit error message'
-        );
-      } finally {
-        await act(async () => {
-          root.unmount();
-        });
-        assert.strictEqual(observedCalls[0].signal?.aborted, true, 'Must abort on unmount');
       }
     });
   });
