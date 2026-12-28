@@ -8,6 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - GET /api/suburbs: search, sort, direction, pagination
+ *   - GET /api/suburbs/summary: metro totals, medians, valuation bands, and top suburb lists
  *   - Map upstream failure to 502 UPSTREAM_UNAVAILABLE / 504 UPSTREAM_TIMEOUT
  *   - Reject unknown sort keys rather than silently returning unsorted data
  *   - Bound pageSize so a caller cannot request the whole roll in one response
@@ -38,6 +39,7 @@
  *     with async node:fs/promises loading, single-flight cold-start coalescing,
  *     process-lifetime caching in production (zero disk I/O after first load),
  *     optional async mtimeMs revalidation outside production, and warm/reset helpers.
+ *   - 2026-12-27: Added GET /api/suburbs/summary aggregation endpoint for live GV2025 analytics.
  *
  * AI AGENT NOTES:
  *   - Public route (no requireAuth) matching the public dashboard page it serves.
@@ -51,7 +53,11 @@ import rateLimit from 'express-rate-limit';
 import fsp from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { getSuburbList } from '../../services/suburbRegistryService.ts';
-import type { SuburbListItem } from '../../types/suburb.ts';
+import {
+  COCT_GV2025_PROVENANCE_BADGE,
+  computeSuburbSummary,
+} from '../../services/suburbValuationService.ts';
+import type { SuburbListItem, SuburbSummaryResponse } from '../../types/suburb.ts';
 
 /** public/data/suburb-choropleth.geojson, written by `npm run data:suburbs`. */
 // Anchored on process.cwd(), matching how server.ts resolves its own assets
@@ -259,6 +265,38 @@ export function registerSuburbRoutes(app: Express): void {
       source: SOURCE_LABEL,
       lastUpdated: new Date().toISOString(),
     });
+  });
+
+  app.get('/api/suburbs/summary', suburbLimiter, async (req: Request, res: Response) => {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+
+    let rows: SuburbListItem[];
+    try {
+      rows = await getSuburbList();
+    } catch (err) {
+      const timedOut = err instanceof Error && err.name === 'TimeoutError';
+      res.status(timedOut ? 504 : 502).json({
+        error: timedOut ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
+        detail: 'The City of Cape Town valuation roll did not respond in time.',
+      });
+      return;
+    }
+
+    let filtered = rows;
+    if (search) {
+      const needle = search.toLowerCase();
+      filtered = rows.filter((r) => r.suburb.toLowerCase().includes(needle));
+    }
+
+    const summary = computeSuburbSummary(filtered);
+    const payload: SuburbSummaryResponse = {
+      ...summary,
+      source: SOURCE_LABEL,
+      provenanceBadge: COCT_GV2025_PROVENANCE_BADGE,
+      lastUpdated: new Date().toISOString(),
+    };
+
+    res.json(payload);
   });
 
   app.get('/api/suburbs/choropleth', suburbLimiter, async (req: Request, res: Response) => {

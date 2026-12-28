@@ -239,6 +239,84 @@ describe('suburbRoutes mount and HTTP contract', () => {
     assert.equal(timeoutRes.body.error, 'UPSTREAM_TIMEOUT');
   });
 
+  it('GET /api/suburbs/summary returns metro totals, medians, valuation bands, top lists, and attribution', async () => {
+    let upstreamCalls = 0;
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = String(input?.url ?? input);
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      upstreamCalls += 1;
+      return new Response(JSON.stringify(MOCK_ROLL_RESPONSE), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const app = buildTestApp();
+    const res = await requestJson(app, '/api/suburbs/summary');
+
+    assert.equal(res.status, 200);
+    assert.match(res.contentType ?? '', /application\/json/);
+    assert.equal(res.body.totalSuburbs, 2);
+    assert.equal(res.body.valuedSuburbs, 2);
+    assert.equal(res.body.totalProperties, 6000);
+    assert.equal(res.body.medianValuationZar, 2175000);
+    assert.equal(res.body.medianZarPerSqm, 5607);
+    assert.equal(res.body.medianValueChangePct, 9.5);
+    assert.ok(Array.isArray(res.body.valuationBands) && res.body.valuationBands.length === 5);
+    assert.equal(res.body.valuationBands[0].label, '< R1M');
+    assert.equal(res.body.valuationBands[0].suburbCount, 1);
+    assert.equal(res.body.valuationBands[2].label, 'R2.5M – R5M');
+    assert.equal(res.body.valuationBands[2].suburbCount, 1);
+    assert.equal(res.body.topByValuation[0].suburb, 'Sea Point');
+    assert.equal(res.body.topByGrowth[0].suburb, 'Sea Point');
+    assert.equal(res.body.topByZarPerSqm[0].suburb, 'Sea Point');
+    assert.match(res.body.source, /City of Cape Town Open Data Portal/);
+    assert.equal(
+      res.body.provenanceBadge,
+      'CCT Open Data Portal — municipal valuation roll GV2025',
+    );
+    assert.ok(typeof res.body.lastUpdated === 'string');
+
+    // Filtered summary reuses cache
+    const filtered = await requestJson(app, '/api/suburbs/summary?search=ath');
+    assert.equal(filtered.status, 200);
+    assert.equal(filtered.body.totalSuburbs, 1);
+    assert.equal(filtered.body.totalProperties, 4200);
+    assert.equal(filtered.body.medianValuationZar, 950000);
+    assert.equal(upstreamCalls, 1, 'summary requests within TTL must reuse valuation cache');
+  });
+
+  it('GET /api/suburbs/summary maps upstream failures to 502 and 504', async () => {
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = String(input?.url ?? input);
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      return new Response('Upstream error', { status: 503 });
+    }) as typeof fetch;
+
+    const app = buildTestApp();
+    const unavailableRes = await requestJson(app, '/api/suburbs/summary');
+    assert.equal(unavailableRes.status, 502);
+    assert.equal(unavailableRes.body.error, 'UPSTREAM_UNAVAILABLE');
+
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = String(input?.url ?? input);
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      const timeoutErr = new Error('timed out');
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }) as typeof fetch;
+
+    const timeoutRes = await requestJson(app, '/api/suburbs/summary');
+    assert.equal(timeoutRes.status, 504);
+    assert.equal(timeoutRes.body.error, 'UPSTREAM_TIMEOUT');
+  });
+
   it('GET /api/suburbs/choropleth validates metric and returns non-404 FeatureCollection or 503', async () => {
     const app = buildTestApp();
 
