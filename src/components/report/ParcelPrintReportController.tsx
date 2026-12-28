@@ -2,20 +2,23 @@
  * ============================================================
  * FILE: src/components/report/ParcelPrintReportController.tsx
  * PURPOSE:
- *   On-demand print controller wrapping `useReactToPrint` and the hidden
- *   `PropertyPDFReport` document so `ParcelDetailPage` only downloads
- *   `react-to-print`, `PropertyPDFReport`, `dossierModel`, and
- *   `HeritageService` when the user clicks Export PDF Dossier.
+ *   On-demand vector PDF export controller replacing `useReactToPrint`
+ *   and hidden DOM printing so `ParcelDetailPage` dynamically generates
+ *   a deterministic A4 vector PDF via `pdf-lib` with tenant branding
+ *   only when the user clicks Export PDF Dossier.
  *
  * RESPONSIBILITIES:
- *   - Mount `PropertyPDFReport` inside a hidden print container with a ref
- *   - Trigger `useReactToPrint` once per monotonically increasing `requestId`
- *   - Guard against duplicate prints on re-renders or StrictMode double-effects
+ *   - Dynamically import `buildPropertyReportPdfBytes` (keeping `pdf-lib`
+ *     and `dossierModel` out of the initial client bundle)
+ *   - Resolve active tenant branding via `fetchActiveTenantBranding`
+ *   - Trigger once per monotonically increasing `requestId` without
+ *     duplicate exports on re-renders or StrictMode double-effects
+ *   - Download the generated A4 vector PDF with a branded filename
  *   - Notify parent via `onPrintComplete` / `onPrintError` for clean state recovery
  *
  * ARCHITECTURE ROLE:
- *   Lazy-loaded print helper consumed exclusively by `ParcelDetailPage`
- *   via `React.lazy` when the user requests a printable PDF dossier.
+ *   Lazy-loaded export helper consumed by `ParcelDetailPage` via `React.lazy`
+ *   when the user requests a parcel PDF dossier.
  *
  * KEY ELEMENTS:
  *   - ParcelPrintReportController component (named export)
@@ -23,25 +26,29 @@
  *
  * DEPENDENCIES:
  *   - react
- *   - react-to-print
- *   - @/components/report/PropertyPDFReport
+ *   - @/services/branding/clientBranding (fetchActiveTenantBranding)
+ *   - @/services/branding/pdfBrandingAdapter (buildBrandedFilename)
+ *   - @/utils/blobDownload (downloadPdfBytes)
+ *   - @/components/report/PropertyPDFReport (dynamically imported: buildPropertyReportPdfBytes)
  *
  * DATA FLOW:
  *   Input:
  *     requestId, properties, lngLat, layerId, onPrintComplete, onPrintError
  *   Output:
- *     Hidden printable DOM node + browser print dialog trigger
+ *     Deterministic light-paper A4 vector PDF download
  *
  * CHANGE NOTES:
- *   - 2026-12-26: Extracted from ParcelDetailPage to defer react-to-print
- *     and PropertyPDFReport until explicit Export PDF Dossier click.
+ *   - 2026-12-27: Replaced useReactToPrint + hidden PropertyPDFReport DOM
+ *     with shared pdf-lib vector pipeline (buildPropertyReportPdfBytes).
+ *   - 2026-12-26: Extracted from ParcelDetailPage to defer report export
+ *     modules until explicit Export PDF Dossier click.
  * ============================================================
  */
 
 import React, { useEffect, useRef } from 'react';
-import { useReactToPrint } from 'react-to-print';
-import { PropertyPDFReport } from '@/components/report/PropertyPDFReport';
-import { A4_PRINT_PAGE_STYLE } from '@/utils/printStyles';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
+import { downloadPdfBytes } from '@/utils/blobDownload';
 
 export interface ParcelPrintReportControllerProps {
   requestId: number;
@@ -60,7 +67,6 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
   onPrintComplete,
   onPrintError,
 }) => {
-  const reportRef = useRef<HTMLDivElement>(null);
   const lastHandledRequestIdRef = useRef<number>(0);
 
   const onPrintCompleteRef = useRef(onPrintComplete);
@@ -69,47 +75,59 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
   const onPrintErrorRef = useRef(onPrintError);
   onPrintErrorRef.current = onPrintError;
 
-  const handlePrint = useReactToPrint({
-    contentRef: reportRef,
-    pageStyle: A4_PRINT_PAGE_STYLE,
-    onAfterPrint: () => {
-      onPrintCompleteRef.current?.();
-    },
-    onPrintError: (_errorLocation, error) => {
-      onPrintErrorRef.current?.(
-        error instanceof Error ? error : new Error('Unable to prepare printable PDF dossier.')
-      );
-    },
-  });
-
   useEffect(() => {
     if (requestId <= 0 || lastHandledRequestIdRef.current === requestId) {
       return;
     }
 
     lastHandledRequestIdRef.current = requestId;
+    let cancelled = false;
 
-    if (!reportRef.current) {
-      onPrintErrorRef.current?.(new Error('Printable report container is not ready.'));
-      return;
-    }
+    const generateVectorPdf = async () => {
+      try {
+        const brandingPromise = fetchActiveTenantBranding();
+        const { buildPropertyReportPdfBytes } = await import(
+          '@/components/report/PropertyPDFReport'
+        );
+        const resolvedBranding = await brandingPromise;
+        const pdfBytes = await buildPropertyReportPdfBytes({
+          properties,
+          lngLat,
+          layerId,
+          branding: resolvedBranding,
+        });
 
-    try {
-      handlePrint();
-    } catch (err: unknown) {
-      const error = err instanceof Error ? err : new Error('Unable to prepare printable PDF dossier.');
-      onPrintErrorRef.current?.(error);
-    }
-  }, [requestId, handlePrint]);
+        if (cancelled) return;
 
-  return (
-    <div className="hidden">
-      <PropertyPDFReport
-        ref={reportRef}
-        properties={properties}
-        lngLat={lngLat}
-        layerId={layerId}
-      />
-    </div>
-  );
+        const rawErf =
+          properties.erfNumber ?? properties.ERF_NO ?? properties.OBJECTID ?? 'Parcel';
+        const erfSegment = String(rawErf).replace(/[^a-zA-Z0-9_-]+/g, '') || 'Parcel';
+        const filename = buildBrandedFilename(
+          resolvedBranding,
+          `ERF_${erfSegment}_Property_Intelligence_Report.pdf`,
+          {
+            defaultFilename: `CapeWise_ERF_${erfSegment}_Property_Intelligence_Report.pdf`,
+          }
+        );
+
+        downloadPdfBytes(pdfBytes, filename);
+        onPrintCompleteRef.current?.();
+      } catch (err: unknown) {
+        if (cancelled) return;
+        const error =
+          err instanceof Error
+            ? err
+            : new Error('Unable to generate vector PDF property report.');
+        onPrintErrorRef.current?.(error);
+      }
+    };
+
+    void generateVectorPdf();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [requestId, properties, lngLat, layerId]);
+
+  return null;
 };

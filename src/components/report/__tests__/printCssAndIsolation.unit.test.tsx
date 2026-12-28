@@ -2,36 +2,32 @@
  * ============================================================
  * FILE: src/components/report/__tests__/printCssAndIsolation.unit.test.tsx
  * PURPOSE:
- *   Unit and contract tests for CapeWise global print CSS, A4 pageStyle
- *   builders, ConfidenceBadge print tokens, PropertyPDFReport / DealMemoPDFReport
+ *   Unit and contract tests for CapeWise global print CSS,
+ *   ConfidenceBadge print tokens, PropertyPDFReport / DealMemoPDFReport
  *   pagination guards, and FeasibilityDossierExportModal print isolation.
  *
  * RESPONSIBILITIES:
  *   - Verify src/index.css defines @page A4 defaults, @media print .dark resets,
  *     print-color-adjust exact rules, and reusable pagination guard utilities
- *   - Verify buildA4PrintPageStyle includes A4 margins, light-mode token resets,
- *     exact color adjust, and conditional advisory preview watermark
  *   - Verify ConfidenceBadge emits light-mode print classes and print-exact
  *   - Verify PropertyPDFReport and DealMemoPDFReport apply pagination guards
  *     on headings, cards, table rows, and the IC sign-off block without Recharts
- *   - Verify ParcelPrintReportController and DealDossierDrawer pass A4 pageStyle
  *   - Verify FeasibilityDossierExportModal isolates its printable dossier sheet
- *     via useReactToPrint, hides modal chrome, unclips 90vh dialog, and toggles
- *     the advisory watermark based on entitlement
+ *     for browser Ctrl+P printing, hides modal chrome, unclips 90vh dialog,
+ *     and toggles the advisory watermark based on entitlement
  *
  * ARCHITECTURE ROLE:
- *   Regression suite protecting all three browser-print report workflows.
+ *   Regression suite protecting browser print CSS and modal print isolation.
  *
  * KEY ELEMENTS:
  *   - Static CSS contract checks against src/index.css
- *   - Pure unit tests for buildA4PrintPageStyle / A4_PRINT_PAGE_STYLE
  *   - React SSR / JSDOM rendering assertions for ConfidenceBadge,
  *     PropertyPDFReport, DealMemoPDFReport, and FeasibilityDossierExportModal
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path, node:url
  *   - react, react-dom/server, react-dom/client, jsdom
- *   - @/utils/printStyles, @/components/ui/ConfidenceBadge,
+ *   - @/components/ui/ConfidenceBadge,
  *     @/components/report/PropertyPDFReport, @/components/deals/dossier/DealMemoPDFReport,
  *     @/components/planning/permitwise/FeasibilityDossierExportModal
  *
@@ -54,7 +50,6 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
-import { A4_PRINT_PAGE_STYLE, buildA4PrintPageStyle } from '@/utils/printStyles';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { DataConfidenceTier } from '@/types/confidence';
 import { PropertyPDFReport } from '@/components/report/PropertyPDFReport';
@@ -183,19 +178,7 @@ test('1. src/index.css defines @page A4 defaults, @media print .dark light-mode 
   assert.match(printBlock, /data-print-modal-content="true"/, '@media print must unclip print modal content');
 });
 
-test('2. buildA4PrintPageStyle emits A4 @page, light-mode token resets, exact color adjust, and conditional watermark', () => {
-  assert.match(A4_PRINT_PAGE_STYLE, /@page\s*\{[^}]*size:\s*A4 portrait;/s);
-  assert.match(A4_PRINT_PAGE_STYLE, /margin:\s*12mm;/);
-  assert.match(A4_PRINT_PAGE_STYLE, /html\.dark/);
-  assert.match(A4_PRINT_PAGE_STYLE, /print-color-adjust:\s*exact;/);
-  assert.match(A4_PRINT_PAGE_STYLE, /-webkit-print-color-adjust:\s*exact;/);
-  assert.doesNotMatch(A4_PRINT_PAGE_STYLE, /ADVISORY PREVIEW/, 'Default A4 pageStyle must not include advisory watermark');
-
-  const watermarked = buildA4PrintPageStyle({ watermarkText: 'ADVISORY PREVIEW - NOT CERTIFIED' });
-  assert.match(watermarked, /content:\s*"ADVISORY PREVIEW - NOT CERTIFIED"/);
-});
-
-test('3. ConfidenceBadge renders print-exact and light-mode print classes across all tiers without dark-only text leaks', () => {
+test('2. ConfidenceBadge renders print-exact and light-mode print classes across all tiers without dark-only text leaks', () => {
   for (const [tier, expectedPrintBg] of [
     [DataConfidenceTier.VERIFIED, 'print:bg-state-success-bg'],
     [DataConfidenceTier.COMPUTED, 'print:bg-state-info-bg'],
@@ -209,7 +192,7 @@ test('3. ConfidenceBadge renders print-exact and light-mode print classes across
   }
 });
 
-test('4. PropertyPDFReport and DealMemoPDFReport apply pagination guards and print-exact without Recharts', () => {
+test('3. PropertyPDFReport and DealMemoPDFReport apply pagination guards and print-exact without Recharts', () => {
   const propertyHtml = renderToStaticMarkup(
     React.createElement(PropertyPDFReport, {
       properties: {
@@ -243,18 +226,6 @@ test('4. PropertyPDFReport and DealMemoPDFReport apply pagination guards and pri
   const dealSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/components/deals/dossier/DealMemoPDFReport.tsx'), 'utf8');
   assert.doesNotMatch(propertySrc, /from\s+['"]recharts['"]/);
   assert.doesNotMatch(dealSrc, /from\s+['"]recharts['"]/);
-
-  // Verify controllers pass explicit pageStyle to useReactToPrint
-  const parcelCtrlSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'src/components/report/ParcelPrintReportController.tsx'),
-    'utf8'
-  );
-  const drawerSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'src/components/deals/dossier/DealDossierDrawer.tsx'),
-    'utf8'
-  );
-  assert.match(parcelCtrlSrc, /pageStyle:\s*A4_PRINT_PAGE_STYLE/);
-  assert.match(drawerSrc, /pageStyle:\s*A4_PRINT_PAGE_STYLE/);
 });
 
 async function withModalDom<T>(
@@ -332,12 +303,11 @@ async function flushTicks(count = 6): Promise<void> {
   }
 }
 
-test('5. FeasibilityDossierExportModal isolates printable sheet, unclips 90vh dialog, hides modal chrome, and toggles advisory watermark by entitlement', async () => {
+test('4. FeasibilityDossierExportModal isolates printable sheet, unclips 90vh dialog, hides modal chrome, and toggles advisory watermark by entitlement', async () => {
   const modalSrc = fs.readFileSync(
     path.join(REPO_ROOT, 'src/components/planning/permitwise/FeasibilityDossierExportModal.tsx'),
     'utf8'
   );
-  assert.match(modalSrc, /useReactToPrint\(/, 'FeasibilityDossierExportModal must route printing through useReactToPrint');
   assert.doesNotMatch(modalSrc, /window\.print\(\)/, 'FeasibilityDossierExportModal must not call raw window.print()');
 
   const compiledDossier = await FeasibilityDossierService.generateDossier(SAMPLE_ERF, {
