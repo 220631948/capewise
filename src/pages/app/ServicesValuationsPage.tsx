@@ -162,15 +162,15 @@ function RightsClosedPanel({
 }): React.ReactElement {
   const rights = layerDataRights(layerId);
   return (
-    <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
+    <Card className="border border-surface-200 bg-surface-50">
       <CardContent className="p-6">
         <div className="flex items-start gap-3">
-          <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5 text-surface-500 dark:text-surface-400" aria-hidden="true" />
+          <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5 text-surface-500" aria-hidden="true" />
           <div className="flex-1">
-            <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">
+            <CardTitle className="text-sm font-medium text-surface-900">
               Data not authorised for display
             </CardTitle>
-            <CardDescription className="text-sm text-surface-500 dark:text-surface-400 mt-1">
+            <CardDescription className="text-sm text-surface-500 mt-1">
               {label} is gated behind layer data rights ({rightsLabel(rights)}) and cannot be rendered
               in this view until rights are upgraded to approved. No figures are shown.
             </CardDescription>
@@ -229,10 +229,10 @@ function ValuationBandsPanel({
 
   if (isLoading && records === null) {
     return (
-      <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
+      <Card className="border border-surface-200 bg-surface-50">
         <CardContent className="p-6 text-center">
-          <Skeleton className="h-8 w-32 mx-auto mb-3 bg-surface-200 dark:bg-surface-700" />
-          <p className="text-sm text-surface-500 dark:text-surface-400">Loading valuation roll…</p>
+          <Skeleton className="h-8 w-32 mx-auto mb-3 bg-surface-200" />
+          <p className="text-sm text-surface-500">Loading valuation roll…</p>
         </CardContent>
       </Card>
     );
@@ -240,11 +240,11 @@ function ValuationBandsPanel({
 
   if (error) {
     return (
-      <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
+      <Card className="border border-surface-200 bg-surface-50">
         <CardContent className="p-6 text-center">
           <AlertTriangle className="mx-auto h-5 w-5 text-state-error mb-2" aria-hidden="true" />
           <h3 className="text-sm font-medium text-state-error">Failed to load valuation-roll data</h3>
-          <p className="text-sm text-surface-500 dark:text-surface-400 mt-1">{error}</p>
+          <p className="text-sm text-surface-500 mt-1">{error}</p>
           <Button variant="outline" className="mt-4 min-h-[44px]" onClick={onRetry}>
             Retry
           </Button>
@@ -255,7 +255,7 @@ function ValuationBandsPanel({
 
   if (notFound) {
     return (
-      <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
+      <Card className="border border-surface-200 bg-surface-50">
         <CardContent className="p-6 text-center">
           <EmptyState
             title="No valued suburbs on roll"
@@ -267,7 +267,7 @@ function ValuationBandsPanel({
   }
 
   return (
-    <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-hidden">
+    <Card className="border border-surface-200 bg-surface-50 overflow-hidden">
       <div className="overflow-x-auto">
         <AccessibleChartContainer
           label="GV2025 valuation roll: number of Cape Town suburbs per median-valuation band"
@@ -320,29 +320,29 @@ function ValuationBandsPanel({
           </ResponsiveContainer>
         </AccessibleChartContainer>
       </div>
-      <CardFooter className="border-t border-surface-200 dark:border-surface-800 bg-surface-50/60 dark:bg-surface-900/30 p-4">
+      <CardFooter className="border-t border-surface-200 bg-surface-50/60 p-4">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Suburbs on roll</div>
-            <div className="mt-1 text-sm font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Suburbs on roll</div>
+            <div className="mt-1 text-sm font-mono font-bold text-surface-900 tabular-nums">
               {formatNumberZa(total)}
             </div>
           </div>
           <div>
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Median of suburb medians</div>
-            <div className="mt-1 text-sm font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Median of suburb medians</div>
+            <div className="mt-1 text-sm font-mono font-bold text-surface-900 tabular-nums">
               {formatZar(memo.median)}
             </div>
           </div>
           <div>
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Not yet valued on roll</div>
-            <div className="mt-1 text-sm font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Not yet valued on roll</div>
+            <div className="mt-1 text-sm font-mono font-bold text-surface-900 tabular-nums">
               {formatNumberZa(memo.notValued)}
             </div>
           </div>
           <div>
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Valuation bands</div>
-            <div className="mt-1 text-sm font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Valuation bands</div>
+            <div className="mt-1 text-sm font-mono font-bold text-surface-900 tabular-nums">
               {VALUATION_BANDS.length}
             </div>
           </div>
@@ -396,10 +396,10 @@ function BuildingPlanApprovalsTrendPanel({
 
   if (isLoading && trend === null) {
     return (
-      <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
+      <Card className="border border-surface-200 bg-surface-50">
         <CardContent className="p-6 text-center">
-          <Skeleton className="h-8 w-32 mx-auto mb-3 bg-surface-200 dark:bg-surface-700" />
-          <p className="text-sm text-surface-500 dark:text-surface-400">Loading approvals trend…</p>
+          <Skeleton className="h-8 w-32 mx-auto mb-3 bg-surface-200" />
+          <p className="text-sm text-surface-500">Loading approvals trend…</p>
         </CardContent>
       </Card>
     );
@@ -407,11 +407,11 @@ function BuildingPlanApprovalsTrendPanel({
 
   if (error) {
     return (
-      <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
+      <Card className="border border-surface-200 bg-surface-50">
         <CardContent className="p-6 text-center">
           <AlertTriangle className="mx-auto h-5 w-5 text-state-error mb-2" aria-hidden="true" />
           <h3 className="text-sm font-medium text-state-error">Failed to load approvals trend</h3>
-          <p className="text-sm text-surface-500 dark:text-surface-400 mt-1">{error}</p>
+          <p className="text-sm text-surface-500 mt-1">{error}</p>
           <Button variant="outline" className="mt-4 min-h-[44px]" onClick={onRetry}>
             Retry
           </Button>
@@ -422,7 +422,7 @@ function BuildingPlanApprovalsTrendPanel({
 
   if (trend != null && trend.length === 0) {
     return (
-      <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
+      <Card className="border border-surface-200 bg-surface-50">
         <CardContent className="p-6 text-center">
           <EmptyState
             title="No approval years on record"
@@ -434,7 +434,7 @@ function BuildingPlanApprovalsTrendPanel({
   }
 
   return (
-    <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-hidden">
+    <Card className="border border-surface-200 bg-surface-50 overflow-hidden">
       <div className="overflow-x-auto">
         <AccessibleChartContainer
           label="Building-plan approvals per calendar year since 2014"
@@ -490,8 +490,8 @@ function BuildingPlanApprovalsTrendPanel({
         </AccessibleChartContainer>
       </div>
       {(unavailableYears.length > 0 || total === 0) && (
-        <CardFooter className="border-t border-surface-200 dark:border-surface-800 bg-surface-50/60 dark:bg-surface-900/30 p-4">
-          <div className="flex items-start gap-3 text-sm text-surface-500 dark:text-surface-400">
+        <CardFooter className="border-t border-surface-200 bg-surface-50/60 p-4">
+          <div className="flex items-start gap-3 text-sm text-surface-500">
             <Info className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
             <p className="leading-relaxed">
               {total === 0
@@ -507,10 +507,10 @@ function BuildingPlanApprovalsTrendPanel({
 
 function SourceStrip(): React.ReactElement {
   return (
-    <Card className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
+    <Card className="border border-surface-200 bg-surface-50">
       <CardHeader className="p-4">
-        <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">Data sources &amp; rights</CardTitle>
-        <CardDescription className="text-xs text-surface-500 dark:text-surface-400">
+        <CardTitle className="text-sm font-medium text-surface-900">Data sources &amp; rights</CardTitle>
+        <CardDescription className="text-xs text-surface-500">
           Every figure on this page comes straight from the named City of Cape Town Open Data Portal
           layer. Nothing is estimated, interpolated or invented.
         </CardDescription>
@@ -521,8 +521,8 @@ function SourceStrip(): React.ReactElement {
             <div className="flex items-start gap-3">
               <Building2 className="w-4 h-4 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               <div>
-                <p className="font-medium text-surface-900 dark:text-surface-100 text-sm">GV2025 valuation roll — suburb level</p>
-                <p className="text-xs text-surface-500 dark:text-surface-400">
+                <p className="font-medium text-surface-900 text-sm">GV2025 valuation roll — suburb level</p>
+                <p className="text-xs text-surface-500">
                   City of Cape Town Open Data Portal —{' '}
                   <span className="font-mono">Valuations_Suburbs_for_2022_and_2025</span>{' '}
                   (FeatureServer / 0), queried via cctOpenDataClient through GET /api/proxy.
@@ -541,8 +541,8 @@ function SourceStrip(): React.ReactElement {
             <div className="flex items-start gap-3">
               <Building2 className="w-4 h-4 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               <div>
-                <p className="font-medium text-surface-900 dark:text-surface-100 text-sm">Building-plan approvals register</p>
-                <p className="text-xs text-surface-500 dark:text-surface-400">
+                <p className="font-medium text-surface-900 text-sm">Building-plan approvals register</p>
+                <p className="text-xs text-surface-500">
                   City of Cape Town Open Data Portal —{' '}
                   <span className="font-mono">Building_Plan_Approvals_2014_to_2025</span>{' '}
                   (FeatureServer / 0), queried via cctOpenDataClient through GET /api/proxy. One
@@ -558,7 +558,7 @@ function SourceStrip(): React.ReactElement {
               {rightsLabel(layerDataRights('building_plan_approvals'))}
             </Badge>
           </div>
-          <p className="text-xs text-surface-500 dark:text-surface-400">
+          <p className="text-xs text-surface-500">
             Unavailable years or suburbs are excluded rather than estimated. Right-click nothing — all
             figures are also available in the sr-only table beside each chart.
           </p>
@@ -636,7 +636,7 @@ export function ServicesValuationsPage(): React.ReactElement {
             <div className="flex items-center gap-2">
               <button
                 onClick={() => navigate('/app/map')}
-                className="inline-flex items-center gap-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-4 py-2 text-sm font-medium text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors min-h-[44px]"
+                className="inline-flex items-center gap-2 rounded-lg border border-surface-200 bg-surface-50 px-4 py-2 text-sm font-medium text-surface-700 hover:bg-surface-100 transition-colors min-h-[44px]"
               >
                 <ChevronRight className="w-4 h-4 mr-1.5" aria-hidden="true" />
                 Open map workspace
@@ -651,14 +651,14 @@ export function ServicesValuationsPage(): React.ReactElement {
           <section aria-label="GV2025 valuation roll bands">
             <div className="flex items-center justify-between gap-3 mb-2">
               <CardHeader className="p-0 m-0 border-none bg-transparent flex items-center gap-2">
-                <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">
+                <CardTitle className="text-sm font-medium text-surface-900">
                   Valuation roll bands — GV2025
                 </CardTitle>
                 <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2">
                   Suburb-level median distribution
                 </Badge>
               </CardHeader>
-              <CardDescription className="text-xs text-surface-500 dark:text-surface-400">
+              <CardDescription className="text-xs text-surface-500">
                 Number of suburbs in each GV2025 median-valuation band, straight from the roll.
               </CardDescription>
             </div>
@@ -675,14 +675,14 @@ export function ServicesValuationsPage(): React.ReactElement {
           <section aria-label="Building-plan approvals trend">
             <div className="flex items-center justify-between gap-3 mb-2">
               <CardHeader className="p-0 m-0 border-none bg-transparent flex items-center gap-2">
-                <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">
+                <CardTitle className="text-sm font-medium text-surface-900">
                   Building-plan approvals trend
                 </CardTitle>
                 <Badge variant="outline" className="text-[10px] uppercase tracking-tighter px-2">
                   Since 2014
                 </Badge>
               </CardHeader>
-              <CardDescription className="text-xs text-surface-500 dark:text-surface-400">
+              <CardDescription className="text-xs text-surface-500">
                 Approvals per calendar year from the CoCT building-plan register.
               </CardDescription>
             </div>

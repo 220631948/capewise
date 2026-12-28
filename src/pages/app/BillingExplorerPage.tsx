@@ -165,11 +165,11 @@ const BillingTooltip: React.FC<{
   const value = payload[0].value;
   return (
     <div
-      className="rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 p-2 shadow-elevation-1"
+      className="rounded-lg border border-surface-200 bg-surface-50 p-2 shadow-elevation-1"
       style={{ minWidth: '140px' }}
     >
-      <p className="text-xs text-surface-500 dark:text-surface-400">{label}</p>
-      <p className="text-sm font-mono text-surface-900 dark:text-surface-100">
+      <p className="text-xs text-surface-500">{label}</p>
+      <p className="text-sm font-mono text-surface-900">
         {formatValue(value, unit)} {unit === 'ZAR' ? '' : 'kWh'}
       </p>
     </div>
@@ -201,11 +201,11 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
 
   return (
     <section
-      className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-hidden flex flex-col"
+      className="rounded-xl border border-surface-200 bg-surface-50 overflow-hidden flex flex-col"
     >
-      <header className="flex items-center justify-between gap-2 px-4 py-3 border-b border-surface-200/60 dark:border-surface-700/60 bg-surface-100/40 dark:bg-surface-800/40 shrink-0">
+      <header className="flex items-center justify-between gap-2 px-4 py-3 border-b border-surface-200/60 bg-surface-100/40 shrink-0">
         <div>
-          <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+          <h3 className="text-sm font-bold text-surface-900">
             {title}
           </h3>
           <p className="text-xs text-surface-500">
@@ -477,7 +477,7 @@ export const BillingExplorerPage: React.FC = () => {
 
   return (
     <div className="flex flex-col h-full w-full min-h-screen bg-surface-50">
-      <header className="bg-surface-50 border-b border-surface-200 dark:border-surface-800 shrink-0">
+      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -488,7 +488,7 @@ export const BillingExplorerPage: React.FC = () => {
                 <span className="w-4 h-4 mx-1">/</span>
                 <span>Billing Explorer</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 dark:text-surface-100 tracking-tight flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
                 <Banknote className="h-5 w-5 text-primary-500" aria-hidden="true" />
                 Municipal Billing Explorer
               </h1>
@@ -500,7 +500,7 @@ export const BillingExplorerPage: React.FC = () => {
             </div>
             <button
               onClick={() => navigate('/app/map')}
-              className="inline-flex items-center gap-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-4 py-2 text-sm font-medium text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors min-h-[44px]"
+              className="inline-flex items-center gap-2 rounded-lg border border-surface-200 bg-surface-50 px-4 py-2 text-sm font-medium text-surface-700 hover:bg-surface-100 transition-colors min-h-[44px]"
             >
               <Map className="h-4 w-4 mr-2" aria-hidden="true" />
               Open in Map
@@ -514,10 +514,10 @@ export const BillingExplorerPage: React.FC = () => {
 
           {/* 1. Suburb selection */}
           <section
-            className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-hidden"
+            className="rounded-xl border border-surface-200 bg-surface-50 overflow-hidden"
           >
-            <div className="px-4 py-3 border-b border-surface-200/60 dark:border-surface-700/60 bg-surface-100/40 dark:bg-surface-800/40">
-              <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+            <div className="px-4 py-3 border-b border-surface-200/60 bg-surface-100/40">
+              <h2 className="text-sm font-bold text-surface-900">
                 Select suburb
               </h2>
               <p className="text-xs text-surface-500 mt-0.5">
@@ -571,13 +571,13 @@ export const BillingExplorerPage: React.FC = () => {
                   No suburbs match "{searchQuery}".
                 </p>
               )}
-              <div className="max-h-60 overflow-y-auto border border-surface-200/60 dark:border-surface-700/60 rounded-lg bg-surface-50 dark:bg-surface-900/50">
+              <div className="max-h-60 overflow-y-auto border border-surface-200/60 rounded-lg bg-surface-50">
                 {suburbs.map((s) => (
                   <Button
                     key={s.suburb}
                     type="button"
                     variant="default"
-                    className="w-full text-left text-xs px-3 py-2 min-h-[44px] hover:bg-surface-100 dark:hover:bg-surface-800/60 transition-colors"
+                    className="w-full text-left text-xs px-3 py-2 min-h-[44px] hover:bg-surface-100 transition-colors"
                     onClick={() => selectSuburb(s.suburb)}
                   >
                     {s.suburb}
@@ -591,9 +591,9 @@ export const BillingExplorerPage: React.FC = () => {
               </div>
             </div>
             {suburb && (
-              <div className="px-4 py-2 border-t border-surface-200/60 dark:border-surface-700/60 bg-surface-50 dark:bg-surface-900/50">
+              <div className="px-4 py-2 border-t border-surface-200/60 bg-surface-50">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-surface-700 dark:text-surface-300 truncate max-w-[60%]">
+                  <span className="text-xs font-medium text-surface-700 truncate max-w-[60%]">
                     {suburb}
                   </span>
                   <Button
@@ -613,10 +613,10 @@ export const BillingExplorerPage: React.FC = () => {
 
           {/* 2. Geographic scope gate (fail-closed on layer rights) */}
           <section
-            className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-hidden"
+            className="rounded-xl border border-surface-200 bg-surface-50 overflow-hidden"
           >
-            <div className="px-4 py-3 border-b border-surface-200/60 dark:border-surface-700/60 bg-surface-100/40 dark:bg-surface-800/40">
-              <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+            <div className="px-4 py-3 border-b border-surface-200/60 bg-surface-100/40">
+              <h2 className="text-sm font-bold text-surface-900">
                 Geographic scope
               </h2>
               <p className="text-xs text-surface-500 mt-0.5">
@@ -640,19 +640,19 @@ export const BillingExplorerPage: React.FC = () => {
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-surface-500">Layer id</span>
-                  <span className="font-mono text-surface-700 dark:text-surface-300 truncate">
+                  <span className="font-mono text-surface-700 truncate">
                     {layer?.id ?? 'suburb_boundaries'}
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-surface-500">Wards on record</span>
-                  <span className="font-mono text-surface-700 dark:text-surface-300">
+                  <span className="font-mono text-surface-700">
                     {wardsLoaded === null ? '—' : wardsLoaded.toLocaleString()}
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-surface-500">Boundary source</span>
-                  <span className="font-mono text-surface-700 dark:text-surface-300 text-[10px] truncate">
+                  <span className="font-mono text-surface-700 text-[10px] truncate">
                     {layer?.url ?? 'ODP_SPLIT_5 FeatureServer layer 6'}
                   </span>
                 </div>
@@ -682,15 +682,15 @@ export const BillingExplorerPage: React.FC = () => {
 
           {/* 3. Time-series charts */}
           {!scopeCleared ? (
-            <section className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-hidden">
-              <div className="px-4 py-3 border-b border-surface-200/60 dark:border-surface-700/60 bg-surface-100/40 dark:bg-surface-800/40">
-                <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+            <section className="rounded-xl border border-surface-200 bg-surface-50 overflow-hidden">
+              <div className="px-4 py-3 border-b border-surface-200/60 bg-surface-100/40">
+                <h2 className="text-sm font-bold text-surface-900">
                   Billing time series
                 </h2>
               </div>
               <div className="p-6 text-center">
                 <AlertCircle className="mx-auto h-6 w-6 text-state-error mb-2" aria-hidden="true" />
-                <p className="text-sm text-surface-900 dark:text-surface-100">
+                <p className="text-sm text-surface-900">
                   Billing charts disabled — geographic scope not cleared.
                 </p>
               </div>
@@ -703,15 +703,15 @@ export const BillingExplorerPage: React.FC = () => {
               {panel('water', 'billedAmountZar')}
             </div>
           ) : (
-            <section className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-hidden">
-              <div className="px-4 py-3 border-b border-surface-200/60 dark:border-surface-700/60 bg-surface-100/40 dark:bg-surface-800/40">
-                <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100">
+            <section className="rounded-xl border border-surface-200 bg-surface-50 overflow-hidden">
+              <div className="px-4 py-3 border-b border-surface-200/60 bg-surface-100/40">
+                <h2 className="text-sm font-bold text-surface-900">
                   Billing time series
                 </h2>
               </div>
               <div className="p-6 text-center">
                 <Info className="mx-auto h-6 w-6 text-surface-400 mb-2" aria-hidden="true" />
-                <p className="text-sm text-surface-900 dark:text-surface-100">
+                <p className="text-sm text-surface-900">
                   Select a suburb to load its billing time series.
                 </p>
               </div>

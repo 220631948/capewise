@@ -217,15 +217,15 @@ function RightsWithheldPanel({
 }): React.ReactElement {
   const unreleased = rights !== 'approved';
   return (
-    <Card className="border border-surface-200 dark:border-surface-800">
+    <Card className="border border-surface-200">
       <CardHeader className="flex flex-row items-center justify-between gap-2 p-4">
         <div className="flex items-center gap-3">
           <AlertTriangle className="w-5 h-5 text-state-warning shrink-0" aria-hidden="true" />
           <div>
-            <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100 leading-none">
+            <CardTitle className="text-sm font-medium text-surface-900 leading-none">
               {dataset.title} — data not released
             </CardTitle>
-            <CardDescription className="text-xs text-surface-500 dark:text-surface-400 leading-none">
+            <CardDescription className="text-xs text-surface-500 leading-none">
               {dataset.currency} • {dataset.grain}
             </CardDescription>
           </div>
@@ -237,7 +237,7 @@ function RightsWithheldPanel({
       <CardContent className="p-4 pt-2">
         <div className="flex items-start gap-3">
           <Shield className="h-4 w-4 shrink-0 mt-0.5 text-surface-500" aria-hidden="true" />
-          <p className="leading-relaxed text-sm text-surface-600 dark:text-surface-400">
+          <p className="leading-relaxed text-sm text-surface-600">
             {unreleased ? (
               <>
                 This dataset is{' '}
@@ -268,7 +268,7 @@ function RightsWithheldPanel({
 
 function skeletonBlock(className = ''): React.ReactElement {
   return (
-    <Skeleton className={['h-9 w-full rounded-lg bg-surface-200 dark:bg-surface-700', className].join(' ')} />
+    <Skeleton className={['h-9 w-full rounded-lg bg-surface-200', className].join(' ')} />
   );
 }
 
@@ -299,7 +299,7 @@ function ArrearsPanel({
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
-          <Card key={i} className="border border-surface-200 dark:border-surface-800">
+          <Card key={i} className="border border-surface-200">
             <CardContent className="p-4">{skeletonBlock()}</CardContent>
           </Card>
         ))}
@@ -334,37 +334,37 @@ function ArrearsPanel({
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="border border-surface-200 dark:border-surface-800">
+        <Card className="border border-surface-200">
           <CardContent className="p-4">
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Total arrears on record</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">{formatZar(totalZar)}</div>
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Total arrears on record</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 tabular-nums">{formatZar(totalZar)}</div>
           </CardContent>
         </Card>
-        <Card className="border border-surface-200 dark:border-surface-800">
+        <Card className="border border-surface-200">
           <CardContent className="p-4">
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Accounts on record</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">{formatNumberZa(totalAccounts)}</div>
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Accounts on record</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 tabular-nums">{formatNumberZa(totalAccounts)}</div>
           </CardContent>
         </Card>
-        <Card className="border border-surface-200 dark:border-surface-800">
+        <Card className="border border-surface-200">
           <CardContent className="p-4">
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Suburbs with data</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 dark:text-surface-100 tabular-n">{formatNumberZa(bySuburb.length)}</div>
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Suburbs with data</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 tabular-n">{formatNumberZa(bySuburb.length)}</div>
           </CardContent>
         </Card>
-        <Card className="border border-surface-200 dark:border-surface-800">
+        <Card className="border border-surface-200">
           <CardContent className="p-4">
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Ageing buckets</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">{buckets.length}</div>
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Ageing buckets</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 tabular-nums">{buckets.length}</div>
           </CardContent>
         </Card>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="border border-surface-200 dark:border-surface-800 flex flex-col h-full">
+        <Card className="border border-surface-200 flex flex-col h-full">
           <CardHeader className="p-4">
-            <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">Arrears ageing by suburb</CardTitle>
-            <CardDescription className="text-xs text-surface-500 dark:text-surface-400">
+            <CardTitle className="text-sm font-medium text-surface-900">Arrears ageing by suburb</CardTitle>
+            <CardDescription className="text-xs text-surface-500">
               Total outstanding ZAR by suburb, split into source ageing buckets (top 10 suburbs).
             </CardDescription>
           </CardHeader>
@@ -408,10 +408,10 @@ function ArrearsPanel({
           </CardContent>
         </Card>
 
-        <Card className="border border-surface-200 dark:border-surface-800 flex flex-col h-full">
+        <Card className="border border-surface-200 flex flex-col h-full">
           <CardHeader className="p-4">
-            <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">Arrears register</CardTitle>
-            <CardDescription className="text-xs text-surface-500 dark:text-surface-400">
+            <CardTitle className="text-sm font-medium text-surface-900">Arrears register</CardTitle>
+            <CardDescription className="text-xs text-surface-500">
               Source rows: suburb × service type × ageing bucket.
             </CardDescription>
           </CardHeader>
@@ -442,7 +442,7 @@ function ArrearsPanel({
               </TableBody>
             </Table>
             {records.length > 200 && (
-              <p className="mt-3 text-xs text-surface-500 dark:text-surface-400">
+              <p className="mt-3 text-xs text-surface-500">
                 Showing 200 of {records.length.toLocaleString('en-ZA')} published rows.
               </p>
             )}
@@ -499,7 +499,7 @@ function PrepaidPanel({
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
-          <Card key={i} className="border border-surface-200 dark:border-surface-800">
+          <Card key={i} className="border border-surface-200">
             <CardContent className="p-4">{skeletonBlock()}</CardContent>
           </Card>
         ))}
@@ -534,37 +534,37 @@ function PrepaidPanel({
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="border border-surface-200 dark:border-surface-800">
+        <Card className="border border-surface-200">
           <CardContent className="p-4">
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Total prepaid sales</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">{formatZar(totalSales)}</div>
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Total prepaid sales</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 tabular-nums">{formatZar(totalSales)}</div>
           </CardContent>
         </Card>
-        <Card className="border border-surface-200 dark:border-surface-800">
+        <Card className="border border-surface-200">
           <CardContent className="p-4">
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Units sold</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 dark:text-surface-100 tabular-n">{formatNumberZa(totalUnits)} kWh</div>
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Units sold</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 tabular-n">{formatNumberZa(totalUnits)} kWh</div>
           </CardContent>
         </Card>
-        <Card className="border border-surface-200 dark:border-surface-800">
+        <Card className="border border-surface-200">
           <CardContent className="p-4">
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Vending transactions</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">{formatNumberZa(totalTransactions)}</div>
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Vending transactions</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 tabular-nums">{formatNumberZa(totalTransactions)}</div>
           </CardContent>
         </Card>
-        <Card className="border border-surface-200 dark:border-surface-800">
+        <Card className="border border-surface-200">
           <CardContent className="p-4">
-            <div className="text-xs text-surface-500 dark:text-surface-400 uppercase tracking-wider">Tariffs on record</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 dark:text-surface-100 tabular-nums">{tariffs.length}</div>
+            <div className="text-xs text-surface-500 uppercase tracking-wider">Tariffs on record</div>
+            <div className="mt-1 text-2xl font-mono font-bold text-surface-900 tabular-nums">{tariffs.length}</div>
           </CardContent>
         </Card>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="border border-surface-200 dark:border-surface-800 flex flex-col h-full">
+        <Card className="border border-surface-200 flex flex-col h-full">
           <CardHeader className="p-4">
-            <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">Prepaid sales by month</CardTitle>
-            <CardDescription className="text-xs text-surface-500 dark:text-surface-400">
+            <CardTitle className="text-sm font-medium text-surface-900">Prepaid sales by month</CardTitle>
+            <CardDescription className="text-xs text-surface-500">
               Prepaid electricity sales value (ZAR) by sales month (January 2024 to November 2026).
             </CardDescription>
           </CardHeader>
@@ -601,10 +601,10 @@ function PrepaidPanel({
           </CardContent>
         </Card>
 
-        <Card className="border border-surface-200 dark:border-surface-800 flex flex-col h-full">
+        <Card className="border border-surface-200 flex flex-col h-full">
           <CardHeader className="p-4">
-            <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">Prepaid sales register</CardTitle>
-            <CardDescription className="text-xs text-surface-500 dark:text-surface-400">
+            <CardTitle className="text-sm font-medium text-surface-900">Prepaid sales register</CardTitle>
+            <CardDescription className="text-xs text-surface-500">
               Source rows: suburb × tariff × month.
             </CardDescription>
           </CardHeader>
@@ -635,7 +635,7 @@ function PrepaidPanel({
               </TableBody>
             </Table>
             {records.length > 200 && (
-              <p className="mt-3 text-xs text-surface-500 dark:text-surface-400">
+              <p className="mt-3 text-xs text-surface-500">
                 Showing 200 of {records.length.toLocaleString('en-ZA')} published rows.
               </p>
             )}
@@ -755,7 +755,7 @@ function ArrearsPrepaidPage(): React.ReactElement {
                 <FileText className="w-6 h-6 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                 Municipal Arrears &amp; Prepaid
               </h1>
-              <p className="text-small text-surface-500 dark:text-surface-400 mt-1">
+              <p className="text-small text-surface-500 mt-1">
                 Suburb-level municipal arrears ageing by service type ({datasets[0].currency}) and
                 prepaid electricity sales by tariff ({datasets[1].currency}), City of Cape Town Open
                 Data Portal. Rights-checked before any value is rendered.
@@ -769,10 +769,10 @@ function ArrearsPrepaidPage(): React.ReactElement {
         <div className="max-w-7xl mx-auto space-y-6">
 
           {/* Municipal data rights strip */}
-          <Card className="border border-surface-200 dark:border-surface-800">
+          <Card className="border border-surface-200">
             <CardHeader className="p-4">
-              <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">Municipal data rights</CardTitle>
-              <CardDescription className="text-xs text-surface-500 dark:text-surface-400">
+              <CardTitle className="text-sm font-medium text-surface-900">Municipal data rights</CardTitle>
+              <CardDescription className="text-xs text-surface-500">
                 Fail-checked before any arrears or prepaid value is rendered.
               </CardDescription>
             </CardHeader>
@@ -788,19 +788,19 @@ function ArrearsPrepaidPage(): React.ReactElement {
                     rights: prepaidRights,
                   },
                 ].map((d) => (
-                  <Card key={d.key} className="border border-surface-200 dark:border-surface-800 flex flex-col h-full">
+                  <Card key={d.key} className="border border-surface-200 flex flex-col h-full">
                     <CardContent className="p-4 flex-1 flex flex-col">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-3">
                           <Shield className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                           <div>
-                            <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100 leading-none">{d.title}</CardTitle>
-                            <CardDescription className="text-xs text-surface-500 dark:text-surface-400 leading-none">{d.grain}</CardDescription>
+                            <CardTitle className="text-sm font-medium text-surface-900 leading-none">{d.title}</CardTitle>
+                            <CardDescription className="text-xs text-surface-500 leading-none">{d.grain}</CardDescription>
                           </div>
                         </div>
                         {rightsBadge(d.rights)}
                       </div>
-                      <p className="mt-3 text-xs text-surface-600 dark:text-surface-400 leading-relaxed">
+                      <p className="mt-3 text-xs text-surface-600 leading-relaxed">
                         {d.rights === 'approved'
                           ? 'Approved for production ingestion; values below are live from the source.'
                           : `Unverified — treated as restricted. ${d.title.toLowerCase()} is withheld until rights are upgraded to approved and a query endpoint is configured.`}
@@ -841,18 +841,18 @@ function ArrearsPrepaidPage(): React.ReactElement {
           )}
 
           {/* Data source & provenance */}
-          <Card className="border border-surface-200 dark:border-surface-800">
+          <Card className="border border-surface-200">
             <CardHeader className="p-4">
-              <CardTitle className="text-sm font-medium text-surface-900 dark:text-surface-100">Data sources &amp; provenance</CardTitle>
+              <CardTitle className="text-sm font-medium text-surface-900">Data sources &amp; provenance</CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-2">
               <div className="space-y-3">
                 {datasets.map((d) => (
-                  <div key={d.key} className="flex items-start gap-3 text-sm text-surface-700 dark:text-surface-300">
+                  <div key={d.key} className="flex items-start gap-3 text-sm text-surface-700">
                     <FileText className="w-4 h-4 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                     <div>
-                      <p className="font-medium text-surface-900 dark:text-surface-100">{d.title}</p>
-                      <p className="text-xs text-surface-500 dark:text-surface-400">
+                      <p className="font-medium text-surface-900">{d.title}</p>
+                      <p className="text-xs text-surface-500">
                         {d.currency} — {d.grain}. {d.sourceNote} Rights are checked per dataset via
                         the map layer registry (layerDataRights('{d.rightsLayerId}')); unverified
                         rights are treated as restricted and no values are rendered.
