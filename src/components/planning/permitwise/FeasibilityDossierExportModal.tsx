@@ -833,7 +833,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       {sealState === 'registering' ? (
                         <>
                           <span
-                            className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin"
+                            className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"
                             aria-hidden="true"
                           />
                           Registering seal on ledger…

@@ -388,16 +388,18 @@
   --shadow-elevation-3: var(--elevation-3);
 
   /* Canvas Z-Index tokens — structured spatial hierarchy
-     Generates utilities: z-canvas, z-status, z-controls, z-tool-strip, z-dock, z-drawer, z-modal, z-toast
+     Generates utilities: z-canvas, z-status, z-controls, z-banner, z-tool-strip, z-dock, z-drawer, z-tooltip, z-modal, z-toast
      plus legacy aliases (z-overlays, z-rail, z-dialog) for complete backward compatibility. */
   --z-canvas: 0;
   --z-status: 10;
   --z-overlays: 10;
   --z-controls: 20;
+  --z-banner: 20;
   --z-tool-strip: 30;
   --z-rail: 30;
   --z-dock: 40;
   --z-drawer: 50;
+  --z-tooltip: 60;
   --z-dialog: 100;
   --z-modal: 100;
   --z-toast: 200;
@@ -418,6 +420,9 @@
 @utility z-controls {
   z-index: var(--z-controls);
 }
+@utility z-banner {
+  z-index: var(--z-banner);
+}
 @utility z-tool-strip {
   z-index: var(--z-tool-strip);
 }
@@ -429,6 +434,9 @@
 }
 @utility z-drawer {
   z-index: var(--z-drawer);
+}
+@utility z-tooltip {
+  z-index: var(--z-tooltip);
 }
 @utility z-dialog {
   z-index: var(--z-dialog);
