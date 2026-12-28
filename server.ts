@@ -530,6 +530,7 @@ import {
 } from './src/services/billing/planCatalog.ts';
 import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
+import { registerStripeWebhookRoute } from './src/server/routes/stripeWebhookRoute.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import {
@@ -1086,6 +1087,16 @@ async function startServer() {
     });
   };
 
+  // Helper: construct Azure Blob artifact store for commercial sealed dossiers
+  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
+    const cfg = getAzureStorageConfig();
+    if (!cfg) return null;
+    return new AzureArtifactBlobStore({
+      connectionString: cfg.connectionString,
+      container: cfg.container,
+    });
+  };
+
   initializeServerAdminApp(firebaseConfig);
 
   // Diagnostic check for Firestore — only run when credentials, an emulator, or a
@@ -1131,6 +1142,13 @@ async function startServer() {
     port: PORT,
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
+  // Dedicated Stripe webhook route mounted with express.raw() BEFORE global express.json()
+  // so stripe.webhooks.constructEvent verifies exact raw request bytes without affecting
+  // PayFast routes (/api/billing/webhook and /api/commercial/webhook/payment).
+  registerStripeWebhookRoute(app, {
+    getDb,
+    getCommercialBlobStore,
+  });
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -7223,16 +7241,6 @@ async function startServer() {
   // Profile A: R199 Factual Snapshot (statutory safe harbor, Section 41)
   // Profile B: R450 Feasibility + 3D Massing (mathematical pre-feasibility)
   // ---------------------------------------------------------------------------
-
-  // Helper: construct Azure Blob artifact store for commercial sealed dossiers
-  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
-    const cfg = getAzureStorageConfig();
-    if (!cfg) return null;
-    return new AzureArtifactBlobStore({
-      connectionString: cfg.connectionString,
-      container: cfg.container,
-    });
-  };
 
   // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
   // Fails closed with 409 when multiple suburbs share the same erf number, and

@@ -62,6 +62,7 @@ for (const configuration of ['unconfigured', 'mock', 'merchant'] as const) {
       const endpoints = [
         ['POST', '/api/billing/create-checkout-session'],
         ['POST', '/api/billing/webhook'],
+        ['POST', '/api/webhooks/stripe'],
         ['GET', '/api/billing/entitlements/status?sg26=test'],
         ['POST', '/api/billing/mock-complete'],
         ['POST', '/api/commercial/checkout/snapshot'],

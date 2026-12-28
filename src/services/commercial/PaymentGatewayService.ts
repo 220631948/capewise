@@ -31,6 +31,11 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (Stripe SDK adoption): replaced manual fetch/URLSearchParams and custom HMAC
+ *     verification in StripePaymentProvider with the official `stripe` Node SDK
+ *     (`stripe.checkout.sessions.create`, `stripe.webhooks.constructEvent`, and
+ *     `stripe.subscriptions.cancel`), supporting structured metadata, customFields, customStr1..4,
+ *     recurring ZAR subscription mode, and multi-v1 webhook secret rotation headers.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -68,6 +73,7 @@
  */
 
 import crypto from 'node:crypto';
+import Stripe from 'stripe';
 import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
 import {
   INVALID_REDIRECT_URL_CODE,
@@ -205,6 +211,7 @@ export interface CreateProviderSessionParams {
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    uid?: string;
   };
   subscription?: PaymentSessionSubscriptionOptions;
 }
@@ -678,100 +685,203 @@ export class PayFastPaymentProvider implements IPaymentProvider {
   }
 }
 
+function appendStripeReturnSessionId(returnUrl: string): string {
+  if (/[?&]session_id=/.test(returnUrl)) {
+    return returnUrl;
+  }
+  const separator = returnUrl.includes('?') ? '&' : '?';
+  return `${returnUrl}${separator}session_id={CHECKOUT_SESSION_ID}`;
+}
+
 /**
- * StripePaymentProvider — Stripe checkout session provider for PBI-039 (PBI-R200 commercial wedge).
+ * StripePaymentProvider — Official Stripe SDK checkout & webhook provider for PBI-039
+ * (single-parcel dossiers and recurring monthly ZAR workspace subscriptions).
  *
- * Uses Stripe Checkout to create payment sessions and Stripe webhook signatures (whsec_*) to verify
- * incoming webhook events. Requires STRIPE_SECRET_KEY for checkout sessions and STRIPE_WEBHOOK_SECRET
- * for webhook verification; otherwise webhook verification fails closed.
+ * Uses `stripe.checkout.sessions.create` for payment/subscription sessions and
+ * `stripe.webhooks.constructEvent` with `STRIPE_WEBHOOK_SECRET` to verify incoming
+ * webhook payloads (including multi-v1 secret rotation headers). Fails closed when
+ * `STRIPE_WEBHOOK_SECRET` is missing.
  */
 export class StripePaymentProvider implements IPaymentProvider {
   name = 'stripe';
+  private readonly stripe: Stripe;
 
   constructor(
     private config: {
       secretKey: string;
       webhookSecret?: string;
+      stripeClient?: Stripe;
     }
-  ) {}
+  ) {
+    this.stripe =
+      config.stripeClient ??
+      new Stripe(config.secretKey, {
+        httpClient: Stripe.createFetchHttpClient((input, init) => globalThis.fetch(input, init)),
+        maxNetworkRetries: 0,
+      });
+  }
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
-    const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.config.secretKey}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({
-        'payment_method_types[0]': 'card',
-        'line_items[0][price_data][currency]': 'zar',
-        'line_items[0][price_data][product_data][name]': params.itemName,
-        'line_items[0][price_data][unit_amount]': Math.round(params.amountZar * 100).toString(),
-        'line_items[0][quantity]': '1',
-        mode: 'payment',
-        success_url: params.returnUrl,
-        cancel_url: params.cancelUrl,
-        metadata: JSON.stringify({ reference: params.reference, buyer_email: params.buyerEmail }),
-      }),
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Stripe checkout session creation failed: ${response.status} ${errorText}`);
-    }
-
-    const session = await response.json();
-    return {
-      sessionId: session.id,
-      checkoutUrl: session.url,
+  private buildSessionMetadata(params: CreateProviderSessionParams): Record<string, string> {
+    const metadata: Record<string, string> = {
+      reference: params.reference,
+      buyer_email: params.buyerEmail,
     };
+
+    const customStr1 = params.customStr1 ?? params.customFields?.erfNumber;
+    const customStr2 = params.customStr2 ?? params.customFields?.suburb;
+    const customStr3 = params.customStr3 ?? params.customFields?.profile;
+    const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+
+    if (customStr1) metadata.custom_str1 = customStr1;
+    if (customStr2) metadata.custom_str2 = customStr2;
+    if (customStr3) metadata.custom_str3 = customStr3;
+    if (customStr4) metadata.custom_str4 = customStr4;
+
+    if (params.customFields?.erfNumber) metadata.erf_number = params.customFields.erfNumber;
+    if (params.customFields?.suburb) metadata.suburb = params.customFields.suburb;
+    if (params.customFields?.profile) metadata.profile = params.customFields.profile;
+    if (params.customFields?.sg26) metadata.sg26 = params.customFields.sg26;
+    if (params.customFields?.uid) metadata.uid = params.customFields.uid;
+
+    if (params.subscription) {
+      metadata.checkout_type = 'subscription';
+      if (params.customStr1) metadata.tenant_id = params.customStr1;
+      if (params.customStr2) metadata.plan_id = params.customStr2;
+    } else {
+      metadata.checkout_type = 'dossier';
+    }
+
+    return metadata;
+  }
+
+  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const metadata = this.buildSessionMetadata(params);
+    const isSubscription = Boolean(params.subscription);
+    const unitAmount = Math.round(
+      (isSubscription ? params.subscription!.recurringAmountZar || params.amountZar : params.amountZar) * 100
+    );
+
+    const priceData: Stripe.Checkout.SessionCreateParams.LineItem.PriceData = {
+      currency: 'zar',
+      product_data: {
+        name: params.itemName,
+      },
+      unit_amount: unitAmount,
+      ...(isSubscription ? { recurring: { interval: 'month' } } : {}),
+    };
+
+    const sessionParams: Stripe.Checkout.SessionCreateParams = {
+      line_items: [
+        {
+          price_data: priceData,
+          quantity: 1,
+        },
+      ],
+      mode: isSubscription ? 'subscription' : 'payment',
+      success_url: appendStripeReturnSessionId(params.returnUrl),
+      cancel_url: params.cancelUrl,
+      client_reference_id: params.reference,
+      metadata,
+      ...(params.buyerEmail ? { customer_email: params.buyerEmail } : {}),
+      ...(isSubscription ? { subscription_data: { metadata } } : {}),
+    };
+
+    try {
+      const session = await this.stripe.checkout.sessions.create(sessionParams);
+      if (!session.url) {
+        throw new Error('Stripe session response did not include a checkout URL');
+      }
+      return {
+        sessionId: session.id,
+        checkoutUrl: session.url,
+      };
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(`Stripe checkout session creation failed: ${detail}`);
+    }
+  }
+
+  /**
+   * Verify a Stripe webhook signature and construct the typed `Stripe.Event` using
+   * the official SDK (`stripe.webhooks.constructEvent`). Supports multi-v1 secret
+   * rotation headers and enforces a strict ±5 minute timestamp tolerance.
+   */
+  constructWebhookEvent(
+    headers: Record<string, unknown>,
+    rawBody: string | Buffer
+  ): Stripe.Event {
+    const webhookSecret = this.config.webhookSecret?.trim();
+    if (!webhookSecret) {
+      throw new Error('STRIPE_WEBHOOK_SECRET_NOT_CONFIGURED');
+    }
+    if (!headers || typeof headers !== 'object') {
+      throw new Error('MISSING_WEBHOOK_HEADERS');
+    }
+    const isRawPayload = Buffer.isBuffer(rawBody) || typeof rawBody === 'string';
+    if (!isRawPayload || rawBody.length === 0) {
+      throw new Error('INVALID_RAW_WEBHOOK_BODY');
+    }
+    const signature = headers['stripe-signature'] ?? headers['Stripe-Signature'];
+    if (typeof signature !== 'string' || !signature.trim()) {
+      throw new Error('MISSING_STRIPE_SIGNATURE');
+    }
+
+    const toleranceSeconds = 300;
+    const event = this.stripe.webhooks.constructEvent(
+      rawBody,
+      signature,
+      webhookSecret,
+      toleranceSeconds
+    );
+
+    // Stripe SDK enforces past timestamp tolerance; also reject timestamps >5 minutes in the future.
+    const tsMatch = /(?:^|,)t=(\d+)(?:,|$)/.exec(signature);
+    if (tsMatch) {
+      const parsedTimestamp = Number(tsMatch[1]);
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      if (!Number.isSafeInteger(parsedTimestamp) || parsedTimestamp - nowSeconds > toleranceSeconds) {
+        throw new Error('Timestamp outside the tolerance zone (future)');
+      }
+    }
+
+    return event;
   }
 
   async verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean> {
-    if (!rawBody || !headers || typeof headers !== 'object') return false;
-    if (!this.config.webhookSecret || !this.config.webhookSecret.trim()) return false;
-    const signature = headers['stripe-signature'];
-    if (typeof signature !== 'string' || !signature) return false;
-
-    // Stripe webhook signature format: t=timestamp,v1=hmac,v0=...
-    const parts = signature.split(',');
-    let timestamp = '';
-    let v1 = '';
-    for (const part of parts) {
-      const trimmed = part.trim();
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx === -1) continue;
-      const key = trimmed.slice(0, eqIdx).trim();
-      const value = trimmed.slice(eqIdx + 1).trim();
-      if (key === 't') timestamp = value;
-      if (key === 'v1') v1 = value;
-    }
-    if (!timestamp || !v1 || !/^\d+$/.test(timestamp)) return false;
-
-    const parsedTimestamp = Number(timestamp);
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    if (!Number.isSafeInteger(parsedTimestamp) || Math.abs(nowSeconds - parsedTimestamp) > 300) {
+    try {
+      this.constructWebhookEvent(headers, rawBody);
+      return true;
+    } catch {
       return false;
     }
+  }
 
-    const payload = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
-    const signedPayload = `${timestamp}.${payload}`;
-    const expectedSignature = crypto
-      .createHmac('sha256', this.config.webhookSecret)
-      .update(signedPayload)
-      .digest('hex');
-
-    const expectedBuf = Buffer.from(expectedSignature, 'utf-8');
-    const providedBuf = Buffer.from(v1, 'utf-8');
-    if (expectedBuf.length !== providedBuf.length) return false;
-    return crypto.timingSafeEqual(expectedBuf, providedBuf);
+  async cancelSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    const subscriptionId = params.token.trim();
+    if (!subscriptionId) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+    try {
+      const canceled = await this.stripe.subscriptions.cancel(subscriptionId);
+      return {
+        success: true,
+        statusCode: 200,
+        message: `Stripe subscription ${canceled.id} canceled`,
+        rawResponse: canceled,
+      };
+    } catch (err: unknown) {
+      const statusCode =
+        typeof (err as { statusCode?: unknown })?.statusCode === 'number'
+          ? (err as { statusCode: number }).statusCode
+          : 500;
+      const message =
+        err instanceof Error ? err.message : 'Stripe subscription cancellation failed';
+      return {
+        success: false,
+        statusCode,
+        message,
+      };
+    }
   }
 }
 
@@ -1008,6 +1118,7 @@ export class PaymentGatewayService {
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        uid: params.uid,
       },
     });
 
