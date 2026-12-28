@@ -239,4 +239,84 @@ describe('suburbRegistryService.getSuburbList', () => {
     assert.strictEqual(fetchCalls, 2);
     assert.strictEqual(recovered.length, 3);
   });
+
+  it('sends orderByFields, resultOffset, and resultRecordCount and paginates until exceededTransferLimit is false', async () => {
+    const requestedOffsets: string[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    globalThis.fetch = mock.fn(async (input: any) => {
+      const parsed = new URL(String(input?.url ?? input));
+      assert.strictEqual(parsed.searchParams.get('orderByFields'), 'FID');
+      assert.ok(Number(parsed.searchParams.get('resultRecordCount')) > 0);
+      const offset = parsed.searchParams.get('resultOffset') ?? '';
+      requestedOffsets.push(offset);
+
+      if (offset === '0') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            exceededTransferLimit: true,
+            features: [
+              rollFeature({
+                OFFICIAL_SUBURB: 'Parow',
+                GV2022_VAL: 1800000,
+                GV2025_VAL: 2100000,
+                MED_LAND_EXTENT_m2: 500,
+                NUM_RES_PROP: 900,
+              }),
+              rollFeature({
+                OFFICIAL_SUBURB: 'Parow Industria',
+                GV2022_VAL: 3500000,
+                GV2025_VAL: 4100000,
+                MED_LAND_EXTENT_m2: 1000,
+                NUM_RES_PROP: 120,
+              }),
+            ],
+          }),
+        } as unknown as Response;
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          exceededTransferLimit: false,
+          features: [
+            rollFeature({
+              OFFICIAL_SUBURB: 'Strand',
+              GV2022_VAL: 1600000,
+              GV2025_VAL: 1950000,
+              MED_LAND_EXTENT_m2: 450,
+              NUM_RES_PROP: 2400,
+            }),
+          ],
+        }),
+      } as unknown as Response;
+    }) as unknown as typeof globalThis.fetch;
+
+    const result = await getSuburbList();
+    assert.deepStrictEqual(requestedOffsets, ['0', '2']);
+    assert.deepStrictEqual(
+      result.map((r) => r.suburb),
+      ['Parow', 'Parow Industria', 'Strand'],
+    );
+  });
+
+  it('throws when the upstream ArcGIS response contains payload.error', async () => {
+    stubFetchOk({
+      error: {
+        code: 400,
+        message: 'Unable to complete operation.',
+      },
+    });
+    await assert.rejects(() => getSuburbList(), /upstream error 400/i);
+  });
+
+  it('throws when the upstream returns an empty page with exceededTransferLimit=true', async () => {
+    stubFetchOk({
+      exceededTransferLimit: true,
+      features: [],
+    });
+    await assert.rejects(() => getSuburbList(), /empty truncated page/i);
+  });
 });

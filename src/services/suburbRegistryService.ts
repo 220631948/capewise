@@ -39,6 +39,9 @@
  *   - 2026-12-24: Added explicit 5-field projection (`VALUATION_OUT_FIELDS`) and
  *     `returnGeometry=false` on VALUATION_QUERY_URL, plus a bounded singleton in-memory
  *     TTL cache with in-flight request deduplication and `resetSuburbListCache()` for tests.
+ *   - 2026-12-28: Switched fetchValuationSuburbs() to the shared paginated
+ *     `fetchAllValuationRollRows()` reader so upstream transfer limits are traversed
+ *     deterministically and ArcGIS payload errors / empty truncated pages fail fast.
  *
  * AI AGENT NOTES:
  *   - Uses the CoCT Open Data Portal FeatureServers directly.
@@ -49,13 +52,12 @@
 
 import type { SuburbListItem } from '../types/suburb';
 import { enrichSuburbStats } from './suburbValuationService';
+import {
+  VALUATION_OUT_FIELDS,
+  fetchAllValuationRollRows,
+} from './valuationRollReader.mjs';
 
-export const VALUATION_OUT_FIELDS =
-  'OFFICIAL_SUBURB,GV2025_VAL,GV2022_VAL,MED_LAND_EXTENT_m2,NUM_RES_PROP';
-
-const VALUATION_QUERY_URL =
-  'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services' +
-  `/Valuations_Suburbs_for_2022_and_2025/FeatureServer/0/query?where=1%3D1&outFields=${VALUATION_OUT_FIELDS}&returnGeometry=false&f=json`;
+export { VALUATION_OUT_FIELDS };
 
 const UPSTREAM_TIMEOUT_MS = 8000;
 const SUBURB_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -79,15 +81,10 @@ export function resetSuburbListCache(): void {
   inFlightSuburbRequest = null;
 }
 
-async function fetchValuationSuburbs(): Promise<any[]> {
-  const response = await fetch(VALUATION_QUERY_URL, {
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+async function fetchValuationSuburbs(): Promise<Record<string, unknown>[]> {
+  return fetchAllValuationRollRows({
+    timeoutMs: UPSTREAM_TIMEOUT_MS,
   });
-  if (!response.ok) {
-    throw new Error(`CoCT valuation roll request failed: HTTP ${response.status}`);
-  }
-  const data = await response.json();
-  return data.features?.map((f: any) => f.attributes) ?? [];
 }
 
 /**

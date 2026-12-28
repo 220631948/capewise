@@ -63,8 +63,11 @@ fi
 
 cp package.json "${STAGE_DIR}/package.json"
 # The choropleth route reads process.cwd()/public/data at runtime, so the
-# generated artifact must ship with the server bundle.
+# generated artifacts must ship with the server bundle.
 cp public/data/suburb-choropleth.geojson "${STAGE_DIR}/public/data/suburb-choropleth.geojson"
+if [ -f "public/data/suburb-crosswalk.json" ]; then
+  cp public/data/suburb-crosswalk.json "${STAGE_DIR}/public/data/suburb-crosswalk.json"
+fi
 
 if [ -f "firebase-applet-config.json" ]; then
   cp firebase-applet-config.json "${STAGE_DIR}/firebase-applet-config.json"

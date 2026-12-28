@@ -9,29 +9,40 @@
  *   - Page through the CoCT FeatureServer for all suburb polygons
  *   - Simplify geometry (~20 m max offset) and round to 5 decimals
  *   - Convert Esri rings to GeoJSON Polygon/MultiPolygon
- *   - Refuse to overwrite the artifact on an incomplete response
+ *   - Fetch the paginated CoCT valuation roll and build a validated
+ *     suburbKey -> OFFICIAL_SUBURB crosswalk (public/data/suburb-crosswalk.json)
+ *   - Refuse to overwrite artifacts on missing numeric suburbKey, collisions,
+ *     or incomplete upstream responses
  *
  * ARCHITECTURE ROLE:
  *   Build-time data pipeline. The runtime never calls the upstream
- *   host: /api/suburbs/choropleth reads the committed artifact, so a
- *   slow or unavailable upstream cannot break the dashboard.
+ *   boundary host: /api/suburbs/choropleth reads the committed GeoJSON and
+ *   crosswalk artifacts, so a slow or unavailable upstream cannot break
+ *   the dashboard.
  *
  * KEY ELEMENTS:
  *   - HOSTS: production citymaps host first, ESAP QA host as fallback.
  *     QA returns MapServer 503s intermittently and rejects unpaginated
  *     f=geojson queries; f=json + pages works on both.
  *   - OUTPUT: public/data/suburb-choropleth.geojson (EPSG:4326 lon/lat)
+ *             public/data/suburb-crosswalk.json (suburbKey -> OFFICIAL_SUBURB)
  *
  * DEPENDENCIES:
  *   - node >= 22 (global fetch), node:fs/promises
+ *   - ../../src/services/valuationRollReader.mjs
  *
  * DATA FLOW:
- *   Input: ArcGIS REST query (outSR=4326, f=json, 200-feature pages)
+ *   Input: ArcGIS REST query (outSR=4326, f=json, 200-feature pages) +
+ *          paginated CoCT valuation roll
  *   Output: FeatureCollection<Polygon|MultiPolygon> with { suburb, suburbKey }
+ *           and synchronized suburb-crosswalk.json
  *
  * CHANGE NOTES:
  *   - 2026-11-11: Initial creation, then switched from f=geojson to f=json
  *     because the QA host rejects unpaginated geojson exports.
+ *   - 2026-12-28: Added SL_OFC_SBRB_KEY to buildUrl outFields (with OBJECTID
+ *     fallback if upstream omits the column), removed duplicate page-0 host
+ *     probe, and added paginated valuation roll crosswalk validation.
  *
  * AI AGENT NOTES:
  *   - Run with: npm run data:suburbs
@@ -45,12 +56,21 @@
  */
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  CURATED_SUBURB_ALIASES,
+  VALUATION_SERVICE_URL,
+  fetchAllValuationRollRows,
+  normalizeSuburbName,
+  resolveCanonicalSuburbName,
+} from '../../src/services/valuationRollReader.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUTPUT_PATH = resolve(__dirname, '../../public/data/suburb-choropleth.geojson');
+const CROSSWALK_OUTPUT_PATH = resolve(__dirname, '../../public/data/suburb-crosswalk.json');
 // Run-specific cache dir: a failed run must not leak stale pages into the next run,
 // which could combine pages from two different upstream snapshots into one artifact.
 const RUN_ID = String(Date.now());
@@ -62,21 +82,23 @@ const HOSTS = [
   'https://citymaps.capetown.gov.za',
   'https://esapqa.capetown.gov.za',
 ];
+export const DEFAULT_OUT_FIELDS = 'OFC_SBRB_NAME,SL_OFC_SBRB_KEY';
+export const FALLBACK_OUT_FIELDS = 'OBJECTID,OFC_SBRB_NAME';
 const PAGE_SIZE = 200;
 const EXPECTED_MIN_FEATURES = 700;
 const REQUEST_TIMEOUT_MS = 120_000;
 const PAGE_ATTEMPTS = 40;
 
-function buildUrl(host, offset) {
+export function buildUrl(host, offset, outFields = DEFAULT_OUT_FIELDS, pageSize = PAGE_SIZE) {
   const params = new URLSearchParams({
     where: '1=1',
-    outFields: 'OFC_SBRB_NAME',
+    outFields,
     returnGeometry: 'true',
     outSR: '4326',
     f: 'json',
     orderByFields: 'OBJECTID',
     resultOffset: String(offset),
-    resultRecordCount: String(PAGE_SIZE),
+    resultRecordCount: String(pageSize),
     // ~20 m at Cape Town latitude: enough for a city-scale choropleth and
     // it cuts the payload from tens of MB to a few hundred KB.
     maxAllowableOffset: '0.0002',
@@ -85,15 +107,42 @@ function buildUrl(host, offset) {
   return `${host}${SERVICE_PATH}?${params.toString()}`;
 }
 
-async function fetchJson(url) {
+/**
+ * CoCT's citymaps F5/IIS load balancer intermittently stalls on Node's undici
+ * fetch pool; using node:https with explicit non-keepalive requests avoids
+ * false timeouts while keeping fetchImpl injectable for hermetic unit tests.
+ */
+function nodeHttpsFetch(url, { signal } = {}) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const req = https.get(url, { agent: false, signal }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const bodyText = Buffer.concat(chunks).toString('utf8');
+        const status = res.statusCode ?? 0;
+        resolvePromise({
+          ok: status >= 200 && status < 300,
+          status,
+          json: async () => JSON.parse(bodyText),
+        });
+      });
+      res.on('error', rejectPromise);
+    });
+    req.on('error', rejectPromise);
+  });
+}
+
+async function fetchJson(url, fetchImpl = nodeHttpsFetch) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetchImpl(url, { signal: controller.signal });
     if (!response.ok) throw new Error(`upstream HTTP ${response.status}`);
     const payload = await response.json();
     if (payload?.error) {
-      throw new Error(`upstream error ${payload.error.code}: ${payload.error.message}`);
+      const err = new Error(`upstream error ${payload.error.code}: ${payload.error.message}`);
+      err.arcgisCode = payload.error.code;
+      throw err;
     }
     return payload;
   } finally {
@@ -118,58 +167,114 @@ async function writeCachedPage(offset, payload) {
   await writeFile(pageCachePath(offset), JSON.stringify(payload));
 }
 
-const activeHost = HOSTS[0];
-let featuresCollected = 0;
-
 /** Both City GIS hosts return transient 400/503s under load; retry with backoff.
  *  Pick one host for the entire run so pages are never mixed across two
  *  potentially-divergent snapshots. If the primary host can't serve the first
  *  page, fall back to host B for the whole run. Don't switch mid-collection. */
-async function fetchPage(host, offset) {
-  const cached = await readCachedPage(offset);
-  if (cached) {
-    console.log(`    @${offset} cached`);
-    return cached;
+async function fetchPage(host, offset, options = {}) {
+  const {
+    outFields = DEFAULT_OUT_FIELDS,
+    pageSize = PAGE_SIZE,
+    pageAttempts = PAGE_ATTEMPTS,
+    fetchImpl = nodeHttpsFetch,
+    useCache = true,
+    sleepImpl = sleep,
+  } = options;
+
+  if (useCache) {
+    const cached = await readCachedPage(offset);
+    if (cached) {
+      console.log(`    @${offset} cached`);
+      return cached;
+    }
   }
+
   let lastError;
-  for (let attempt = 0; attempt < PAGE_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < pageAttempts; attempt++) {
     try {
-      const payload = await fetchJson(buildUrl(host, offset));
-      await writeCachedPage(offset, payload);
+      const payload = await fetchJson(buildUrl(host, offset, outFields, pageSize), fetchImpl);
+      if (useCache) {
+        await writeCachedPage(offset, payload);
+      }
       return payload;
     } catch (error) {
       lastError = error;
       console.warn(`    @${offset} attempt ${attempt + 1} on ${new URL(host).host}: ${error.message}`);
-      await sleep(Math.min(20_000, 1500 * 2 ** Math.min(attempt, 5)));
+      if (attempt + 1 < pageAttempts) {
+        await sleepImpl(Math.min(20_000, 1500 * 2 ** Math.min(attempt, 5)));
+      }
     }
   }
   throw lastError;
 }
 
-async function fetchAllFeatures() {
-  // Pick one host for the entire run. If host A can't serve the first page,
-  // fall back to host B for the whole run. Don't switch mid-collection to
-  // avoid mixing snapshots from two hosts.
-  let runHost = activeHost;
+export async function fetchAllFeatures(options = {}) {
+  const {
+    hosts = HOSTS,
+    outFields = DEFAULT_OUT_FIELDS,
+    pageSize = PAGE_SIZE,
+    pageAttempts = PAGE_ATTEMPTS,
+    fetchImpl = nodeHttpsFetch,
+    useCache = true,
+    sleepImpl = sleep,
+  } = options;
+
+  // Fetch page 0 once (no duplicate probe): pick one host for the entire run
+  // and reuse the page-0 payload directly so offset 0 is never fetched twice.
+  let runHost = hosts[0];
+  let activeOutFields = outFields;
+  let firstPage;
+
   try {
-    await fetchJson(buildUrl(runHost, 0));
-  } catch {
-    const fallback = HOSTS.find((h) => h !== runHost);
-    if (fallback) runHost = fallback;
+    firstPage = await fetchJson(buildUrl(runHost, 0, activeOutFields, pageSize), fetchImpl);
+    if (useCache) {
+      await writeCachedPage(0, firstPage);
+    }
+  } catch (primaryError) {
+    // CoCT citymaps ODP_SPLIT_5/FeatureServer/3 may omit SL_OFC_SBRB_KEY and
+    // return ArcGIS error 400 when that column is requested. Fall back to
+    // OBJECTID,OFC_SBRB_NAME if the primary host rejected the field list.
+    if (primaryError?.arcgisCode === 400 && activeOutFields.includes('SL_OFC_SBRB_KEY')) {
+      console.warn(
+        `  upstream rejected SL_OFC_SBRB_KEY on ${new URL(runHost).host} (${primaryError.message}); ` +
+          `falling back to ${FALLBACK_OUT_FIELDS}`,
+      );
+      activeOutFields = FALLBACK_OUT_FIELDS;
+      firstPage = await fetchPage(runHost, 0, {
+        outFields: activeOutFields,
+        pageSize,
+        pageAttempts,
+        fetchImpl,
+        useCache,
+        sleepImpl,
+      });
+    } else {
+      const fallbackHost = hosts.find((h) => h !== runHost);
+      if (fallbackHost) {
+        runHost = fallbackHost;
+      }
+      firstPage = await fetchPage(runHost, 0, {
+        outFields: activeOutFields,
+        pageSize,
+        pageAttempts,
+        fetchImpl,
+        useCache,
+        sleepImpl,
+      });
+    }
   }
 
   const features = [];
   let offset = 0;
+  let page = firstPage;
   for (;;) {
-    const page = await fetchPage(runHost, offset);
     const batch = page.features ?? [];
     if (!Array.isArray(page.features)) {
       throw new Error(`upstream page at offset ${offset} returned no features array`);
     }
     features.push(...batch);
-    featuresCollected += batch.length;
     const exceededTransferLimit = Boolean(page?.exceededTransferLimit);
-    const exhausted = batch.length < PAGE_SIZE && !exceededTransferLimit;
+    const exhausted = batch.length < pageSize && !exceededTransferLimit;
     // An empty page at offset > 0 means the upstream has no more data; this is
     // valid completion. An empty page with exceededTransferLimit is a transient
     // error - the upstream says there's more data but returned nothing.
@@ -184,6 +289,14 @@ async function fetchAllFeatures() {
     );
     if (exhausted) break;
     offset += batch.length;
+    page = await fetchPage(runHost, offset, {
+      outFields: activeOutFields,
+      pageSize,
+      pageAttempts,
+      fetchImpl,
+      useCache,
+      sleepImpl,
+    });
   }
   return features;
 }
@@ -264,11 +377,13 @@ function pointInRing(point, ring) {
   return inside;
 }
 
-function toFeatureCollection(rawFeatures) {
+export function toFeatureCollection(rawFeatures, { minFeatures = EXPECTED_MIN_FEATURES } = {}) {
   const featuresByName = new Map();
   for (const feature of rawFeatures) {
     const name = String(feature?.attributes?.OFC_SBRB_NAME ?? '').trim().toUpperCase();
-    const key = feature?.attributes?.SL_OFC_SBRB_KEY ?? null;
+    const rawKey =
+      feature?.attributes?.SL_OFC_SBRB_KEY ?? feature?.attributes?.OBJECTID ?? null;
+    const key = typeof rawKey === 'number' && Number.isFinite(rawKey) ? rawKey : null;
     const geometry = ringsToGeometry(feature?.geometry?.rings);
     if (!name || !geometry) continue;
     const existing = featuresByName.get(name);
@@ -278,20 +393,119 @@ function toFeatureCollection(rawFeatures) {
       const merged = mergeGeometries(existing.geometry, geometry);
       existing.geometry = merged;
       existing.properties.suburbKey =
-        typeof key === 'number' ? key : existing.properties.suburbKey;
+        key !== null ? key : existing.properties.suburbKey;
     } else {
       featuresByName.set(name, {
         type: 'Feature',
-        properties: { suburb: name, suburbKey: typeof key === 'number' ? key : null },
+        properties: { suburb: name, suburbKey: key },
         geometry,
       });
     }
   }
   const features = Array.from(featuresByName.values());
-  if (features.length < EXPECTED_MIN_FEATURES) {
+  if (features.length < minFeatures) {
     throw new Error(`only ${features.length} usable polygons after filtering`);
   }
   return { type: 'FeatureCollection', features };
+}
+
+/**
+ * Validates all polygon suburbKeys and builds a deterministic collision-free
+ * crosswalk mapping each polygon's numeric suburbKey to its verified CoCT
+ * valuation roll OFFICIAL_SUBURB.
+ *
+ * Fails before artifacts are written if:
+ *   - Any polygon lacks a finite numeric suburbKey
+ *   - Two distinct polygons share the same numeric suburbKey
+ *   - Two distinct valuation roll rows collide under collision-safe normalization
+ *   - Two distinct polygons map to the same canonical valuation key
+ */
+export function buildSuburbCrosswalk(
+  collection,
+  valuationRows,
+  { aliases = CURATED_SUBURB_ALIASES, generatedAt = new Date().toISOString() } = {},
+) {
+  const features = collection?.features ?? [];
+
+  const missingKeySuburbs = [];
+  const seenKeys = new Map();
+  for (const feature of features) {
+    const suburb = String(feature?.properties?.suburb ?? '').trim();
+    const key = feature?.properties?.suburbKey;
+    if (typeof key !== 'number' || !Number.isFinite(key)) {
+      missingKeySuburbs.push(suburb || '(unnamed)');
+      continue;
+    }
+    if (seenKeys.has(key)) {
+      throw new Error(
+        `duplicate suburbKey ${key} shared by polygons "${seenKeys.get(key)}" and "${suburb}"`,
+      );
+    }
+    seenKeys.set(key, suburb);
+  }
+  if (missingKeySuburbs.length > 0) {
+    const preview = missingKeySuburbs.slice(0, 5).join(', ');
+    throw new Error(
+      `${missingKeySuburbs.length} polygon(s) lack a numeric suburbKey (e.g. ${preview}); aborting before overwriting artifacts`,
+    );
+  }
+
+  const valuationByNormalized = new Map();
+  for (const row of valuationRows ?? []) {
+    const official = String(row?.OFFICIAL_SUBURB ?? '').trim();
+    if (!official) continue;
+    const normalized = normalizeSuburbName(official);
+    if (!normalized) continue;
+    const existing = valuationByNormalized.get(normalized);
+    if (existing && existing !== official) {
+      throw new Error(
+        `valuation roll collision: "${existing}" and "${official}" both normalize to "${normalized}"`,
+      );
+    }
+    valuationByNormalized.set(normalized, official);
+  }
+
+  const seenCanonicalToPolygon = new Map();
+  const matchedEntries = [];
+  let unmatchedCount = 0;
+
+  for (const feature of features) {
+    const suburb = String(feature.properties.suburb ?? '').trim();
+    const key = feature.properties.suburbKey;
+    const canonicalKey = resolveCanonicalSuburbName(suburb, aliases);
+    if (!canonicalKey) {
+      throw new Error(`polygon with suburbKey ${key} has an empty canonical name`);
+    }
+    const existingPolygon = seenCanonicalToPolygon.get(canonicalKey);
+    if (existingPolygon && existingPolygon !== suburb) {
+      throw new Error(
+        `crosswalk collision: polygons "${existingPolygon}" and "${suburb}" both map to canonical key "${canonicalKey}"`,
+      );
+    }
+    seenCanonicalToPolygon.set(canonicalKey, suburb);
+
+    const officialSuburb = valuationByNormalized.get(canonicalKey);
+    if (officialSuburb) {
+      matchedEntries.push([key, officialSuburb]);
+    } else {
+      unmatchedCount += 1;
+    }
+  }
+
+  matchedEntries.sort((a, b) => a[0] - b[0]);
+  const bySuburbKey = Object.fromEntries(
+    matchedEntries.map(([key, officialSuburb]) => [String(key), officialSuburb]),
+  );
+
+  return {
+    version: 1,
+    generatedAt,
+    source: VALUATION_SERVICE_URL,
+    polygonCount: features.length,
+    matchedCount: matchedEntries.length,
+    unmatchedCount,
+    bySuburbKey,
+  };
 }
 
 /** Merge two GeoJSON geometries into a MultiPolygon, preserving every ring. */
@@ -308,14 +522,22 @@ async function main() {
   const startedAt = Date.now();
   const rawFeatures = await fetchAllFeatures();
   const collection = toFeatureCollection(rawFeatures);
+  const valuationRows = await fetchAllValuationRollRows({
+    timeoutMs: REQUEST_TIMEOUT_MS,
+  });
+  const crosswalk = buildSuburbCrosswalk(collection, valuationRows);
+
   await mkdir(dirname(OUTPUT_PATH), { recursive: true });
-  const serialized = JSON.stringify(collection);
-  await writeFile(OUTPUT_PATH, serialized);
+  const serializedGeoJson = JSON.stringify(collection);
+  const serializedCrosswalk = `${JSON.stringify(crosswalk, null, 2)}\n`;
+  await writeFile(OUTPUT_PATH, serializedGeoJson);
+  await writeFile(CROSSWALK_OUTPUT_PATH, serializedCrosswalk);
   await rm(PAGE_CACHE_DIR, { recursive: true, force: true });
   console.log(
     `wrote ${collection.features.length} suburb polygons ` +
-      `(${(serialized.length / 1024).toFixed(0)} KB) to ${OUTPUT_PATH} ` +
-      `in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`
+      `(${(serializedGeoJson.length / 1024).toFixed(0)} KB) to ${OUTPUT_PATH} ` +
+      `and ${crosswalk.matchedCount} crosswalk mappings (${crosswalk.unmatchedCount} unvalued) ` +
+      `to ${CROSSWALK_OUTPUT_PATH} in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`
   );
 }
 
