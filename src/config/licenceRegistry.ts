@@ -304,7 +304,7 @@ export function assertDatasetLicenceAllowed(input: LicenceGuardInput): Canonical
     if (
       usageContext === 'redistribution' &&
       (entryLicenceNorm === 'city-owned' || statusNorm === 'city-owned') &&
-      !COCT_COMMERCIAL_CLEARANCE_APPROVED
+      !isRedistributionAllowed(entry)
     ) {
       throw new DatasetLicenceError(
         `Dataset "${label}" requires municipal commercial clearance before redistribution.`,
