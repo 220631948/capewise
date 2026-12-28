@@ -60,7 +60,7 @@ export { AgentEngine };
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
-export { stacSentinelNdviTool } from './tools/stacSentinelNdvi';
+export { createStacSentinelNdviTool, stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { createZoningEnvelopeMassingTool } from './tools/zoningEnvelopeMassing';
 export { createRoutedIsochroneTool } from './tools/routedIsochrone';
 export { createStacTemporalChangeTool } from './tools/stacTemporalChange';
