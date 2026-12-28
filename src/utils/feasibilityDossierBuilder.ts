@@ -87,6 +87,25 @@ export {
   DOSSIER_CADASTRAL_SOURCE,
 };
 
+const DEFAULT_CAPE_TOWN_COORDINATES: [number, number] = [18.4241, -33.9249];
+
+function resolveCanonicalCoordinates(coords?: [number, number] | null): [number, number] {
+  if (
+    Array.isArray(coords) &&
+    coords.length === 2 &&
+    Number.isFinite(coords[0]) &&
+    Number.isFinite(coords[1]) &&
+    !(coords[0] === 0 && coords[1] === 0) &&
+    coords[0] >= -180 &&
+    coords[0] <= 180 &&
+    coords[1] >= -90 &&
+    coords[1] <= 90
+  ) {
+    return [coords[0], coords[1]];
+  }
+  return DEFAULT_CAPE_TOWN_COORDINATES;
+}
+
 export interface BaseFeasibilityDossierInput {
   erfNumber: string;
   sg26Code: string;
@@ -96,6 +115,7 @@ export interface BaseFeasibilityDossierInput {
   /** Caller-normalized zoning code (e.g. '' for fail-closed server compilation or 'SR1' for local fallback). */
   zoningCode: string;
   municipalValuationZar: number;
+  coordinates?: [number, number] | null;
   profile: DossierProfile;
   tenantId?: string;
   generatedAt?: string;
@@ -124,32 +144,34 @@ export async function buildBaseFeasibilityDossierPayload(
   const generatedIso = input.generatedAt ?? new Date().toISOString();
   const dossierId = input.dossierId ?? `DOS-${erf}-${Date.now().toString(36).toUpperCase()}`;
   const tenantId = input.tenantId || 'public';
+  const coordinates = resolveCanonicalCoordinates(input.coordinates);
 
-  // 1. Municipal Rates Calculation (Dual-Model Engine)
+  // 1. Statutory Zoning Rights Table (resolved first so unresolved zones fail closed consistently)
+  const { zoning } = mapDmsZoningRights(zoningCode);
+
+  // 2. Municipal Rates Calculation (Dual-Model Engine)
   const municipalRates = calculateDualModelMunicipalRates({
     valuationZar: rawValuation,
-    zoningCode,
+    zoningCode: zoning.code,
     includeUnvaluedExplanatoryNote: input.includeUnvaluedExplanatoryNote,
   });
 
-  // 2. Statutory Zoning Rights Table
-  const { zoningResolved, zoning } = mapDmsZoningRights(zoningCode);
-
   // 3. Canonical Payload Serialization & SHA-256 Sealing (POPIA Separable Identity)
-  const canonicalPayload = {
-    erf,
-    extentM2,
-    zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
-    sg26Code,
+  const canonicalPayload: CanonicalSealPayload = {
+    erfNumber: erf,
+    allotmentArea: String(suburb || '').slice(0, 80),
     valuationZar: hasValuation ? rawValuation : 0,
-    profile,
+    monthlyRatesZar: Number(municipalRates.promulgatedModel.monthlyRatesZar ?? 0),
+    zoningCode: String(zoning.code || '').toUpperCase(),
+    coordinates,
     generatedAt: generatedIso,
     tenantId,
+    extentM2,
+    sg26Code,
+    dossierProfile: profile,
   };
 
-  const seal = await computeCanonicalPayloadDigestAsync(
-    canonicalPayload as unknown as CanonicalSealPayload
-  );
+  const seal = await computeCanonicalPayloadDigestAsync(canonicalPayload);
   const shortCode = deriveShortCode(seal);
 
   // 4. Assemble Dossier Base

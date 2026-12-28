@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ReportSealStore } from '../src/services/reports/ReportSealStore.js';
+import { ReportSealStore, SealImmutabilityError } from '../src/services/reports/ReportSealStore.js';
 import type { ReportSealRecord } from '../src/services/reports/types.js';
 
 function createFakeFirestore() {
@@ -136,4 +136,71 @@ test('ReportSealStore: getSealByIdOrShortCode returns null for nonexistent seal'
 
   const notFound = await sealStore.getSealByIdOrShortCode('CW-UNKNOWN9');
   assert.equal(notFound, null);
+});
+
+test('ReportSealStore: saveSeal rejects overwriting an existing seal ID (get/set store)', async () => {
+  const fakeDb = createFakeFirestore();
+  const sealStore = new ReportSealStore({ db: fakeDb as any });
+
+  await sealStore.saveSeal(mockSeal);
+
+  const tamperedOverwrite: ReportSealRecord = {
+    ...mockSeal,
+    valuationZar: 99_999_999,
+    zoningCode: 'GB7',
+  };
+
+  await assert.rejects(
+    () => sealStore.saveSeal(tamperedOverwrite),
+    (err: unknown) =>
+      err instanceof SealImmutabilityError &&
+      err.code === 'SEAL_ALREADY_EXISTS' &&
+      err.status === 409
+  );
+
+  // Original immutable record must remain untouched
+  const stored = await sealStore.getSealById(mockSeal.id);
+  assert.ok(stored);
+  assert.equal(stored.valuationZar, mockSeal.valuationZar);
+  assert.equal(stored.zoningCode, mockSeal.zoningCode);
+});
+
+test('ReportSealStore: saveSeal uses atomic docRef.create() when available and rejects ALREADY_EXISTS', async () => {
+  const store = new Map<string, Record<string, unknown>>();
+  const createBackedDb = {
+    collection: (collName: string) => ({
+      doc: (docId: string) => {
+        const key = `${collName}/${docId}`;
+        return {
+          create: async (data: Record<string, unknown>) => {
+            if (store.has(key)) {
+              const err = new Error('Document already exists') as Error & { code: number };
+              err.code = 6;
+              throw err;
+            }
+            store.set(key, { ...data });
+          },
+          get: async () => ({
+            exists: store.has(key),
+            data: () => store.get(key) || null,
+          }),
+          set: async () => {
+            throw new Error('set() must not be called when create() is available');
+          },
+        };
+      },
+      where: () => ({ limit: () => ({ get: async () => ({ empty: true, docs: [] }) }) }),
+    }),
+  };
+
+  const sealStore = new ReportSealStore({ db: createBackedDb as any });
+  await sealStore.saveSeal(mockSeal);
+
+  await assert.rejects(
+    () => sealStore.saveSeal({ ...mockSeal, valuationZar: 123456 }),
+    (err: unknown) => err instanceof SealImmutabilityError && err.code === 'SEAL_ALREADY_EXISTS'
+  );
+
+  const stored = await sealStore.getSealById(mockSeal.id);
+  assert.equal(stored?.valuationZar, mockSeal.valuationZar);
 });

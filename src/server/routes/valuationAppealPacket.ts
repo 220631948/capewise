@@ -56,9 +56,7 @@
 import type { RequestHandler } from 'express';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import {
-  computeCanonicalPayloadDigest,
-  createReportSealRecord,
-  deriveShortCode,
+  createReportSealRecordWithArtifact,
 } from '../../services/reports/ReportSealEngine.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
@@ -448,18 +446,7 @@ export function createValuationAppealPacketHandler(
         );
 
         // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId)
-        const sealDigest = computeCanonicalPayloadDigest({
-          erfNumber,
-          allotmentArea: suburb,
-          valuationZar: proposedValuationZar,
-          monthlyRatesZar: proposedRatesMonthly,
-          zoningCode: isCommercial ? 'GB1' : 'SR1',
-          coordinates: [coordLng, coordLat],
-          generatedAt: timestamp,
-          tenantId
-        });
-        const shortCode = deriveShortCode(sealDigest);
-        const sealRecord = createReportSealRecord(
+        const sealRecord = createReportSealRecordWithArtifact(
           {
             erfNumber,
             allotmentArea: suburb,
@@ -475,8 +462,11 @@ export function createValuationAppealPacketHandler(
             reportType: 'valuation_objection_pack',
             generatedByUserId: (req as any).auth?.identity?.uid,
             expiresAt: null
-          }
+          },
+          pdfBytes
         );
+        const sealDigest = sealRecord.id;
+        const shortCode = sealRecord.shortCode;
 
         const db = getDb();
         if (db) {

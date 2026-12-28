@@ -480,7 +480,11 @@ import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
-import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
+import {
+  computeCanonicalPayloadDigest,
+  createReportSealRecord,
+  deriveShortCode,
+} from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
   sanitizeSubscriptionForClient,
@@ -6807,12 +6811,56 @@ async function startServer() {
           fiscalYear: '2025',
         });
       }
-      const sealRecord = createReportSealRecord(mapped.canonical, {
+      // Optional artefact byte digest validation (64-char hex SHA-256)
+      const rawArtifactDigest = raw.pdfBinarySha256 ?? payload.legalAndProvenance?.pdfBinarySha256;
+      let validatedPdfBinarySha256: string | undefined;
+      if (rawArtifactDigest !== undefined && rawArtifactDigest !== null && rawArtifactDigest !== '') {
+        if (typeof rawArtifactDigest !== 'string' || !/^[0-9a-fA-F]{64}$/.test(rawArtifactDigest.trim())) {
+          return res.status(400).json({
+            error: 'pdfBinarySha256 must be a valid 64-character hexadecimal SHA-256 digest.',
+            code: 'INVALID_ARTIFACT_DIGEST',
+          });
+        }
+        validatedPdfBinarySha256 = rawArtifactDigest.trim().toLowerCase();
+      }
+
+      // Verify client-computed digest against the unified CanonicalSealPayload schema
+      // so the registered sealId and shortCode match the PDF footer.
+      const rawClientSealId =
+        typeof payload.legalAndProvenance?.cryptographicSealSha256 === 'string'
+          ? payload.legalAndProvenance.cryptographicSealSha256.trim().toLowerCase()
+          : '';
+      let effectiveCanonical = mapped.canonical;
+      if (rawClientSealId && /^[0-9a-f]{64}$/.test(rawClientSealId)) {
+        const serverDigest = computeCanonicalPayloadDigest(mapped.canonical);
+        if (rawClientSealId !== serverDigest) {
+          const publicCanonical =
+            mapped.canonical.tenantId !== 'public'
+              ? { ...mapped.canonical, tenantId: 'public' }
+              : null;
+          if (publicCanonical && rawClientSealId === computeCanonicalPayloadDigest(publicCanonical)) {
+            effectiveCanonical = publicCanonical;
+          } else {
+            return res.status(400).json({
+              error: 'Client-computed cryptographic seal digest does not match the canonical dossier payload.',
+              code: 'SEAL_DIGEST_MISMATCH',
+            });
+          }
+        }
+      }
+
+      const sealRecord = createReportSealRecord(effectiveCanonical, {
         parcelId: sg26,
-        reportType: 'due_diligence_dossier',
+        reportType: 'feasibility_dossier',
+        dossierProfile: mapped.canonical.dossierProfile,
         generatedByUserId: (req as any).auth?.identity?.uid,
         expiresAt: null,
       });
+      sealRecord.tenantId = tenantId;
+      if (validatedPdfBinarySha256) {
+        sealRecord.pdfBinarySha256 = validatedPdfBinarySha256;
+      }
+
       const sealStore = new ReportSealStore({ db });
       await sealStore.saveSeal(sealRecord);
       res.json({
@@ -6821,6 +6869,7 @@ async function startServer() {
         shortCode: sealRecord.shortCode,
         verificationPath: `/api/reports/verify/${sealRecord.shortCode}`,
         dossierProfile: String(payload.dossierProfile || ''),
+        ...(validatedPdfBinarySha256 ? { pdfBinarySha256: validatedPdfBinarySha256 } : {}),
       });
     } catch (err) {
       planningError(res, err);

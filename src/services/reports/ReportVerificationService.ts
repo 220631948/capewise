@@ -164,27 +164,30 @@ export function sanitizePublicVerification(
 ): SanitizedPublicVerification {
   const statutoryCurrency = evaluateStatutoryCurrency(record.generatedAt);
 
-  // Derive profile type from record or canonical json
+  // Derive profile type from explicit record field first, then canonicalJson fallback
   let profileType: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' = 'TIER_2_FEASIBILITY';
-  try {
-    if (record.canonicalJson) {
-      const parsed = JSON.parse(record.canonicalJson);
-      if (parsed.dossierProfile === 'TIER_1_FACTUAL') {
-        profileType = 'TIER_1_FACTUAL';
+  if (record.dossierProfile === 'TIER_1_FACTUAL' || record.dossierProfile === 'TIER_2_FEASIBILITY') {
+    profileType = record.dossierProfile;
+  } else {
+    try {
+      if (record.canonicalJson) {
+        const parsed = JSON.parse(record.canonicalJson);
+        if (parsed.dossierProfile === 'TIER_1_FACTUAL' || parsed.profile === 'TIER_1_FACTUAL') {
+          profileType = 'TIER_1_FACTUAL';
+        }
       }
+    } catch {
+      // fallback default
     }
-  } catch {
-    // fallback default
   }
 
   // Determine artifact verification status if artifact digest was evaluated
   let artifactVerified: boolean | undefined = undefined;
   if (options?.artifactSha256) {
-    const cleanArtifactSha = options.artifactSha256.toLowerCase().trim();
-    artifactVerified = Boolean(
-      record.pdfBinarySha256 &&
-      record.pdfBinarySha256.toLowerCase() === cleanArtifactSha
-    );
+    if (record.pdfBinarySha256) {
+      const cleanArtifactSha = options.artifactSha256.toLowerCase().trim();
+      artifactVerified = record.pdfBinarySha256.toLowerCase() === cleanArtifactSha;
+    }
   } else if (verification.status === 'tampered') {
     artifactVerified = false;
   }
@@ -271,10 +274,29 @@ export async function handleReportVerification(
     const queryArtifactSha = req.query.artifactSha256 ? String(req.query.artifactSha256).trim() : undefined;
     let verification: PublicVerificationResult;
 
-    if (queryArtifactSha && queryArtifactSha.length === 64) {
+    if (queryArtifactSha && /^[0-9a-fA-F]{64}$/.test(queryArtifactSha)) {
       // Evaluate artifact SHA query directly
       const cleanSha = queryArtifactSha.toLowerCase();
-      const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === cleanSha);
+      if (!record.pdfBinarySha256) {
+        verification = {
+          status: 'unregistered',
+          sealId: record.id,
+          shortCode: record.shortCode,
+          verifiedAt: new Date().toISOString(),
+          attestationText: 'Seal record has no artefact digest — artefact-bound verification unavailable',
+          integrityClaim: 'No pdfBinarySha256 on record — artefact integrity cannot be verified',
+          issuerAuthenticityClaim: 'Seal exists in registry without a stored PDF byte digest',
+          sourceTruthClaim: 'Cannot confirm — no artefact digest on record',
+          professionalApprovalClaim: 'Not applicable — artefact-bound seal not present',
+        };
+        const sanitized = sanitizePublicVerification(record, verification, {
+          artifactSha256: cleanSha,
+        });
+        res.json(sanitized);
+        return;
+      }
+
+      const matches = record.pdfBinarySha256.toLowerCase() === cleanSha;
       verification = {
         status: matches ? 'verified' : 'tampered',
         sealId: record.id,
@@ -411,7 +433,26 @@ export async function handleArtifactVerification(
       return;
     }
 
-    const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === artifactDigest);
+    if (!record.pdfBinarySha256) {
+      const verification: PublicVerificationResult = {
+        status: 'unregistered',
+        sealId: record.id,
+        shortCode: record.shortCode,
+        verifiedAt: new Date().toISOString(),
+        attestationText: 'Seal record has no artefact digest — artefact-bound verification unavailable',
+        integrityClaim: 'No pdfBinarySha256 on record — artefact integrity cannot be verified',
+        issuerAuthenticityClaim: 'Seal exists in registry without a stored PDF byte digest',
+        sourceTruthClaim: 'Cannot confirm — no artefact digest on record',
+        professionalApprovalClaim: 'Not applicable — artefact-bound seal not present',
+      };
+      const sanitized = sanitizePublicVerification(record, verification, {
+        artifactSha256: artifactDigest,
+      });
+      res.json(sanitized);
+      return;
+    }
+
+    const matches = record.pdfBinarySha256.toLowerCase() === artifactDigest;
 
     const verification: PublicVerificationResult = {
       status: matches ? 'verified' : 'tampered',

@@ -98,6 +98,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       extentM2: 540,
       zoningCode: 'SR1',
       municipalValuationZar: 2850000,
+      coordinates: [18.465, -33.985],
       profile: 'TIER_1_FACTUAL',
       tenantId: 'tenant-abc',
       generatedAt: FIXED_TIMESTAMP,
@@ -117,16 +118,20 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       { ...fromService, dossierId: 'NORM' }
     );
 
-    const expectedSeal = await computeCanonicalPayloadDigestAsync({
-      erf: '1029',
-      extentM2: 540,
-      zoningCode: 'SR1',
-      sg26Code: 'ERF-1029',
+    const expectedCanonical: CanonicalSealPayload = {
+      erfNumber: '1029',
+      allotmentArea: 'Claremont',
       valuationZar: 2850000,
-      profile: 'TIER_1_FACTUAL',
+      monthlyRatesZar: Number(fromBuilder.municipalRates.promulgatedModel.monthlyRatesZar ?? 0),
+      zoningCode: 'SR1',
+      coordinates: [18.465, -33.985],
       generatedAt: FIXED_TIMESTAMP,
       tenantId: 'tenant-abc',
-    } as unknown as CanonicalSealPayload);
+      extentM2: 540,
+      sg26Code: 'ERF-1029',
+      dossierProfile: 'TIER_1_FACTUAL',
+    };
+    const expectedSeal = await computeCanonicalPayloadDigestAsync(expectedCanonical);
 
     assert.strictEqual(fromBuilder.legalAndProvenance.cryptographicSealSha256, expectedSeal);
     assert.strictEqual(fromBuilder.legalAndProvenance.shortCode, deriveShortCode(expectedSeal));
@@ -144,6 +149,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       extentM2: 1200,
       zoningCode: 'gb1',
       municipalValuationZar: 18500000,
+      coordinates: [18.42, -33.92],
       profile: 'TIER_1_FACTUAL',
       tenantId: 'public',
       generatedAt: FIXED_TIMESTAMP,

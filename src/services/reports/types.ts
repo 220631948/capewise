@@ -15,6 +15,8 @@
  * ============================================================
  */
 
+export type DossierProfileType = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+
 export interface CanonicalSealPayload {
   erfNumber: string;
   allotmentArea: string;
@@ -24,6 +26,9 @@ export interface CanonicalSealPayload {
   coordinates: [number, number]; // [lng, lat]
   generatedAt: string;           // ISO 8601
   tenantId: string;
+  extentM2?: number;
+  sg26Code?: string;
+  dossierProfile?: DossierProfileType;
 }
 
 export interface ReportSealRecord {
@@ -41,6 +46,7 @@ export interface ReportSealRecord {
   generatedAt: string;
   expiresAt: string | null;
   reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+  dossierProfile?: DossierProfileType;
   canonicalJson: string;
   pdfBinarySha256?: string;      // SHA-256 of final PDF artefact bytes (PBI-042)
   supersedesSealId?: string;     // Link to historical baseline that this report replaces (PBI-035)

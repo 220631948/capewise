@@ -51,9 +51,13 @@ import {
   type DossierProfile,
 } from '../../services/permitwise/FeasibilityDossierService.js';
 import {
-  canonicalizeObject,
   computeArtifactDigest,
+  createReportSealRecordWithArtifact,
 } from '../../services/reports/ReportSealEngine.js';
+import {
+  isSealMappingFailure,
+  mapDossierToSealPayload,
+} from '../../services/permitwise/dossierSealMapping.js';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.js';
 import type { ReportSealRecord } from '../../services/reports/types.js';
 import type { ErfRecord } from '../../types/spatial.js';
@@ -215,44 +219,32 @@ export async function fulfillAndStoreSealedDossier(
     },
   } as unknown as ErfRecord;
 
+  const tenantId = params.tenantId || 'public';
   const dossierPayload = await FeasibilityDossierService.generateDossier(erfRecord, {
     profile: params.profile,
-    tenantId: params.tenantId || 'public',
+    tenantId,
     fixedTimestamp: params.fixedTimestamp,
   });
 
   const pdfBytes = await buildDossierPdfFromPayload(dossierPayload);
-  const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
 
-  const canonicalObj = {
-    erfNumber: dossierPayload.property.erfNumber,
-    allotmentArea: dossierPayload.property.suburb,
-    valuationZar: dossierPayload.municipalRates.valuationZar ?? 0,
-    monthlyRatesZar: dossierPayload.municipalRates.promulgatedModel.monthlyRatesZar ?? 0,
-    zoningCode: dossierPayload.zoning.code,
-    coordinates,
-    generatedAt: dossierPayload.generatedAt,
-    tenantId: params.tenantId || 'public',
-  };
+  const mapped = mapDossierToSealPayload(dossierPayload, coordinates, tenantId);
+  if (isSealMappingFailure(mapped)) {
+    throw new Error(`Failed to map commercial dossier to canonical seal payload: ${mapped.message}`);
+  }
 
-  const sealRecord: ReportSealRecord = {
-    id: dossierPayload.legalAndProvenance.cryptographicSealSha256,
-    shortCode: dossierPayload.legalAndProvenance.shortCode,
-    parcelId: dossierPayload.property.sg26Code,
-    erfNumber: dossierPayload.property.erfNumber,
-    allotmentArea: dossierPayload.property.suburb,
-    valuationZar: dossierPayload.municipalRates.valuationZar ?? 0,
-    monthlyRatesZar: dossierPayload.municipalRates.promulgatedModel.monthlyRatesZar ?? 0,
-    zoningCode: dossierPayload.zoning.code,
-    coordinates,
-    tenantId: params.tenantId || 'public',
-    ...(params.generatedByUserId ? { generatedByUserId: params.generatedByUserId } : {}),
-    generatedAt: dossierPayload.generatedAt,
-    expiresAt: null,
-    reportType: 'feasibility_dossier',
-    canonicalJson: canonicalizeObject(canonicalObj),
-    pdfBinarySha256,
-  };
+  const sealRecord = createReportSealRecordWithArtifact(
+    mapped.canonical,
+    {
+      parcelId: dossierPayload.property.sg26Code,
+      reportType: 'feasibility_dossier',
+      dossierProfile: dossierPayload.dossierProfile,
+      generatedByUserId: params.generatedByUserId,
+      expiresAt: null,
+    },
+    pdfBytes
+  );
+  const pdfBinarySha256 = sealRecord.pdfBinarySha256 ?? computeArtifactDigest(pdfBytes);
 
   // Upload exact PDF bytes to Azure Blob Storage first, then commit seal record
   const blobPath = await deps.blobStore.uploadPdf(sealRecord.id, pdfBytes, {

@@ -199,6 +199,41 @@ export class FeasibilityDossierService {
       pdfBinarySha256 = await computeArtifactDigestAsync(options.pdfBytes);
     }
 
+    let featureCoordinates: [number, number] | undefined;
+    const rawGeoFeature = feature as unknown as {
+      coordinates?: unknown;
+      geometry?: { type?: string; coordinates?: unknown };
+    };
+    if (
+      feature.center &&
+      Number.isFinite(feature.center.lng) &&
+      Number.isFinite(feature.center.lat)
+    ) {
+      featureCoordinates = [feature.center.lng, feature.center.lat];
+    } else if (
+      Array.isArray(rawGeoFeature.coordinates) &&
+      rawGeoFeature.coordinates.length === 2 &&
+      typeof rawGeoFeature.coordinates[0] === 'number' &&
+      typeof rawGeoFeature.coordinates[1] === 'number' &&
+      Number.isFinite(rawGeoFeature.coordinates[0]) &&
+      Number.isFinite(rawGeoFeature.coordinates[1])
+    ) {
+      featureCoordinates = [rawGeoFeature.coordinates[0], rawGeoFeature.coordinates[1]];
+    } else if (
+      rawGeoFeature.geometry?.type === 'Point' &&
+      Array.isArray(rawGeoFeature.geometry.coordinates) &&
+      rawGeoFeature.geometry.coordinates.length === 2 &&
+      typeof rawGeoFeature.geometry.coordinates[0] === 'number' &&
+      typeof rawGeoFeature.geometry.coordinates[1] === 'number' &&
+      Number.isFinite(rawGeoFeature.geometry.coordinates[0]) &&
+      Number.isFinite(rawGeoFeature.geometry.coordinates[1])
+    ) {
+      featureCoordinates = [
+        rawGeoFeature.geometry.coordinates[0],
+        rawGeoFeature.geometry.coordinates[1],
+      ];
+    }
+
     // 1-4. Delegate base payload assembly (rates, zoning rights, canonical SHA-256 seal, provenance)
     const payload = await buildBaseFeasibilityDossierPayload({
       erfNumber: erf,
@@ -208,6 +243,7 @@ export class FeasibilityDossierService {
       extentM2,
       zoningCode,
       municipalValuationZar: rawValuation,
+      coordinates: featureCoordinates,
       profile,
       tenantId: options?.tenantId || 'public',
       generatedAt: generatedIso,

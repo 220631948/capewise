@@ -32,6 +32,9 @@
  */
 
 import type { CanonicalSealPayload } from './types';
+import { canonicalizeObject, deriveShortCode } from './canonicalSeal';
+
+export { canonicalizeObject, deriveShortCode };
 
 function toLowerHex(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -58,20 +61,6 @@ async function digestSha256Hex(bytes: Uint8Array): Promise<string> {
   return toLowerHex(hashBuffer);
 }
 
-export function canonicalizeObject(obj: Record<string, unknown>): string {
-  const sortedKeys = Object.keys(obj).sort();
-  const sortedObj: Record<string, unknown> = {};
-  for (const key of sortedKeys) {
-    const val = obj[key];
-    if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-      sortedObj[key] = JSON.parse(canonicalizeObject(val as Record<string, unknown>));
-    } else {
-      sortedObj[key] = val;
-    }
-  }
-  return JSON.stringify(sortedObj);
-}
-
 export async function computeCanonicalPayloadDigestAsync(
   payload: CanonicalSealPayload
 ): Promise<string> {
@@ -82,10 +71,4 @@ export async function computeCanonicalPayloadDigestAsync(
 
 export async function computeArtifactDigestAsync(pdfBytes: Uint8Array): Promise<string> {
   return digestSha256Hex(pdfBytes);
-}
-
-export function deriveShortCode(fullHexDigest: string): string {
-  const clean = fullHexDigest.toLowerCase().replace(/[^a-f0-9]/g, '');
-  const prefix = clean.slice(0, 8).toUpperCase();
-  return `CW-${prefix}`;
 }

@@ -12,24 +12,13 @@
  */
 
 import crypto from 'node:crypto';
-import type { CanonicalSealPayload, ReportSealRecord } from './types.js';
+import type { CanonicalSealPayload, DossierProfileType, ReportSealRecord } from './types.js';
+import { canonicalizeObject, deriveShortCode } from './canonicalSeal.js';
 
-export function canonicalizeObject(obj: Record<string, any>): string {
-  const sortedKeys = Object.keys(obj).sort();
-  const sortedObj: Record<string, any> = {};
-  for (const key of sortedKeys) {
-    const val = obj[key];
-    if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-      sortedObj[key] = JSON.parse(canonicalizeObject(val));
-    } else {
-      sortedObj[key] = val;
-    }
-  }
-  return JSON.stringify(sortedObj);
-}
+export { canonicalizeObject, deriveShortCode };
 
 export function computeCanonicalPayloadDigest(payload: CanonicalSealPayload): string {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   return crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
 }
 
@@ -42,24 +31,22 @@ export function computeArtifactDigest(pdfBytes: Uint8Array | Buffer): string {
   return crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
 }
 
-export function deriveShortCode(fullHexDigest: string): string {
-  const clean = fullHexDigest.toLowerCase().replace(/[^a-f0-9]/g, '');
-  const prefix = clean.slice(0, 8).toUpperCase();
-  return `CW-${prefix}`;
+export interface CreateReportSealOptions {
+  parcelId: string;
+  reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+  dossierProfile?: DossierProfileType;
+  generatedByUserId?: string;
+  expiresAt?: string | null;
 }
 
 export function createReportSealRecord(
   payload: CanonicalSealPayload,
-  options: {
-    parcelId: string;
-    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
-    generatedByUserId?: string;
-    expiresAt?: string | null;
-  }
+  options: CreateReportSealOptions
 ): ReportSealRecord {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   const id = crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
   const shortCode = deriveShortCode(id);
+  const dossierProfile = options.dossierProfile ?? payload.dossierProfile;
 
   return {
     id,
@@ -76,6 +63,7 @@ export function createReportSealRecord(
     generatedAt: payload.generatedAt,
     expiresAt: options.expiresAt ?? null,
     reportType: options.reportType,
+    ...(dossierProfile ? { dossierProfile } : {}),
     canonicalJson,
   };
 }
@@ -87,12 +75,7 @@ export function createReportSealRecord(
  */
 export function createReportSealRecordWithArtifact(
   payload: CanonicalSealPayload,
-  options: {
-    parcelId: string;
-    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
-    generatedByUserId?: string;
-    expiresAt?: string | null;
-  },
+  options: CreateReportSealOptions,
   pdfBytes: Uint8Array | Buffer
 ): ReportSealRecord {
   const record = createReportSealRecord(payload, options);

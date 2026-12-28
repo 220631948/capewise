@@ -956,6 +956,7 @@ async function buildLocalTier1FallbackPayload(
     extentM2,
     zoningCode,
     municipalValuationZar: rawValuation,
+    coordinates: options.coordinates,
     profile: 'TIER_1_FACTUAL',
     tenantId: 'public',
     includeUnvaluedExplanatoryNote: false,

@@ -313,6 +313,88 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     assert.strictEqual(responseBody.shortCode, 'CW-A1B2C3D4');
   });
 
+  await t.test('9.1. Tier 1 Dossier Seal Returns TIER_1_FACTUAL from sanitizePublicVerification', () => {
+    const tier1Seal: ReportSealRecord = {
+      ...MOCK_SEAL_RECORD,
+      dossierProfile: 'TIER_1_FACTUAL',
+    };
+    const verification = verifyArtifactIntegrity(tier1Seal, SAMPLE_PDF_BYTES);
+    const sanitized = sanitizePublicVerification(tier1Seal, verification);
+    assert.strictEqual(sanitized.profileType, 'TIER_1_FACTUAL');
+  });
+
+  await t.test('9.2. GET ?artifactSha256 Returns unregistered (not tampered) when pdfBinarySha256 is absent', async () => {
+    let statusCode = 200;
+    let responseBody: any = null;
+
+    const legacyRecord: ReportSealRecord = { ...MOCK_SEAL_RECORD };
+    delete legacyRecord.pdfBinarySha256;
+
+    const mockReq: any = {
+      params: { sealId: 'CW-A1B2C3D4' },
+      query: { artifactSha256: SAMPLE_PDF_SHA256 },
+    };
+    const mockRes: any = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(body: any) {
+        responseBody = body;
+        return this;
+      },
+    };
+
+    await handleReportVerification(mockReq, mockRes, {
+      getSeal: async () => legacyRecord,
+    });
+
+    assert.strictEqual(statusCode, 200);
+    assert.strictEqual(responseBody.status, 'unregistered');
+    assert.strictEqual(responseBody.artifactVerified, undefined);
+    assert.ok(responseBody.claims.integrityClaim.includes('No pdfBinarySha256'));
+  });
+
+  await t.test('9.3. POST /artifact Returns unregistered when pdfBinarySha256 is absent, verified on match, tampered on mismatch', async () => {
+    const legacyRecord: ReportSealRecord = { ...MOCK_SEAL_RECORD };
+    delete legacyRecord.pdfBinarySha256;
+
+    const runPost = async (record: ReportSealRecord, sha: string) => {
+      let statusCode = 200;
+      let responseBody: any = null;
+      await handleArtifactVerification(
+        { params: { sealId: 'CW-A1B2C3D4' }, body: { artifactSha256: sha } } as any,
+        {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(body: any) {
+            responseBody = body;
+            return this;
+          },
+        } as any,
+        { getSeal: async () => record }
+      );
+      return { statusCode, responseBody };
+    };
+
+    const missing = await runPost(legacyRecord, SAMPLE_PDF_SHA256);
+    assert.strictEqual(missing.statusCode, 200);
+    assert.strictEqual(missing.responseBody.status, 'unregistered');
+    assert.strictEqual(missing.responseBody.artifactVerified, undefined);
+
+    const matched = await runPost(MOCK_SEAL_RECORD, SAMPLE_PDF_SHA256);
+    assert.strictEqual(matched.statusCode, 200);
+    assert.strictEqual(matched.responseBody.status, 'verified');
+    assert.strictEqual(matched.responseBody.artifactVerified, true);
+
+    const tampered = await runPost(MOCK_SEAL_RECORD, TAMPERED_PDF_SHA256);
+    assert.strictEqual(tampered.statusCode, 200);
+    assert.strictEqual(tampered.responseBody.status, 'tampered');
+    assert.strictEqual(tampered.responseBody.artifactVerified, false);
+  });
+
   await t.test('10. server.ts Route Mounting & Security Contracts', () => {
     const serverSrc = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
 

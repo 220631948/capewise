@@ -47,6 +47,18 @@ function stripUndefinedDeep(value: unknown): unknown {
   return value;
 }
 
+export class SealImmutabilityError extends Error {
+  public readonly code = 'SEAL_ALREADY_EXISTS' as const;
+  public readonly status = 409;
+  public readonly sealId: string;
+
+  constructor(sealId: string) {
+    super(`Seal record ${sealId} already exists and cannot be overwritten.`);
+    this.name = 'SealImmutabilityError';
+    this.sealId = sealId;
+  }
+}
+
 export class ReportSealStore {
   private collectionName = 'report_seals';
 
@@ -56,7 +68,31 @@ export class ReportSealStore {
     const docRef = this.deps.db.collection(this.collectionName).doc(record.id);
     // Firestore rejects any `undefined` in a document; optional record fields
     // that were never supplied must be absent, not undefined.
-    await docRef.set(stripUndefinedDeep(record) as Record<string, unknown>);
+    const sanitized = stripUndefinedDeep(record) as Record<string, unknown>;
+
+    // Enforce write-once immutability: prefer Firestore's atomic create() when
+    // available, falling back to an existence guard for minimal test doubles.
+    if (typeof docRef.create === 'function') {
+      try {
+        await docRef.create(sanitized);
+        return;
+      } catch (err: unknown) {
+        const errCode = (err as { code?: unknown })?.code;
+        if (errCode === 6 || errCode === 'ALREADY_EXISTS' || errCode === 'already-exists') {
+          throw new SealImmutabilityError(record.id);
+        }
+        throw err;
+      }
+    }
+
+    if (typeof docRef.get === 'function') {
+      const existing = await docRef.get();
+      if (existing?.exists) {
+        throw new SealImmutabilityError(record.id);
+      }
+    }
+
+    await docRef.set(sanitized);
   }
 
   async getSealById(id: string): Promise<ReportSealRecord | null> {
