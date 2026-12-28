@@ -5,31 +5,20 @@
  *   Core cryptographic hashing and canonical digest engine for CapeWise reports (PBI-006).
  *
  * INVARIANTS:
- *   - Canonical JSON sorting guarantees deterministic SHA-256 digests.
+ *   - Canonical JSON sorting and CW- short-code derivation delegate to ./canonicalSeal.js.
  *   - Uses crypto.createHash('sha256').
  *   - Short-code format: "CW-" + uppercase 8-char hex prefix.
  * ============================================================
  */
 
 import crypto from 'node:crypto';
+import { canonicalizeObject, deriveShortCode } from './canonicalSeal.js';
 import type { CanonicalSealPayload, ReportSealRecord } from './types.js';
 
-export function canonicalizeObject(obj: Record<string, any>): string {
-  const sortedKeys = Object.keys(obj).sort();
-  const sortedObj: Record<string, any> = {};
-  for (const key of sortedKeys) {
-    const val = obj[key];
-    if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-      sortedObj[key] = JSON.parse(canonicalizeObject(val));
-    } else {
-      sortedObj[key] = val;
-    }
-  }
-  return JSON.stringify(sortedObj);
-}
+export { canonicalizeObject, deriveShortCode };
 
 export function computeCanonicalPayloadDigest(payload: CanonicalSealPayload): string {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   return crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
 }
 
@@ -40,12 +29,6 @@ export function computeCanonicalPayloadDigest(payload: CanonicalSealPayload): st
  */
 export function computeArtifactDigest(pdfBytes: Uint8Array | Buffer): string {
   return crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
-}
-
-export function deriveShortCode(fullHexDigest: string): string {
-  const clean = fullHexDigest.toLowerCase().replace(/[^a-f0-9]/g, '');
-  const prefix = clean.slice(0, 8).toUpperCase();
-  return `CW-${prefix}`;
 }
 
 export function createReportSealRecord(

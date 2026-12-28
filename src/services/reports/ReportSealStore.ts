@@ -14,10 +14,12 @@
  *     inserted around `getSupersedingSeal`; the method was never disabled. No behaviour change.
  *   - 2026-11-04 (seal persistence): saveSeal now drops `undefined` properties
  *     before writing; Firestore rejects documents containing them.
+ *   - 2026-12-28: Removed duplicate private computeArtifactDigest and node:crypto
+ *     import in favour of ReportSealEngine.computeArtifactDigest.
  * ============================================================
  */
 
-import crypto from 'node:crypto';
+import { computeArtifactDigest } from './ReportSealEngine.js';
 import type { ReportSealRecord, PublicVerificationResult } from './types.js';
 
 export interface ReportSealStoreDeps {
@@ -214,12 +216,4 @@ export function verifyArtifactIntegrity(
     sourceTruthClaim: 'Cannot confirm source truth — artefact bytes have been modified post-seal',
     professionalApprovalClaim: 'Not applicable — artefact integrity failed, professional approval void',
   };
-}
-
-/**
- * Computes SHA-256 digest over the final PDF artefact bytes.
- * Used by PBI-042 to bind the cryptographic seal to the actual document bytes.
- */
-function computeArtifactDigest(pdfBytes: Uint8Array | Buffer): string {
-  return crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
 }
