@@ -830,3 +830,38 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
   assert.equal(mockRes.getStatus(), 500);
   assert.match(mockRes.getBody().error, /not initialized/i);
 });
+
+test('provisions new organization workspace with PLAN_CATALOG.free.maxUsers (2) and currentUsers (1)', async () => {
+  const { db, getCollection } = createMockFirestore();
+  getCollection('user_profiles').set('uid_org_1', {
+    uid: 'uid_org_1',
+    tenantId: 'org_new_1',
+    tenantName: 'Cape Planners',
+    workspaceType: 'organization',
+    role: 'tenant_admin',
+  });
+  const { adminAuth } = createMockAdminAuth();
+  const handler = createProvisionPersonalWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    auth: {
+      decodedToken: {
+        uid: 'uid_org_1',
+        email: 'founder@capeplanners.co.za',
+        name: 'Founder',
+      },
+    },
+  };
+  const { res, getStatus } = createMockRes();
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 200);
+  const tenantDoc = getCollection('tenants').get('org_new_1');
+  assert.ok(tenantDoc);
+  assert.equal(tenantDoc.workspaceType, 'organization');
+  assert.equal(tenantDoc.maxUsers, 2);
+  assert.equal(tenantDoc.currentUsers, 1);
+});

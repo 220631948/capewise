@@ -53,6 +53,9 @@
  *     removed fabricated 240MB/1GB GeoJSON Buffer meter, rendered optional tenant.tier only when present,
  *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
  *   - 2026-12-26: Marked fixed bottom action bar with data-fixed-bottom-bar="true" so AppLayout's scroll container applies bottom scroll-padding clearance on non-billing tabs (WCAG 2.2 SC 2.4.11).
+ *   - 2026-12-28: Replaced direct client Firestore write in handleUpgradeToOrganization with
+ *     authenticated server endpoint POST /api/tenants/upgrade-to-organization so PLAN_CATALOG
+ *     seat limits (2 seats on free tier) are enforced server-side.
  *   - 2026-12-26: Added brandingHydratedRef guard against Firestore/branding mount race, added Remove logo control persisting logoUrl: "", gated Custom Report Disclaimer on Enterprise + whiteLabeling, and differentiated Teal Lagoon swatch token (bg-layer-environment).
  *
  * AI AGENT NOTES:
@@ -68,6 +71,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
   getTenant,
   updateTenant,
+  upgradeWorkspaceToOrganization,
   DEFAULT_TENANT_SETTINGS,
   resolveTenantSettings,
   type Tenant,
@@ -123,6 +127,7 @@ import { formatWorkspaceLabel } from '@/utils/displayCopy';
 interface TenantSettingsPageProps {
   loadTenant?: typeof getTenant;
   saveTenant?: typeof updateTenant;
+  upgradeWorkspace?: typeof upgradeWorkspaceToOrganization;
   getIdToken?: () => Promise<string | null>;
   uploadLogo?: (tenantId: string, file: File) => Promise<string>;
 }
@@ -157,6 +162,7 @@ async function defaultUploadTenantLogo(tenantId: string, file: File): Promise<st
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   loadTenant = getTenant,
   saveTenant = updateTenant,
+  upgradeWorkspace = upgradeWorkspaceToOrganization,
   getIdToken,
   uploadLogo = defaultUploadTenantLogo,
 }) => {
@@ -580,24 +586,21 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setErrorMsg(null);
     setProfileSyncWarning(null);
     try {
-      const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
-      const upgradePatch: Partial<Tenant> = {
-        name: trimmedName,
-        workspaceType: 'organization',
-        maxUsers: nextMaxUsers,
-      };
-      await saveTenant(profile.tenantId, upgradePatch);
+      const upgraded = await upgradeWorkspace(profile.tenantId, trimmedName, getIdToken);
       setTenant((prev) => ({
         ...(prev || {
           id: profile.tenantId!,
-          name: trimmedName,
+          name: upgraded.name,
           ownerId: profile.uid,
           createdAt: null,
-          maxUsers: nextMaxUsers,
-          currentUsers: 1,
+          maxUsers: upgraded.maxUsers,
+          currentUsers: upgraded.currentUsers,
           status: 'active',
         }),
-        ...upgradePatch,
+        name: upgraded.name,
+        workspaceType: upgraded.workspaceType,
+        maxUsers: upgraded.maxUsers,
+        currentUsers: upgraded.currentUsers,
       }));
       setSuccessMsg(`Workspace upgraded to organization "${trimmedName}". You can now invite team members.`);
       try {

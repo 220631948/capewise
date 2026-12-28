@@ -574,6 +574,19 @@ import {
   TenantInviteError,
 } from './src/services/tenancy/TenantInviteService.ts';
 import {
+  SeatLimitError,
+  TenantSeatError,
+  normalizeCurrentUsers,
+  releaseMemberSeatTransaction,
+  reserveDirectMemberSeatTransaction,
+  resolveEffectiveMaxUsers,
+  resolveEffectivePlan,
+} from './src/services/tenancy/TenantSeatService.ts';
+import {
+  createRemoveTenantMemberHandler,
+  createUpgradeToOrganizationHandler,
+} from './src/server/routes/tenantSeatRoutes.ts';
+import {
   buildInvitePreviewResponse,
   isEligiblePersonalWorkspaceUpgrade,
 } from './src/services/tenancy/inviteClaimHelpers.ts';
@@ -1059,7 +1072,7 @@ async function startServer() {
   };
 
   const getTenantInviteService = (): TenantInviteService => {
-    return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
+    return new TenantInviteService(new FirestoreTenantInviteStore(getDb(), { enforceSeatLimits: true }));
   };
 
   // PBI-032/PBI-039: Commercial payment gateway instance.
@@ -2089,7 +2102,9 @@ async function startServer() {
       role: identity.role || 'standard_user',
       tenantId: identity.tenantId || undefined,
     };
-    const { tenantId, tenantName, role, maxUses, expiresInHours, targetEmail } = req.body || {};
+    const { tenantId, tenantName, role, maxUses, expiresInHours, targetEmail, overrideSeatLimit, overrideReason } = req.body || {};
+    const isSuper = identity.isSuperAdmin || identity.role === 'super_admin';
+    const explicitSeatOverride = isSuper && overrideSeatLimit === true;
 
     try {
       const inviteService = getTenantInviteService();
@@ -2100,12 +2115,14 @@ async function startServer() {
         maxUses: maxUses !== undefined ? parseInt(String(maxUses), 10) : undefined,
         expiresInHours: expiresInHours !== undefined ? parseInt(String(expiresInHours), 10) : undefined,
         targetEmail,
+        overrideSeatLimit: explicitSeatOverride,
+        overrideReason: typeof overrideReason === 'string' ? overrideReason.trim() : undefined,
       });
 
       try {
         await getAuditLogService().logEvent({
           tenantId: invite.tenantId,
-          action: 'tenant.invite.created',
+          action: explicitSeatOverride ? 'tenant.seat_limit.override' : 'tenant.invite.created',
           outcome: 'success',
           actor: {
             uid: decodedToken.uid,
@@ -2119,6 +2136,12 @@ async function startServer() {
             role: invite.role,
             maxUses: invite.maxUses,
             targetEmail: invite.targetEmail || null,
+            ...(explicitSeatOverride
+              ? {
+                  overrideSeatLimit: true,
+                  overrideReason: typeof overrideReason === 'string' ? overrideReason.trim() : null,
+                }
+              : {}),
           },
         });
       } catch (auditErr) {
@@ -2137,6 +2160,12 @@ async function startServer() {
         tenantId: invite.tenantId,
       });
     } catch (err) {
+      if (err instanceof SeatLimitError) {
+        return res.status(err.statusCode).json(err.toResponseBody());
+      }
+      if (err instanceof TenantSeatError) {
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
+      }
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2278,22 +2307,8 @@ async function startServer() {
         return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
       }
       const tenantData = tenantSnap.data() || {};
-      const subStore = new SubscriptionStore({ db });
-      const subscription = await subStore.getSubscription(resolvedTenantId);
-      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
-      const currentUsers = Number(tenantData.currentUsers ?? 1);
-
-      if (currentUsers >= maxUsers) {
-        return res.status(409).json({
-          error: `Workspace seat limit reached (${currentUsers} of ${maxUsers} seats used). Upgrade your plan to add more team members.`,
-          code: 'SEAT_LIMIT_REACHED',
-          upgradeRequired: true,
-          upgradeUrl: '/app/settings?tab=billing',
-          currentUsers,
-          maxUsers,
-        });
-      }
+      const explicitSeatOverride = identity.isSuperAdmin === true && req.body?.overrideSeatLimit === true;
+      const overrideReason = typeof req.body?.overrideReason === 'string' ? req.body.overrideReason.trim() : undefined;
 
       const requester = {
         uid: decodedToken.uid,
@@ -2309,6 +2324,8 @@ async function startServer() {
         maxUses: 1,
         expiresInHours: 72,
         targetEmail: emailRaw,
+        overrideSeatLimit: explicitSeatOverride,
+        overrideReason,
       });
 
       const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
@@ -2363,12 +2380,32 @@ async function startServer() {
         expiresAt: invite.expiresAt,
       });
     } catch (err) {
+      if (err instanceof SeatLimitError) {
+        return res.status(err.statusCode).json(err.toResponseBody());
+      }
+      if (err instanceof TenantSeatError) {
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
+      }
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
       return sendSafeError(res, err, { message: 'Failed to create member invitation' });
     }
   });
+
+  const tenantSeatRouteDeps = { getDb, getAdminAuth, getAuditLogService };
+  app.post(
+    '/api/tenants/upgrade-to-organization',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createUpgradeToOrganizationHandler(tenantSeatRouteDeps),
+  );
+  app.delete(
+    '/api/tenants/members/:uid',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createRemoveTenantMemberHandler(tenantSeatRouteDeps),
+  );
 
   const authDiagnosticsDeps: AuthDiagnosticsRouteDependencies = {
     getDb,
@@ -2694,13 +2731,17 @@ async function startServer() {
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     // Guard-attached auth state (Phase 2): claims-first identity, no inline verify.
-    const { identity } = (req as AuthedRequest).auth;
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
     const isSuper = identity.isSuperAdmin;
     const callerTenantId = identity.tenantId ?? null;
 
-    const { email, password, displayName, role, tenantId } = req.body;
+    const { email, password, displayName, role, tenantId, overrideSeatLimit, overrideReason } = req.body;
+    const explicitSeatOverride = isSuper && overrideSeatLimit === true;
 
     try {
+      if (!tenantId || typeof tenantId !== 'string' || !tenantId.trim()) {
+        return res.status(400).json({ error: "Missing tenantId" });
+      }
       if (!isSuper && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot create user for a different tenant" });
       }
@@ -2715,37 +2756,83 @@ async function startServer() {
         return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
 
-      // 1. Create user with password
-      const user = await getAdminAuth()!.createUser({
-        email,
-        password,
-        displayName,
-        emailVerified: true, // Auto verify since admin is creating
+      const seatSnapshot = await reserveDirectMemberSeatTransaction(db, tenantId, {
+        isSuperAdmin: isSuper,
+        overrideSeatLimit: explicitSeatOverride,
+        overrideReason: typeof overrideReason === 'string' ? overrideReason.trim() : undefined,
       });
 
-      // 2. Set custom claims for tenant isolation
-      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
+      let user;
+      try {
+        // 1. Create user with password
+        user = await getAdminAuth()!.createUser({
+          email,
+          password,
+          displayName,
+          emailVerified: true, // Auto verify since admin is creating
+        });
 
-      // 3. Create user profile in firestore
-      await db.collection('user_profiles').doc(user.uid).set({
-        email,
-        fullName: displayName,
-        role,
-        tenantId,
-        createdAt: FieldValue.serverTimestamp()
-      });
-      
-      // Keep legacy users collection synced just in case
-      await db.collection('users').doc(user.uid).set({
-        email,
-        name: displayName,
-        role,
-        tenantId,
-        createdAt: FieldValue.serverTimestamp()
-      });
+        // 2. Set custom claims for tenant isolation
+        await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
+
+        // 3. Create user profile in firestore
+        await db.collection('user_profiles').doc(user.uid).set({
+          email,
+          fullName: displayName,
+          role,
+          tenantId,
+          createdAt: FieldValue.serverTimestamp()
+        });
+
+        // Keep legacy users collection synced just in case
+        await db.collection('users').doc(user.uid).set({
+          email,
+          name: displayName,
+          role,
+          tenantId,
+          createdAt: FieldValue.serverTimestamp()
+        });
+      } catch (provisionErr) {
+        await releaseMemberSeatTransaction(db, tenantId).catch((rollbackErr) => {
+          console.error('CREATE_USER_SEAT_ROLLBACK_ERROR', rollbackErr);
+        });
+        throw provisionErr;
+      }
+
+      if (seatSnapshot.overrideApplied) {
+        try {
+          await getAuditLogService().logEvent({
+            tenantId,
+            action: 'tenant.seat_limit.override',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'user',
+            resourceId: user.uid,
+            metadata: {
+              endpoint: '/api/admin/create-user',
+              currentUsers: seatSnapshot.currentUsers,
+              maxUsers: seatSnapshot.maxUsers,
+              overrideReason: typeof overrideReason === 'string' ? overrideReason.trim() : null,
+            },
+          });
+        } catch (auditErr) {
+          console.warn('[Admin CreateUser] Failed to record seat override audit log:', auditErr);
+        }
+      }
 
       res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
     } catch (err) {
+      if (err instanceof SeatLimitError) {
+        return res.status(err.statusCode).json(err.toResponseBody());
+      }
+      if (err instanceof TenantSeatError) {
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
+      }
       console.error('Create User Error', err);
       sendSafeError(res, err);
     }
@@ -2759,9 +2846,13 @@ async function startServer() {
     const isSuper = identity.isSuperAdmin;
     const callerTenantId = identity.tenantId ?? null;
 
-    const { email, displayName, role, tenantId } = req.body;
+    const { email, displayName, role, tenantId, overrideSeatLimit, overrideReason } = req.body;
+    const explicitSeatOverride = isSuper && overrideSeatLimit === true;
 
     try {
+      if (!tenantId || typeof tenantId !== 'string' || !tenantId.trim()) {
+        return res.status(400).json({ error: "Missing tenantId" });
+      }
       if (!isSuper && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot invite user for a different tenant" });
       }
@@ -2776,39 +2867,86 @@ async function startServer() {
         return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
 
-      // 1. Create user without password
-      const user = await getAdminAuth()!.createUser({
-        email,
-        displayName,
-        emailVerified: false,
+      const seatSnapshot = await reserveDirectMemberSeatTransaction(db, tenantId, {
+        isSuperAdmin: isSuper,
+        overrideSeatLimit: explicitSeatOverride,
+        overrideReason: typeof overrideReason === 'string' ? overrideReason.trim() : undefined,
       });
 
-      // 2. Set custom claims for tenant isolation
-      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
+      let user;
+      let inviteLink: string;
+      try {
+        // 1. Create user without password
+        user = await getAdminAuth()!.createUser({
+          email,
+          displayName,
+          emailVerified: false,
+        });
 
-      // 3. Log invite in /adminInvites collection
-      await db.collection('adminInvites').doc(user.uid).set({
-        email,
-        role,
-        tenantId,
-        invitedBy: decodedToken.uid,
-        status: 'pending',
-        createdAt: FieldValue.serverTimestamp()
-      });
+        // 2. Set custom claims for tenant isolation
+        await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
 
-      // 4. Record the user in tenant mapping
-      await db.collection('tenantUsers').doc(user.uid).set({
-        tenantId,
-        role,
-        email,
-        createdAt: FieldValue.serverTimestamp()
-      });
+        // 3. Log invite in /adminInvites collection
+        await db.collection('adminInvites').doc(user.uid).set({
+          email,
+          role,
+          tenantId,
+          invitedBy: decodedToken.uid,
+          status: 'pending',
+          createdAt: FieldValue.serverTimestamp()
+        });
 
-      // 5. Generate setup link
-      const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
+        // 4. Record the user in tenant mapping
+        await db.collection('tenantUsers').doc(user.uid).set({
+          tenantId,
+          role,
+          email,
+          createdAt: FieldValue.serverTimestamp()
+        });
+
+        // 5. Generate setup link
+        inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
+      } catch (provisionErr) {
+        await releaseMemberSeatTransaction(db, tenantId).catch((rollbackErr) => {
+          console.error('ADMIN_INVITE_SEAT_ROLLBACK_ERROR', rollbackErr);
+        });
+        throw provisionErr;
+      }
+
+      if (seatSnapshot.overrideApplied) {
+        try {
+          await getAuditLogService().logEvent({
+            tenantId,
+            action: 'tenant.seat_limit.override',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'user',
+            resourceId: user.uid,
+            metadata: {
+              endpoint: '/api/admin/invite',
+              currentUsers: seatSnapshot.currentUsers,
+              maxUsers: seatSnapshot.maxUsers,
+              overrideReason: typeof overrideReason === 'string' ? overrideReason.trim() : null,
+            },
+          });
+        } catch (auditErr) {
+          console.warn('[Admin Invite] Failed to record seat override audit log:', auditErr);
+        }
+      }
 
       res.json({ success: true, inviteLink, message: "User invited successfully" });
     } catch (err) {
+      if (err instanceof SeatLimitError) {
+        return res.status(err.statusCode).json(err.toResponseBody());
+      }
+      if (err instanceof TenantSeatError) {
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
+      }
       console.error('Invite Error', err);
       sendSafeError(res, err);
     }
@@ -3280,13 +3418,13 @@ async function startServer() {
       ]);
 
       const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-      const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
-      const plan = PLAN_CATALOG[planId];
+      const { plan } = resolveEffectivePlan(storedSub);
+      const effectiveMaxUsers = resolveEffectiveMaxUsers(storedSub, tenantData);
 
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
-            maxUsers: storedSub.maxUsers ?? plan.maxUsers,
+            maxUsers: effectiveMaxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
           })
@@ -3298,7 +3436,7 @@ async function startServer() {
             currentPeriodEnd: null,
             exportQuota: PLAN_CATALOG.free.exportQuota,
             exportsUsed: 0,
-            maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
+            maxUsers: effectiveMaxUsers,
             monthlyPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
@@ -3307,8 +3445,8 @@ async function startServer() {
           };
 
       const seatUsage = {
-        currentUsers: Number(tenantData.currentUsers ?? 1),
-        maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
+        currentUsers: normalizeCurrentUsers(tenantData.currentUsers, 1),
+        maxUsers: effectiveMaxUsers,
       };
 
       res.json({
@@ -5541,7 +5679,7 @@ async function startServer() {
         name: tenantName,
         ownerId: uid,
         workspaceType: 'organization',
-        maxUsers: 50,
+        maxUsers: PLAN_CATALOG.free.maxUsers,
         currentUsers: 1,
         status: "active",
         createdAt: new Date().toISOString(),
@@ -8207,19 +8345,12 @@ async function startServer() {
 
       console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
 
-      // Perform atomic server-side provisioning of all user and tenant documents
+      // Perform atomic server-side provisioning of user documents
+      // (tenant seat count was already atomically incremented inside redeemInviteTransaction
+      // without overwriting tenants/{tenantId}.createdAt).
       const batch = db.batch();
 
-      // 1. Tenant Document
-      const tenantRef = db.collection('tenants').doc(tenantId);
-      batch.set(tenantRef, {
-        id: tenantId,
-        name: tenantName,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp()
-      }, { merge: true });
-
-      // 2. User Mirror Document
+      // 1. User Mirror Document
       const userRef = db.collection('users').doc(uid);
       batch.set(userRef, {
         uid,
@@ -8337,6 +8468,12 @@ async function startServer() {
       });
 
     } catch (err) {
+      if (err instanceof SeatLimitError) {
+        return res.status(err.statusCode).json(err.toResponseBody());
+      }
+      if (err instanceof TenantSeatError) {
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
+      }
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -8349,8 +8486,9 @@ async function startServer() {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
+    // Accounts created here are passwordless; no weak default or crypto.randomBytes password is needed.
 
-    const { email, role, targetTenantId } = req.body;
+    const { email, role, targetTenantId, overrideSeatLimit, overrideReason } = req.body;
     if (!email || !role || !targetTenantId) {
        return res.status(400).json({error: "Missing required fields"});
     }
@@ -8360,6 +8498,7 @@ async function startServer() {
       const isSuper = identity.isSuperAdmin || identity.role === 'super_admin';
       const isTenantAdmin = identity.role === 'tenant_admin';
       const adminTenant = identity.tenantId;
+      const explicitSeatOverride = isSuper && overrideSeatLimit === true;
 
       if (!isSuper && !(isTenantAdmin && !!adminTenant && adminTenant === targetTenantId)) {
          return res.status(403).json({error: "Insufficient permissions to add member to this tenant"});
@@ -8376,57 +8515,88 @@ async function startServer() {
          return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
 
-      // Find or create user
-      let targetUser;
-      let created = false;
+      // Look up existing user BEFORE reserving a seat or creating an Auth account
+      let existingUser: any = null;
       try {
-         targetUser = await getAdminAuth()!.getUserByEmail(email);
-      } catch (e) {
-         if (e.code === 'auth/user-not-found') {
-             // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
-             targetUser = await getAdminAuth()!.createUser({ email, emailVerified: false });
-             created = true;
-         } else {
+         existingUser = await getAdminAuth()!.getUserByEmail(email);
+      } catch (e: any) {
+         if (e?.code !== 'auth/user-not-found') {
              throw e;
          }
       }
 
-      // Invariant: Guard against privilege escalation and silent cross-tenant user hijacking
-      if (!created && targetUser && !isSuper) {
-        const existingTargetSnap = await db.collection('users').doc(targetUser.uid).get();
+      let alreadyMemberOfTargetTenant = false;
+      if (existingUser) {
+        const existingTargetSnap = await db.collection('users').doc(existingUser.uid).get();
         const existingProfile = existingTargetSnap.exists ? (existingTargetSnap.data() ?? null) : null;
         const effectiveTargetClaims = resolveEffectiveTargetClaims(
-          targetUser.customClaims,
+          existingUser.customClaims,
           existingProfile
         );
-        const access = evaluateAdminTargetAccess(identity, effectiveTargetClaims, 'add or modify');
-        if (!access.allowed) {
-          if (access.reason === 'tenant_mismatch') {
-            return res.status(403).json({
-              error: `${access.error ?? 'Forbidden'}. Silent cross-tenant account rebinding is forbidden.`,
-              code: 'CROSS_TENANT_REBIND_FORBIDDEN',
+
+        // Invariant: Guard against privilege escalation and silent cross-tenant user hijacking
+        if (!isSuper) {
+          const access = evaluateAdminTargetAccess(identity, effectiveTargetClaims, 'add or modify');
+          if (!access.allowed) {
+            if (access.reason === 'tenant_mismatch') {
+              return res.status(403).json({
+                error: `${access.error ?? 'Forbidden'}. Silent cross-tenant account rebinding is forbidden.`,
+                code: 'CROSS_TENANT_REBIND_FORBIDDEN',
+              });
+            }
+            return res.status(access.status ?? 403).json({
+              error: access.error ?? 'Forbidden',
             });
           }
-          return res.status(access.status ?? 403).json({
-            error: access.error ?? 'Forbidden',
-          });
         }
+
+        alreadyMemberOfTargetTenant =
+          existingProfile?.tenantId === targetTenantId ||
+          existingUser.customClaims?.tenantId === targetTenantId;
       }
 
-      const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
-      await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
+      let seatReserved = false;
+      let seatSnapshot: Awaited<ReturnType<typeof reserveDirectMemberSeatTransaction>> | null = null;
+      if (!alreadyMemberOfTargetTenant) {
+        seatSnapshot = await reserveDirectMemberSeatTransaction(db, targetTenantId, {
+          isSuperAdmin: isSuper,
+          overrideSeatLimit: explicitSeatOverride,
+          overrideReason: typeof overrideReason === 'string' ? overrideReason.trim() : undefined,
+        });
+        seatReserved = true;
+      }
 
-      const firestoreUser = {
-        uid: targetUser.uid,
-        email: email,
-        role: role,
-        tenantId: targetTenantId,
-        isSuperAdmin: role === 'super_admin',
-        updatedAt: FieldValue.serverTimestamp()
-      };
+      let targetUser = existingUser;
+      let created = false;
+      try {
+        if (!targetUser) {
+          // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
+          targetUser = await getAdminAuth()!.createUser({ email, emailVerified: false });
+          created = true;
+        }
 
-      await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
-      await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
+        const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
+        await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
+
+        const firestoreUser = {
+          uid: targetUser.uid,
+          email: email,
+          role: role,
+          tenantId: targetTenantId,
+          isSuperAdmin: role === 'super_admin',
+          updatedAt: FieldValue.serverTimestamp()
+        };
+
+        await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
+        await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
+      } catch (provisionErr) {
+        if (seatReserved) {
+          await releaseMemberSeatTransaction(db, targetTenantId).catch((rollbackErr) => {
+            console.error('ADD_MEMBER_SEAT_ROLLBACK_ERROR', rollbackErr);
+          });
+        }
+        throw provisionErr;
+      }
 
       try {
         await getAuditLogService().logEvent({
@@ -8447,6 +8617,27 @@ async function startServer() {
             createdNewAccount: created,
           },
         });
+        if (seatSnapshot?.overrideApplied) {
+          await getAuditLogService().logEvent({
+            tenantId: targetTenantId,
+            action: 'tenant.seat_limit.override',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'user',
+            resourceId: targetUser.uid,
+            metadata: {
+              endpoint: '/api/add-member',
+              currentUsers: seatSnapshot.currentUsers,
+              maxUsers: seatSnapshot.maxUsers,
+              overrideReason: typeof overrideReason === 'string' ? overrideReason.trim() : null,
+            },
+          });
+        }
       } catch (auditErr) {
         console.warn('[API AddMember] Failed to record audit log:', auditErr);
       }
@@ -8459,6 +8650,15 @@ async function startServer() {
         requiresPasswordSetup: created
       });
     } catch (err) {
+      if (err instanceof SeatLimitError) {
+        return res.status(err.statusCode).json({
+          ...err.toResponseBody(),
+          code: 'SEAT_LIMIT_REACHED',
+        });
+      }
+      if (err instanceof TenantSeatError) {
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
+      }
       console.error("ADD_MEMBER_ERROR", (err as Error).stack);
       sendSafeError(res, err);
     }

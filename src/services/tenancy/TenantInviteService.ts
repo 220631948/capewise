@@ -25,6 +25,8 @@
  *   - node:crypto (randomBytes)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Integrated centralized transactional seat enforcement (TenantSeatService)
+ *     into FirestoreTenantInviteStore createInvite and redeemInviteTransaction.
  *   - 2026-12-25: Require emailVerified === true for email-locked invite redemption and redact raw targetEmail from INVITE_EMAIL_MISMATCH errors.
  *   - 2026-11-12: FirestoreTenantInviteStore.listInvites now chains .orderBy('createdAt','desc').limit(50) to bound reads; InMemoryTenantInviteStore unaffected (no query ordering).
  * ============================================================
@@ -32,6 +34,14 @@
 
 import { randomBytes } from 'node:crypto';
 import { isPersonalTenantIdForUser } from './inviteClaimHelpers';
+import {
+  SeatLimitError,
+  createInviteWithSeatCheckTransaction,
+  normalizeCurrentUsers,
+  resolveEffectiveMaxUsers,
+  type SeatOverrideOptions,
+} from './TenantSeatService.ts';
+import type { SubscriptionRecord } from '../billing/types.ts';
 
 export type CanonicalRole = 'standard_user' | 'tenant_admin' | 'super_admin';
 
@@ -68,7 +78,7 @@ export class TenantInviteError extends Error {
 
 export interface TenantInviteStore {
   getInvite(code: string): Promise<TenantInviteRecord | null>;
-  createInvite(invite: TenantInviteRecord): Promise<void>;
+  createInvite(invite: TenantInviteRecord, options?: SeatOverrideOptions): Promise<void>;
   listInvites(tenantId?: string): Promise<TenantInviteRecord[]>;
   revokeInvite(code: string, revokedByUid: string): Promise<TenantInviteRecord>;
   redeemInviteTransaction(
@@ -213,8 +223,16 @@ export class InMemoryTenantInviteStore implements TenantInviteStore {
   }
 }
 
+export interface FirestoreTenantInviteStoreOptions {
+  enforceSeatLimits?: boolean;
+}
+
 export class FirestoreTenantInviteStore implements TenantInviteStore {
-  constructor(private readonly db: any) {}
+  private readonly enforceSeatLimits: boolean;
+
+  constructor(private readonly db: any, options: FirestoreTenantInviteStoreOptions = {}) {
+    this.enforceSeatLimits = options.enforceSeatLimits === true;
+  }
 
   async getInvite(code: string): Promise<TenantInviteRecord | null> {
     if (!this.db) return null;
@@ -224,8 +242,12 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
     return snap.data() as TenantInviteRecord;
   }
 
-  async createInvite(invite: TenantInviteRecord): Promise<void> {
+  async createInvite(invite: TenantInviteRecord, options?: SeatOverrideOptions): Promise<void> {
     if (!this.db) return;
+    if (this.enforceSeatLimits) {
+      await createInviteWithSeatCheckTransaction(this.db, invite, options);
+      return;
+    }
     const clean = invite.code.trim().toUpperCase();
     const docRef = this.db.collection('tenant_invites').doc(clean);
     if (typeof docRef.create === 'function') {
@@ -348,6 +370,43 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
       const now = new Date().toISOString();
       const nextActive = nextUsedCount < effectiveMaxUses;
 
+      if (this.enforceSeatLimits) {
+        const tenantRef = this.db.collection('tenants').doc(data.tenantId);
+        const subRef = this.db.collection('subscriptions').doc(data.tenantId);
+        const [tenantSnap, subSnap] = await Promise.all([
+          tx.get(tenantRef),
+          tx.get(subRef),
+        ]);
+
+        if (!tenantSnap?.exists) {
+          throw new TenantInviteError('Tenant not found', 'TENANT_NOT_FOUND', 404);
+        }
+
+        const tenantData = tenantSnap.data() || {};
+        const subData = subSnap?.exists ? (subSnap.data() as Partial<SubscriptionRecord>) : null;
+        const maxUsers = resolveEffectiveMaxUsers(subData, tenantData);
+        const currentUsers = normalizeCurrentUsers(tenantData.currentUsers, 1);
+
+        if (currentUsers >= maxUsers) {
+          throw new SeatLimitError(
+            `Workspace seat limit reached (${currentUsers} of ${maxUsers} seats used). Upgrade your plan to add more team members.`,
+            {
+              currentUsers,
+              maxUsers,
+              pendingSeats: 0,
+              reservedSeats: currentUsers,
+              remainingSeats: 0,
+              requestedSeats: 1,
+            },
+          );
+        }
+
+        tx.update(tenantRef, {
+          currentUsers: currentUsers + 1,
+          updatedAt: now,
+        });
+      }
+
       tx.update(docRef, {
         usedCount: nextUsedCount,
         claimedBy: nextClaimedBy,
@@ -383,10 +442,12 @@ export class TenantInviteService {
       maxUses?: number;
       expiresInHours?: number;
       targetEmail?: string;
+      overrideSeatLimit?: boolean;
+      overrideReason?: string;
     }
   ): Promise<TenantInviteRecord> {
     const isSuper = requester.role === 'super_admin';
-    const isTenantAdmin = requester.role === 'tenant_admin';
+    const isTenantAdmin = requester.role === 'tenant_admin' || requester.role === 'owner';
 
     if (!isSuper && !isTenantAdmin) {
       throw new TenantInviteError('Only tenant administrators or platform admins can mint invitations', 'PERMISSION_DENIED', 403);
@@ -453,7 +514,11 @@ export class TenantInviteService {
       expiresAt,
     };
 
-    await this.store.createInvite(record);
+    await this.store.createInvite(record, {
+      isSuperAdmin: isSuper,
+      overrideSeatLimit: isSuper && params.overrideSeatLimit === true,
+      overrideReason: params.overrideReason,
+    });
     return record;
   }
 

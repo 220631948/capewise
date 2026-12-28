@@ -41,6 +41,8 @@
  *     JSON provisioning result with tenantId and customToken when minted.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced hardcoded 50-seat default with PLAN_CATALOG.free.maxUsers (2) for
+ *     organization workspaces and initialized maxUsers/currentUsers on personal auto-provision.
  *   - 2026-12-21: Unified personal workspace provisioning handlers across
  *     POST /api/provision-personal-workspace and POST /api/workspace/auto-provision.
  *   - 2026-12-24: Preserve existing tenant roles (defaulting to standard_user when
@@ -58,6 +60,7 @@ import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { PLAN_CATALOG } from '../../services/billing/planCatalog.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
@@ -184,7 +187,7 @@ export function createProvisionPersonalWorkspaceHandler(
           ownerId: uid,
           workspaceType,
           status: 'active',
-          maxUsers: workspaceType === 'personal' ? 1 : 50,
+          maxUsers: workspaceType === 'personal' ? 1 : PLAN_CATALOG.free.maxUsers,
           currentUsers: 1,
           createdAt: nowIso,
           updatedAt: nowIso,
@@ -356,6 +359,8 @@ export function createAutoProvisionWorkspaceHandler(
           ownerUid: uid,
           ownerId: uid,
           status: 'active',
+          maxUsers: 1,
+          currentUsers: 1,
           createdAt: new Date().toISOString(),
         },
         { merge: true },

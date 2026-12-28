@@ -31,6 +31,9 @@
  *     resolved PermissionFlags and boolean permission checks
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced direct Firestore writes in removeMemberFromTenant with
+ *     authenticated DELETE /api/tenants/members/:uid and added upgradeWorkspaceToOrganization
+ *     calling POST /api/tenants/upgrade-to-organization.
  *   - Replaced the previous leading comment block with this header
  *   - 2026-11-29 ADM-011: Tenant gained OPTIONAL `tier` and `contactEmail`.
  *     Both are absent-by-default and must never be synthesised by a caller.
@@ -43,7 +46,7 @@ import {
   db, 
   auth 
 } from './firebase';
-import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, deleteDoc } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;
 
 export interface TenantSettingsValues {
@@ -327,17 +330,77 @@ export const updateMemberRole = async (userId: string, newRole: string, crudPerm
   await updateDoc(userRef, data);
 };
 
-export const removeMemberFromTenant = async (tenantId: string, userId: string) => {
-  const userRef = doc(db, 'users', userId);
-  await updateDoc(userRef, {
-    tenantId: null,
-    role: null,
-    updatedAt: serverTimestamp()
+export interface UpgradeWorkspaceResult {
+  id: string;
+  name: string;
+  workspaceType: 'organization';
+  maxUsers: number;
+  currentUsers: number;
+  updatedAt?: string;
+}
+
+export const upgradeWorkspaceToOrganization = async (
+  tenantId: string,
+  name: string,
+  getToken?: () => Promise<string | null>,
+): Promise<UpgradeWorkspaceResult> => {
+  const idToken = getToken
+    ? await getToken()
+    : await auth.currentUser?.getIdToken() ?? null;
+  if (!idToken) {
+    throw new Error('You must be signed in to upgrade your workspace.');
+  }
+
+  const response = await fetch('/api/tenants/upgrade-to-organization', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      tenantId,
+      name: name.trim(),
+    }),
   });
 
-  // Decrement tenant user count
-  const tenantRef = doc(db, 'tenants', tenantId);
-  await updateDoc(tenantRef, {
-    currentUsers: increment(-1)
-  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to upgrade workspace to organization.');
+  }
+
+  return payload.tenant as UpgradeWorkspaceResult;
+};
+
+export const removeMemberFromTenant = async (
+  tenantId: string,
+  userId: string,
+  getToken?: () => Promise<string | null>,
+): Promise<{ tenantId: string; removedUid: string; currentUsers: number }> => {
+  const idToken = getToken
+    ? await getToken()
+    : await auth.currentUser?.getIdToken() ?? null;
+  if (!idToken) {
+    throw new Error('You must be signed in to remove team members.');
+  }
+
+  const response = await fetch(
+    `/api/tenants/members/${encodeURIComponent(userId)}?tenantId=${encodeURIComponent(tenantId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    },
+  );
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to remove team member.');
+  }
+
+  return {
+    tenantId: payload.tenantId ?? tenantId,
+    removedUid: payload.removedUid ?? userId,
+    currentUsers: typeof payload.currentUsers === 'number' ? payload.currentUsers : 0,
+  };
 };

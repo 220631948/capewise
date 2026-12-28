@@ -135,6 +135,8 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'post', path: '/api/admin/invites' },
     { method: 'get', path: '/api/admin/invites' },
     { method: 'delete', path: '/api/admin/invites/:code' },
+    { method: 'post', path: '/api/tenants/upgrade-to-organization' },
+    { method: 'delete', path: '/api/tenants/members/:uid' },
     { method: 'post', path: '/api/invite/validate' },
     { method: 'get', path: '/api/planning/heritage/:parcelId' },
     { method: 'get', path: '/api/planning/workspace' },

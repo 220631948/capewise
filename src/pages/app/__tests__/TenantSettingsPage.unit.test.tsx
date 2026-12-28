@@ -47,6 +47,17 @@ const mockProfileValue: ProfileContextValue = {
 interface TestHarnessOptions {
   loadTenant?: (tenantId: string) => Promise<Tenant | null>;
   saveTenant?: (tenantId: string, data: Partial<Tenant>) => Promise<void>;
+  upgradeWorkspace?: (
+    tenantId: string,
+    name: string,
+    getToken?: () => Promise<string | null>
+  ) => Promise<{
+    id: string;
+    name: string;
+    workspaceType: 'organization';
+    maxUsers: number;
+    currentUsers: number;
+  }>;
   updateProfile?: ProfileContextValue['updateProfile'];
   getIdToken?: () => Promise<string | null>;
   uploadLogo?: (tenantId: string, file: File) => Promise<string>;
@@ -161,6 +172,7 @@ async function withTenantSettingsDom(
                   React.createElement(TenantSettingsPage, {
                     loadTenant: options.loadTenant ?? (async () => tenant),
                     saveTenant: options.saveTenant,
+                    upgradeWorkspace: options.upgradeWorkspace,
                     getIdToken: options.getIdToken,
                     uploadLogo: options.uploadLogo,
                   }),
@@ -527,7 +539,16 @@ describe('TenantSettingsPage', () => {
         assert.equal(container.querySelector('[data-testid="profile-sync-warning"]'), null);
       },
       {
-        saveTenant: async () => {},
+        saveTenant: async () => {
+          throw new Error('handleUpgradeToOrganization must not write directly via saveTenant');
+        },
+        upgradeWorkspace: async (tenantId, name) => ({
+          id: tenantId,
+          name,
+          workspaceType: 'organization',
+          maxUsers: 2,
+          currentUsers: 1,
+        }),
         updateProfile: updateProfileMock,
         profileOverrides: { workspaceType: 'personal' },
       }
