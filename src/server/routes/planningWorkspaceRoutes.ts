@@ -59,6 +59,8 @@
  *     synthetic Retreat fixtures, and ephemeral in-memory stores.
  *   - 2026-12-27: Replaced polynomial email regex in stripPopiaPii with a
  *     linear-time scanner to prevent ReDoS on repeated '%' inputs.
+ *   - 2026-12-28: Scoped PlanningAgentRuntime.getActivityLog() to verified.tenantId
+ *     in createPlanningWorkspaceGetHandler to prevent cross-tenant activity leakage.
  *
  * AI AGENT NOTES:
  *   - Derive tenantId exclusively from req.auth.identity / decodedToken; never
@@ -1408,7 +1410,7 @@ export function createPlanningWorkspaceGetHandler(
             },
           },
         },
-        agentActivities: PlanningAgentRuntime.getActivityLog(),
+        agentActivities: PlanningAgentRuntime.getActivityLog(verified.tenantId),
       };
 
       return res.json(payload);

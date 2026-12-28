@@ -37,6 +37,8 @@
  *   - 2026-12-27: Mounted express-rate-limit on test harness routes, switched
  *     cadastre URL assertion to parsed URL hostname check, and added ReDoS
  *     regression coverage for stripPopiaPii.
+ *   - 2026-12-28: Added cross-tenant isolation test for agentActivities in
+ *     GET /api/planning/workspace.
  * ============================================================
  */
 
@@ -62,6 +64,7 @@ import {
   type PlanningBigQueryQueryOptions,
 } from './planningWorkspaceRoutes.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
+import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
 
 const FIXED_DATE = new Date('2026-12-27T12:00:00.000Z');
 
@@ -703,4 +706,65 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
     stripPopiaPii('Contact user+tag@sub.capetown.gov.za. or 082 555 1234, ID 8501015009087.'),
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
   );
+});
+
+test('GET /api/planning/workspace scopes agentActivities strictly to verified tenant', async () => {
+  const sentinel = `sentinel-alpha-${Date.now()}`;
+  const execOut = await PlanningAgentRuntime.executeTool(
+    'synthesize_planning_explanation',
+    { subject: sentinel },
+    { tenantId: 'tenant-alpha-ws', userRole: 'standard_user', userId: 'uid-alpha' },
+  );
+  assert.equal(execOut.success, true);
+
+  // Tenant B must not see tenant-alpha-ws's agent activity
+  const serverBeta = await startTestServer({
+    auth: {
+      decodedToken: { uid: 'uid-beta', tenantId: 'tenant-beta-ws' },
+      identity: {
+        uid: 'uid-beta',
+        tenantId: 'tenant-beta-ws',
+        isSuperAdmin: false,
+        roles: ['planner'],
+        workspaceRole: 'admin',
+      },
+    } as unknown as Partial<AuthedRequest['auth']>,
+  });
+  const resBeta = await fetch(`${serverBeta.baseUrl}/api/planning/workspace?suburb=Sea+Point`);
+  assert.equal(resBeta.status, 200);
+  const bodyBeta = (await resBeta.json()) as { agentActivities?: Array<Record<string, unknown>> };
+  const leaked = (bodyBeta.agentActivities ?? []).filter(
+    (a) =>
+      String(a.message ?? '').includes('tenant-alpha-ws') ||
+      String(a.inputParamsSummary ?? '').includes(sentinel),
+  );
+  assert.equal(leaked.length, 0, 'tenant-beta-ws must not see tenant-alpha-ws agentActivities');
+
+  // Clean up beta server before starting alpha server
+  if (server) {
+    const s = server;
+    server = undefined;
+    await new Promise<void>((resolve) => s.close(() => resolve()));
+  }
+
+  // Tenant A must still see its own agent activity
+  const serverAlpha = await startTestServer({
+    auth: {
+      decodedToken: { uid: 'uid-alpha', tenantId: 'tenant-alpha-ws' },
+      identity: {
+        uid: 'uid-alpha',
+        tenantId: 'tenant-alpha-ws',
+        isSuperAdmin: false,
+        roles: ['planner'],
+        workspaceRole: 'admin',
+      },
+    } as unknown as Partial<AuthedRequest['auth']>,
+  });
+  const resAlpha = await fetch(`${serverAlpha.baseUrl}/api/planning/workspace?suburb=Sea+Point`);
+  assert.equal(resAlpha.status, 200);
+  const bodyAlpha = (await resAlpha.json()) as { agentActivities?: Array<Record<string, unknown>> };
+  const own = (bodyAlpha.agentActivities ?? []).filter((a) =>
+    String(a.inputParamsSummary ?? '').includes(sentinel),
+  );
+  assert.equal(own.length, 1, 'tenant-alpha-ws must see its own agent activity');
 });

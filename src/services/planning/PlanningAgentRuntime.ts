@@ -50,6 +50,9 @@
  *     100-row query cap, evidence sanitization against prompt injection.
  *   - 2026-09-04 review: sanitizer also redacts approval/guarantee claims
  *     so untrusted subjects cannot round-trip into advisory narratives.
+ *   - 2026-12-28 SECURITY: partitioned activityLog by tenantId with per-tenant
+ *     and tracked-tenant caps, validated context.tenantId before allowlist
+ *     denials, and required tenantId in getActivityLog(tenantId).
  *
  * AI AGENT NOTES:
  *   - Agent explanation MUST NOT invent statutory regulations or approve development.
@@ -111,6 +114,8 @@ export const DENIED_AGENT_CAPABILITIES: ReadonlyArray<string> = [
 const MAX_BUFFER_RADIUS_M = 5000;
 const MAX_QUERY_LIMIT = 100;
 const MAX_EVIDENCE_ITEMS = 50;
+export const MAX_ACTIVITY_LOG_PER_TENANT = 50;
+export const MAX_TRACKED_TENANTS = 200;
 
 const DENIED_TOOL_PATTERN = /shell|exec|sql|query_raw|fetch|http|write_unrestricted|role|approve|enforce|private/i;
 
@@ -158,13 +163,48 @@ const STATUTORY_APPROVAL_PATTERNS = [
 ];
 
 export class PlanningAgentRuntime {
-  private static activityLog: PlanningAgentActivity[] = [];
+  private static activityLogsByTenant = new Map<string, PlanningAgentActivity[]>();
+
+  private static normalizeTenantId(tenantId: unknown): string | null {
+    if (typeof tenantId !== 'string') return null;
+    const trimmed = tenantId.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+
+  private static recordActivity(tenantId: string, entry: PlanningAgentActivity): void {
+    const normalizedTenantId = this.normalizeTenantId(tenantId);
+    if (!normalizedTenantId) return;
+
+    const existing = this.activityLogsByTenant.get(normalizedTenantId);
+    if (existing) {
+      // Refresh key order so least-recently-active tenants are evicted first.
+      this.activityLogsByTenant.delete(normalizedTenantId);
+      existing.unshift(entry);
+      if (existing.length > MAX_ACTIVITY_LOG_PER_TENANT) {
+        existing.length = MAX_ACTIVITY_LOG_PER_TENANT;
+      }
+      this.activityLogsByTenant.set(normalizedTenantId, existing);
+      return;
+    }
+
+    if (this.activityLogsByTenant.size >= MAX_TRACKED_TENANTS) {
+      const oldestTenantKey = this.activityLogsByTenant.keys().next().value;
+      if (oldestTenantKey !== undefined) {
+        this.activityLogsByTenant.delete(oldestTenantKey);
+      }
+    }
+
+    this.activityLogsByTenant.set(normalizedTenantId, [entry]);
+  }
 
   /**
-   * Returns recent agent activities for audit and UI activity panels.
+   * Returns recent agent activities scoped to a single tenant for audit and UI activity panels.
    */
-  public static getActivityLog(): PlanningAgentActivity[] {
-    return [...this.activityLog];
+  public static getActivityLog(tenantId: string): PlanningAgentActivity[] {
+    const normalizedTenantId = this.normalizeTenantId(tenantId);
+    if (!normalizedTenantId) return [];
+    const entries = this.activityLogsByTenant.get(normalizedTenantId);
+    return entries ? [...entries] : [];
   }
 
   /**
@@ -177,28 +217,32 @@ export class PlanningAgentRuntime {
   ): Promise<{ success: boolean; result?: any; error?: string }> {
     const activityId = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-    // 1. Tool Allowlist Security Check (deny shell/SQL/arbitrary URL/writes/roles/approvals by pattern too)
+    // 1. Tenant Context Enforcement before any activity recording so unattributed calls
+    //    never enter a shared bucket.
+    const tenantId = this.normalizeTenantId(context?.tenantId);
+    if (!tenantId) {
+      return { success: false, error: 'Tenant isolation violation: missing tenantId in execution context.' };
+    }
+
+    // 2. Tool Allowlist Security Check (deny shell/SQL/arbitrary URL/writes/roles/approvals by pattern too)
     if (!ALLOWED_PLANNING_TOOLS.includes(toolName as AllowedToolName) || DENIED_TOOL_PATTERN.test(toolName)) {
       const denialRecord: PlanningAgentActivity = {
         id: activityId,
         timestamp: new Date().toISOString(),
         action: `Denied execution of unauthorized tool: ${toolName}`,
         toolInvoked: toolName,
-        inputParamsSummary: JSON.stringify(params).slice(0, 100),
+        inputParamsSummary: JSON.stringify(params ?? {}).slice(0, 100),
         status: 'rejected_policy',
         message: 'Tool call rejected: tool is outside the authorized planning agent allowlist.'
       };
-      this.activityLog.unshift(denialRecord);
+      this.recordActivity(tenantId, denialRecord);
       return {
         success: false,
         error: `Security Violation: Tool '${toolName}' is forbidden under Planning Agent Security Policy.`
       };
     }
 
-    // 2. Tenant Context Enforcement (role allowlist; never accept privilege from params)
-    if (!context.tenantId || typeof context.tenantId !== 'string') {
-      return { success: false, error: 'Tenant isolation violation: missing tenantId in execution context.' };
-    }
+    // 3. Role, User, and Payload Enforcement (role allowlist; never accept privilege from params)
     if (!['super_admin', 'tenant_admin', 'standard_user'].includes(context.userRole)) {
       return { success: false, error: 'Invalid userRole in execution context.' };
     }
@@ -247,25 +291,25 @@ export class PlanningAgentRuntime {
         }
       }
 
-      this.activityLog.unshift({
+      this.recordActivity(tenantId, {
         id: activityId,
         timestamp: new Date().toISOString(),
         action: `Executed planning tool ${toolName}`,
         toolInvoked: toolName,
-        inputParamsSummary: JSON.stringify(params).slice(0, 100),
+        inputParamsSummary: JSON.stringify(params ?? {}).slice(0, 100),
         status: 'success',
-        message: `Successfully completed ${toolName} within tenant ${context.tenantId}`
+        message: `Successfully completed ${toolName} within tenant ${tenantId}`
       });
 
       return { success: true, result };
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
-      this.activityLog.unshift({
+      this.recordActivity(tenantId, {
         id: activityId,
         timestamp: new Date().toISOString(),
         action: `Failed tool invocation ${toolName}`,
         toolInvoked: toolName,
-        inputParamsSummary: JSON.stringify(params).slice(0, 100),
+        inputParamsSummary: JSON.stringify(params ?? {}).slice(0, 100),
         status: 'warning',
         message: errorMsg
       });

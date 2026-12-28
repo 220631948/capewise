@@ -55,6 +55,8 @@
  *   - Added check 32 for EvidenceEngine coordinate validation, Null Island rejection, and finding linkage.
  *   - Added check 43 for the pre-commit governance hook: docs-only commits pass without
  *     `typescript`, while a source file without the parser aborts the commit (fail closed).
+ *   - 2026-12-28: Scoped getActivityLog(CTX.tenantId) and added cross-tenant isolation
+ *     and bounded memory cap assertions for PlanningAgentRuntime activity logs.
  *
  * AI AGENT NOTES:
  *   - All coordinates in this file are EPSG:4326 [longitude, latitude].
@@ -75,7 +77,11 @@ import { calculatePriceForecast } from '../forecastService';
 import { PlanningScreeningService } from './PlanningScreeningService';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './HousingSuitabilityService';
 import { DatasetAdapterService } from './DatasetAdapterService';
-import { PlanningAgentRuntime } from './PlanningAgentRuntime';
+import {
+  PlanningAgentRuntime,
+  MAX_ACTIVITY_LOG_PER_TENANT,
+  MAX_TRACKED_TENANTS,
+} from './PlanningAgentRuntime';
 import { ServiceHotspotService } from './ServiceHotspotService';
 import { ClimateResilienceService } from './ClimateResilienceService';
 import { InfrastructureDemandService } from './InfrastructureDemandService';
@@ -505,7 +511,7 @@ async function main(): Promise<void> {
       assert.equal(out.success, false, `${tool} must be denied`);
       assert.match(out.error ?? '', /forbidden|Security Violation/);
     }
-    const log = PlanningAgentRuntime.getActivityLog();
+    const log = PlanningAgentRuntime.getActivityLog(CTX.tenantId);
     assert.ok(log.length > 0 && log[0].status === 'rejected_policy');
     const okBuf = await PlanningAgentRuntime.executeTool(
       'calculate_spatial_buffer',
@@ -516,6 +522,100 @@ async function main(): Promise<void> {
     assert.equal((okBuf.result as { radiusMeters: number }).radiusMeters, 500);
     const nullIsland = await PlanningAgentRuntime.executeTool('calculate_spatial_buffer', { coordinates: [0, 0], radiusMeters: 500 }, CTX);
     assert.equal(nullIsland.success, false);
+  });
+
+  // 17b. Agent activity log tenant isolation, unattributed call guard, and bounded history caps.
+  await check('agent/activity-log-tenant-isolation', async () => {
+    const alphaCtx = { tenantId: 'tenant-alpha', userRole: 'standard_user' as const, userId: 'user-alpha' };
+    const betaCtx = { tenantId: 'tenant-beta', userRole: 'standard_user' as const, userId: 'user-beta' };
+
+    // Unknown or blank tenantId must return [] without throwing
+    assert.deepEqual(PlanningAgentRuntime.getActivityLog(''), []);
+    assert.deepEqual(PlanningAgentRuntime.getActivityLog('   '), []);
+    assert.deepEqual(PlanningAgentRuntime.getActivityLog('tenant-never-seen'), []);
+
+    // Blank tenantId must be rejected before tool allowlist check and never logged
+    const blankDenied = await PlanningAgentRuntime.executeTool('run_shell', { cmd: 'whoami' }, {
+      tenantId: '   ',
+      userRole: 'standard_user',
+      userId: 'user-blank',
+    });
+    assert.equal(blankDenied.success, false);
+    assert.match(blankDenied.error ?? '', /tenant/i);
+    assert.deepEqual(PlanningAgentRuntime.getActivityLog('   '), []);
+
+    // Activity recorded for tenant-alpha (both allowed and policy-denied) must be invisible to tenant-beta
+    const alphaMarker = `sentinel-alpha-${Date.now()}`;
+    const alphaOk = await PlanningAgentRuntime.executeTool(
+      'synthesize_planning_explanation',
+      { subject: alphaMarker },
+      alphaCtx,
+    );
+    assert.equal(alphaOk.success, true);
+    const alphaPolicyDeny = await PlanningAgentRuntime.executeTool('run_shell', { cmd: alphaMarker }, alphaCtx);
+    assert.equal(alphaPolicyDeny.success, false);
+
+    const alphaLog = PlanningAgentRuntime.getActivityLog('tenant-alpha');
+    assert.ok(alphaLog.some((e) => e.inputParamsSummary.includes(alphaMarker) && e.status === 'success'));
+    assert.ok(alphaLog.some((e) => e.inputParamsSummary.includes(alphaMarker) && e.status === 'rejected_policy'));
+
+    const betaLogBefore = PlanningAgentRuntime.getActivityLog('tenant-beta');
+    assert.ok(
+      !betaLogBefore.some((e) => e.message.includes('tenant-alpha') || e.inputParamsSummary.includes(alphaMarker)),
+      'tenant-alpha activity leaked into tenant-beta log',
+    );
+
+    // Tenant-beta's own calls appear only in tenant-beta's log
+    const betaMarker = `sentinel-beta-${Date.now()}`;
+    const betaOk = await PlanningAgentRuntime.executeTool(
+      'synthesize_planning_explanation',
+      { subject: betaMarker },
+      betaCtx,
+    );
+    assert.equal(betaOk.success, true);
+    const betaLogAfter = PlanningAgentRuntime.getActivityLog('tenant-beta');
+    assert.ok(betaLogAfter.some((e) => e.inputParamsSummary.includes(betaMarker)));
+    assert.ok(!betaLogAfter.some((e) => e.inputParamsSummary.includes(alphaMarker)));
+    assert.ok(!PlanningAgentRuntime.getActivityLog('tenant-alpha').some((e) => e.inputParamsSummary.includes(betaMarker)));
+
+    // Per-tenant history cap
+    const capTenant = `tenant-cap-${Date.now()}`;
+    const capCtx = { tenantId: capTenant, userRole: 'standard_user' as const, userId: 'user-cap' };
+    const totalRuns = MAX_ACTIVITY_LOG_PER_TENANT + 15;
+    for (let i = 0; i < totalRuns; i += 1) {
+      await PlanningAgentRuntime.executeTool('synthesize_planning_explanation', { subject: `cap-run-${i}` }, capCtx);
+    }
+    const cappedLog = PlanningAgentRuntime.getActivityLog(capTenant);
+    assert.equal(cappedLog.length, MAX_ACTIVITY_LOG_PER_TENANT, 'per-tenant activity log must stay capped');
+    assert.ok(
+      cappedLog[0].inputParamsSummary.includes(`cap-run-${totalRuns - 1}`),
+      'newest activity entry must be retained at index 0',
+    );
+    assert.ok(
+      !cappedLog.some((e) => e.inputParamsSummary.includes('"cap-run-0"')),
+      'oldest activity entries beyond cap must be evicted',
+    );
+
+    // Tracked tenant count cap (oldest tenant evicted when exceeding MAX_TRACKED_TENANTS)
+    const oldestTenant = `tenant-evict-oldest-${Date.now()}`;
+    await PlanningAgentRuntime.executeTool(
+      'synthesize_planning_explanation',
+      { subject: 'oldest-entry' },
+      { tenantId: oldestTenant, userRole: 'standard_user', userId: 'user-evict' },
+    );
+    assert.equal(PlanningAgentRuntime.getActivityLog(oldestTenant).length, 1);
+    for (let i = 0; i < MAX_TRACKED_TENANTS; i += 1) {
+      await PlanningAgentRuntime.executeTool(
+        'synthesize_planning_explanation',
+        { subject: `fill-${i}` },
+        { tenantId: `tenant-evict-fill-${Date.now()}-${i}`, userRole: 'standard_user', userId: 'user-fill' },
+      );
+    }
+    assert.deepEqual(
+      PlanningAgentRuntime.getActivityLog(oldestTenant),
+      [],
+      'oldest tracked tenant bucket must be evicted when MAX_TRACKED_TENANTS is exceeded',
+    );
   });
 
   // 18. Prompt injection: generated narrative must carry no approval claims (strict).
