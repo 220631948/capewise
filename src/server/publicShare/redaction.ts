@@ -37,10 +37,7 @@
  * ============================================================
  */
 
-import {
-  COCT_COMMERCIAL_CLEARANCE_APPROVED,
-  WD_STAT_01_NO_PI_CLEARED,
-} from '../../config/complianceFlags.js';
+import { WD_STAT_01_NO_PI_CLEARED } from '../../config/complianceFlags.js';
 
 export const PII_AND_PRIVATE_KEYS = new Set<string>([
   'owner',
@@ -109,7 +106,8 @@ const OWNER_LABEL_RE = /\b(?:owner|registered owner|proprietor)\s*[:=-]\s*[^,;|.
 
 export function isCommercialClearanceApproved(override?: boolean): boolean {
   if (typeof override === 'boolean') return override;
-  if (COCT_COMMERCIAL_CLEARANCE_APPROVED) return true;
+  // Compile-time COCT_COMMERCIAL_CLEARANCE_APPROVED is false in src/config/complianceFlags.ts;
+  // allow explicit runtime opt-in via environment variable when clearance is granted.
   return process.env.COCT_COMMERCIAL_CLEARANCE_APPROVED === 'true';
 }
 

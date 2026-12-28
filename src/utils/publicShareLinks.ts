@@ -104,12 +104,15 @@ export function buildEmbedIframeSnippet(
   return `<iframe src="${escapeHtmlAttr(embedUrl)}" title="${title}" width="${escapeHtmlAttr(width)}" height="${height}" style="border:0;max-width:440px;border-radius:12px;overflow:hidden;" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
 }
 
+const EMBED_BADGE_BOOTSTRAP_SCRIPT =
+  '<script>(function(){var s=document.currentScript;var d=s&&s.previousElementSibling;if(!d||!d.dataset||!d.dataset.capewiseSrc)return;var f=document.createElement("iframe");f.src=d.dataset.capewiseSrc;f.title="CapeWise Erf & Rates Badge";f.width="100%";f.height="280";f.loading="lazy";f.referrerPolicy="strict-origin-when-cross-origin";f.style.border="0";f.style.maxWidth="440px";f.style.borderRadius="12px";d.appendChild(f);})();</script>';
+
 export function buildEmbedScriptSnippet(origin: string, sg26: string): string {
   const safeId = sanitizePublicParcelId(sg26);
   const embedUrl = buildEmbedParcelBadgeUrl(origin, safeId);
   const containerId = `capewise-badge-${safeId.toLowerCase() || 'parcel'}`;
   return [
-    `<div id="${escapeHtmlAttr(containerId)}" data-capewise-parcel="${escapeHtmlAttr(safeId)}"></div>`,
-    `<script>(function(){var d=document.getElementById(${JSON.stringify(containerId)});if(!d)return;var f=document.createElement("iframe");f.src=${JSON.stringify(embedUrl)};f.title="CapeWise Erf & Rates Badge";f.width="100%";f.height="280";f.loading="lazy";f.referrerPolicy="strict-origin-when-cross-origin";f.style.border="0";f.style.maxWidth="440px";f.style.borderRadius="12px";d.appendChild(f);})();</script>`,
+    `<div id="${escapeHtmlAttr(containerId)}" data-capewise-parcel="${escapeHtmlAttr(safeId)}" data-capewise-src="${escapeHtmlAttr(embedUrl)}"></div>`,
+    EMBED_BADGE_BOOTSTRAP_SCRIPT,
   ].join('\n');
 }

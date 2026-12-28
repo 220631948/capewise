@@ -70,7 +70,14 @@ describe('publicShareLinks utilities', () => {
 
     const script = buildEmbedScriptSnippet('https://capewise.co.za', 'C01600070001234500000');
     assert.match(script, /data-capewise-parcel="C01600070001234500000"/);
-    assert.match(script, /https:\/\/capewise\.co\.za\/embed\/parcel\/C01600070001234500000/);
-    assert.match(script, /<script>/);
+    assert.match(script, /data-capewise-src="https:\/\/capewise\.co\.za\/embed\/parcel\/C01600070001234500000"/);
+    assert.ok(script.includes('<script>'));
+    assert.ok(script.includes('</script>'));
+
+    const hardenedScript = buildEmbedScriptSnippet(
+      'https://capewise.co.za/</script><img src=x>',
+      'C0160007</script><script>alert(1)',
+    );
+    assert.equal(hardenedScript.split('</script>').length, 2);
   });
 });
