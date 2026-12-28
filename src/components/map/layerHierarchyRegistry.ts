@@ -83,6 +83,7 @@ export const EXACT_LAYER_TIERS: Readonly<Record<string, LayerTier>> = {
   'hillshade-layer': LAYER_TIER.RASTER,
 
   // Tier 1: Vector fills, lines, masks, choropleths, heatmaps, and imported overlays
+  'capewise-3d-buildings-fill': LAYER_TIER.VECTOR_OVERLAY,
   'project-mask-layer': LAYER_TIER.VECTOR_OVERLAY,
   'contours-lines': LAYER_TIER.VECTOR_OVERLAY,
   'user-location-halo': LAYER_TIER.VECTOR_OVERLAY,
