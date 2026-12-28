@@ -22,6 +22,7 @@
  *
  * KEY ELEMENTS:
  *   - resolveAllowedInviteClaimBaseUrl, DEFAULT_APP_BASE_URL
+ *   - isValidEmailAddress
  *   - InviteValidateLockoutTracker, isPenalizedInviteValidateErrorCode
  *   - TenantSeatCapError, checkAndReserveTenantSeatCapacity, releaseReservedTenantSeat
  *
@@ -40,6 +41,8 @@
  *   - 2026-12-28: Created to harden POST /api/tenants/invites,
  *     POST /api/invite/validate, POST /api/admin/invite, and
  *     POST /api/admin/invites in place with legacy compatibility.
+ *   - 2026-12-28: Added linear-time, backtracking-free isValidEmailAddress
+ *     to remediate CodeQL polynomial-redos alert on POST /api/admin/invite.
  * ============================================================
  */
 
@@ -454,3 +457,37 @@ export async function releaseReservedTenantSeat(
     });
   });
 }
+
+const MAX_EMAIL_LENGTH = 254;
+const MAX_EMAIL_LOCAL_LENGTH = 64;
+
+/**
+ * Linear-time, backtracking-free email format check (RFC 5321 length bounds
+ * and basic local@domain.tld structure without polynomial regex backtracking).
+ */
+export function isValidEmailAddress(email: string): boolean {
+  if (typeof email !== 'string' || email.length === 0 || email.length > MAX_EMAIL_LENGTH) {
+    return false;
+  }
+  for (let i = 0; i < email.length; i += 1) {
+    const code = email.charCodeAt(i);
+    // Reject ASCII whitespace and control characters
+    if (code <= 0x20 || code === 0x7f) {
+      return false;
+    }
+  }
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex > MAX_EMAIL_LOCAL_LENGTH || atIndex !== email.lastIndexOf('@')) {
+    return false;
+  }
+  const domain = email.slice(atIndex + 1);
+  if (domain.length < 3 || domain.startsWith('.') || domain.endsWith('.')) {
+    return false;
+  }
+  const dotIndex = domain.indexOf('.');
+  if (dotIndex <= 0 || dotIndex === domain.length - 1 || domain.includes('..')) {
+    return false;
+  }
+  return true;
+}
+

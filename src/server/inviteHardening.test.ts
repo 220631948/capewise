@@ -54,6 +54,7 @@ import {
   TenantSeatCapError,
   checkAndReserveTenantSeatCapacity,
   isPenalizedInviteValidateErrorCode,
+  isValidEmailAddress,
   releaseReservedTenantSeat,
   resolveAllowedInviteClaimBaseUrl,
   type SeatCapFirestoreLike,
@@ -344,14 +345,22 @@ describe('Server and AuthContext hardening contracts', () => {
       'POST /api/invite/validate must enforce per-account lockout tracking',
     );
 
-    // POST /api/admin/invite mounts adminWriteLimiter, enforces seat caps, sends via InviteEmailService, omits inviteLink from JSON
+    // POST /api/admin/invite mounts adminWriteLimiter before adminRequireRole, uses linear-time email check, enforces seat caps, sends via InviteEmailService, omits inviteLink from JSON
     const adminInviteBlock = serverSrc.match(
       /app\.post\('\/api\/admin\/invite'[\s\S]*?(?=const forcePasswordResetHandler)/,
     );
     assert.ok(adminInviteBlock, 'POST /api/admin/invite block must exist');
     assert.ok(
-      adminInviteBlock[0].includes('adminWriteLimiter'),
-      'POST /api/admin/invite must enforce adminWriteLimiter',
+      adminInviteBlock[0].includes("app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole("),
+      'POST /api/admin/invite must mount adminWriteLimiter before adminRequireRole',
+    );
+    assert.ok(
+      adminInviteBlock[0].includes('isValidEmailAddress(email)'),
+      'POST /api/admin/invite must validate email with linear-time isValidEmailAddress',
+    );
+    assert.ok(
+      !adminInviteBlock[0].includes('/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/'),
+      'POST /api/admin/invite must not use polynomial email regex',
     );
     assert.ok(
       adminInviteBlock[0].includes('checkAndReserveTenantSeatCapacity'),
@@ -405,3 +414,35 @@ describe('Server and AuthContext hardening contracts', () => {
     assert.match(invite.code, /^INV-[0-9A-F]{12}$/);
   });
 });
+
+describe('Linear-time email validation (ReDoS protection)', () => {
+  test('accepts standard email addresses and rejects malformed inputs', () => {
+    assert.equal(isValidEmailAddress('alice@capewise.co.za'), true);
+    assert.equal(isValidEmailAddress('bob+tag@sub.example.com'), true);
+
+    assert.equal(isValidEmailAddress(''), false);
+    assert.equal(isValidEmailAddress('not-an-email'), false);
+    assert.equal(isValidEmailAddress('@example.com'), false);
+    assert.equal(isValidEmailAddress('alice@'), false);
+    assert.equal(isValidEmailAddress('alice@localhost'), false);
+    assert.equal(isValidEmailAddress('alice@.example.com'), false);
+    assert.equal(isValidEmailAddress('alice@example.com.'), false);
+    assert.equal(isValidEmailAddress('alice@a..b.com'), false);
+    assert.equal(isValidEmailAddress('alice@a@b.com'), false);
+    assert.equal(isValidEmailAddress('alice smith@example.com'), false);
+    assert.equal(isValidEmailAddress('alice\n@example.com'), false);
+    assert.equal(isValidEmailAddress(`${'a'.repeat(65)}@example.com`), false);
+    assert.equal(isValidEmailAddress(`a@${'b'.repeat(250)}.com`), false);
+  });
+
+  test('rejects adversarial polynomial-regex payloads in linear time', () => {
+    const adversarial = `!@!.${'!.'.repeat(30_000)} `;
+    const started = performance.now();
+    const result = isValidEmailAddress(adversarial);
+    const elapsedMs = performance.now() - started;
+
+    assert.equal(result, false);
+    assert.ok(elapsedMs < 50, `Expected linear-time rejection (<50ms), took ${elapsedMs.toFixed(2)}ms`);
+  });
+});
+

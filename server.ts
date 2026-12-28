@@ -401,6 +401,7 @@ import {
   TenantSeatCapError,
   checkAndReserveTenantSeatCapacity,
   isPenalizedInviteValidateErrorCode,
+  isValidEmailAddress,
   releaseReservedTenantSeat,
   resolveAllowedInviteClaimBaseUrl,
 } from './src/server/inviteHardening.ts';
@@ -2799,7 +2800,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2811,7 +2812,7 @@ async function startServer() {
     const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
     const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!email || !isValidEmailAddress(email)) {
       return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
     }
     if (!tenantId) {
