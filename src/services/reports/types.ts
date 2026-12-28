@@ -11,6 +11,7 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added 'expired' status and optional expiresAt to PublicVerificationResult.
  *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
  * ============================================================
  */
@@ -50,7 +51,7 @@ export interface ReportSealRecord {
 }
 
 export interface PublicVerificationResult {
-  status: 'verified' | 'tampered' | 'unregistered';
+  status: 'verified' | 'tampered' | 'unregistered' | 'expired';
   sealId: string;
   shortCode?: string;
   erfNumber?: string;
@@ -60,6 +61,7 @@ export interface PublicVerificationResult {
   zoningCode?: string;
   coordinates?: [number, number];
   generatedAt?: string;
+  expiresAt?: string | null;
   verifiedAt: string;
   attestationText: string;
   // Separate claim fields (PBI-042 AC-042-06) — each reported independently

@@ -45,11 +45,43 @@ import type { SanitizedPublicVerification } from '@/services/reports/ReportVerif
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 
+export const VERIFICATION_FETCH_TIMEOUT_MS = 15_000;
+
 export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
   if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
     return null;
   }
   return new Date(verifiedAt).toLocaleString();
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs: number = VERIFICATION_FETCH_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function parseSafeJsonResponse(res: Response): Promise<{ isJson: boolean; data: Record<string, unknown> | null }> {
+  const contentType = res.headers?.get?.('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    return { isJson: false, data: null };
+  }
+  try {
+    const parsed: unknown = await res.json();
+    if (parsed && typeof parsed === 'object') {
+      return { isJson: true, data: parsed as Record<string, unknown> };
+    }
+    return { isJson: true, data: null };
+  } catch {
+    return { isJson: false, data: null };
+  }
 }
 
 export const VerifyReportPage: React.FC = () => {
@@ -103,25 +135,50 @@ export const VerifyReportPage: React.FC = () => {
           ? `/api/reports/verify/${encodeURIComponent(identifier.trim())}?artifactSha256=${encodeURIComponent(artifactSha)}`
           : `/api/reports/verify/${encodeURIComponent(identifier.trim())}`;
 
-        const res = await fetch(url);
-        const data = await res.json();
+        const res = await fetchWithTimeout(url);
+        const { isJson, data } = await parseSafeJsonResponse(res);
 
         if (!res.ok) {
+          if (!isJson || !data) {
+            setError('Verification service is temporarily unavailable. Please try again shortly.');
+            setVerification(null);
+            return null;
+          }
           if (res.status === 404) {
-            setError(data.attestationText || 'Digest or shortcode not registered in CapeWise cryptographic registry.');
+            setError(
+              typeof data.attestationText === 'string'
+                ? data.attestationText
+                : 'Digest or shortcode not registered in CapeWise cryptographic registry.'
+            );
             setVerification(null);
             return null;
           } else {
-            setError(data.error || 'Verification request failed. Please check the identifier.');
+            setError(
+              typeof data.error === 'string'
+                ? data.error
+                : 'Verification request failed. Please check the identifier.'
+            );
             setVerification(null);
             return null;
           }
         }
 
-        setVerification(data);
-        return data;
-      } catch (err: any) {
-        setError(err?.message || 'Failed to connect to CapeWise verification service.');
+        if (!isJson || !data) {
+          setError('Received an unexpected response from the verification service. Please try again shortly.');
+          setVerification(null);
+          return null;
+        }
+
+        const verificationResult = data as unknown as SanitizedPublicVerification;
+        setVerification(verificationResult);
+        return verificationResult;
+      } catch (err: unknown) {
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        setError(
+          isAbort
+            ? 'Verification request timed out. Please try again.'
+            : 'Failed to connect to CapeWise verification service.'
+        );
         setVerification(null);
         throw err;
       } finally {
@@ -191,30 +248,54 @@ export const VerifyReportPage: React.FC = () => {
       // Verify against current report seal or search query
       const targetId = verification?.shortCode || verification?.sealId || searchQuery.trim();
       if (targetId) {
-        const postRes = await fetch(`/api/reports/verify/${encodeURIComponent(targetId)}/artifact`, {
+        const postRes = await fetchWithTimeout(`/api/reports/verify/${encodeURIComponent(targetId)}/artifact`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ artifactSha256: hashHex }),
         });
-        const postData = await postRes.json();
-        if (postRes.ok && postData.status === 'verified') {
+        const { isJson, data: postData } = await parseSafeJsonResponse(postRes);
+        if (!postRes.ok) {
+          if (isJson && postData && typeof postData.error === 'string') {
+            setError(postData.error);
+          } else {
+            setError('Artifact verification service is temporarily unavailable. Please try again shortly.');
+          }
+          setFileVerificationStatus('idle');
+          return;
+        }
+        if (!isJson || !postData) {
+          setError('Received an unexpected response during artifact verification. Please try again shortly.');
+          setFileVerificationStatus('idle');
+          return;
+        }
+        const artifactResult = postData as unknown as SanitizedPublicVerification;
+        if (artifactResult.status === 'verified') {
           setFileVerificationStatus('match');
-          setVerification(postData);
+          setVerification(artifactResult);
+        } else if (artifactResult.status === 'expired') {
+          setFileVerificationStatus('idle');
+          setVerification(artifactResult);
         } else {
           setFileVerificationStatus('tampered');
-          if (postData.status) {
-            setVerification(postData);
+          if (artifactResult.status) {
+            setVerification(artifactResult);
           }
         }
       }
-    } catch (err: any) {
-      setError(`Failed to compute file digest: ${err?.message || String(err)}`);
+    } catch (err: unknown) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      setError(
+        isAbort
+          ? 'Artifact verification request timed out. Please try again.'
+          : 'Failed to verify uploaded PDF document. Please try again.'
+      );
     } finally {
       setFileComputing(false);
     }
   };
 
   const verifiedTimestampLabel = formatVerificationTimestamp(verification?.verifiedAt);
+  const expiredTimestampLabel = formatVerificationTimestamp(verification?.expiresAt);
 
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -305,6 +386,11 @@ export const VerifyReportPage: React.FC = () => {
                     <ShieldX className="w-7 h-7" />
                   </div>
                 )}
+                {verification.status === 'expired' && (
+                  <div className="w-12 h-12 rounded-xl bg-state-warning-bg border border-state-warning-border flex items-center justify-center text-state-warning">
+                    <ShieldAlert className="w-7 h-7" />
+                  </div>
+                )}
                 {verification.status === 'unregistered' && (
                   <div className="w-12 h-12 rounded-xl bg-state-warning-bg border border-state-warning-border flex items-center justify-center text-state-warning">
                     <AlertTriangle className="w-7 h-7" />
@@ -316,6 +402,7 @@ export const VerifyReportPage: React.FC = () => {
                       {verification.status === 'verified' && verification.artifactVerified === true && 'Cryptographically Verified'}
                       {verification.status === 'verified' && verification.artifactVerified !== true && 'Registered — Artifact Bytes Not Checked'}
                       {verification.status === 'tampered' && 'Integrity Mismatch Detected'}
+                      {verification.status === 'expired' && 'Seal Expired'}
                       {verification.status === 'unregistered' && 'Unregistered Digest'}
                     </SectionHeading>
                     <Badge
@@ -338,6 +425,10 @@ export const VerifyReportPage: React.FC = () => {
                         : 'PDF bytes matched the sealed record digest'
                       : verification.status === 'verified'
                       ? 'Metadata registered in CapeWise trust ledger; PDF bytes were not compared.'
+                      : verification.status === 'expired'
+                      ? expiredTimestampLabel
+                        ? `This cryptographic seal expired on ${expiredTimestampLabel} and is no longer valid for reliance.`
+                        : 'This cryptographic seal has expired and is no longer valid for reliance.'
                       : verifiedTimestampLabel
                       ? `Evaluation against CapeWise immutable trust ledger at ${verifiedTimestampLabel}`
                       : 'Evaluation against CapeWise immutable trust ledger'}
