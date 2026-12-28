@@ -416,6 +416,31 @@ describe('3. TiTiler Raster Proxy & Registry Contract', () => {
     assert.equal(okCaptured.headers['cache-control'], 'public, max-age=604800');
     assert.match(fetchedUrl, /rescale=-1%2C1/);
     assert.match(fetchedUrl, /colormap_name=rdylgn/);
+
+    // Invalid or path-traversal z/x/y coordinates are rejected with 400 without calling upstream
+    let invalidFetched = false;
+    const guardHandler = createTileProxyHandler({
+      titilerUrl: 'https://titiler.capewise.test',
+      fetchImpl: (async () => {
+        invalidFetched = true;
+        throw new Error('must not fetch on invalid tile coordinates');
+      }) as typeof fetch,
+    });
+    for (const bad of [
+      { z: '..', x: '1', y: '2' },
+      { z: '14', x: '../admin', y: '2' },
+      { z: '14', x: '1', y: '2?evil=1' },
+      { z: '-1', x: '1', y: '2' },
+      { z: '25', x: '1', y: '2' },
+      { z: '14.5', x: '1', y: '2' },
+    ]) {
+      const { res: badRes, captured: badCaptured } = createResMock();
+      await guardHandler({ ...bad, query: { assetUrl: allowedAsset } }, badRes);
+      assert.equal(badCaptured.status, 400, `Expected 400 for ${JSON.stringify(bad)}`);
+      assert.equal(badCaptured.headers['cache-control'], 'no-store');
+      assert.equal((badCaptured.body as { code?: string }).code, 'INVALID_NDVI_QUERY');
+    }
+    assert.equal(invalidFetched, false);
   });
 });
 

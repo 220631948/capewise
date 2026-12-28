@@ -9,8 +9,9 @@
  * DEPENDENCIES:       - express, NdviStacService, fetch.
  * DATA FLOW:  Input: HTTP bbox/date/cloud/expression and tile coordinates. Output: JSON or PNG.
  * CHANGE NOTES:  - No fake image bytes are generated when TiTiler is not configured.
- *   - A tile request must carry an allowlisted STAC asset URL; the handler never
- *     forwards an arbitrary caller-supplied host to the raster worker.
+ *   - A tile request must carry an allowlisted STAC asset URL and bounded non-negative
+ *     integer z/x/y coordinates; the handler never forwards arbitrary caller-supplied
+ *     hosts or path segments to the raster worker.
  *   - Successful tiles are publicly cacheable for 7 days; failures are no-store.
  * AI AGENT NOTES:  - Keep all upstream hosts bounded by timeout and provenance-labelled.
  * ============================================================
@@ -25,6 +26,20 @@ import {
   validateNdviTileQuery
 } from '@/services/earthObservation/ndviService';
 import type { TileUnavailableResponse } from '@/types/earthObservation';
+
+const MAX_TILE_ZOOM = 24;
+const MAX_TILE_INDEX = 2 ** MAX_TILE_ZOOM - 1;
+
+function parseTileCoord(raw: string, max: number): number | null {
+  if (!/^\d+$/.test(raw)) {
+    return null;
+  }
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(value) || value < 0 || value > max) {
+    return null;
+  }
+  return value;
+}
 
 export interface TileProxyOptions {
   titilerUrl?: string;
@@ -51,6 +66,18 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       return;
     }
 
+    const z = parseTileCoord(request.z, MAX_TILE_ZOOM);
+    const x = parseTileCoord(request.x, MAX_TILE_INDEX);
+    const y = parseTileCoord(request.y, MAX_TILE_INDEX);
+    if (z === null || x === null || y === null) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({
+        code: 'INVALID_NDVI_QUERY',
+        message: 'Tile coordinates z, x, and y must be valid non-negative integers.'
+      });
+      return;
+    }
+
     const rawAssetUrl = request.query.assetUrl;
     if (!rawAssetUrl) {
       res.setHeader('Cache-Control', 'no-store');
@@ -73,7 +100,7 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       return;
     }
 
-    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/cog/tiles/${request.z}/${request.x}/${request.y}.png`);
+    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/cog/tiles/${z}/${x}/${y}.png`);
     target.searchParams.set('expression', request.query.expression ?? '(B08-B04)/(B08+B04)');
     target.searchParams.set('url', assetUrl);
     target.searchParams.set('rescale', '-1,1');
