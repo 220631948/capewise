@@ -31,6 +31,9 @@
  *     removeFromCompare/clearCompare context mutations; navigation.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Converted the open slot placeholder into an accessible quick-add
+ *     button that opens `OmniSearchPalette` in compare-selection mode via
+ *     `openCompareSearchPalette`.
  *   - Layout assumes a 280px left sidebar on md+ (bottom-left offset);
  *     mobile uses full-width left-4 stacking.
  *   - Tray capacity, the `n/4` counter and the empty-slot placeholder all read
@@ -48,9 +51,10 @@
  */
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router';
-import { Layers, X, Component, Map, LayoutDashboard, Bookmark, ArrowRight, Activity } from 'lucide-react';
+import { Layers, X, Component, Map, LayoutDashboard, Bookmark, ArrowRight, Activity, Plus } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button } from '@/components/ui/Button';
+import { openCompareSearchPalette } from '@/utils/compareSearchTrigger';
 
 export const CompareTray = () => {
   const { compareItems, removeFromCompare, clearCompare } = useCompareState();
@@ -97,9 +101,16 @@ export const CompareTray = () => {
               </div>
             ))}
             {compareItems.length < MAX_COMPARE_ITEMS && (
-              <div className="flex items-center justify-center shrink-0 w-10 h-10 border border-dashed border-fg-inverse/30 rounded-lg text-fg-inverse/75 text-xs font-medium">
-                 {compareItems.length + 1}
-              </div>
+              <button
+                type="button"
+                onClick={(e) => openCompareSearchPalette(e.currentTarget)}
+                aria-label="Add parcel or suburb to compare"
+                title="Add parcel or suburb to compare"
+                className="flex items-center justify-center gap-1 shrink-0 min-w-[44px] min-h-[44px] px-2.5 border border-dashed border-fg-inverse/40 rounded-lg text-fg-inverse/85 hover:text-fg-inverse hover:bg-fg-inverse/15 hover:border-fg-inverse/60 transition-colors text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-inverse"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{compareItems.length + 1}</span>
+              </button>
             )}
           </div>
 

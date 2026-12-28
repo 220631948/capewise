@@ -33,6 +33,9 @@
  *     CompareContext value consumed via useCompareState(); persisted to localStorage
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Exported `useOptionalCompareState` so global overlays like
+ *     `OmniSearchPalette` can integrate with `CompareContext` without throwing
+ *     when rendered in isolated test harnesses.
  *   - 2026-12-27: Extended auto-hydration to `type: 'area'` items via
  *     `hydrateComparisonDossierItem` and optional `suburbFetcher` prop while
  *     keeping polygon geometry stripped from localStorage persistence.
@@ -692,4 +695,12 @@ export const useCompareState = () => {
     throw new Error('useCompareState must be used within a CompareProvider');
   }
   return context;
+};
+
+/**
+ * Optional CompareContext consumer for shared overlays (such as OmniSearchPalette)
+ * that may be mounted in isolated unit test harnesses without a CompareProvider.
+ */
+export const useOptionalCompareState = (): CompareContextType | undefined => {
+  return useContext(CompareContext);
 };

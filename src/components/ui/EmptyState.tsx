@@ -30,6 +30,8 @@
  *     Rendered empty-state card with optional action button
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added optional `secondaryAction` slot for pairing a primary
+ *     empty-state button with a secondary link or control.
  *   - Legacy actionLabel/onAction/onActionClick kept for backwards compatibility
  *   - Added dark variants: border-surface-200→dark:border-surface-700, bg-surface-50→dark:bg-surface-900, text-surface-900→dark:text-surface-50 etc
  *
@@ -49,11 +51,12 @@ interface EmptyStateProps extends React.HTMLAttributes<HTMLDivElement> {
   description: string;
   action?: {
     label: string;
-    onClick: () => void;
+    onClick: (event?: React.MouseEvent<HTMLButtonElement>) => void;
   };
   actionLabel?: string;
-  onAction?: () => void;
-  onActionClick?: () => void;
+  onAction?: (event?: React.MouseEvent<HTMLButtonElement>) => void;
+  onActionClick?: (event?: React.MouseEvent<HTMLButtonElement>) => void;
+  secondaryAction?: React.ReactNode;
   className?: string;
 }
 
@@ -66,6 +69,7 @@ export function EmptyState({
   actionLabel,
   onAction,
   onActionClick,
+  secondaryAction,
   ...props
 }: EmptyStateProps) {
   const finalActionLabel = action?.label || actionLabel;
@@ -86,11 +90,16 @@ export function EmptyState({
       </div>
       <h2 className="text-lg font-semibold text-fg-primary mb-1">{title}</h2>
       <p className="text-fg-secondary max-w-sm mb-6">{description}</p>
-      {finalActionLabel && finalOnAction && (
-        <Button variant="secondary" onClick={finalOnAction}>
-          {finalActionLabel}
-        </Button>
-      )}
+      {(finalActionLabel && finalOnAction) || secondaryAction ? (
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {finalActionLabel && finalOnAction && (
+            <Button variant="secondary" onClick={(e) => finalOnAction(e)}>
+              {finalActionLabel}
+            </Button>
+          )}
+          {secondaryAction}
+        </div>
+      ) : null}
     </div>
   );
 }

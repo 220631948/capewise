@@ -47,6 +47,11 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added compare-selection mode triggered via `omni:open-compare-search`
+ *     (`openCompareSearchPalette`) so analysts can search and append parcels and
+ *     suburbs directly to CompareContext without navigating to `/app/map`, with
+ *     slot capacity badge, duplicate `Added` indicators, auto-close toast at
+ *     `MAX_COMPARE_ITEMS`, and deterministic trigger focus restoration.
  *   - 2026-12-26: Extracted Algolia/proxy/Tier2, Google Places, and supplemental ERF
  *     provider orchestration into useOmniSearchController with shared AbortController,
  *     monotonic generation guards, and composite LRU/in-flight keying.
@@ -124,7 +129,9 @@ import {
   Building,
   Compass,
   ArrowRight,
-  Navigation
+  Navigation,
+  Plus,
+  Check,
 } from 'lucide-react';
 import { searchOfflineCadastre, getOfflineGeometry } from '@/services/offlineCadastreService';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
@@ -147,9 +154,18 @@ import {
   searchManifestRoutes,
   type AppRouteManifestEntry,
 } from '@/config/routeManifest';
-import { toAreaSlug, extractSuburbLabelFromHit } from '@/utils/areaSlug';
+import { toAreaSlug, normalizeAreaSlug, extractSuburbLabelFromHit } from '@/utils/areaSlug';
 import { searchMunicipalAreas } from '@/utils/capeTownMunicipalSearch';
 import type { SuburbListItem } from '@/types/suburb';
+import {
+  useOptionalCompareState,
+  MAX_COMPARE_ITEMS,
+  type CompareItem,
+} from '@/contexts/CompareContext';
+import {
+  OMNI_SEARCH_OPEN_COMPARE_EVENT,
+  type OpenCompareSearchDetail,
+} from '@/utils/compareSearchTrigger';
 import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 
 export { OmniSearchErrorBoundary };
@@ -247,6 +263,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   mapCenter
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [paletteMode, setPaletteMode] = useState<'default' | 'compare'>('default');
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [instantCadastreResults, setInstantCadastreResults] = useState<any[]>([]);
@@ -257,11 +274,19 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isListening, setIsListening] = useState(false);
   const [voiceStatusAnnouncement, setVoiceStatusAnnouncement] = useState('');
+  const [compareStatusAnnouncement, setCompareStatusAnnouncement] = useState('');
+
+  const isCompareMode = paletteMode === 'compare';
+  const compareState = useOptionalCompareState();
+  const compareItems = compareState?.compareItems ?? [];
+  const remainingCompareSlots = Math.max(0, MAX_COMPARE_ITEMS - compareItems.length);
 
   const navigate = useNavigate();
   const location = useLocation();
   const inputRef = useRef<HTMLInputElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
+  const returnFocusElRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
   const recognitionRef = useRef<any>(null);
   const wasListeningRef = useRef(false);
   const searchInputId = useId();
@@ -302,39 +327,108 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
   }, []);
 
+  const captureReturnFocusTarget = useCallback((explicitTrigger?: HTMLElement | null) => {
+    if (explicitTrigger) {
+      returnFocusElRef.current = explicitTrigger;
+      return;
+    }
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      returnFocusElRef.current = document.activeElement;
+    } else {
+      returnFocusElRef.current = null;
+    }
+  }, []);
+
+  const openDefaultPalette = useCallback(
+    (triggerEl?: HTMLElement | null) => {
+      captureReturnFocusTarget(triggerEl);
+      setPaletteMode('default');
+      setCompareStatusAnnouncement('');
+      setFilterMode((prev) => (paletteMode === 'compare' ? 'all' : prev));
+      setIsOpen(true);
+    },
+    [captureReturnFocusTarget, paletteMode],
+  );
+
+  const openComparePalette = useCallback(
+    (triggerEl?: HTMLElement | null) => {
+      captureReturnFocusTarget(triggerEl);
+      setPaletteMode('compare');
+      setFilterMode('address');
+      setCompareStatusAnnouncement('');
+      setSelectedIndex(0);
+      setIsOpen(true);
+    },
+    [captureReturnFocusTarget],
+  );
+
+  // Listen for compare-selection open events from ComparePage / CompareTray
+  useEffect(() => {
+    const handleOpenCompare = (event: Event) => {
+      const customEvent = event as CustomEvent<OpenCompareSearchDetail>;
+      openComparePalette(customEvent.detail?.triggerElement ?? null);
+    };
+    window.addEventListener(OMNI_SEARCH_OPEN_COMPARE_EVENT, handleOpenCompare);
+    return () => window.removeEventListener(OMNI_SEARCH_OPEN_COMPARE_EVENT, handleOpenCompare);
+  }, [openComparePalette]);
+
   // Global Cmd+K / Ctrl+K keyboard shortcut — single listener (no duplication)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
-        setIsOpen(prev => !prev);
+        if (isOpen && !isCompareMode) {
+          setIsOpen(false);
+        } else {
+          openDefaultPalette();
+        }
       } else if (e.key === 'Escape' && isOpen) {
         setIsOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+  }, [isOpen, isCompareMode, openDefaultPalette]);
 
-  // Focus input when palette opens
+  // Focus input when palette opens; restore trigger focus and reset mode when it closes
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => {
+      wasOpenRef.current = true;
+      const timer = window.setTimeout(() => {
         inputRef.current?.focus();
       }, 50);
-    } else {
-      setQuery('');
-      setInstantCadastreResults([]);
-      setMatchingSuburbs([]);
-      setMatchingLayers([]);
-      setSelectedIndex(0);
-      setAiError(null);
+      return () => window.clearTimeout(timer);
     }
-  }, [isOpen]);
+
+    setQuery('');
+    setInstantCadastreResults([]);
+    setMatchingSuburbs([]);
+    setMatchingLayers([]);
+    setSelectedIndex(0);
+    setAiError(null);
+    setCompareStatusAnnouncement('');
+    if (paletteMode === 'compare') {
+      setPaletteMode('default');
+      setFilterMode('all');
+    }
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const target = returnFocusElRef.current;
+      returnFocusElRef.current = null;
+      if (target && target.isConnected) {
+        window.setTimeout(() => {
+          if (target.isConnected) {
+            target.focus();
+          }
+        }, 0);
+      }
+    }
+  }, [isOpen, paletteMode]);
 
   // Handle layer search filtering — guarded to avoid redundant setState loops
   useEffect(() => {
     const next = (() => {
+      if (isCompareMode) return [];
       if (filterMode === 'layers' || filterMode === 'all') {
         if (!query.trim()) return filterMode === 'layers' ? VECTOR_LAYERS : [];
         const q = query.toLowerCase();
@@ -346,7 +440,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       if (prev.length === next.length && prev.every((v, i) => v.id === next[i]?.id)) return prev;
       return next;
     });
-  }, [query, filterMode]);
+  }, [query, filterMode, isCompareMode]);
 
   // Helper: validate and normalize hit to ParcelRecord-like shape with EPSG guard
   const normalizeAndGuard = useCallback((hit: any): any | null => {
@@ -395,6 +489,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   // Role-filtered workspace page matches from the unified route manifest
   const matchingPages = useMemo<AppRouteManifestEntry[]>(() => {
+    if (isCompareMode) return [];
     if (filterMode !== 'pages' && filterMode !== 'all') return [];
     if (filterMode === 'all' && !query.trim()) return [];
     const results = searchManifestRoutes(query, {
@@ -404,7 +499,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       isTenantAdmin,
     });
     return filterMode === 'all' ? results.slice(0, 6) : results;
-  }, [query, filterMode, user, claims, isSuperAdmin, isTenantAdmin]);
+  }, [isCompareMode, query, filterMode, user, claims, isSuperAdmin, isTenantAdmin]);
 
   const handleSelectPage = useCallback(
     (entry: AppRouteManifestEntry) => {
@@ -703,6 +798,203 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
   };
 
+  const getParcelCompareId = useCallback((hit: any): string => {
+    return String(hit?.objectID || hit?.id || hit?.erfNumber || '').trim();
+  }, []);
+
+  const isParcelAlreadyComparing = useCallback(
+    (hit: any): boolean => {
+      if (!compareState) return false;
+      const id = getParcelCompareId(hit);
+      if (!id) return false;
+      if (compareState.isComparing(id)) return true;
+      const normalized = id.replace(/^cct-/i, '').toLowerCase();
+      return compareState.compareItems.some(
+        (item) =>
+          item.type === 'parcel' &&
+          item.id.replace(/^cct-/i, '').toLowerCase() === normalized,
+      );
+    },
+    [compareState, getParcelCompareId],
+  );
+
+  const isSuburbAlreadyComparing = useCallback(
+    (suburbName: string): boolean => {
+      if (!compareState) return false;
+      const slug = toAreaSlug(suburbName);
+      if (!slug) return false;
+      if (compareState.isComparing(slug)) return true;
+      const normalized = normalizeAreaSlug(slug).toLowerCase();
+      return compareState.compareItems.some(
+        (item) =>
+          item.type === 'area' &&
+          normalizeAreaSlug(item.id).toLowerCase() === normalized,
+      );
+    },
+    [compareState],
+  );
+
+  const handleAddSuburbToCompare = useCallback(
+    (suburbItem: SuburbListItem) => {
+      if (!compareState) return;
+      const cleaned = suburbItem.suburb.trim();
+      const slug = toAreaSlug(cleaned);
+      if (!cleaned || !slug) return;
+      if (isSuburbAlreadyComparing(cleaned)) {
+        setCompareStatusAnnouncement(`${cleaned} is already in comparison.`);
+        return;
+      }
+      if (compareState.compareItems.length >= MAX_COMPARE_ITEMS) {
+        setIsOpen(false);
+        toast({
+          title: 'Comparison list full',
+          description: `You can compare up to ${MAX_COMPARE_ITEMS} items at once.`,
+        } as any);
+        return;
+      }
+
+      const subtitle =
+        suburbItem.medianValueZar != null
+          ? `Median R ${Math.round(suburbItem.medianValueZar).toLocaleString('en-ZA')}`
+          : 'Suburb area profile';
+
+      const compareItem: CompareItem = {
+        id: slug,
+        type: 'area',
+        title: cleaned,
+        subtitle,
+        projectId: null,
+        data: {
+          suburb: cleaned,
+          medianValueZar: suburbItem.medianValueZar ?? null,
+          zarPerSqm: suburbItem.zarPerSqm ?? null,
+          propertyCount: suburbItem.propertyCount ?? null,
+          valueChangePct: suburbItem.valueChangePct ?? null,
+          provenanceBadge: suburbItem.provenanceBadge ?? null,
+        },
+      };
+
+      compareState.addToCompare(compareItem);
+      saveRecentSearch(cleaned);
+      const nextCount = compareState.compareItems.length + 1;
+      if (nextCount >= MAX_COMPARE_ITEMS) {
+        setIsOpen(false);
+        toast({
+          title: 'Comparison list full',
+          description: `Added ${cleaned}. All ${MAX_COMPARE_ITEMS} of ${MAX_COMPARE_ITEMS} comparison slots are filled.`,
+        } as any);
+      } else {
+        setCompareStatusAnnouncement(
+          `Added ${cleaned} to comparison. ${nextCount} of ${MAX_COMPARE_ITEMS} slots used.`,
+        );
+      }
+    },
+    [compareState, isSuburbAlreadyComparing, saveRecentSearch, toast],
+  );
+
+  const handleAddParcelHitToCompare = useCallback(
+    async (rawHit: any) => {
+      if (!compareState) return;
+      let hit = rawHit;
+      if (isParcelAlreadyComparing(hit)) {
+        const label = hit.erfNumber ? `Erf ${hit.erfNumber}` : (hit.name || 'Parcel');
+        setCompareStatusAnnouncement(`${label} is already in comparison.`);
+        return;
+      }
+      if (compareState.compareItems.length >= MAX_COMPARE_ITEMS) {
+        setIsOpen(false);
+        toast({
+          title: 'Comparison list full',
+          description: `You can compare up to ${MAX_COMPARE_ITEMS} items at once.`,
+        } as any);
+        return;
+      }
+
+      if (hit._isGooglePlace && hit._placePrediction) {
+        try {
+          const res = await fetchWithAuthRetry(`/api/maps/places/${hit._placePrediction.placeId}`);
+          if (res.ok) {
+            const details = await res.json();
+            const loc = details.location || details.geometry?.location || details?.places?.[0]?.location;
+            const lat = loc?.latitude ?? loc?.lat ?? details.lat;
+            const lng = loc?.longitude ?? loc?.lng ?? details.lng;
+            if (typeof lat === 'number' && typeof lng === 'number') {
+              const coords: LngLatTuple = [lng, lat];
+              if (!isValidLngLat(coords)) {
+                toast({ title: 'Invalid location', description: 'Selected place has invalid coordinates and was rejected.', variant: 'destructive' } as any);
+                return;
+              }
+              hit = { ...hit, lat, lng, center: { lat, lng } };
+            }
+            hit.formattedAddress = details.formattedAddress || details.displayName?.text || hit.formattedAddress;
+          }
+          resetSessionToken();
+        } catch (err) {
+          console.warn('Place details fetch error', err);
+          toast({ title: 'Place details failed', description: 'Could not load place details.', variant: 'destructive' } as any);
+          return;
+        }
+      }
+
+      const lng = hit.lng ?? hit._geoloc?.lng ?? hit.location?.lng ?? hit.center?.lng ?? (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
+      const lat = hit.lat ?? hit._geoloc?.lat ?? hit.location?.lat ?? hit.center?.lat ?? (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
+      if (typeof lng === 'number' && typeof lat === 'number') {
+        const coords: LngLatTuple = [lng, lat];
+        if (!isValidLngLat(coords)) {
+          toast({ title: 'Invalid coordinates', description: `Selection [${lng}, ${lat}] rejected per EPSG:4326 guards.`, variant: 'destructive' } as any);
+          return;
+        }
+        try {
+          assertValidLngLat(coords, 'selection');
+        } catch (e: any) {
+          toast({ title: 'Coordinate error', description: e.message, variant: 'destructive' } as any);
+          return;
+        }
+      }
+
+      const id = getParcelCompareId(hit) || `erf-${Date.now()}`;
+      const title = hit.erfNumber ? `Erf ${hit.erfNumber}` : (hit.name || `Parcel ${id}`);
+      const subtitle = hit.formattedAddress || hit.address?.street || hit.suburb || undefined;
+
+      const compareItem: CompareItem = {
+        id,
+        type: 'parcel',
+        title,
+        ...(subtitle ? { subtitle } : {}),
+        projectId: null,
+        data: {
+          id,
+          erfNumber: hit.erfNumber ?? null,
+          address: hit.formattedAddress || hit.address?.street || hit.name || null,
+          suburb: hit.suburb || hit.allotmentArea || null,
+          allotmentArea: hit.allotmentArea || hit.suburb || null,
+          municipality: hit.municipality || 'City of Cape Town',
+          zoning: hit.zoning || hit.zoningCode || null,
+          lastValuation: hit.lastValuation ?? hit.valuationZar ?? hit.price ?? null,
+          areaSqm: hit.areaSqm ?? hit.extentSqm ?? hit.extentM2 ?? hit.properties?.SHAPE_Area ?? null,
+          sg26Code: hit.sg26Code ?? null,
+          ...(typeof lng === 'number' && typeof lat === 'number' ? { center: { lng, lat } } : {}),
+        },
+      };
+
+      compareState.addToCompare(compareItem);
+      saveRecentSearch(hit.formattedAddress || hit.address?.street || hit.name || hit.erfNumber || query);
+      const nextCount = compareState.compareItems.length + 1;
+      if (nextCount >= MAX_COMPARE_ITEMS) {
+        setIsOpen(false);
+        toast({
+          title: 'Comparison list full',
+          description: `Added ${title}. All ${MAX_COMPARE_ITEMS} of ${MAX_COMPARE_ITEMS} comparison slots are filled.`,
+        } as any);
+      } else {
+        setCompareStatusAnnouncement(
+          `Added ${title} to comparison. ${nextCount} of ${MAX_COMPARE_ITEMS} slots used.`,
+        );
+      }
+    },
+    [compareState, getParcelCompareId, isParcelAlreadyComparing, query, resetSessionToken, saveRecentSearch, toast],
+  );
+
   const handleOpenAreaProfile = useCallback(
     (suburbName: string) => {
       const cleaned = suburbName.trim();
@@ -727,6 +1019,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   // Handle item selection (Erf, Address, Place) — EPSG guarded, tenant-agnostic
   const handleSelectHit = async (hit: any) => {
+    if (isCompareMode) {
+      await handleAddParcelHitToCompare(hit);
+      return;
+    }
+
     // Google Place needs detail fetch
     if (hit._isGooglePlace && hit._placePrediction) {
       try {
@@ -935,7 +1232,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const totalSearching = isSearching || isGoogleSearching;
 
   const showPagesSection =
-    (filterMode === 'pages' || filterMode === 'all') && matchingPages.length > 0;
+    !isCompareMode && (filterMode === 'pages' || filterMode === 'all') && matchingPages.length > 0;
   const showSuburbsSection =
     (filterMode === 'all' || filterMode === 'address') && matchingSuburbs.length > 0;
   const showParcelsSection =
@@ -1004,11 +1301,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   );
 
   const liveStatusMessage = useMemo(() => {
+    if (compareStatusAnnouncement) return compareStatusAnnouncement;
     if (isListening) return 'Listening for voice search.';
     if (isAiProcessing) return 'Processing AI spatial query.';
     if (totalSearching) return 'Searching results.';
     if (hasEmptySearchState) return `No results found for "${trimmedQuery}".`;
-    if (filterMode === 'layers' && matchingLayers.length > 0) {
+    if (!isCompareMode && filterMode === 'layers' && matchingLayers.length > 0) {
       return `${matchingLayers.length} map ${matchingLayers.length === 1 ? 'layer' : 'layers'} available.`;
     }
     if (hasSelectableOptions) {
@@ -1017,11 +1315,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
     return voiceStatusAnnouncement;
   }, [
+    compareStatusAnnouncement,
     isListening,
     isAiProcessing,
     totalSearching,
     hasEmptySearchState,
     trimmedQuery,
+    isCompareMode,
     filterMode,
     matchingLayers.length,
     hasSelectableOptions,
@@ -1040,7 +1340,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       >
         <button
           type="button"
-          onClick={() => setIsOpen(true)}
+          onClick={(e) => openDefaultPalette(e.currentTarget)}
           aria-label="Search pages, address, erf, AI spatial query, layers"
           className="flex items-center justify-center sm:justify-start sm:flex-1 shrink-0 min-w-[44px] min-h-[44px] sm:min-h-[36px] overflow-hidden text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
@@ -1071,10 +1371,41 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               data-overlay-modal-lock="true"
               className="bg-surface-50 border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] p-0 gap-0"
             >
-              <DialogTitle className="sr-only">Omni-search command palette</DialogTitle>
+              <DialogTitle className="sr-only">
+                {isCompareMode ? 'Add items to comparison' : 'Omni-search command palette'}
+              </DialogTitle>
               <DialogDescription className="sr-only">
-                Search addresses, erf parcels, Google Places, AI spatial queries, or map layers.
+                {isCompareMode
+                  ? `Search parcels and suburbs to add to your comparison list. ${compareItems.length} of ${MAX_COMPARE_ITEMS} slots used.`
+                  : 'Search addresses, erf parcels, Google Places, AI spatial queries, or map layers.'}
               </DialogDescription>
+            {isCompareMode && (
+              <div
+                data-testid="omni-compare-banner"
+                className="px-3 sm:px-4 py-2.5 border-b border-border-default bg-primary-500/10 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Layers className="w-4 h-4 text-primary-700 dark:text-primary-300 shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-semibold text-fg-primary shrink-0">
+                    Add to Comparison
+                  </span>
+                  <span className="text-xs text-fg-secondary hidden sm:inline truncate">
+                    Select parcels or suburbs to append
+                  </span>
+                </div>
+                <span
+                  data-testid="omni-compare-slot-badge"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-elevated text-primary-700 dark:text-primary-300 border border-primary-500/20 shrink-0 whitespace-nowrap"
+                >
+                  <span>{compareItems.length} of {MAX_COMPARE_ITEMS}</span>
+                  <span className="text-fg-secondary font-normal">
+                    · {remainingCompareSlots === 0
+                      ? 'Full'
+                      : `${remainingCompareSlots} ${remainingCompareSlots === 1 ? 'slot' : 'slots'} left`}
+                  </span>
+                </span>
+              </div>
+            )}
             {/* Header Search Bar */}
             <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50 focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
               <Search className="w-5 h-5 text-primary-500 shrink-0" />
@@ -1088,14 +1419,21 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 aria-controls={listboxId}
                 aria-activedescendant={activeOptionId}
                 value={query}
-                aria-label="Search address, erf, AI spatial query, or layers"
-                onChange={(e) => setQuery(e.target.value)}
+                aria-label={
+                  isCompareMode
+                    ? 'Search parcels or suburbs to add to comparison'
+                    : 'Search address, erf, AI spatial query, or layers'
+                }
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (compareStatusAnnouncement) setCompareStatusAnnouncement('');
+                }}
                 onKeyDown={(e) => {
                   const activeIdx = effectiveSelectedIndex >= 0 ? effectiveSelectedIndex : 0;
                   if (e.key === 'Enter') {
-                    if (filterMode === 'ai') {
+                    if (!isCompareMode && filterMode === 'ai') {
                       handleExecuteAiQuery();
-                    } else if (filterMode === 'pages' && matchingPages.length > 0) {
+                    } else if (!isCompareMode && filterMode === 'pages' && matchingPages.length > 0) {
                       handleSelectPage(matchingPages[activeIdx] || matchingPages[0]);
                     } else if (visiblePagesCount > 0 && activeIdx < visiblePagesCount) {
                       handleSelectPage(matchingPages[activeIdx]);
@@ -1106,7 +1444,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     ) {
                       const suburbIdx = activeIdx - visiblePagesCount;
                       const chosen = matchingSuburbs[suburbIdx] || matchingSuburbs[0];
-                      if (chosen) handleOpenAreaProfile(chosen.suburb);
+                      if (chosen) {
+                        if (isCompareMode) {
+                          handleAddSuburbToCompare(chosen);
+                        } else {
+                          handleOpenAreaProfile(chosen.suburb);
+                        }
+                      }
                     } else if (showParcelsSection && combinedAddressResults.length > 0) {
                       const parcelIdx = Math.max(0, activeIdx - visiblePagesCount - visibleSuburbsCount);
                       handleSelectHit(combinedAddressResults[parcelIdx] || combinedAddressResults[0]);
@@ -1117,7 +1461,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     e.preventDefault();
                     if (hasSelectableOptions) {
                       setSelectedIndex((prev) => (prev + 1) % selectableOptionIds.length);
-                    } else if (filterMode === 'layers' && matchingLayers.length > 0) {
+                    } else if (!isCompareMode && filterMode === 'layers' && matchingLayers.length > 0) {
                       setSelectedIndex((prev) => (prev + 1) % matchingLayers.length);
                     }
                   } else if (e.key === 'ArrowUp') {
@@ -1125,14 +1469,18 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     if (hasSelectableOptions) {
                       const count = selectableOptionIds.length;
                       setSelectedIndex((prev) => (prev - 1 + count) % count);
-                    } else if (filterMode === 'layers' && matchingLayers.length > 0) {
+                    } else if (!isCompareMode && filterMode === 'layers' && matchingLayers.length > 0) {
                       const count = matchingLayers.length;
                       setSelectedIndex((prev) => (prev - 1 + count) % count);
                     }
                   }
                 }}
                 placeholder={
-                  filterMode === 'pages'
+                  isCompareMode
+                    ? filterMode === 'places'
+                      ? 'Search Google Places to add to comparison'
+                      : 'Search street address, Erf number, or suburb to compare'
+                    : filterMode === 'pages'
                     ? "Jump to a workspace page (e.g. Heritage, Workspaces, Solar, Tasks)"
                     : filterMode === 'address'
                     ? "Type street address, Erf number, or suburb"
@@ -1193,40 +1541,44 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest mr-1 shrink-0">
                 Mode:
               </span>
-              <button
-                type="button"
-                aria-pressed={filterMode === 'all'}
-                onClick={() => {
-                  setFilterMode('all');
-                  setSelectedIndex(0);
-                }}
-                className={cn(
-                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-                  filterMode === 'all'
-                    ? "bg-primary-600 text-white shadow-xs"
-                    : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
-                )}
-              >
-                <Compass className="w-3 h-3" aria-hidden="true" />
-                <span>All</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={filterMode === 'pages'}
-                onClick={() => {
-                  setFilterMode('pages');
-                  setSelectedIndex(0);
-                }}
-                className={cn(
-                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-                  filterMode === 'pages'
-                    ? "bg-primary-600 text-white shadow-xs"
-                    : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
-                )}
-              >
-                <Navigation className="w-3 h-3" aria-hidden="true" />
-                <span>Pages</span>
-              </button>
+              {!isCompareMode && (
+                <button
+                  type="button"
+                  aria-pressed={filterMode === 'all'}
+                  onClick={() => {
+                    setFilterMode('all');
+                    setSelectedIndex(0);
+                  }}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+                    filterMode === 'all'
+                      ? "bg-primary-600 text-white shadow-xs"
+                      : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
+                  )}
+                >
+                  <Compass className="w-3 h-3" aria-hidden="true" />
+                  <span>All</span>
+                </button>
+              )}
+              {!isCompareMode && (
+                <button
+                  type="button"
+                  aria-pressed={filterMode === 'pages'}
+                  onClick={() => {
+                    setFilterMode('pages');
+                    setSelectedIndex(0);
+                  }}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+                    filterMode === 'pages'
+                      ? "bg-primary-600 text-white shadow-xs"
+                      : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
+                  )}
+                >
+                  <Navigation className="w-3 h-3" aria-hidden="true" />
+                  <span>Pages</span>
+                </button>
+              )}
               <button
                 type="button"
                 aria-pressed={filterMode === 'address'}
@@ -1261,39 +1613,43 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <Search className="w-3 h-3 text-primary-400" aria-hidden="true" />
                 <span>Places (Google)</span>
               </button>
-              <button
-                type="button"
-                aria-pressed={filterMode === 'ai'}
-                onClick={() => {
-                  setFilterMode('ai');
-                  setSelectedIndex(0);
-                }}
-                className={cn(
-                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-                  filterMode === 'ai'
-                    ? "bg-primary-600 text-white shadow-xs"
-                    : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
-                )}
-              >
-                <span>AI spatial query</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={filterMode === 'layers'}
-                onClick={() => {
-                  setFilterMode('layers');
-                  setSelectedIndex(0);
-                }}
-                className={cn(
-                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-                  filterMode === 'layers'
-                    ? "bg-primary-600 text-white shadow-xs"
-                    : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
-                )}
-              >
-                <Layers className="w-3 h-3 text-state-success" aria-hidden="true" />
-                <span>Layer & Styler Filter</span>
-              </button>
+              {!isCompareMode && (
+                <button
+                  type="button"
+                  aria-pressed={filterMode === 'ai'}
+                  onClick={() => {
+                    setFilterMode('ai');
+                    setSelectedIndex(0);
+                  }}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+                    filterMode === 'ai'
+                      ? "bg-primary-600 text-white shadow-xs"
+                      : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
+                  )}
+                >
+                  <span>AI spatial query</span>
+                </button>
+              )}
+              {!isCompareMode && (
+                <button
+                  type="button"
+                  aria-pressed={filterMode === 'layers'}
+                  onClick={() => {
+                    setFilterMode('layers');
+                    setSelectedIndex(0);
+                  }}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+                    filterMode === 'layers'
+                      ? "bg-primary-600 text-white shadow-xs"
+                      : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
+                  )}
+                >
+                  <Layers className="w-3 h-3 text-state-success" aria-hidden="true" />
+                  <span>Layer & Styler Filter</span>
+                </button>
+              )}
             </div>
 
             {/* Results Body */}
@@ -1310,7 +1666,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
 
               {/* AI Query Mode View */}
-              {filterMode === 'ai' && (
+              {!isCompareMode && filterMode === 'ai' && (
                 <div className="space-y-3 p-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -1411,7 +1767,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
 
               {/* Layer & Styler Mode View */}
-              {(filterMode === 'layers' || (filterMode === 'all' && matchingLayers.length > 0)) && (
+              {!isCompareMode && (filterMode === 'layers' || (filterMode === 'all' && matchingLayers.length > 0)) && (
                 <div className="space-y-1.5 p-2">
                   <div className="flex items-center justify-between pb-1">
                     <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -1483,6 +1839,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     const rowIndex = visiblePagesCount + idx;
                     const isSelected = effectiveSelectedIndex === rowIndex;
                     const optionId = `${searchInputId}-option-suburb-${idx}`;
+                    const alreadyAdded = isCompareMode && isSuburbAlreadyComparing(suburbItem.suburb);
                     return (
                       <div
                         key={suburbItem.suburb}
@@ -1497,8 +1854,18 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           type="button"
                           role="option"
                           aria-selected={isSelected}
-                          onClick={() => handleOpenAreaProfile(suburbItem.suburb)}
-                          className="flex flex-1 items-center justify-between gap-3 min-w-0 min-h-[44px] px-2 py-1.5 rounded-lg text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          aria-disabled={alreadyAdded || undefined}
+                          onClick={() => {
+                            if (isCompareMode) {
+                              handleAddSuburbToCompare(suburbItem);
+                            } else {
+                              handleOpenAreaProfile(suburbItem.suburb);
+                            }
+                          }}
+                          className={cn(
+                            "flex flex-1 items-center justify-between gap-3 min-w-0 min-h-[44px] px-2 py-1.5 rounded-lg text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                            alreadyAdded ? "cursor-default opacity-80" : "cursor-pointer"
+                          )}
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-1">
                             <div className="p-2 rounded-lg bg-muted text-primary-600 dark:text-primary-400 group-hover:bg-primary-100 dark:group-hover:bg-primary-900/40 transition-colors shrink-0">
@@ -1523,17 +1890,33 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               </span>
                             </div>
                           </div>
-                          <ArrowRight className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5 shrink-0" aria-hidden="true" />
+                          {isCompareMode ? (
+                            alreadyAdded ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-state-success-bg text-state-success border border-state-success-border shrink-0">
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                Added
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 shrink-0">
+                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                Add to Compare
+                              </span>
+                            )
+                          ) : (
+                            <ArrowRight className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5 shrink-0" aria-hidden="true" />
+                          )}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleFocusSuburbOnMap(suburbItem.suburb)}
-                          aria-label={`View on map: ${suburbItem.suburb}`}
-                          className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                        >
-                          <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>View on map</span>
-                        </button>
+                        {!isCompareMode && (
+                          <button
+                            type="button"
+                            onClick={() => handleFocusSuburbOnMap(suburbItem.suburb)}
+                            aria-label={`View on map: ${suburbItem.suburb}`}
+                            className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          >
+                            <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>View on map</span>
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -1561,6 +1944,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     const rowIndex = visiblePagesCount + visibleSuburbsCount + idx;
                     const isSelected = effectiveSelectedIndex === rowIndex;
                     const optionId = `${searchInputId}-option-parcel-${idx}`;
+                    const alreadyAdded = isCompareMode && isParcelAlreadyComparing(hit);
 
                     return (
                       <div
@@ -1576,8 +1960,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           type="button"
                           role="option"
                           aria-selected={isSelected}
+                          aria-disabled={alreadyAdded || undefined}
                           onClick={() => handleSelectHit(hit)}
-                          className="flex flex-1 items-center justify-between min-w-0 min-h-[44px] p-1.5 rounded-lg cursor-pointer group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className={cn(
+                            "flex flex-1 items-center justify-between min-w-0 min-h-[44px] p-1.5 rounded-lg group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                            alreadyAdded ? "cursor-default opacity-80" : "cursor-pointer"
+                          )}
                         >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div className="p-2 rounded-lg bg-muted text-primary-500 group-hover:bg-primary-100 dark:group-hover:bg-primary-900 transition-colors shrink-0">
@@ -1619,7 +2007,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               {zoningBadge && (
                                 <span
                                   aria-label={`Zoning: ${zoningBadge.code}`}
-                                  className={cn("text-caption font-mono font-bold px-1.5 py-0.5 rounded border shrink-0", zoningBadge.style)}
+                                  title={zoningBadge.code}
+                                  className={cn("text-caption font-mono font-bold px-1.5 py-0.5 rounded border max-w-[180px] truncate", zoningBadge.style)}
                                 >
                                   {zoningBadge.code}
                                 </span>
@@ -1658,17 +2047,31 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             </div>
                           </div>
                         </div>
-                        {/* Right column: Last valuation (if available) + Arrow icon */}
+                        {/* Right column: Last valuation (if available) + Compare badge or Arrow icon */}
                         <div className="flex items-center gap-2 shrink-0 ml-3">
                           {hit.lastValuation && (
                             <span className="text-xs font-mono font-bold text-state-success">
                               R {(Number(hit.lastValuation) / 1000000).toFixed(1)}M
                             </span>
                           )}
-                          <ArrowRight className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                          {isCompareMode ? (
+                            alreadyAdded ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-state-success-bg text-state-success border border-state-success-border shrink-0">
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                Added
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 shrink-0">
+                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                Add to Compare
+                              </span>
+                            )
+                          ) : (
+                            <ArrowRight className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                          )}
                         </div>
                         </button>
-                        {profileSuburb && (
+                        {!isCompareMode && profileSuburb && (
                           <button
                             type="button"
                             onClick={() => handleOpenAreaProfile(profileSuburb)}
@@ -1747,7 +2150,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     No results found for "{query}"
                   </p>
                   <p className="text-[11px] text-surface-400 max-w-xs">
-                    Try switching filter modes or asking an AI spatial query like "Find SR1 properties in Rondebosch".
+                    {isCompareMode
+                      ? 'Try searching by street address, Erf number, or Cape Town suburb name.'
+                      : 'Try switching filter modes or asking an AI spatial query like "Find SR1 properties in Rondebosch".'}
                   </p>
                   {erfAuthNotice && (
                     <button

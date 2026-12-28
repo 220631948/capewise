@@ -36,6 +36,9 @@
  *     Comparison columns UI; compare-tray mutations; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Rewired the empty state primary CTA and Add Item slot card to
+ *     open the global `OmniSearchPalette` in compare-selection mode via
+ *     `openCompareSearchPalette` while preserving secondary `/app/map` links.
  *   - 2026-12-27: Extended URL hydration, query sync, and buildCompareShareUrl
  *     to preserve `?areas=slug1,slug2` alongside `?erfs=` with combined
  *     MAX_COMPARE_ITEMS enforcement and area retry support.
@@ -103,6 +106,7 @@ import {
 } from '@/services/comparisonDossierService';
 import { generateComparisonDossierPDF } from '@/utils/pdfGenerator';
 import { normalizeAreaSlug } from '@/utils/areaSlug';
+import { openCompareSearchPalette } from '@/utils/compareSearchTrigger';
 
 const WEIGHT_PARAM_KEYS = {
   extent: 'w_extent',
@@ -609,9 +613,18 @@ export const ComparePage = () => {
             <EmptyState
               icon={LayoutDashboard}
               title="Nothing to compare yet"
-              description={`Add items to compare from the map, parcel details, area details, or bookmarks. You can compare up to ${MAX_COMPARE_ITEMS} items side-by-side.`}
-              actionLabel="Explore Map"
-              onAction={() => navigate('/app/map')}
+              description={`Search for parcels or suburbs directly here, or add them from the map, parcel details, area details, or bookmarks. You can compare up to ${MAX_COMPARE_ITEMS} items side-by-side.`}
+              actionLabel="Search Parcels & Suburbs"
+              onAction={(e) => openCompareSearchPalette(e?.currentTarget ?? null)}
+              secondaryAction={
+                <Link
+                  to="/app/map"
+                  className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-lg border border-border-default bg-elevated text-sm font-medium text-fg-secondary hover:text-fg-primary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <MapIcon className="w-4 h-4 mr-2" aria-hidden="true" />
+                  Explore Map
+                </Link>
+              }
               className="min-h-[400px]"
             />
           ) : (
@@ -772,13 +785,26 @@ export const ComparePage = () => {
 
                 {/* Add more column */}
                 {compareItems.length < MAX_COMPARE_ITEMS && (
-                  <Link
-                    to="/app/map"
-                    className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <Plus className="w-8 h-8 mb-2 text-surface-400" aria-hidden="true" />
-                    <span className="font-medium text-sm">Add Item</span>
-                  </Link>
+                  <div className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center gap-3 bg-surface-50">
+                    <button
+                      type="button"
+                      onClick={(e) => openCompareSearchPalette(e.currentTarget)}
+                      className="w-full flex flex-col items-center justify-center p-4 min-h-[44px] rounded-lg text-fg-secondary hover:text-fg-primary hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <Plus className="w-8 h-8 mb-2 text-primary-500" aria-hidden="true" />
+                      <span className="font-semibold text-sm text-fg-primary">Add Item</span>
+                      <span className="text-xs text-fg-secondary mt-1">
+                        Search parcels or suburbs ({MAX_COMPARE_ITEMS - compareItems.length} left)
+                      </span>
+                    </button>
+                    <Link
+                      to="/app/map"
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium text-fg-secondary hover:text-primary-700 dark:hover:text-primary-300 hover:bg-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <MapIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                      Explore Map
+                    </Link>
+                  </div>
                 )}
               </div>
             </div>
