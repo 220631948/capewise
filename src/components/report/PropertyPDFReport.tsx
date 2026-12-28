@@ -676,3 +676,8 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
 };
 
 PropertyPDFReport.displayName = 'PropertyPDFReport';
+
+export {
+  buildPropertyReportPdfBytes,
+  type PropertyReportPdfOptions,
+} from '@/services/pdf/propertyReportPdfBuilder';
