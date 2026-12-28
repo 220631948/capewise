@@ -77,6 +77,10 @@ const PACKAGE_GATES_EXEMPT = new Map([
     'npm run build',
     'Full Vite+esbuild production build is intentionally run separately from fast local `npm run gates` (which checks `verify-lazy-chunk-boundaries.mjs --if-built`).',
   ],
+  [
+    'npm run test:e2e:ci',
+    'Browser-dependent Playwright CI smoke suite (`playwright.ci.config.ts`, `e2e/ci/`) is intentionally run separately from fast offline `npm run gates` (still required to be documented in `AGENTS.md`).',
+  ],
 ]);
 
 /**
