@@ -152,7 +152,7 @@ export function StatusBadge({
 
   const sizeClass =
     size === 'sm'
-      ? 'gap-1 px-1.5 py-0.5 text-[11px] leading-tight'
+      ? 'gap-1 px-1.5 py-0.5 text-meta leading-tight'
       : 'gap-1.5 px-2.5 py-0.5 text-xs';
   const iconSizeClass = size === 'sm' ? 'h-3 w-3' : 'h-3.5 w-3.5';
 

@@ -382,26 +382,26 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
-  test('fails default mode on authenticated bg-surface-950 and border-white while allowing .public-editorial, test files, and opacity overlays', () => {
+  test('fails default mode on authenticated bg-surface-950, border-white, and opacity overlays (bg-white/10, border-black/5) while allowing .public-editorial, test files, and semantic overlay tokens', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
       fs.mkdirSync(path.join(srcDir, 'pages', 'app'), { recursive: true });
       fs.mkdirSync(path.join(srcDir, 'components', 'landing'), { recursive: true });
       fs.mkdirSync(path.join(srcDir, 'components', '__tests__'), { recursive: true });
 
-      // Authenticated violations
+      // Authenticated violations (solid + opacity overlays)
       fs.writeFileSync(
         path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
-        'export const AuthMap = () => <div className="bg-surface-950 border border-white">Map</div>;\n'
+        'export const AuthMap = () => <div className="bg-surface-950 border border-white"><span className="bg-white/10 border border-black/5">Overlay</span></div>;\n'
       );
       // Public editorial & test files should be allowed
       fs.writeFileSync(
         path.join(srcDir, 'pages', 'Landing.tsx'),
-        'export const Landing = () => <div className="bg-surface-950 text-surface-50">Hero</div>;\n'
+        'export const Landing = () => <div className="bg-surface-950 text-surface-50 bg-white/10">Hero</div>;\n'
       );
       fs.writeFileSync(
         path.join(srcDir, 'components', 'landing', 'HeroCard.tsx'),
-        'export const HeroCard = () => <div className="bg-surface-950 text-surface-50">Card</div>;\n'
+        'export const HeroCard = () => <div className="bg-surface-950 text-surface-50 border-white/10">Card</div>;\n'
       );
       fs.writeFileSync(
         path.join(srcDir, 'pages', 'NotFoundPage.tsx'),
@@ -409,30 +409,31 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       );
       fs.writeFileSync(
         path.join(srcDir, 'components', '__tests__', 'RegexAssertion.unit.test.ts'),
-        'export const pattern = /bg-surface-950|border-white/;\n'
+        'export const pattern = /bg-surface-950|border-white|bg-white\\/10|border-black\\/5/;\n'
       );
 
       const failRes = runGate(srcDir);
-      assert.notStrictEqual(failRes.status, 0, 'Expected default mode to fail on authenticated bg-surface-950 and border-white');
+      assert.notStrictEqual(failRes.status, 0, 'Expected default mode to fail on authenticated bg-surface-950, border-white, bg-white/10, and border-black/5');
       assert.match(failRes.stdout, /✖ FAIL surface-950 outside \.public-editorial \(LPD-005\): 1/);
       assert.match(failRes.stdout, /✖ FAIL white\/black surface or border utility: 1/);
+      assert.match(failRes.stdout, /✖ FAIL white\/black opacity overlay utility in authenticated app .*:\s*2/);
       assert.match(failRes.stdout, /AuthMap\.tsx/);
       assert.doesNotMatch(failRes.stdout, /Landing\.tsx/);
       assert.doesNotMatch(failRes.stdout, /HeroCard\.tsx/);
       assert.doesNotMatch(failRes.stdout, /NotFoundPage\.tsx/);
       assert.doesNotMatch(failRes.stdout, /RegexAssertion\.unit\.test\.ts/);
 
-      // Fix authenticated file and verify opacity-qualified white/black overlays stay warning-only in default mode
+      // Fix authenticated file using semantic scrim/on-dark/border tokens
       fs.writeFileSync(
         path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
-        'export const AuthMap = () => <div className="bg-inverse border border-border-default"><span className="bg-black/40 border border-white/10">Overlay</span></div>;\n'
+        'export const AuthMap = () => <div className="bg-inverse border border-border-default"><span className="bg-scrim bg-on-dark-surface border border-on-dark-border">Overlay</span></div>;\n'
       );
 
       const passRes = runGate(srcDir);
-      assert.strictEqual(passRes.status, 0, `Expected pass for .public-editorial, test files, and authenticated opacity overlays, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.strictEqual(passRes.status, 0, `Expected pass for .public-editorial, test files, and semantic overlay tokens, got:\n${passRes.stdout}\n${passRes.stderr}`);
       assert.match(passRes.stdout, /✔ surface-950 outside \.public-editorial \(LPD-005\): 0/);
       assert.match(passRes.stdout, /✔ white\/black surface or border utility: 0/);
-      assert.match(passRes.stdout, /⚠ LEDGER white\/black opacity overlay utility \(authenticated app\): 2/);
+      assert.match(passRes.stdout, /✔ white\/black opacity overlay utility in authenticated app .*:\s*0/);
     });
   });
 
@@ -501,7 +502,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
-  test('fails on sub-10px arbitrary text utilities, tracks >=10px in ledger (failing under --strict), and respects token-exempt-file', () => {
+  test('fails default mode on sub-10px and >=10px arbitrary text utilities (text-[10px], text-[11px]), passes on semantic text-caption/text-meta, and respects token-exempt-file', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
       fs.mkdirSync(srcDir, { recursive: true });
@@ -529,7 +530,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       fs.writeFileSync(
         path.join(srcDir, 'MicroTextWidget.tsx'),
         [
-          'export const SemanticAndLedgerWidget = () => (',
+          'export const ArbitraryPxWidget = () => (',
           '  <div>',
           '    <span className="text-caption">Caption</span>',
           '    <span className="text-meta">Meta</span>',
@@ -539,14 +540,26 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
         ].join('\n')
       );
 
-      const ledgerPass = runGate(srcDir);
-      assert.strictEqual(ledgerPass.status, 0, `Expected >=10px arbitrary text to pass as ledger, got:\n${ledgerPass.stdout}\n${ledgerPass.stderr}`);
-      assert.match(ledgerPass.stdout, /Sub-10px arbitrary text utility .*:\s*0/);
-      assert.match(ledgerPass.stdout, /⚠ LEDGER Arbitrary pixel text utility >=10px .*:\s*2/);
+      const defaultFail = runGate(srcDir);
+      assert.notStrictEqual(defaultFail.status, 0, 'Expected default mode to reject text-[10px] and text-[11px]');
+      assert.match(defaultFail.stdout, /Sub-10px arbitrary text utility .*:\s*0/);
+      assert.match(defaultFail.stdout, /✖ FAIL Arbitrary pixel text utility >=10px .*:\s*2/);
 
-      const strictFail = runGate(srcDir, ['--strict']);
-      assert.notStrictEqual(strictFail.status, 0, 'Expected --strict to fail on >=10px arbitrary text ledger');
-      assert.match(strictFail.stdout, /✖ FAIL \(--strict\) Arbitrary pixel text utility >=10px .*:\s*2/);
+      fs.writeFileSync(
+        path.join(srcDir, 'MicroTextWidget.tsx'),
+        [
+          'export const SemanticTypographyWidget = () => (',
+          '  <div>',
+          '    <span className="text-caption">Caption</span>',
+          '    <span className="text-meta">Meta</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const semanticPass = runGate(srcDir);
+      assert.strictEqual(semanticPass.status, 0, `Expected semantic text-caption/text-meta to pass, got:\n${semanticPass.stdout}\n${semanticPass.stderr}`);
+      assert.match(semanticPass.stdout, /✔ Arbitrary pixel text utility >=10px .*:\s*0/);
     });
   });
 

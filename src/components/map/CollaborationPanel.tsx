@@ -374,7 +374,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                     {meetingUrl}
                   </span>
                   {meetingCode && (
-                    <span className="block text-[11px] text-surface-500">
+                    <span className="block text-meta text-surface-500">
                       Room code: {meetingCode}
                     </span>
                   )}

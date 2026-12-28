@@ -1038,7 +1038,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                       <p className={subtleTextClass}>{resolvedParcel.address}</p>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-meta">
                     {resolvedParcel.zoning && (
                       <span className="inline-flex items-center gap-1 rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-surface-200">
                         <Building2 className="h-3 w-3 text-primary-400" aria-hidden="true" />
@@ -1072,12 +1072,12 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 )}
 
                 {isLoadingSuburbMedian && (
-                  <p className={`text-[11px] ${subtleTextClass}`}>
+                  <p className={`text-meta ${subtleTextClass}`}>
                     Checking GV2025 suburb median valuation benchmark...
                   </p>
                 )}
 
-                <p className="flex items-start gap-1.5 text-[11px] text-surface-300 border-t border-surface-700/60 pt-2">
+                <p className="flex items-start gap-1.5 text-meta text-surface-300 border-t border-surface-700/60 pt-2">
                   <Info className="h-3.5 w-3.5 shrink-0 text-primary-400 mt-0.5" aria-hidden="true" />
                   <span>
                     Advisory: Live City of Cape Town cadastre lookup returns parcel boundaries,
@@ -1210,7 +1210,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   }`}
                 >
                   <span className="text-xs font-semibold">{opt.label}</span>
-                  <span className="text-[11px] font-mono opacity-85">{opt.factorLabel}</span>
+                  <span className="text-meta font-mono opacity-85">{opt.factorLabel}</span>
                 </button>
               );
             })}
@@ -1421,7 +1421,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 <span className={`text-xs font-bold uppercase tracking-wider ${subtleTextClass}`}>
                   Saved Snapshots ({savedSnapshots.length}/{MAX_SAVED_SNAPSHOTS})
                 </span>
-                <span className={`text-[11px] ${subtleTextClass}`}>
+                <span className={`text-meta ${subtleTextClass}`}>
                   Compare valuations &amp; categories
                 </span>
               </div>
@@ -1444,7 +1444,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                         <p className={`font-mono font-bold ${headingTextClass}`}>
                           {formatZar(snap.marketValueZar, WHOLE_ZAR_OPTIONS)}
                         </p>
-                        <p className={`text-[11px] capitalize ${subtleTextClass}`}>
+                        <p className={`text-meta capitalize ${subtleTextClass}`}>
                           {snap.category} • {snap.meterSizeMm}mm
                         </p>
                       </button>
@@ -1465,7 +1465,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                       <span className="font-bold text-primary-500">
                         {formatZar(snap.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo
                       </span>
-                      <span className={`text-[11px] ${subtleTextClass}`}>
+                      <span className={`text-meta ${subtleTextClass}`}>
                         {formatZar(snap.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr
                       </span>
                     </div>
@@ -1476,7 +1476,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           )}
 
           {/* Disclaimers */}
-          <ul className={`mt-4 space-y-1 text-[11px] leading-relaxed ${subtleTextClass}`}>
+          <ul className={`mt-4 space-y-1 text-meta leading-relaxed ${subtleTextClass}`}>
             {calculation.disclaimers.map((line, idx) => (
               <li key={idx}>• {line}</li>
             ))}

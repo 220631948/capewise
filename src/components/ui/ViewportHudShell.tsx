@@ -235,7 +235,7 @@ export const ViewportHudBottomSheet: React.FC<ViewportHudBottomSheetProps> = ({
                 {title}
               </span>
               {summary && (
-                <span className="truncate text-[11px] text-surface-600">
+                <span className="truncate text-meta text-surface-600">
                   {summary}
                 </span>
               )}

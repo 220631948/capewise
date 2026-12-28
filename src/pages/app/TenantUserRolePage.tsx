@@ -267,7 +267,7 @@ export const TenantUserRolePage: React.FC = () => {
             <div className="p-6">
               <Table aria-labelledby="crud-overrides-matrix-heading" className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
+                  <tr className="border-b border-surface-100 text-caption font-mono uppercase tracking-wider text-surface-400 text-surface-500">
                     <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit">Authoritative Dataset</TableHead>
                     <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-state-success">Create</TableHead>
                     <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-primary-600">Read</TableHead>

@@ -282,7 +282,7 @@ const LiveBookmarkItem = ({
                <h2 id={itemIds.headingId} className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-state-success' : 'text-surface-900'}`} title={bookmark.label}>{bookmark.label}</h2>
                {isUpgrading && <RefreshCw className="h-3 w-3 text-surface-400 animate-spin" />}
             </div>
-            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-state-success-bg text-state-success' : 'text-surface-400 bg-surface-100'}`}>
+            <span className={`text-caption uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-state-success-bg text-state-success' : 'text-surface-400 bg-surface-100'}`}>
                {liveData ? 'LIVE PARCEL' : bookmark.type}
             </span>
          </div>
@@ -306,7 +306,7 @@ const LiveBookmarkItem = ({
                <Button 
                  variant={isComparing(bookmark.id) ? "secondary" : "ghost"} 
                  size="sm" 
-                 className="h-6 text-[10px] px-2"
+                 className="h-6 text-caption px-2"
                  onClick={() => onCompareClick(bookmark)}
                  aria-labelledby={compareAction.labelledBy}
                  itemContext={bookmark.label}
@@ -315,11 +315,11 @@ const LiveBookmarkItem = ({
                  <span id={compareAction.labelId}>{isComparing(bookmark.id) ? 'Comparing' : 'Compare'}</span>
                </Button>
                {liveData ? (
-                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid" aria-labelledby={openParcelAction.labelledBy} itemContext={bookmark.label}>
+                  <Button asChild size="sm" className="h-6 text-caption px-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid" aria-labelledby={openParcelAction.labelledBy} itemContext={bookmark.label}>
                      <Link to={`/app/parcel/${liveData.id}`}><span id={openParcelAction.labelId}>Open Parcel</span></Link>
                   </Button>
                ) : (
-                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white" aria-labelledby={openMapAction.labelledBy} itemContext={bookmark.label}>
+                  <Button asChild size="sm" className="h-6 text-caption px-2 bg-primary-600 hover:bg-primary-700 text-white" aria-labelledby={openMapAction.labelledBy} itemContext={bookmark.label}>
                      <Link to={openMapTo} state={cameraHandoffState}><span id={openMapAction.labelId}>Open Map</span></Link>
                   </Button>
                )}
@@ -514,7 +514,7 @@ export const BookmarksPage = ({
             />
          </div>
 
-         <div className="max-w-2xl text-[11px] text-state-success bg-state-success-bg p-3 rounded-lg border border-state-success-border flex items-start gap-2 shadow-sm">
+         <div className="max-w-2xl text-meta text-state-success bg-state-success-bg p-3 rounded-lg border border-state-success-border flex items-start gap-2 shadow-sm">
             <ShieldCheck className="h-4 w-4 text-state-success shrink-0" />
             <span><strong>Authoritative Provenance:</strong> Property records are now linked directly to the City of Cape Town and Western Cape Spatial Data Warehouse. Bookmarks automatically synchronize with live source IDs for verified parcels.</span>
          </div>

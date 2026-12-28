@@ -229,7 +229,7 @@ export const LibraryPage: React.FC = () => {
                 {tab.label}
                 <span
                   className={cn(
-                    'rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold',
+                    'rounded-full px-1.5 py-0.5 font-mono text-meta font-bold',
                     activeTab === tab.id
                       ? 'bg-surface-50/20 text-surface-50'
                       : tabErrorMap[tab.id]
@@ -279,7 +279,7 @@ export const LibraryPage: React.FC = () => {
                 {filteredDrawings.slice(0, 6).map((d) => (
                   <div key={d.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
                     <p className="truncate text-sm font-semibold text-surface-900">{d.title}</p>
-                    <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-surface-500">{d.geometryType}</p>
+                    <p className="mt-1 font-mono text-meta uppercase tracking-wider text-surface-500">{d.geometryType}</p>
                   </div>
                 ))}
               </div>

@@ -198,7 +198,7 @@ export const AnnotationsPage = () => {
              </div>
              <h2 className="text-lg font-semibold text-surface-900">No matching notes</h2>
              <p className="text-surface-500 max-w-xs mt-1">Try refining your search terms or clearing filters.</p>
-             <Button variant="link" onClick={() => { setSearchQuery(''); setFilterType('all'); }} className="mt-2 text-surface-900 font-bold uppercase tracking-widest text-[10px]">
+             <Button variant="link" onClick={() => { setSearchQuery(''); setFilterType('all'); }} className="mt-2 text-surface-900 font-bold uppercase tracking-widest text-caption">
                 Clear all filters
              </Button>
           </div>

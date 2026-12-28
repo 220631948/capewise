@@ -279,7 +279,7 @@ export const SpatialStorySection: React.FC = () => {
             {/* Left: Narrative & Metadata */}
             <div className="flex flex-col lg:col-span-7">
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <span className="rounded-md border border-primary-500/30 bg-primary-500/10 px-2.5 py-1 font-mono text-[11px] font-bold uppercase text-primary-300">
+                <span className="rounded-md border border-primary-500/30 bg-primary-500/10 px-2.5 py-1 font-mono text-meta font-bold uppercase text-primary-300">
                   {current.category}
                 </span>
                 <span className="flex items-center gap-1 font-mono text-xs text-surface-400">
@@ -305,7 +305,7 @@ export const SpatialStorySection: React.FC = () => {
 
                   <div className="space-y-3 rounded-2xl border border-surface-800 bg-surface-950/70 p-4 text-xs">
                     <div>
-                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                      <div className="font-mono text-caption font-bold uppercase tracking-wider text-surface-400">
                         Primary Spatial Data Source
                       </div>
                       <div className="mt-0.5 text-surface-200 font-medium">
@@ -313,7 +313,7 @@ export const SpatialStorySection: React.FC = () => {
                       </div>
                     </div>
                     <div className="border-t border-surface-800/80 pt-2.5">
-                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-accent-amber-400">
+                      <div className="font-mono text-caption font-bold uppercase tracking-wider text-accent-amber-400">
                         Scope & Known Limitation
                       </div>
                       <div className="mt-0.5 text-surface-300 italic">
@@ -357,7 +357,7 @@ export const SpatialStorySection: React.FC = () => {
                   />
                 </React.Suspense>
               </div>
-              <div className="mt-2 text-center font-mono text-[10px] text-surface-400">
+              <div className="mt-2 text-center font-mono text-caption text-surface-400">
                 Waypoint {activeIdx + 1} of {STORY_CHAPTERS.length} · Interactive Spatial Waypoint Preview
               </div>
             </div>

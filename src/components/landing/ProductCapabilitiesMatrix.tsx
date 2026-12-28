@@ -466,11 +466,11 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
                     <div>
                       {/* Top Badges */}
                       <div className="mb-3 flex items-center justify-between">
-                        <span className="font-mono text-[11px] font-bold tracking-wider text-primary-300">
+                        <span className="font-mono text-meta font-bold tracking-wider text-primary-300">
                           {spec.code}
                         </span>
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-caption font-bold uppercase tracking-wider border ${
                             isProduction
                               ? "border-accent-emerald-500/40 bg-accent-emerald-500/10 text-accent-emerald-300"
                               : isBeta
@@ -491,7 +491,7 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
                       </h3>
 
                       {/* Technical Basis Pill */}
-                      <div className="mb-3 text-[11px] font-mono text-surface-200 bg-surface-950/80 rounded-lg px-2.5 py-1.5 border border-surface-50/10 truncate">
+                      <div className="mb-3 text-meta font-mono text-surface-200 bg-surface-950/80 rounded-lg px-2.5 py-1.5 border border-surface-50/10 truncate">
                         <span className="text-surface-400 font-sans mr-1">Basis:</span>
                         {spec.technicalBasis}
                       </div>
@@ -505,7 +505,7 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
                     {/* Highlights List */}
                     <div className="border-t border-surface-50/10 pt-3 space-y-1.5">
                       {spec.highlights.map((h, i) => (
-                        <div key={i} className="flex items-center gap-2 text-[11px] text-surface-300">
+                        <div key={i} className="flex items-center gap-2 text-meta text-surface-300">
                           <span className="h-1 w-1 rounded-full bg-primary-400 shrink-0" />
                           <span>{h}</span>
                         </div>

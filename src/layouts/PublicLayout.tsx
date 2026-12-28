@@ -125,9 +125,9 @@ export const PublicLayout: React.FC = () => {
               <span className="inline-flex items-center">
                 CapeWise
                 <span className="hidden sm:inline">&nbsp;GIS</span>
-                <span className="ml-2 hidden sm:inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
+                <span className="ml-2 hidden sm:inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-caption font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
               </span>
-              <span className="hidden sm:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
+              <span className="hidden sm:block text-surface-200 font-light text-meta uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
           <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
@@ -267,7 +267,7 @@ export const PublicLayout: React.FC = () => {
               <div className="w-6 h-6 bg-surface-800 rounded flex items-center justify-center">
                 <MapPin className="h-3 w-3 text-primary-400" />
               </div>
-              <span className="text-[10px] font-bold text-surface-200 uppercase tracking-[0.3em] font-mono">
+              <span className="text-caption font-bold text-surface-200 uppercase tracking-[0.3em] font-mono">
                 CapeWise · City of Cape Town open data
               </span>
             </div>

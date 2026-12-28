@@ -5518,7 +5518,7 @@ export const MapPage = () => {
                 )}
               >
                 <MapIcon className="h-3.5 w-3.5 shrink-0 text-primary-500" aria-hidden="true" />
-                <span className="truncate text-[11px] font-semibold tracking-tight text-surface-900">
+                <span className="truncate text-meta font-semibold tracking-tight text-surface-900">
                   CapeWise — City of Cape Town Spatial Intelligence
                 </span>
               </div>
@@ -5598,7 +5598,7 @@ export const MapPage = () => {
                         <AlertTriangle className="h-5 w-5" />
                       </div>
                       <SectionHeading className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</SectionHeading>
-                    <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
+                    <p className="text-meta text-surface-500 mb-4 leading-relaxed">
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
@@ -5636,14 +5636,14 @@ export const MapPage = () => {
                         <text x="200" y="175" fontFamily="monospace" fontSize="10" fill="#0e98d9" textAnchor="middle">18.4241° E · 33.9249° S</text>
                       </svg>
                     </div>
-                    <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
+                    <p className="text-meta text-surface-500 mb-6 leading-relaxed">
                       Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable WebGL2
                       hardware acceleration to restore the interactive MapLibre canvas.
                     </p>
                       <HeadingSection>
                         <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                          <SectionHeading className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</SectionHeading>
-                          <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
+                          <SectionHeading className="text-caption uppercase font-bold tracking-wider text-surface-600">Recommended Steps</SectionHeading>
+                          <ul className="text-meta text-surface-600 space-y-1.5 pl-4 list-disc">
                             <li>Ensure hardware acceleration is enabled in your browser settings.</li>
                             <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
                             <li>Open this application in a new tab outside of an iframe view.</li>
@@ -5983,7 +5983,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="min-h-6 bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              className="min-h-6 bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-meta font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
               <span>ERF {m.erfNo}</span>
@@ -7121,15 +7121,15 @@ export const MapPage = () => {
                   
                   {/* Coordinate Display Badge */}
                   <div className={cn(
-                    "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[color,background-color,border-color,opacity,transform] duration-300 ease-in-out origin-top",
+                    "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-caption font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[color,background-color,border-color,opacity,transform] duration-300 ease-in-out origin-top",
                     isMapMoving ? "opacity-20 scale-95 blur-[0.5px]" : "opacity-100 scale-100"
                   )}>
                     <div className="flex items-center gap-1">
-                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
+                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-meta">Lat:</span>
                       <span className="font-bold text-surface-900 tracking-tight">{viewState.latitude.toFixed(6)}°</span>
                     </div>
                     <div className="flex items-center gap-1 border-t border-surface-200 dark:border-surface-300 pt-0.5 mt-0.5 w-full justify-center">
-                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
+                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-meta">Lng:</span>
                       <span className="font-bold text-surface-900 tracking-tight">{viewState.longitude.toFixed(6)}°</span>
                     </div>
                   </div>
@@ -7444,7 +7444,7 @@ export const MapPage = () => {
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 
-                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none motion-enter-fade uppercase"
+                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-caption font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none motion-enter-fade uppercase"
                  style={{ 
                    left: mousePos.x + 15,
                    top: mousePos.y + 15,
@@ -7476,24 +7476,24 @@ export const MapPage = () => {
                    titleClassName="text-xs font-bold text-state-error"
                    className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md motion-enter-up pointer-events-auto gap-3"
                  >
-                   <p className="text-[10px] text-state-error mt-1 leading-relaxed">
+                   <p className="text-caption text-state-error mt-1 leading-relaxed">
                      The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
                      Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
                    </p>
-                   <p className="text-[11px] text-state-error mt-1.5 font-mono">
+                   <p className="text-meta text-state-error mt-1.5 font-mono">
                      Sandbox Origin: {window.location.origin}
                    </p>
                    <div className="flex gap-2 mt-3">
                      <button 
                        onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                       className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                       className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-caption font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                      >
                        Manage Credentials Referrer
                      </button>
                      <button 
                        onClick={() => setMapsAuthError(false)}
                        aria-label="Dismiss Google Maps authorization warning"
-                       className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                       className="px-2 py-1 min-h-[44px] text-caption font-bold text-state-error hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                      >
                        Dismiss
                      </button>
@@ -7581,7 +7581,7 @@ export const MapPage = () => {
           )}
 
           {baseMap === 'satellite' && (
-            <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
+            <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-caption text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
                <strong className="block text-surface-900 mb-1">Satellite Imagery (Google Maps Platform)</strong>
                <p className="mb-1 leading-tight">Map Data &copy; Google</p>
                <p className="text-state-warning font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
@@ -7627,7 +7627,7 @@ export const MapPage = () => {
                             variant="error"
                             emphasis="solid"
                             title="Critical Utility Buffer Proximity Alert"
-                            titleClassName="block uppercase tracking-wider text-[11px] font-bold"
+                            titleClassName="block uppercase tracking-wider text-meta font-bold"
                             icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
                             onDismiss={() => setProximityAlert(null)}
                             dismissLabel="Dismiss alert"
@@ -7839,7 +7839,7 @@ export const MapPage = () => {
             className="absolute rounded-xl bg-elevated border border-border-default shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-fg-primary"
             style={{ top: contextMenu.y, left: contextMenu.x }}
           >
-            <div className="px-2 py-1.5 border-b border-border-default mb-1 text-[11px] font-mono text-fg-secondary uppercase tracking-widest flex items-center justify-between">
+            <div className="px-2 py-1.5 border-b border-border-default mb-1 text-meta font-mono text-fg-secondary uppercase tracking-widest flex items-center justify-between">
               <span>Map Coordinates</span>
               <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </div>
@@ -7923,7 +7923,7 @@ export const MapPage = () => {
             <span className="font-semibold text-state-warning">
               Municipal Cadastre Server Offline (Viewing Cached Data)
             </span>
-            <span className="text-[11px] text-surface-300">
+            <span className="text-meta text-surface-300">
               Offline cached data — verify latest DMS zoning before legal/commercial reliance.
             </span>
           </div>
@@ -7934,7 +7934,7 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="min-h-6 px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
+              className="min-h-6 px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-meta font-bold cursor-pointer transition-colors"
             >
               Retry
             </button>

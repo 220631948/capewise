@@ -207,7 +207,7 @@ export const AreaSpatialSummaryPanel: React.FC<AreaSpatialSummaryPanelProps> = (
                 <Sparkles className="w-4 h-4 text-primary-600" aria-hidden="true" />
                 Geospatial Synthesis
               </h3>
-              <span className="text-[11px] font-mono text-surface-500">
+              <span className="text-meta font-mono text-surface-500">
                 Generated {state.result.generatedAt.slice(0, 19).replace('T', ' ')} UTC
               </span>
             </div>

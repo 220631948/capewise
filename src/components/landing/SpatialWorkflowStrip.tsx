@@ -220,7 +220,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
             { label: "Export integrity", value: "SHA-256 data fingerprint" },
           ].map(({ label, value }) => (
             <div key={label} className="text-center">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+              <div className="text-caption font-bold uppercase tracking-wider text-surface-400">
                 {label}
               </div>
               <div className="font-mono text-xs font-semibold text-surface-200">

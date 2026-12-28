@@ -72,12 +72,12 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
               <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
                 DMS 2015 3D Building Envelope
               </h4>
-              <p className="text-[11px] text-surface-500">
+              <p className="text-meta text-surface-500">
                 Statutory volumetric limits for {zoningCode} • Erf {feature.erfNumber || feature.id}
               </p>
             </div>
           </div>
-          <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
+          <span className="text-caption font-mono font-semibold px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
             {baseParams.category}
           </span>
         </div>
@@ -95,59 +95,59 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       {/* Statutory Parameters vs Proposal Matrix */}
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Permissible Height</span>
+          <span className="text-caption uppercase font-bold text-surface-400 block mb-0.5">Permissible Height</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.maxPermissibleHeightMeters.toFixed(1)}m
           </span>
-          <span className="text-[10px] text-surface-500 block">
+          <span className="text-caption text-surface-500 block">
             ~{statutoryBulk.estimatedStoreys} Storeys max
           </span>
           {hasHeightDeparture ? (
-            <span className="inline-flex items-center gap-1 text-[10px] text-state-warning font-semibold mt-1">
+            <span className="inline-flex items-center gap-1 text-caption text-state-warning font-semibold mt-1">
               <ShieldAlert className="w-3 h-3" /> +{heightDelta}m departure
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[10px] text-state-success font-semibold mt-1">
+            <span className="inline-flex items-center gap-1 text-caption text-state-success font-semibold mt-1">
               <CheckCircle2 className="w-3 h-3" /> Envelope compliant
             </span>
           )}
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Permissible Floor Area</span>
+          <span className="text-caption uppercase font-bold text-surface-400 block mb-0.5">Permissible Floor Area</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.gfaM2.toLocaleString()} m²
           </span>
-          <span className="text-[10px] text-surface-500 block">
+          <span className="text-caption text-surface-500 block">
             FAR {statutoryBulk.floorFactor} {statutoryBulk.isFloorSpaceCapped ? '(Capped)' : ''}
           </span>
           {hasGfaDeparture ? (
-            <span className="inline-flex items-center gap-1 text-[10px] text-state-warning font-semibold mt-1">
+            <span className="inline-flex items-center gap-1 text-caption text-state-warning font-semibold mt-1">
               <ShieldAlert className="w-3 h-3" /> +{gfaDelta}m² departure
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[10px] text-state-success font-semibold mt-1">
+            <span className="inline-flex items-center gap-1 text-caption text-state-success font-semibold mt-1">
               <CheckCircle2 className="w-3 h-3" /> Within statutory GFA
             </span>
           )}
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Max Ground Coverage</span>
+          <span className="text-caption uppercase font-bold text-surface-400 block mb-0.5">Max Ground Coverage</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.maxCoveragePercent}%
           </span>
-          <span className="text-[10px] text-surface-500 block">
+          <span className="text-caption text-surface-500 block">
             {statutoryBulk.maxCoverageFootprintM2.toLocaleString()} m² footprint
           </span>
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Building Setbacks</span>
+          <span className="text-caption uppercase font-bold text-surface-400 block mb-0.5">Building Setbacks</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {baseParams.setbacks.streetMeters}m / {baseParams.setbacks.commonBoundaryMeters}m
           </span>
-          <span className="text-[10px] text-surface-500 block">
+          <span className="text-caption text-surface-500 block">
             Street / Common lines
           </span>
         </div>
@@ -179,7 +179,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* Statutory Disclaimer */}
-      <p className="text-[10px] text-surface-400 leading-tight">
+      <p className="text-caption text-surface-400 leading-tight">
         * Statutory envelope derived from City of Cape Town Development Management Scheme (DMS 2015). Indicative spatial modeling; does not replace formal municipal land use approval under Act 36 of 2002.
       </p>
     </div>

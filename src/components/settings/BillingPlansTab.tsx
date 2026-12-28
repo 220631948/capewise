@@ -536,12 +536,12 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200 pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-surface-500">Current Plan</span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700 border border-primary-200">
+              <span className="text-meta font-bold uppercase tracking-wider text-surface-500">Current Plan</span>
+              <span className="px-2.5 py-0.5 rounded-full text-caption font-bold uppercase tracking-wider bg-primary-100 text-primary-700 border border-primary-200">
                 {activePlan.name}
               </span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                className={`px-2 py-0.5 rounded-full text-caption font-bold uppercase tracking-wider ${
                   subscription?.cancelAtPeriodEnd
                     ? 'bg-state-warning-bg text-state-warning border border-state-warning-border'
                     : 'bg-state-success-bg text-state-success border border-state-success-border'
@@ -621,7 +621,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 style={{ width: `${seatPct}%` }}
               />
             </div>
-            <p className="text-[11px] text-surface-500">
+            <p className="text-meta text-surface-500">
               {seatUsage.currentUsers >= seatUsage.maxUsers
                 ? 'Seat limit reached. Upgrade your plan below to invite more teammates.'
                 : `${Math.max(0, seatUsage.maxUsers - seatUsage.currentUsers)} seat(s) available for invitations.`}
@@ -646,7 +646,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 style={{ width: `${exportPct}%` }}
               />
             </div>
-            <p className="text-[11px] text-surface-500">
+            <p className="text-meta text-surface-500">
               {Math.max(0, exportQuota - exportsUsed)} dossier &amp; CSV exports remaining this billing cycle.
             </p>
           </div>
@@ -684,12 +684,12 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-surface-900">{plan.name}</h4>
                     {plan.popular && !isCurrent && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
+                      <span className="px-2 py-0.5 rounded-full text-caption font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
                         Popular
                       </span>
                     )}
                     {isCurrent && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-state-success-bg text-state-success">
+                      <span className="px-2 py-0.5 rounded-full text-caption font-bold uppercase tracking-wider bg-state-success-bg text-state-success">
                         Active
                       </span>
                     )}
@@ -754,7 +754,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                             )}
                           </Button>
                           {exceedsSeats && (
-                            <p className="text-[10px] text-state-error leading-snug" data-testid={`plan-seat-warning-${plan.id}`}>
+                            <p className="text-caption text-state-error leading-snug" data-testid={`plan-seat-warning-${plan.id}`}>
                               Free at least {seatsToFree} workspace seat{seatsToFree === 1 ? '' : 's'} to downgrade ({seatUsage.currentUsers} active / {plan.maxUsers} max).
                             </p>
                           )}
@@ -810,7 +810,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             wrapperClassName="rounded-2xl border border-surface-200"
             className="w-full text-left text-xs"
           >
-            <thead className="bg-surface-100 text-surface-600 uppercase text-[10px] tracking-wider">
+            <thead className="bg-surface-100 text-surface-600 uppercase text-caption tracking-wider">
               <tr>
                 <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Invoice</TableHead>
                 <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Date</TableHead>
@@ -833,7 +833,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                     </td>
                     <td className="px-4 py-3">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        className={`px-2 py-0.5 rounded-full text-caption font-bold uppercase ${
                           inv.status === 'succeeded'
                             ? 'bg-state-success-bg text-state-success'
                             : inv.status === 'pending'

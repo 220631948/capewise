@@ -143,7 +143,7 @@ export const CompareExportDialog: React.FC<CompareExportDialogProps> = ({
             </div>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-meta">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-200 bg-surface-50 px-2.5 py-1 font-mono text-surface-700">
               <span className="h-2 w-2 rounded-full bg-primary-500" aria-hidden="true" />
               {entryCount} {entryCount === 1 ? 'parcel' : 'parcels'}
@@ -199,13 +199,13 @@ export const CompareExportDialog: React.FC<CompareExportDialogProps> = ({
               {PREVIEW_FIELDS.map((field) => (
                 <span
                   key={field}
-                  className="inline-flex items-center rounded-full border border-surface-200 bg-surface-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-surface-700"
+                  className="inline-flex items-center rounded-full border border-surface-200 bg-surface-50 px-2.5 py-0.5 font-mono text-caption font-medium text-surface-700"
                 >
                   {field}
                 </span>
               ))}
             </div>
-            <ul className="mt-3 grid gap-1.5 text-[11px] leading-snug text-surface-600 list-disc pl-4">
+            <ul className="mt-3 grid gap-1.5 text-meta leading-snug text-surface-600 list-disc pl-4">
               <li>
                 <span className="font-semibold text-surface-800">CSV Spreadsheet</span>: Excel-ready
                 UTF-8 CSV with scenario scores, identifiers, valuation, CoCT monthly rates, DMS 2015
@@ -225,7 +225,7 @@ export const CompareExportDialog: React.FC<CompareExportDialogProps> = ({
           </section>
 
           {/* Statutory notice & provenance */}
-          <div className="flex gap-2 rounded-xl border border-surface-200 bg-surface-100 px-3 py-2.5 text-[11px] leading-snug text-surface-600">
+          <div className="flex gap-2 rounded-xl border border-surface-200 bg-surface-100 px-3 py-2.5 text-meta leading-snug text-surface-600">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-state-success" aria-hidden="true" />
             <span>{dossier.statutoryDisclaimer}</span>
           </div>
@@ -286,7 +286,7 @@ export const CompareExportDialog: React.FC<CompareExportDialogProps> = ({
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-surface-600" role="status" aria-live="polite">
+            <p className="text-meta text-surface-600" role="status" aria-live="polite">
               {activeExportFormat === 'pdf'
                 ? 'Generating multi-parcel PDF underwriting dossier...'
                 : activeExportFormat === 'geojson'

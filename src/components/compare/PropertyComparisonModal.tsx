@@ -157,10 +157,10 @@ export const PropertyComparisonModal: React.FC = () => {
                   {/* Item Header */}
                   <div className="p-6 border-b border-surface-100 bg-linear-to-br from-surface-50 to-white">
                     <div className="flex items-center gap-2 mb-2">
-                       <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
+                       <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-caption tracking-widest uppercase rounded-full border border-primary-100">
                          Option {index + 1}
                        </span>
-                       <span className="text-[10px] text-surface-400 font-medium">{item.type}</span>
+                       <span className="text-caption text-surface-400 font-medium">{item.type}</span>
                     </div>
                     <h3 className="text-xl font-bold text-surface-900 tracking-tight">{item.title}</h3>
                     <p className="text-sm text-surface-500 flex items-center gap-1.5 mt-1">
@@ -176,14 +176,14 @@ export const PropertyComparisonModal: React.FC = () => {
                        <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
                          <div className="flex items-center gap-1.5 text-surface-400 mb-1">
                            <Tag className="w-3.5 h-3.5" />
-                           <span className="text-[10px] font-bold uppercase tracking-widest">Rateable Value</span>
+                           <span className="text-caption font-bold uppercase tracking-widest">Rateable Value</span>
                          </div>
                          <p className="font-mono text-lg font-bold text-surface-900">{formattedValuation}</p>
                        </div>
                        <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
                          <div className="flex items-center gap-1.5 text-surface-400 mb-1">
                            <Building2 className="w-3.5 h-3.5" />
-                           <span className="text-[10px] font-bold uppercase tracking-widest">Zoning</span>
+                           <span className="text-caption font-bold uppercase tracking-widest">Zoning</span>
                          </div>
                          <p className="text-sm font-semibold text-surface-900 truncate">{data?.zoning || 'Zoning not recorded'}</p>
                        </div>

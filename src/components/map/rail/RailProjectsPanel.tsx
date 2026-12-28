@@ -205,7 +205,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
           <p className="text-xs font-semibold text-surface-900">
             {normalizedQuery ? 'No matching drawings or notes' : 'No project drawings or notes yet'}
           </p>
-          <p className="text-[11px] text-surface-600">
+          <p className="text-meta text-surface-600">
             {normalizedQuery
               ? 'Try a different keyword or clear your search filter.'
               : 'Use the Draw tools on the map toolbar to create parcels, buffers, and annotations for your projects.'}
@@ -222,7 +222,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
           <div className="flex items-center justify-between gap-2">
             <h3
               id="rail-linked-notes-heading"
-              className="text-[11px] font-semibold uppercase tracking-wider text-surface-700 flex items-center gap-1.5"
+              className="text-meta font-semibold uppercase tracking-wider text-surface-700 flex items-center gap-1.5"
             >
               <MessageSquare className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Linked notes ({drawingAnnotations.length})
@@ -268,12 +268,12 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
           <div className="flex items-center justify-between px-0.5">
             <h3
               id="rail-drawings-heading"
-              className="text-[11px] font-semibold uppercase tracking-wider text-surface-600 flex items-center gap-1.5"
+              className="text-meta font-semibold uppercase tracking-wider text-surface-600 flex items-center gap-1.5"
             >
               <Pencil className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Drawings
             </h3>
-            <span className="text-[11px] font-mono text-surface-600 bg-surface-100 border border-surface-200 rounded-full px-2 py-0.5">
+            <span className="text-caption font-mono text-surface-600 bg-surface-100 border border-surface-200 rounded-full px-2 py-0.5">
               {filteredDrawings.length}
             </span>
           </div>
@@ -303,7 +303,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5 pl-5">
-                        <span className="text-[10px] font-mono uppercase text-surface-600 bg-surface-100 border border-surface-200 rounded px-1.5 py-0.5">
+                        <span className="text-caption font-mono uppercase text-surface-600 bg-surface-100 border border-surface-200 rounded px-1.5 py-0.5">
                           {drawing.geometryType}
                         </span>
                       </div>
@@ -333,12 +333,12 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
           <div className="flex items-center justify-between px-0.5">
             <h3
               id="rail-annotations-heading"
-              className="text-[11px] font-semibold uppercase tracking-wider text-surface-600 flex items-center gap-1.5"
+              className="text-meta font-semibold uppercase tracking-wider text-surface-600 flex items-center gap-1.5"
             >
               <MessageSquare className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Annotations
             </h3>
-            <span className="text-[11px] font-mono text-surface-600 bg-surface-100 border border-surface-200 rounded-full px-2 py-0.5">
+            <span className="text-caption font-mono text-surface-600 bg-surface-100 border border-surface-200 rounded-full px-2 py-0.5">
               {filteredAnnotations.length}
             </span>
           </div>
@@ -368,12 +368,12 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
                         </span>
                       </div>
                       {annotation.body && (
-                        <p className="text-[11px] text-surface-600 truncate mt-0.5 pl-5">
+                        <p className="text-meta text-surface-600 truncate mt-0.5 pl-5">
                           {annotation.body}
                         </p>
                       )}
                       <div className="flex items-center gap-1.5 mt-0.5 pl-5">
-                        <span className="text-[10px] font-mono uppercase text-surface-600 bg-surface-100 border border-surface-200 rounded px-1.5 py-0.5">
+                        <span className="text-caption font-mono uppercase text-surface-600 bg-surface-100 border border-surface-200 rounded px-1.5 py-0.5">
                           {annotation.targetType}
                         </span>
                       </div>

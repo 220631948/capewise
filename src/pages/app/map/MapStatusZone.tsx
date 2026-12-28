@@ -193,7 +193,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             <span className="font-mono tabular-nums text-xs font-bold tracking-tight text-fg-primary">
               {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
             </span>
-            <span className="text-[11px] tracking-normal text-surface-500">
+            <span className="text-meta tracking-normal text-surface-500">
               {(() => {
                 const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
                 if (deg >= 337.5 || deg < 22.5) return 'North';
@@ -208,7 +208,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             </span>
           </div>
           {(viewState.pitch || 0) > 0 && (
-            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono tabular-nums text-[11px] font-semibold text-primary-700 dark:text-primary-300">
+            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono tabular-nums text-caption font-semibold text-primary-700 dark:text-primary-300">
               {Math.round(viewState.pitch || 0)}° 3D
             </span>
           )}
@@ -223,10 +223,10 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             </span>
             <Car className="w-4 h-4 text-state-success shrink-0" />
             <div className="flex flex-col min-w-0">
-              <span className="text-[11px] font-bold text-fg-primary leading-none truncate">
+              <span className="text-meta font-bold text-fg-primary leading-none truncate">
                 Google Live Traffic
               </span>
-              <span className="text-[10px] text-state-success font-mono tabular-nums mt-0.5 truncate">
+              <span className="text-caption text-state-success font-mono tabular-nums mt-0.5 truncate">
                 Real-Time Flow Active
               </span>
             </div>

@@ -97,10 +97,10 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
             </div>
             <div>
               <h4 className="text-xs font-bold text-fg-primary uppercase tracking-widest leading-none">Street-Level Frontage</h4>
-              <p className="text-[10px] text-surface-500 mt-0.5">Google Street View coverage check</p>
+              <p className="text-caption text-surface-500 mt-0.5">Google Street View coverage check</p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-muted/50 rounded-full text-[10px] font-mono tabular-nums text-fg-secondary">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-muted/50 rounded-full text-caption font-mono tabular-nums text-fg-secondary">
             {lat.toFixed(4)}, {lng.toFixed(4)}
           </div>
         </div>
@@ -126,7 +126,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
           </div>
           <div>
             <h3 className="text-xs font-bold text-fg-primary uppercase tracking-widest leading-none">Perspective</h3>
-            <p className="text-[10px] text-surface-500 mt-1 uppercase tracking-tighter">Verified Street View Intel</p>
+            <p className="text-caption text-surface-500 mt-1 uppercase tracking-tighter">Verified Street View Intel</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -156,13 +156,13 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
         <div className="flex items-center justify-between gap-4 py-2 px-3 bg-elevated rounded-lg border border-border-default">
           <div className="flex flex-col gap-0.5 min-w-0">
             <span className="text-caption font-bold text-surface-400 uppercase">Target Address</span>
-            <span className="text-[10px] font-medium text-fg-secondary truncate">{address}</span>
+            <span className="text-caption font-medium text-fg-secondary truncate">{address}</span>
           </div>
           <a 
             href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="p-1 px-2 hover:bg-muted rounded flex items-center gap-1 text-[10px] font-bold text-fg-secondary transition-colors min-h-[44px]"
+            className="p-1 px-2 hover:bg-muted rounded flex items-center gap-1 text-caption font-bold text-fg-secondary transition-colors min-h-[44px]"
           >
             Maps <ExternalLink className="w-3 h-3" />
           </a>

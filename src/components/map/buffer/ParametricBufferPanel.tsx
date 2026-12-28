@@ -143,7 +143,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
           </span>
           <div>
             <h3 className="text-sm font-bold leading-none text-fg-primary">Parametric Buffer</h3>
-            <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-surface-500">Turf.js • steps 64 • EPSG:4326</p>
+            <p className="mt-1 text-caption font-bold uppercase tracking-wider text-surface-500">Turf.js • steps 64 • EPSG:4326</p>
           </div>
         </div>
         {onClose && (
@@ -160,7 +160,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
 
       <div className="space-y-4 p-4">
         <div className="space-y-2">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Center</label>
+          <label className="text-caption font-bold uppercase tracking-wider text-surface-500">Center</label>
           <div
             className={cn(
               'flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs',
@@ -205,14 +205,14 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               {isPicking ? 'Click map…' : 'Pick on map'}
             </button>
           </div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+          <p className="text-caption font-bold uppercase tracking-wider text-surface-500">
             Storage EPSG:4326 [lng, lat]; viewport is EPSG:3857 via MapLibre.
           </p>
         </div>
 
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label htmlFor="buffer-distance" className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+            <label htmlFor="buffer-distance" className="text-caption font-bold uppercase tracking-wider text-surface-500">
               Distance
             </label>
             <span className="rounded-full border border-border-default bg-muted px-2.5 py-0.5 tabular-nums font-mono text-xs font-semibold text-fg-secondary">

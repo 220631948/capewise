@@ -290,7 +290,7 @@ const ResultList: React.FC<{
               <span className="truncate text-xs font-semibold text-fg-primary">
                 {featureLabel(feature, row.index)}
               </span>
-              <span className="truncate text-[11px] text-fg-secondary">
+              <span className="truncate text-meta text-fg-secondary">
                 {featureSummary(feature)}
               </span>
             </button>
@@ -601,7 +601,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             Select features
           </h2>
           {selectedCount > 0 && (
-            <span className="rounded-full bg-primary-500/15 px-2 py-0.5 text-[11px] font-semibold text-primary-700 dark:text-primary-300">
+            <span className="rounded-full bg-primary-500/15 px-2 py-0.5 text-caption font-semibold text-primary-700 dark:text-primary-300">
               {selectedCount} selected
             </span>
           )}
@@ -658,7 +658,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           ))}
         </TabsList>
 
-        <p className="mb-2 text-[11px] text-fg-secondary" aria-live="polite">
+        <p className="mb-2 text-meta text-fg-secondary" aria-live="polite">
           {scopedFeatures === null
             ? 'Loading features…'
             : scopedFeatures.length === 0
@@ -670,7 +670,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
         <TabsContent value="attributes" className="mt-0 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-surface-500">Match</span>
+            <span className="text-meta font-semibold uppercase tracking-wide text-surface-500">Match</span>
             <select
               aria-label="Combine conditions"
               value={conjunction}
@@ -696,7 +696,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             return (
               <div key={condition.id} className="rounded-lg border border-border-default p-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-surface-500">Condition {index + 1}</span>
+                  <span className="text-meta font-semibold text-surface-500">Condition {index + 1}</span>
                   {conditions.length > 1 && (
                     <button
                       type="button"
@@ -790,7 +790,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
         <TabsContent value="location" className="mt-0 space-y-2">
           <div>
-            <label htmlFor="location-relation" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+            <label htmlFor="location-relation" className="mb-1 block text-meta font-semibold uppercase tracking-wide text-surface-500">
               Feature relation
             </label>
             <select
@@ -811,7 +811,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
           {relation === 'withinDistance' && (
             <div>
-              <label htmlFor="location-distance" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+              <label htmlFor="location-distance" className="mb-1 block text-meta font-semibold uppercase tracking-wide text-surface-500">
                 Distance (metres)
               </label>
               <input
@@ -830,7 +830,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           )}
 
           <div>
-            <label htmlFor="location-buffer" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+            <label htmlFor="location-buffer" className="mb-1 block text-meta font-semibold uppercase tracking-wide text-surface-500">
               Buffer source geometry (metres, optional)
             </label>
             <input
@@ -848,7 +848,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             />
           </div>
 
-          <p className="rounded-md bg-muted px-2 py-1.5 text-[11px] text-fg-secondary">
+          <p className="rounded-md bg-muted px-2 py-1.5 text-meta text-fg-secondary">
             {sourceFeatures.length === 0
               ? 'Select features on the map first — their geometry is the source for this query.'
               : `Using ${sourceFeatures.length} selected feature${sourceFeatures.length === 1 ? '' : 's'} as source geometry.`}
@@ -902,7 +902,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="mt-2 flex items-center justify-between gap-2 rounded-md border border-border-default bg-muted px-2 py-1.5 text-[11px] font-medium text-fg-secondary"
+          className="mt-2 flex items-center justify-between gap-2 rounded-md border border-border-default bg-muted px-2 py-1.5 text-meta font-medium text-fg-secondary"
         >
           <span className="inline-flex items-center gap-1.5">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-500" aria-hidden="true" />
@@ -911,7 +911,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           <button
             type="button"
             onClick={invalidateLocationQuery}
-            className="inline-flex min-h-[28px] items-center rounded px-2 text-[11px] font-semibold text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex min-h-[28px] items-center rounded px-2 text-meta font-semibold text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             Cancel
           </button>
@@ -923,7 +923,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           role="status"
           aria-live="polite"
           className={cn(
-            'mt-2 text-[11px] font-medium',
+            'mt-2 text-meta font-medium',
             outcome?.error ? 'text-state-error' : 'text-fg-secondary'
           )}
         >

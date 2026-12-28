@@ -66,7 +66,7 @@ export const ParcelLookupErrorAlert: React.FC<ParcelLookupErrorAlertProps> = ({
       <AlertTriangle className="h-4 w-4 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
       <div className="flex-1 min-w-0">
         <p className="font-semibold text-state-error leading-snug">Parcel lookup failed</p>
-        <p className="text-[11px] text-surface-600 leading-relaxed mt-0.5">{error.message}</p>
+        <p className="text-meta text-surface-600 leading-relaxed mt-0.5">{error.message}</p>
       </div>
       <div className="shrink-0 flex items-center gap-1.5">
         <Button

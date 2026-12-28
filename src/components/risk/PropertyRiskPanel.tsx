@@ -139,7 +139,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
   return (
     <div className={cn("bg-surface-50 p-6 rounded-xl border border-surface-200 shadow-sm transition-all hover:shadow-md", className)}>
       <div className="flex justify-between items-center mb-4">
-        <h3 className="text-[10px] uppercase font-black text-surface-600 tracking-[0.15em] flex items-center gap-2">
+        <h3 className="text-caption uppercase font-black text-surface-600 tracking-[0.15em] flex items-center gap-2">
           <ShieldAlert className="h-3.5 w-3.5 text-primary-500" /> 
           Risk Intelligence Profile
         </h3>
@@ -182,7 +182,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
           
           <div className="absolute bottom-0 text-center flex flex-col items-center">
             <div className="text-3xl font-black text-surface-900 leading-none font-mono">{risk.totalScore}</div>
-            <div className={cn("px-2 py-0.5 mt-1 rounded border text-[10px] font-bold uppercase tracking-wider", getBandStyles(risk.band))}>
+            <div className={cn("px-2 py-0.5 mt-1 rounded border text-caption font-bold uppercase tracking-wider", getBandStyles(risk.band))}>
               {risk.band} Risk
             </div>
           </div>
@@ -201,7 +201,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
                 </span>
               </div>
               {sub.factors.map((f, i) => (
-                <p key={i} className="text-[10px] text-surface-500 flex items-start gap-1 mt-0.5">
+                <p key={i} className="text-caption text-surface-500 flex items-start gap-1 mt-0.5">
                   <span className="text-surface-300 mt-0.5">•</span> {f}
                 </p>
               ))}
@@ -214,8 +214,8 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
          <div className="mt-4 p-3 bg-surface-50 border border-surface-100 rounded-lg flex gap-3">
            <Info className="w-4 h-4 text-surface-400 mt-0.5 shrink-0" />
            <div>
-             <p className="text-[10px] font-black text-surface-500 uppercase tracking-wider mb-0.5">Observation Gaps</p>
-             <p className="text-[10px] text-surface-400 leading-tight">
+             <p className="text-caption font-black text-surface-500 uppercase tracking-wider mb-0.5">Observation Gaps</p>
+             <p className="text-caption text-surface-400 leading-tight">
                Primary metrics for <span className="font-medium text-surface-600">{risk.missingData.join(', ')}</span> are currently unverified for this precinct.
              </p>
            </div>
@@ -225,7 +225,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
       {risk.band === 'High' || risk.band === 'Critical' ? (
          <div className="mt-3 p-2 bg-state-error-bg border border-state-error-border rounded flex gap-2">
            <AlertTriangle className="w-3.5 h-3.5 text-state-error mt-0.5 shrink-0" />
-           <p className="text-[10px] text-state-error">
+           <p className="text-caption text-state-error">
              This property exhibits elevated risk factors. Comprehensive professional assessment is advised before development or transaction.
            </p>
          </div>

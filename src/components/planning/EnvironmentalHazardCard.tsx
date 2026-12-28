@@ -164,7 +164,7 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
             </div>
 
             {primaryHazard.developmentRestricted && (
-              <span className="rounded bg-state-error-bg px-2 py-0.5 text-[11px] font-semibold text-state-error">
+              <span className="rounded bg-state-error-bg px-2 py-0.5 text-caption font-semibold text-state-error">
                 Development Restricted
               </span>
             )}
@@ -240,13 +240,13 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
                     <span className="font-semibold text-fg-primary">
                       {c.statute}
                     </span>
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-fg-secondary">
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-caption font-mono text-fg-secondary">
                       {c.authority}
                     </span>
                   </div>
                   <p className="mt-0.5 text-fg-secondary">{c.section}</p>
                   {c.gazetteNotice && (
-                    <p className="mt-0.5 text-[11px] text-fg-secondary">
+                    <p className="mt-0.5 text-meta text-fg-secondary">
                       Proclamation: {c.gazetteNotice}
                     </p>
                   )}

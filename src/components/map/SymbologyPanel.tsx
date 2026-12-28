@@ -271,7 +271,7 @@ const FieldRow = ({ label, description, children, className = '' }: { label: str
   <div className={cn('space-y-1.5', className)}>
     <div className="flex items-center justify-between">
       <Label className="text-xs font-medium text-fg-secondary">{label}</Label>
-      {description && <span className="text-[10px] text-fg-secondary">{description}</span>}
+      {description && <span className="text-caption text-fg-secondary">{description}</span>}
     </div>
     {children}
   </div>
@@ -857,7 +857,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
               className="w-full min-h-[80px] p-2 text-xs bg-elevated border border-border-control rounded-lg font-mono outline-none focus:ring-1 focus:ring-primary-500"
               placeholder="e.g., 100, 500, 1000, 5000, 10000"
             />
-            <p className="text-[10px] text-fg-secondary">Enter upper bounds for each class. Number of values = number of classes.</p>
+            <p className="text-caption text-fg-secondary">Enter upper bounds for each class. Number of values = number of classes.</p>
           </Section>
         )}
 
@@ -877,7 +877,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
                   <span>{formatBreakLabel(classificationPreview.breaks, i, 2)}</span>
                   <div className="flex items-center gap-2">
                     <div className="w-6 h-3 rounded" style={{ backgroundColor: getSchemeColours('CapeWiseBlues', classificationPreview.classCount)[i] }} />
-                    <span className="font-mono text-[10px]">{getSchemeColours('CapeWiseBlues', classificationPreview.classCount)[i]}</span>
+                    <span className="font-mono text-caption">{getSchemeColours('CapeWiseBlues', classificationPreview.classCount)[i]}</span>
                   </div>
                   <span className="text-surface-500">—</span>
                 </div>
@@ -1082,13 +1082,13 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
           <div className="min-w-0 space-y-1">
             <p
               className={cn(
-                'text-[11px] font-semibold',
+                'text-meta font-semibold',
                 rightsNotice.tone === 'error' ? 'text-state-error' : 'text-state-warning'
               )}
             >
               {rightsNotice.title}
             </p>
-            <p className="text-[11px] leading-relaxed text-fg-secondary">
+            <p className="text-meta leading-relaxed text-fg-secondary">
               {rightsNotice.body}
             </p>
           </div>

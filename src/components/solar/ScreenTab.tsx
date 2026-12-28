@@ -133,7 +133,7 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({
                 const item = byMetric.get(key)!;
                 return (
                   <div key={key} className="p-2.5 bg-surface-50 rounded-lg border border-surface-200">
-                    <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">
+                    <div className="text-caption text-surface-500 uppercase tracking-wider font-bold">
                       {METRIC_CONFIG[key].label}
                     </div>
                     <div className="text-sm font-bold text-surface-900 font-mono mt-0.5">
@@ -148,9 +148,9 @@ export const ParcelPopup: React.FC<ParcelPopupProps> = ({
         <div className="mt-4 space-y-1.5">
           <div className="flex items-center gap-2 text-xs">
             <ProvenanceBadge status={badgeStatus} citation={suburbMetric.sourceCitation} />
-            <span className="text-surface-500 text-[11px]">{suburbMetric.provenance}</span>
+            <span className="text-surface-500 text-meta">{suburbMetric.provenance}</span>
           </div>
-          <p className="text-[11px] text-surface-600">{suburbMetric.sourceCitation}</p>
+          <p className="text-meta text-surface-600">{suburbMetric.sourceCitation}</p>
         </div>
       </Card>
     </div>
@@ -301,7 +301,7 @@ export const ScreenTab: React.FC = () => {
               <span>
                 Select a Cape Town suburb to inspect modelled {METRIC_CONFIG[metric].label.toLowerCase()} and provenance.
               </span>
-              <span className="font-mono text-[11px] text-surface-500">
+              <span className="font-mono text-meta text-surface-500">
                 {activeMetricRows.length} suburbs · PVGIS TMY v6
               </span>
             </div>
@@ -339,7 +339,7 @@ export const ScreenTab: React.FC = () => {
                         status={mapProvenanceToBadgeStatus(row.provenance)}
                         citation={row.sourceCitation}
                       />
-                      <span className="text-[10px] text-surface-500 font-mono">
+                      <span className="text-caption text-surface-500 font-mono">
                         {row.centroid[1].toFixed(2)}, {row.centroid[0].toFixed(2)}
                       </span>
                     </div>

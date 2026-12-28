@@ -189,7 +189,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                 <h3 className="font-display text-xl font-bold text-surface-50">
                   Explore &amp; Instant Reports
                 </h3>
-                <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
+                <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2.5 py-0.5 font-mono text-caption font-bold uppercase text-primary-300">
                   Guest · Pay-per-dossier
                 </span>
                 <span className="font-mono text-sm font-bold text-primary-400">
@@ -225,7 +225,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                 Buy instant dossier
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
-              <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
+              <p className="mt-3 text-center text-meta leading-relaxed text-surface-300">
                 Report generation is advisory; confirm statutory figures with the City of Cape Town.
                 Download links remain valid for 24 hours.
               </p>
@@ -269,7 +269,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                         {plan.name}
                       </h3>
                       {isPopular && (
-                        <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
+                        <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2 py-0.5 font-mono text-caption font-bold uppercase text-primary-300">
                           Most Popular
                         </span>
                       )}
@@ -286,7 +286,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                         <span className="font-mono text-xs text-surface-300">free</span>
                       )}
                     </div>
-                    <p className="text-[11px] font-mono text-surface-400">
+                    <p className="text-meta font-mono text-surface-400">
                       {plan.billingCycle === "monthly"
                         ? "ZAR · incl. 15% VAT"
                         : "ZAR · no card required"}
@@ -326,7 +326,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                     {cta.label}
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
-                  <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
+                  <p className="mt-3 text-center text-meta leading-relaxed text-surface-300">
                     {cta.note}
                   </p>
                 </div>

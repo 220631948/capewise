@@ -106,16 +106,16 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
                 <div className="flex items-center gap-2 min-w-0 pr-2">
                   <Icon className="w-3.5 h-3.5 text-primary-500 shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-[11px] font-semibold text-fg-primary truncate">
+                    <p className="text-meta font-semibold text-fg-primary truncate">
                       {ind.label}
                     </p>
-                    <p className="text-[10px] text-fg-secondary truncate">
+                    <p className="text-caption text-fg-secondary truncate">
                       {ind.nearestPlaceName || 'None within buffer'}
                     </p>
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <span className="text-[11px] font-mono font-medium text-fg-primary">
+                  <span className="text-meta font-mono font-medium text-fg-primary">
                     {ind.straightLineDistanceMeters !== null
                       ? `${ind.straightLineDistanceMeters}m`
                       : '—'}
@@ -133,7 +133,7 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
         <div className="text-xs leading-relaxed">
           <span className="font-semibold text-fg-primary">Route Distance:</span>{' '}
           Turn-by-turn route calculations are currently unconfigured on this environment (
-          <code className="px-1 py-0.5 bg-muted rounded text-[10px]">
+          <code className="px-1 py-0.5 bg-muted rounded text-caption">
             routes_api_unconfigured
           </code>
           ). Distances represent exact straight-line geodesic measurements.

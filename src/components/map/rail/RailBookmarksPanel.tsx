@@ -252,7 +252,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
           <p className="text-xs font-semibold text-surface-900">
             {normalizedQuery ? 'No matching bookmarks or saved maps' : 'No saved bookmarks or maps yet'}
           </p>
-          <p className="text-[11px] text-surface-600">
+          <p className="text-meta text-surface-600">
             {normalizedQuery
               ? 'Try a different label or clear your search filter.'
               : 'Save current parcel views, extents, and layer configurations to revisit them here.'}
@@ -266,12 +266,12 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
           <div className="flex items-center justify-between px-0.5">
             <h3
               id="rail-bookmarks-heading"
-              className="text-[11px] font-semibold uppercase tracking-wider text-surface-600 flex items-center gap-1.5"
+              className="text-meta font-semibold uppercase tracking-wider text-surface-600 flex items-center gap-1.5"
             >
               <BookmarkIcon className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Bookmarks
             </h3>
-            <span className="text-[11px] font-mono text-surface-600 bg-surface-100 border border-surface-200 rounded-full px-2 py-0.5">
+            <span className="text-caption font-mono text-surface-600 bg-surface-100 border border-surface-200 rounded-full px-2 py-0.5">
               {filteredBookmarks.length}
             </span>
           </div>
@@ -345,7 +345,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                           </span>
                         </div>
                         {bookmark.notes && (
-                          <p className="text-[11px] text-surface-600 truncate mt-0.5 pl-5">
+                          <p className="text-meta text-surface-600 truncate mt-0.5 pl-5">
                             {bookmark.notes}
                           </p>
                         )}
@@ -389,12 +389,12 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
           <div className="flex items-center justify-between px-0.5">
             <h3
               id="rail-saved-maps-heading"
-              className="text-[11px] font-semibold uppercase tracking-wider text-surface-600 flex items-center gap-1.5"
+              className="text-meta font-semibold uppercase tracking-wider text-surface-600 flex items-center gap-1.5"
             >
               <MapIcon className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Saved Maps
             </h3>
-            <span className="text-[11px] font-mono text-surface-600 bg-surface-100 border border-surface-200 rounded-full px-2 py-0.5">
+            <span className="text-caption font-mono text-surface-600 bg-surface-100 border border-surface-200 rounded-full px-2 py-0.5">
               {filteredSavedMaps.length}
             </span>
           </div>
@@ -475,7 +475,7 @@ export const RailBookmarksPanel: React.FC<RailBookmarksPanelProps> = ({
                             {savedMap.title}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2 mt-0.5 pl-5 text-[10px] font-mono text-surface-600">
+                        <div className="flex items-center gap-2 mt-0.5 pl-5 text-caption font-mono text-surface-600">
                           {zoomLabel && <span>{zoomLabel}</span>}
                           <span>{layerCount} {layerCount === 1 ? 'layer' : 'layers'}</span>
                         </div>

@@ -269,7 +269,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
         >
           <p>{fixResults.message}</p>
           {fixResults.actionsTaken.length > 0 && (
-            <ul className="list-disc pl-5 space-y-1 font-mono text-[11px] text-state-success mt-1">
+            <ul className="list-disc pl-5 space-y-1 font-mono text-meta text-state-success mt-1">
               {fixResults.actionsTaken.map((act, i) => (
                 <li key={i}>{act}</li>
               ))}
@@ -297,7 +297,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="p-3.5 rounded-lg bg-elevated/50 border border-border-default flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block">Firebase Auth Users</span>
+              <span className="text-caption font-mono text-surface-500 uppercase font-semibold block">Firebase Auth Users</span>
               <span className="text-xl font-bold text-surface-900 dark:text-white font-mono">{report.summary.totalAuthUsers}</span>
             </div>
             <Users className="w-5 h-5 text-primary-500" />
@@ -305,7 +305,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
 
           <div className="p-3.5 rounded-lg bg-elevated/50 border border-border-default flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block">SQL Users Table Rows</span>
+              <span className="text-caption font-mono text-surface-500 uppercase font-semibold block">SQL Users Table Rows</span>
               <span className="text-xl font-bold text-surface-900 dark:text-white font-mono">{report.summary.totalSqlUsers}</span>
             </div>
             <Database className="w-5 h-5 text-state-info" />
@@ -313,7 +313,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
 
           <div className="p-3.5 rounded-lg bg-elevated/50 border border-border-default flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block font-medium">Discrepancies Count</span>
+              <span className="text-caption font-mono text-surface-500 uppercase font-semibold block font-medium">Discrepancies Count</span>
               <span className={`text-xl font-bold font-mono ${report.summary.totalMismatches > 0 ? 'text-state-warning' : 'text-state-success'}`}>
                 {report.summary.totalMismatches}
               </span>
@@ -327,7 +327,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
               : 'bg-state-success/10 border-state-success/25 text-state-success'
           }`}>
             <div>
-              <span className="text-[10px] font-mono uppercase font-bold block opacity-80">usr-3 Impersonation Blocker</span>
+              <span className="text-caption font-mono uppercase font-bold block opacity-80">usr-3 Impersonation Blocker</span>
               <span className="text-xs font-bold block mt-0.5">
                 {report.summary.usr3ErrorDetected ? '⚠️ MISMATCH DETECTED' : '✅ READY / RESOLVED'}
               </span>
@@ -345,7 +345,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
             <span>Root Cause Analysis — 'usr-3' Impersonation Failure</span>
           </div>
           <p className="text-xs leading-relaxed">
-            The database or user profile registry references the legacy identifier <code className="px-1.5 py-0.5 bg-state-warning/15 rounded font-mono font-bold">usr-3</code>. When SuperAdmins click <span className="font-semibold">"Impersonate"</span>, the backend attempts to generate a custom token via Firebase Auth using UID <code className="font-mono font-bold">usr-3</code>. Because Firebase Auth uses hash UIDs (e.g., <code className="font-mono text-[10px]">eKcr8xAB...</code>), Firebase Auth rejects the request with <code className="font-mono text-[10px] text-state-error">auth/user-not-found</code>.
+            The database or user profile registry references the legacy identifier <code className="px-1.5 py-0.5 bg-state-warning/15 rounded font-mono font-bold">usr-3</code>. When SuperAdmins click <span className="font-semibold">"Impersonate"</span>, the backend attempts to generate a custom token via Firebase Auth using UID <code className="font-mono font-bold">usr-3</code>. Because Firebase Auth uses hash UIDs (e.g., <code className="font-mono text-caption">eKcr8xAB...</code>), Firebase Auth rejects the request with <code className="font-mono text-caption text-state-error">auth/user-not-found</code>.
           </p>
           <div className="flex items-center gap-2 pt-1">
             <button
@@ -355,7 +355,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
               <Wrench className="w-3.5 h-3.5" />
               <span>Auto-Fix 'usr-3' Mapping Now</span>
             </button>
-            <span className="text-[11px] text-state-warning">
+            <span className="text-meta text-state-warning">
               This will re-key 'usr-3' to its corresponding Firebase Auth account.
             </span>
           </div>
@@ -383,7 +383,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
             <div className="p-8 text-center bg-elevated/30 rounded-xl border border-border-default text-xs text-fg-secondary space-y-1">
               <CheckCircle2 className="w-6 h-6 text-state-success mx-auto mb-1" />
               <p className="font-semibold text-fg-primary">No User Identity Mismatches Found</p>
-              <p className="text-[11px] text-surface-400">Firebase Auth, SQL users table, and Firestore user profiles are in 100% synchronization.</p>
+              <p className="text-meta text-surface-400">Firebase Auth, SQL users table, and Firestore user profiles are in 100% synchronization.</p>
             </div>
           ) : (
             <Table
@@ -391,7 +391,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
               wrapperClassName="border border-border-default rounded-xl"
               className="w-full text-left text-xs text-fg-secondary"
             >
-              <thead className="bg-elevated/60 font-mono text-[10px] text-surface-500 uppercase tracking-wider border-b border-border-default">
+              <thead className="bg-elevated/60 font-mono text-caption text-surface-500 uppercase tracking-wider border-b border-border-default">
                 <tr>
                   <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Severity / Type</TableHead>
                   <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Target UID / Identifier</TableHead>
@@ -414,30 +414,30 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
                           }`}>
                             {item.severity}
                           </span>
-                          <span className="text-[10px] font-mono text-surface-500">
+                          <span className="text-caption font-mono text-surface-500">
                             {item.type}
                           </span>
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 font-mono font-bold text-[11px] text-surface-900 dark:text-white">
+                      <td className="py-3 px-3 font-mono font-bold text-meta text-surface-900 dark:text-white">
                         <span className={`px-1.5 py-0.5 rounded ${item.targetUidOrId === 'usr-3' ? 'bg-state-error/15 text-state-error' : ''}`}>
                           {item.targetUidOrId}
                         </span>
                       </td>
 
-                      <td className="py-3 px-3 font-mono text-[11px] text-fg-secondary">
+                      <td className="py-3 px-3 font-mono text-meta text-fg-secondary">
                         {item.email || '<None>'}
                       </td>
 
                       <td className="py-3 px-3 max-w-[280px]">
                         <p className="text-xs text-fg-primary">{item.issueDescription}</p>
-                        <span className="text-[10px] text-state-error block mt-0.5 italic">
+                        <span className="text-caption text-state-error block mt-0.5 italic">
                           Impact: {item.impact}
                         </span>
                       </td>
 
-                      <td className="py-3 px-3 text-[11px] text-state-success font-mono max-w-[220px]">
+                      <td className="py-3 px-3 text-meta text-state-success font-mono max-w-[220px]">
                         {item.recommendedFix}
                       </td>
                     </tr>

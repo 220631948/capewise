@@ -178,16 +178,16 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
         <div className="flex items-center gap-2">
           {style.icon}
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${style.badgeBg}`}>
+            <span className={`text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${style.badgeBg}`}>
               {style.badgeText}
             </span>
             {evidenceStatus === 'DEMO_FIXTURE_SPATIAL' && (
-              <span className="text-[10px] font-semibold bg-muted text-fg-secondary px-1.5 py-0.5 rounded">
+              <span className="text-caption font-semibold bg-muted text-fg-secondary px-1.5 py-0.5 rounded">
                 Simulated Fixture
               </span>
             )}
             {evidenceStatus === 'SERVER_VERIFIED_SPATIAL' && (
-              <span className="text-[10px] font-semibold bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 px-1.5 py-0.5 rounded">
+              <span className="text-caption font-semibold bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 px-1.5 py-0.5 rounded">
                 Authoritative GIS
               </span>
             )}
@@ -214,7 +214,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
 
       {/* Warning on Missing Core GIS Evidence */}
       {hasUnverifiedCoreLayers && verdict !== 'INSUFFICIENT_EVIDENCE' && (
-        <div className="p-2 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[11px] text-state-warning flex items-start gap-1.5">
+        <div className="p-2 rounded-lg bg-state-warning/10 border border-state-warning/30 text-meta text-state-warning flex items-start gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" />
           <span>
             <strong>Data Gap Warning:</strong> One or more core GIS screening layers were unverified. Findings reflect partial screening only.
@@ -228,7 +228,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
           {/* Active Findings List */}
           {activeFindings.length > 0 && (
             <div className="space-y-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider opacity-80 block">
+              <span className="text-caption font-bold uppercase tracking-wider opacity-80 block">
                 Active Statutory Constraints ({activeFindings.length})
               </span>
               <div className="space-y-1.5">
@@ -257,11 +257,11 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
                       </span>
                     </div>
 
-                    <p className="text-[11px] opacity-80 leading-snug">
+                    <p className="text-meta opacity-80 leading-snug">
                       {finding.reason}
                     </p>
 
-                    <div className="text-[10px] font-medium opacity-70 italic flex items-center gap-1 pt-0.5">
+                    <div className="text-caption font-medium opacity-70 italic flex items-center gap-1 pt-0.5">
                       <Scale className="w-3 h-3 shrink-0" />
                       <span>{finding.statute}</span>
                     </div>
@@ -274,13 +274,13 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
           {/* Statutory Notices (e.g. NHRA §34 Province-Wide Advisory) */}
           {statutoryNotices.length > 0 && (
             <div className="space-y-1.5 pt-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider opacity-80 block">
+              <span className="text-caption font-bold uppercase tracking-wider opacity-80 block">
                 Statutory Regulatory Notices
               </span>
               {statutoryNotices.map((notice, idx) => (
                 <div
                   key={idx}
-                  className="p-2 rounded-lg bg-muted/80 border border-current/10 text-[11px] opacity-85 leading-relaxed flex items-start gap-1.5"
+                  className="p-2 rounded-lg bg-muted/80 border border-current/10 text-meta opacity-85 leading-relaxed flex items-start gap-1.5"
                 >
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 opacity-70" />
                   <span>{notice}</span>
@@ -290,7 +290,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
           )}
 
           {/* Legal Boundary Advisory Disclaimer (PRAR-X Pattern 2 Mandatory) */}
-          <div className="pt-1 text-[10px] opacity-70 leading-relaxed italic border-t border-current/10">
+          <div className="pt-1 text-caption opacity-70 leading-relaxed italic border-t border-current/10">
             {advisoryDisclaimer}
           </div>
         </div>

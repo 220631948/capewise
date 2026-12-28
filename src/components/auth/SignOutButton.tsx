@@ -84,7 +84,7 @@ export const SignOutButton: React.FC<SignOutButtonProps> = ({ className, isColla
       aria-label="Sign out"
       title="Sign out"
       className={cn(
-        "flex items-center gap-2 text-[11px] font-medium text-surface-600 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-all cursor-pointer border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
+        "flex items-center gap-2 text-meta font-medium text-surface-600 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg transition-all cursor-pointer border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
         className
       )}
     >

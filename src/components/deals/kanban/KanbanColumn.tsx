@@ -91,11 +91,11 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, dea
           <span className="text-xs font-mono font-bold bg-surface-800 px-2 py-0.5 rounded-full text-surface-300">{deals.length}</span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono text-surface-400">{formatZar(stageValueZar)}</span>
-          <span className="text-[10px] font-mono text-surface-500">Drop to move · use grip to drag</span>
+          <span className="text-meta font-mono text-surface-400">{formatZar(stageValueZar)}</span>
+          <span className="text-caption font-mono text-surface-500">Drop to move · use grip to drag</span>
         </div>
         {onBulkMove && (
-          <label className="mt-2 flex items-center gap-1.5 text-[11px] text-surface-400">
+          <label className="mt-2 flex items-center gap-1.5 text-meta text-surface-400">
             <span className="inline-flex items-center gap-1">
               <Tag className="h-3 w-3" aria-hidden />
               Stage

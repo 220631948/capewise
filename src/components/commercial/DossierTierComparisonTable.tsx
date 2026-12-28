@@ -153,8 +153,8 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-surface-900">{tier.title}</p>
-                <p className="text-[11px] text-surface-600 mt-0.5">{tier.summary}</p>
-                <p className="text-[10px] font-medium text-primary-700 dark:text-primary-300 mt-1">
+                <p className="text-meta text-surface-600 mt-0.5">{tier.summary}</p>
+                <p className="text-caption font-medium text-primary-700 dark:text-primary-300 mt-1">
                   {tier.statutoryBasis}
                 </p>
               </div>
@@ -235,7 +235,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
         </a>
       </div>
 
-      <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-surface-600">
+      <p className="flex items-start gap-1.5 text-meta leading-relaxed text-surface-600">
         <Shield className="h-3.5 w-3.5 shrink-0 mt-0.5 text-surface-500" aria-hidden="true" />
         <span>{getPopiaWarrantyNotice()}</span>
       </p>

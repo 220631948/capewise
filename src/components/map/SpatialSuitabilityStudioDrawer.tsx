@@ -315,14 +315,14 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                 <h2 className="text-sm font-bold text-surface-900">
                   Spatial Suitability Studio
                 </h2>
-                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 border border-primary-500/30">
+                <span className="text-caption uppercase font-semibold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 border border-primary-500/30">
                   MCDA + SHA-256
                 </span>
               </div>
               <p className="text-xs text-fg-secondary flex items-center gap-1.5 mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-primary-500" />
                 <span>Erf {activeParcel.erfNumber} · {activeParcel.suburb}</span>
-                <span className="font-mono text-[10px] text-surface-400">
+                <span className="font-mono text-caption text-surface-400">
                   [{activeCoords[0].toFixed(3)}, {activeCoords[1].toFixed(3)}]
                 </span>
               </p>
@@ -405,7 +405,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 rounded-xl border border-surface-200 bg-surface-100/50">
                 {/* Composite Score */}
                 <div className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-50 border border-surface-200/60 text-center">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
+                  <span className="text-meta font-bold uppercase tracking-wider text-fg-secondary">
                     Suitability Index
                   </span>
                   <div className="flex items-baseline gap-1 my-1">
@@ -414,7 +414,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </span>
                     <span className="text-xs font-medium text-surface-400">/100</span>
                   </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  <span className={`text-caption font-bold px-2 py-0.5 rounded-full border ${
                     (scoreData?.compositeScore ?? 0) >= 75
                       ? 'bg-state-success/15 text-state-success dark:text-state-success border-state-success/30'
                       : (scoreData?.compositeScore ?? 0) >= 55
@@ -427,7 +427,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 
                 {/* Projected Housing Yield */}
                 <div className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-50 border border-surface-200/60 text-center">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
+                  <span className="text-meta font-bold uppercase tracking-wider text-fg-secondary">
                     Projected Yield
                   </span>
                   <div className="flex items-baseline gap-1 my-1">
@@ -436,7 +436,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </span>
                     <span className="text-xs font-medium text-surface-400">units</span>
                   </div>
-                  <span className="text-[10px] text-fg-secondary">
+                  <span className="text-caption text-fg-secondary">
                     Extent: {activeParcel.extentM2?.toLocaleString() ?? 1250} m²
                   </span>
                 </div>
@@ -476,7 +476,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </h3>
                   <button
                     onClick={handleResetWeights}
-                    className="min-h-6 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
+                    className="min-h-6 text-meta text-primary-600 dark:text-primary-400 hover:underline"
                   >
                     Reset Defaults
                   </button>
@@ -586,7 +586,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                             <span className="font-semibold text-surface-900">
                               {item.criterion.replace(/([A-Z])/g, ' $1').trim()}
                             </span>
-                            <span className={`text-[10px] px-1.5 py-0.2 rounded font-semibold uppercase ${
+                            <span className={`text-caption px-1.5 py-0.2 rounded font-semibold uppercase ${
                               item.status === 'favourable'
                                 ? 'bg-state-success/15 text-state-success dark:text-state-success'
                                 : item.status === 'neutral'
@@ -596,7 +596,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                               {item.status}
                             </span>
                           </div>
-                          <p className="text-[11px] text-fg-secondary mt-0.5">
+                          <p className="text-meta text-fg-secondary mt-0.5">
                             {item.contributionNote}
                           </p>
                         </div>
@@ -604,7 +604,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                           <span className="font-bold text-surface-900 font-mono">
                             {item.rawScore}
                           </span>
-                          <span className="text-[10px] text-surface-400">/100</span>
+                          <span className="text-caption text-surface-400">/100</span>
                         </div>
                       </div>
                     ))}
@@ -651,7 +651,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                           Due Diligence Attestation Certificate
                         </h3>
                       </div>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-state-success/15 text-state-success dark:text-state-success border border-state-success/30">
+                      <span className="text-caption font-bold px-2 py-0.5 rounded-full bg-state-success/15 text-state-success dark:text-state-success border border-state-success/30">
                         VERIFIED IMMUTABLE
                       </span>
                     </div>
@@ -663,23 +663,23 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     {/* SHA-256 Hash Box */}
                     <div className="p-3 rounded-lg bg-surface-100 border border-surface-200">
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                        <span className="text-caption font-bold uppercase tracking-wider text-surface-500">
                           SHA-256 Digest
                         </span>
                         <button
                           onClick={handleCopyHash}
-                          className="min-h-6 flex items-center gap-1 text-[11px] text-primary-600 dark:text-primary-400 hover:underline"
+                          className="min-h-6 flex items-center gap-1 text-meta text-primary-600 dark:text-primary-400 hover:underline"
                         >
                           {copiedHash ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedHash ? 'Copied' : 'Copy Hash'}</span>
                         </button>
                       </div>
-                      <p className="font-mono text-[11px] text-surface-900 break-all select-all">
+                      <p className="font-mono text-meta text-surface-900 break-all select-all">
                         {dossierResponse.sha256Digest}
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-[11px] text-fg-secondary pt-1">
+                    <div className="grid grid-cols-2 gap-2 text-meta text-fg-secondary pt-1">
                       <div>
                         <span>Dossier ID: </span>
                         <strong className="text-surface-900 font-mono">
@@ -705,7 +705,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                         <h4 className="text-xs font-bold text-surface-900">
                           {dossierResponse.filename}
                         </h4>
-                        <p className="text-[11px] text-surface-500">
+                        <p className="text-meta text-surface-500">
                           A4 Certified Dossier with CoCT Municipal Rates & MCDA Matrix
                         </p>
                       </div>
@@ -805,7 +805,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                         {verifyResult.status === 'valid' ? 'Authentic Record Verified' : 'Hash Unregistered / Tampered'}
                       </span>
                     </div>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    <span className={`text-caption font-bold px-2 py-0.5 rounded-full ${
                       verifyResult.status === 'valid'
                         ? 'bg-state-success/15 text-state-success dark:text-state-success'
                         : 'bg-state-error/15 text-state-error dark:text-state-error'
@@ -819,7 +819,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </p>
 
                   {verifyResult.metadata && (
-                    <div className="mt-3 pt-3 border-t border-surface-200/60 grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="mt-3 pt-3 border-t border-surface-200/60 grid grid-cols-2 gap-2 text-meta">
                       <div>
                         <span className="text-surface-500">Erf: </span>
                         <strong className="text-surface-900">

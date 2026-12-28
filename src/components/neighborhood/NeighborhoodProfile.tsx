@@ -261,7 +261,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               checked={isFixtureMode}
               onCheckedChange={checked => setIsFixtureMode(checked === true)}
             />
-            <label htmlFor="neighborhood-fixture-mode" className="text-[11px] text-fg-secondary cursor-pointer">
+            <label htmlFor="neighborhood-fixture-mode" className="text-meta text-fg-secondary cursor-pointer">
               Fixture Mode
             </label>
           </div>
@@ -356,7 +356,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   Nearby Amenities ({profileResult.totalAmenitiesCount})
                 </h5>
               </div>
-              <span className="text-[11px] text-surface-400 capitalize">
+              <span className="text-meta text-surface-400 capitalize">
                 Source: {profileResult.provider}
               </span>
             </div>
@@ -379,7 +379,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 type="button"
                 aria-pressed={selectedCategoryFilter === 'all'}
                 onClick={() => setSelectedCategoryFilter('all')}
-                className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                className={`min-h-6 px-2.5 py-1 rounded-full text-meta font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
                     ? 'bg-primary-500 text-white border-primary-500'
                     : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'
@@ -393,7 +393,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   type="button"
                   aria-pressed={selectedCategoryFilter === cat.category}
                   onClick={() => setSelectedCategoryFilter(cat.category)}
-                  className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                  className={`min-h-6 px-2.5 py-1 rounded-full text-meta font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category
                       ? 'bg-primary-500 text-white border-primary-500'
                       : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'

@@ -87,7 +87,7 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
                 {item.title}
               </button>
             </h3>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
+            <span className="text-caption font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
               {item.geometryType.toUpperCase()}
             </span>
           </div>

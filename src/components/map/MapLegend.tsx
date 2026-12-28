@@ -402,7 +402,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
           aria-label="Expand map legend panel"
           className="px-4 py-3 border-b border-border-default/70 flex items-center justify-between w-full hover:bg-muted/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
         >
-          <h2 className="text-[11px] font-bold tracking-normal text-fg-secondary font-mono flex items-center gap-1.5 m-0 p-0">
+          <h2 className="text-meta font-bold tracking-normal text-fg-secondary font-mono flex items-center gap-1.5 m-0 p-0">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
@@ -410,7 +410,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
         </button>
       ) : (
         <div className="px-3 py-1.5 border-b border-border-default/70 flex items-center justify-between w-full min-h-[44px]">
-          <h2 className="text-[11px] font-bold tracking-normal text-fg-secondary font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
+          <h2 className="text-meta font-bold tracking-normal text-fg-secondary font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
@@ -442,7 +442,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('active')}
               className={cn(
-                "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
+                "flex-1 text-meta font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'active'
                   ? "bg-elevated text-primary-600 dark:text-primary-400 font-bold shadow-xs"
                   : "text-fg-secondary hover:text-fg-primary"
@@ -453,7 +453,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('reference')}
               className={cn(
-                "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
+                "flex-1 text-meta font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'reference'
                   ? "bg-elevated text-primary-600 dark:text-primary-400 shadow-xs"
                   : "text-fg-secondary hover:text-fg-primary"
@@ -470,10 +470,10 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <SymbologyLegend activeLayers={activeLayers} layerLabels={layerLabels} />
             {displayItems.length === 0 ? (
               <div className="text-center py-6">
-                <p className="text-[11px] text-surface-400 leading-normal">
+                <p className="text-meta text-surface-400 leading-normal">
                   No spatial layers currently active on map canvas.
                 </p>
-                <p className="text-[11px] text-primary-500 font-semibold mt-1">
+                <p className="text-meta text-primary-500 font-semibold mt-1">
                   Use the Reference Guide tab to view standard symbols.
                 </p>
               </div>
@@ -487,25 +487,25 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                     "space-y-2 transition-opacity",
                     legendTab === 'reference' && !isItemActive && "opacity-60"
                   )}>
-                    <h3 className="text-[11px] font-bold tracking-normal text-fg-secondary flex items-center justify-between gap-2">
+                    <h3 className="text-meta font-bold tracking-normal text-fg-secondary flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Icon className="h-3 w-3 text-surface-500 shrink-0" />
                         <span className="truncate">{item.name}</span>
                       </span>
                       {item.demo && (
-                        <span className="font-mono text-[11px] text-surface-400 shrink-0">
+                        <span className="font-mono text-meta text-surface-400 shrink-0">
                           (demo)
                         </span>
                       )}
                       {legendTab === 'reference' && isItemActive && (
-                        <span className="font-mono text-[11px] text-surface-400 shrink-0">
+                        <span className="font-mono text-meta text-surface-400 shrink-0">
                           (active)
                         </span>
                       )}
                     </h3>
                     <div className="space-y-1.5 pl-4 bg-muted/50 p-1.5 rounded-lg border border-border-default/60">
                       {item.colors.length === 0 && (
-                        <p className="text-[11px] text-fg-secondary">
+                        <p className="text-meta text-fg-secondary">
                           No legend symbology published for this layer.
                         </p>
                       )}
@@ -515,7 +515,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                         const isHexBg = typeof bg === 'string' && bg.startsWith('#');
                         const outlineOnly = (c as LegendSwatch).outline === true && isHex;
                         return (
-                          <div key={i} className="flex items-center gap-2 text-[11px] text-fg-secondary">
+                          <div key={i} className="flex items-center gap-2 text-meta text-fg-secondary">
                             <div
                               className={cn(
                                 "w-3 h-3 shrink-0 border border-surface-900/10 dark:border-surface-100/15 rounded-sm",
@@ -535,12 +535,12 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                       })}
                     </div>
                     {item.demo && (
-                      <p className="text-[11px] leading-relaxed text-state-warning pl-4">
+                      <p className="text-meta leading-relaxed text-state-warning pl-4">
                         {item.demo}
                       </p>
                     )}
                     {item.detail && (
-                      <p className="text-[11px] leading-relaxed text-fg-secondary pl-4">
+                      <p className="text-meta leading-relaxed text-fg-secondary pl-4">
                         {item.detail}
                       </p>
                     )}
@@ -550,7 +550,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             )}
             {legendTab === 'active' && unmatchedActiveLayers.length > 0 && (
               <div className="rounded-lg border border-border-default/60 bg-muted/50 p-2">
-                <p className="text-[11px] leading-relaxed text-fg-secondary">
+                <p className="text-meta leading-relaxed text-fg-secondary">
                   Active on canvas · no legend symbology: {unmatchedActiveLayers.map((l) => layerLabels[l] ?? l).join(', ')}
                 </p>
               </div>

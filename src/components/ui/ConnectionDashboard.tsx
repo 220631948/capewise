@@ -94,12 +94,12 @@ export const ConnectionDashboard: React.FC = () => {
                               ? 'destructive'
                               : 'warning'
                         }
-                        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 max-w-full whitespace-normal break-words text-left"
+                        className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 max-w-full whitespace-normal break-words text-left"
                      >
                         {service.status === 'offline' && service.errorMessage ? `OFFLINE (${service.errorMessage})` : service.status}
                      </Badge>
                      {service.lastChecked && (
-                        <span className="text-[10px] text-fg-secondary flex items-center gap-1">
+                        <span className="text-caption text-fg-secondary flex items-center gap-1">
                            <Clock className="h-3 w-3" />
                            {service.lastChecked.toLocaleTimeString()}
                         </span>

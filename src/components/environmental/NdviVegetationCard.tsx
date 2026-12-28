@@ -91,13 +91,13 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
               Sentinel-2 NDVI Vegetation Health
             </h5>
-            <p className="text-[11px] text-fg-secondary">
+            <p className="text-meta text-fg-secondary">
               Copernicus 10m multispectral Earth observation
             </p>
           </div>
         </div>
 
-        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20 shrink-0">
+        <span className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20 shrink-0">
           STAC L2A
         </span>
       </div>
@@ -109,7 +109,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <Satellite className="h-5 w-5 text-state-success" />
           </div>
           <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+            <span className="text-caption uppercase font-bold tracking-wider opacity-80">
               Mean NDVI Index
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
@@ -120,7 +120,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
 
         <div className="text-right">
           <span className="text-xs font-semibold block">{vegInfo.label}</span>
-          <span className="text-[10px] opacity-75 font-mono">B08 NIR / B04 Red</span>
+          <span className="text-caption opacity-75 font-mono">B08 NIR / B04 Red</span>
         </div>
       </div>
 
@@ -166,12 +166,12 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       )}
 
       {/* Fallback & Licensing Notice */}
-      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
+      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-meta text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
           <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
           <span>TiTiler Dynamic Raster Proxy (PBI-054)</span>
         </div>
-        <p className="leading-relaxed text-[10px] text-fg-secondary">
+        <p className="leading-relaxed text-caption text-fg-secondary">
           Band math is computed on-the-fly via Planetary Computer STAC COG assets. When remote TiTiler workers are offline, cached scene metadata and estimated canopy indices are rendered gracefully.
         </p>
       </div>

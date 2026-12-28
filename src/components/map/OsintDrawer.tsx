@@ -123,7 +123,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
                     if (key.startsWith("SHAPE") || key === "OBJECTID" || value === null || value === "") return null;
                     return (
                         <div key={key} className="flex justify-between items-start gap-2 border-b border-surface-100 last:border-0 pb-1 last:pb-0">
-                           <span className="text-[10px] text-surface-500 break-all">{key}</span>
+                           <span className="text-caption text-surface-500 break-all">{key}</span>
                            <span className="text-xs font-medium text-surface-900 text-right break-words">{String(value)}</span>
                         </div>
                     );
@@ -158,18 +158,18 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
                     <span>OpenStreetMap</span>
                     <ExternalLink className="h-3 w-3" />
                  </a>
-                 <div className="text-[10px] text-surface-500 mt-1">
+                 <div className="text-caption text-surface-500 mt-1">
                     Compare location: {lat.toFixed(6)}, {lng.toFixed(6)}
                  </div>
               </div>
 
               <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-sm flex flex-col gap-2">
                  <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider mb-1">Analyst Actions</h3>
-                 <p className="text-[10px] text-surface-600 mb-1">Select an action to augment or export this record.</p>
+                 <p className="text-caption text-surface-600 mb-1">Select an action to augment or export this record.</p>
                  <Button onClick={onInitiateLocationCorrection} className="w-full text-xs justify-start" variant="primary">
                     <Crosshair className="h-3 w-3 mr-2" /> Correct Location
                  </Button>
-                 <div className="p-2 border border-primary-100 bg-primary-50 rounded text-[10px] text-primary-700 leading-tight mb-1">
+                 <div className="p-2 border border-primary-100 bg-primary-50 rounded text-caption text-primary-700 leading-tight mb-1">
                     Click "Correct Location" to open the location correction dialog.
                  </div>
                   <Button className="w-full text-xs justify-start" variant="outline" onClick={() => toast({ title: "Note Functionality", description: "Add Investigation Note functionality initiated.", variant: "info" })}>

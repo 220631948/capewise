@@ -335,7 +335,7 @@ export const SignUpPage = () => {
                     </button>
                   </div>
                 </div>
-                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
+                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-caption font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
               </div>
               {provisioningFailed && (auth.currentUser || user) ? (
                 <Button
@@ -357,7 +357,7 @@ export const SignUpPage = () => {
               <div className="absolute inset-0 flex items-center">
                 <span className="w-full border-t border-white/5" />
               </div>
-              <div className="relative flex justify-center text-[10px] uppercase tracking-[0.2em] font-semibold">
+              <div className="relative flex justify-center text-caption uppercase tracking-[0.2em] font-semibold">
                 <span className="bg-surface-900/80 px-4 text-surface-200 backdrop-blur-sm rounded-full border border-white/5">{AUTH_COPY.orContinueWith}</span>
               </div>
             </div>
@@ -394,10 +394,10 @@ export const SignUpPage = () => {
           </CardContent>
           <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
-              <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
+              <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-meta font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
                 <Link to="/sign-in" state={location.state}>Existing Account</Link>
               </Button>
-              <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.2em] font-mono font-bold">
+              <div className="flex items-center gap-2 text-meta text-surface-200 uppercase tracking-[0.2em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-state-success/50" />
                 <span>{AUTH_COPY.verifiedAccountBadge}</span>
               </div>

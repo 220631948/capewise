@@ -120,9 +120,9 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
             className="h-4 w-4 shrink-0 text-fg-secondary group-data-[state=active]:text-primary-600 dark:group-data-[state=active]:text-primary-400"
           />
           <span className="flex items-center gap-1 min-w-0 max-w-full">
-            <span className="truncate text-[11px] leading-none" title={tab.label}>{tab.short ?? tab.label}</span>
+            <span className="truncate text-meta leading-none" title={tab.label}>{tab.short ?? tab.label}</span>
             {badgeValue !== undefined && (
-              <span className="tabular-nums font-mono text-[11px] font-semibold text-primary-600 dark:text-primary-400">
+              <span className="tabular-nums font-mono text-meta font-semibold text-primary-600 dark:text-primary-400">
                 {badgeValue}
               </span>
             )}

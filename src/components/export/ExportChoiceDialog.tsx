@@ -164,14 +164,14 @@ function ScopeRadio({
           <span className="text-sm font-bold text-surface-900">{option.label}</span>
           <span
             className={cn(
-              'inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold',
+              'inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-caption font-bold',
               checked ? 'border-primary-500/40 bg-primary-500/10 text-primary-800 dark:text-primary-300' : 'border-surface-300 bg-surface-100 text-surface-700',
             )}
           >
             {option.count.toLocaleString('en-ZA')} records
           </span>
           {option.mode === 'selected' && option.count === 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-[11px] font-semibold text-surface-700 border border-state-warning/40">
+            <span className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-caption font-semibold text-surface-700 border border-state-warning/40">
               <AlertTriangle className="h-3 w-3" aria-hidden /> Select rows first
             </span>
           )}
@@ -298,7 +298,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               </DialogDescription>
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-meta">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-200 bg-surface-50 px-2.5 py-1 font-mono text-surface-700">
               <span className="h-2 w-2 rounded-full bg-primary-500" aria-hidden /> Full {fullCount.toLocaleString('en-ZA')}
             </span>
@@ -357,25 +357,25 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               <Info className="h-3.5 w-3.5 text-primary-700 dark:text-primary-300" aria-hidden />
               Column preview — predictable, CoCT-intelligent
             </h4>
-            <p className="mt-1 text-[11px] leading-snug text-surface-600">
+            <p className="mt-1 text-meta leading-snug text-surface-600">
               {EXPORT_FORMAT_COPY.columnPreviewSubtitle}
             </p>
             <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="CSV column preview">
               {previewChips.map((col) => (
                 <span
                   key={col}
-                  className="inline-flex max-w-full break-all items-center rounded-full border border-surface-200 bg-surface-50 px-2 py-1 font-mono text-[11px] font-medium text-surface-700"
+                  className="inline-flex max-w-full break-all items-center rounded-full border border-surface-200 bg-surface-50 px-2 py-1 font-mono text-meta font-medium text-surface-700"
                 >
                   {col}
                 </span>
               ))}
               {previewOverflow > 0 && (
-                <span className="inline-flex items-center rounded-full bg-surface-50 px-2 py-1 text-[11px] font-semibold text-surface-600">
+                <span className="inline-flex items-center rounded-full bg-surface-50 px-2 py-1 text-meta font-semibold text-surface-600">
                   +{previewOverflow} more
                 </span>
               )}
             </div>
-            <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 list-disc pl-4">
+            <ul className="mt-2.5 grid gap-1 text-meta leading-snug text-surface-600 list-disc pl-4">
               {enabledFormats.has('csv') && (
                 <li>
                   <span className="font-semibold text-surface-700">CSV</span>: {EXPORT_FORMAT_COPY.csvPlainSummary}
@@ -400,16 +400,16 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             <details className="mt-2.5 rounded-xl border border-surface-200 bg-surface-50 p-2.5">
               <summary className="cursor-pointer list-none text-xs font-semibold text-surface-800 flex items-center justify-between">
                 <span>{EXPORT_FORMAT_COPY.technicalDetailsSummary}</span>
-                <span className="text-[11px] font-mono text-surface-600">{geoPreview.length} GIS fields</span>
+                <span className="text-meta font-mono text-surface-600">{geoPreview.length} GIS fields</span>
               </summary>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {geoPreview.map((k) => (
-                  <span key={k} className="max-w-full break-all rounded-full bg-surface-100 border border-surface-200 px-2 py-1 font-mono text-[11px] text-surface-600">
+                  <span key={k} className="max-w-full break-all rounded-full bg-surface-100 border border-surface-200 px-2 py-1 font-mono text-meta text-surface-600">
                     {k}
                   </span>
                 ))}
               </div>
-              <div className="mt-2 space-y-1 text-[11px] text-surface-600">
+              <div className="mt-2 space-y-1 text-meta text-surface-600">
                 <p>
                   <span className="font-semibold text-surface-700">CRS &amp; Datum:</span> EPSG:4326 [lng, lat] (WGS84 — QGIS/ArcGIS default).
                 </p>
@@ -436,7 +436,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
           </section>
 
           {/* Provenance note */}
-          <div className="flex gap-2 rounded-xl border border-surface-200 bg-surface-100 px-3 py-2.5 text-[11px] leading-snug text-surface-600">
+          <div className="flex gap-2 rounded-xl border border-surface-200 bg-surface-100 px-3 py-2.5 text-meta leading-snug text-surface-600">
             <ShieldCheck className="h-4 w-4 shrink-0 text-state-success" aria-hidden />
             <span>{EXPORT_FORMAT_COPY.provenanceNote}</span>
           </div>
@@ -450,7 +450,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             </h3>
             {enabledFormats.has('dxf') && (
               <div className="flex items-center gap-1" role="radiogroup" aria-label="DXF coordinate reference system">
-                <span className="text-[11px] font-semibold text-surface-600 mr-1">DXF CRS:</span>
+                <span className="text-meta font-semibold text-surface-600 mr-1">DXF CRS:</span>
                 {([
                   { id: 'lo19', label: 'Lo19 (m)' },
                   { id: 'local', label: 'Local [0,0]' },
@@ -463,7 +463,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                     aria-checked={dxfCrs === opt.id}
                     onClick={() => setDxfCrs(opt.id)}
                     className={cn(
-                      'min-h-[44px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      'min-h-[44px] rounded-lg border px-2.5 py-1 text-meta font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       dxfCrs === opt.id
                         ? 'border-primary-600 bg-primary-500/15 text-primary-800 dark:text-primary-300'
                         : 'border-surface-300 bg-surface-50 text-surface-700 hover:bg-surface-200',
@@ -560,7 +560,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             )}
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-surface-600">
+            <p className="text-meta text-surface-600">
               Files download as <span className="font-mono font-semibold text-surface-700 break-all">capewise_export_{'{YYYY-MM-DD}'}{mode !== 'full' ? `_${mode}` : ''}.{`{${activeFormats.join('|')}}`}</span> — predictable across sessions.
             </p>
             <button

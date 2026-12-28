@@ -174,7 +174,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             className="absolute inset-0 z-status flex flex-col items-center justify-center bg-surface-50/80 backdrop-blur-sm"
           >
             <Loader2 className="w-6 h-6 animate-spin text-primary-500 mb-2" />
-            <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">Scanning Frontage</span>
+            <span className="text-caption font-bold text-surface-400 uppercase tracking-widest">Scanning Frontage</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -207,7 +207,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                    <span className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
                       <MapPin className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
                    </span>
-                   <span className="text-[10px] font-bold text-surface-100 uppercase tracking-wider">Property POV (Click to Expand)</span>
+                   <span className="text-caption font-bold text-surface-100 uppercase tracking-wider">Property POV (Click to Expand)</span>
                 </span>
                 <span
                   aria-hidden="true"
@@ -239,7 +239,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
               <DialogTitle className="text-xs font-bold uppercase tracking-wider text-fg-primary">
                 Ground-Level Visual Reference
               </DialogTitle>
-              <DialogDescription className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">
+              <DialogDescription className="text-meta text-surface-500 tabular-nums font-mono mt-0.5">
                 Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}
               </DialogDescription>
             </div>
@@ -259,7 +259,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                 </div>
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-fg-primary">Ground-Level Visual Reference</h3>
-                  <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
+                  <p className="text-meta text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
                 </div>
               </div>
           </div>
@@ -284,7 +284,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         </div>
 
         {/* Footer detail */}
-        <div className="p-3 bg-muted/70 text-center text-[10px] text-surface-500 border-t border-border-default/70 uppercase tracking-wider font-semibold font-mono">
+        <div className="p-3 bg-muted/70 text-center text-caption text-surface-500 border-t border-border-default/70 uppercase tracking-wider font-semibold font-mono">
           Authorized static panoramas proxied securely via CoCT municipal registries
         </div>
       </DialogContent>

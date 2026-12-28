@@ -238,12 +238,12 @@ export const ProjectsPage = ({
                      
                      {/* Data freshness/source indicator */}
                      {project.sourceRefs && project.sourceRefs.length > 0 ? (
-                        <div className="mb-4 inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-success-bg text-state-success border-state-success-border">
+                        <div className="mb-4 inline-flex items-center gap-1 text-caption uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-success-bg text-state-success border-state-success-border">
                            <ShieldCheck className="h-3 w-3" />
                            {project.sourceRefs.length} Verified Sources
                         </div>
                      ) : (
-                        <div className="mb-4 inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning-bg text-state-warning border-state-warning-border">
+                        <div className="mb-4 inline-flex items-center gap-1 text-caption uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning-bg text-state-warning border-state-warning-border">
                            <ShieldCheck className="h-3 w-3 opacity-50" />
                            No Sources Attached
                         </div>
@@ -261,7 +261,7 @@ export const ProjectsPage = ({
                               <span className="opacity-50">#</span>
                            </span>
                         </div>
-                        <div className="text-[10px] uppercase font-bold tracking-wider text-surface-600 bg-surface-100 px-2 py-0.5 rounded">
+                        <div className="text-caption uppercase font-bold tracking-wider text-surface-600 bg-surface-100 px-2 py-0.5 rounded">
                            {project.privacy}
                         </div>
                      </div>

@@ -498,7 +498,7 @@ export const HeritagePage: React.FC = () => {
             </span>
           )}
           {parcel?.isDemoFixture && (
-            <span className="text-[11px] text-surface-500">
+            <span className="text-meta text-surface-500">
               Demo fixture parcel — search any live Cape Town Erf for live cadastre geometry.
             </span>
           )}
@@ -534,7 +534,7 @@ export const HeritagePage: React.FC = () => {
                         ? 'Heritage Coverage Unknown — Coordinate Verification Required'
                         : 'Outside Mapped HPOZ Extent (Not Heritage-Clear)'}
                 </h2>
-                <span className="rounded bg-muted/80 px-2 py-0.5 font-mono text-[11px]">
+                <span className="rounded bg-muted/80 px-2 py-0.5 font-mono text-caption">
                   {result.assessment.verdict}
                 </span>
               </div>

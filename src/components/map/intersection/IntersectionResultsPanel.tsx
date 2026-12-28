@@ -104,7 +104,7 @@ function toRow(feature: unknown): IntersectionRow {
 function GeometryBadge({ type }: { type?: string }) {
   const label = type === 'Point' ? 'Point' : type === 'LineString' || type === 'MultiLineString' ? 'Line' : type === 'Polygon' || type === 'MultiPolygon' ? 'Polygon' : type ?? 'Feature';
   return (
-    <span className="inline-flex items-center rounded-full border border-border-default bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-fg-secondary">
+    <span className="inline-flex items-center rounded-full border border-border-default bg-muted px-1.5 py-0.5 font-mono text-caption font-semibold uppercase tracking-wide text-fg-secondary">
       {label}
     </span>
   );
@@ -153,12 +153,12 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
           </span>
           <div>
             <h3 className="text-sm font-bold leading-none text-fg-primary">Intersection Results</h3>
-            <p className="mt-0.5 text-[11px] font-medium text-surface-500">Turf booleanIntersects • centroid fallback</p>
+            <p className="mt-0.5 text-meta font-medium text-surface-500">Turf booleanIntersects • centroid fallback</p>
             {typeof overlapPercent === 'number' && Number.isFinite(overlapPercent) && (
               <p
                 role="status"
                 aria-live="polite"
-                className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary-500/20 bg-primary-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary-700 dark:text-primary-300"
+                className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary-500/20 bg-primary-500/10 px-2 py-0.5 font-mono text-caption font-bold text-primary-700 dark:text-primary-300"
               >
                 {overlapPercent <= 0
                   ? `No overlap${overlapLabel ? ` • ${overlapLabel}` : ''}`
@@ -227,15 +227,15 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
           <>
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 px-3 py-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400">Total</p>
+                <p className="text-caption font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400">Total</p>
                 <p className="mt-0.5 font-mono text-xl font-bold leading-none text-primary-700 dark:text-primary-300">{total}</p>
               </div>
               <div className="rounded-xl border border-border-default bg-elevated/50 px-3 py-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Categories</p>
+                <p className="text-caption font-bold uppercase tracking-widest text-surface-500">Categories</p>
                 <p className="mt-0.5 font-mono text-xl font-bold leading-none text-fg-secondary">{grouped.length}</p>
               </div>
               <div className="rounded-xl border border-border-default bg-elevated/50 px-3 py-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Types</p>
+                <p className="text-caption font-bold uppercase tracking-widest text-surface-500">Types</p>
                 <p className="mt-0.5 font-mono text-xs font-bold leading-tight text-fg-secondary">
                   {typeCounts.polygons ? `${typeCounts.polygons} poly` : ''}
                   {typeCounts.polygons && (typeCounts.points || typeCounts.lines) ? ' · ' : ''}
@@ -262,7 +262,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
             )}
 
             <div className="mt-4 space-y-2">
-              <p className="px-1 text-[11px] font-bold uppercase tracking-widest text-surface-500">Features</p>
+              <p className="px-1 text-meta font-bold uppercase tracking-widest text-surface-500">Features</p>
               <div className="space-y-1.5">
                 {rows.slice(0, 50).map((row) => (
                   <button
@@ -289,11 +289,11 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
                         {[row.suburb, row.zoning].filter(Boolean).join(' • ') || row.category}
                       </p>
                     </div>
-                    <span className="shrink-0 text-[11px] font-semibold text-primary-600 dark:text-primary-400">Locate →</span>
+                    <span className="shrink-0 text-meta font-semibold text-primary-600 dark:text-primary-400">Locate →</span>
                   </button>
                 ))}
                 {rows.length > 50 && (
-                  <p className="px-1 pt-1 text-center font-mono text-[11px] text-surface-500">Showing 50 of {rows.length} — use table for full list.</p>
+                  <p className="px-1 pt-1 text-center font-mono text-meta text-surface-500">Showing 50 of {rows.length} — use table for full list.</p>
                 )}
               </div>
             </div>

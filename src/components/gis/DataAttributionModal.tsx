@@ -199,7 +199,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
                       <h3 className="text-sm font-semibold text-fg-primary">
                         {item.provider}
                       </h3>
-                      <span className="inline-flex items-center rounded-sm bg-muted px-2 py-0.5 text-[10px] font-medium text-fg-secondary">
+                      <span className="inline-flex items-center rounded-sm bg-muted px-2 py-0.5 text-caption font-medium text-fg-secondary">
                         {item.license}
                       </span>
                     </div>
@@ -220,7 +220,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
                 <div className="mt-2 text-xs text-fg-secondary">
                   <p className="italic">“{item.attribution}”</p>
                   {item.note && (
-                    <p className="mt-1.5 text-[11px] text-fg-secondary">
+                    <p className="mt-1.5 text-meta text-fg-secondary">
                       {item.note}
                     </p>
                   )}

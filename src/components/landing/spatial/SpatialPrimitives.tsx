@@ -89,7 +89,7 @@ export const GeoBadge: React.FC<GeoBadgeProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider backdrop-blur-sm ${GEO_BADGE_STYLES[variant]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-meta font-bold uppercase tracking-wider backdrop-blur-sm ${GEO_BADGE_STYLES[variant]} ${className}`}
     >
       {/* Reduced motion drops only the animate-pulse utility — the dot keeps its
           h-1.5 w-1.5 box, so the badge never shifts (AGENTS.md §9.C zero-CLS rule). */}
@@ -147,7 +147,7 @@ export const LayerChip: React.FC<LayerChipProps> = ({
   const styles = LAYER_COLOR_CLASSES[color] ?? LAYER_COLOR_CLASSES.primary;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors ${
+      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-caption font-bold uppercase tracking-wider transition-colors ${
         active ? styles.active : styles.inactive
       } ${className}`}
     >
@@ -203,7 +203,7 @@ export const SpatialMetric: React.FC<SpatialMetricProps> = ({
         {label}
       </div>
       {subLabel && (
-        <div className="mt-0.5 text-[11px] text-surface-500">{subLabel}</div>
+        <div className="mt-0.5 text-meta text-surface-500">{subLabel}</div>
       )}
     </motion.div>
   );
@@ -263,7 +263,7 @@ export const SectionDivider: React.FC<SectionDividerProps> = ({
     <div className="h-px flex-1 bg-linear-to-r from-transparent via-surface-700/60 to-surface-700/60" />
     <div className="flex shrink-0 items-center gap-2 rounded-full border border-surface-700/50 bg-surface-900/70 px-3 py-1 backdrop-blur-sm">
       <MapPin className="h-3 w-3 text-primary-500" />
-      <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-surface-200">
+      <span className="font-mono text-caption font-bold uppercase tracking-widest text-surface-200">
         {label ?? coord}
       </span>
     </div>
@@ -373,12 +373,12 @@ export const InsightCard: React.FC<InsightCardProps> = ({
         <Icon className="h-4 w-4" aria-hidden="true" />
       </div>
       <div className="min-w-0">
-        <div className="truncate text-[11px] font-semibold uppercase tracking-wider text-surface-400">
+        <div className="truncate text-meta font-semibold uppercase tracking-wider text-surface-400">
           {title}
         </div>
         <div className={`font-mono text-sm font-bold ${styles.value}`}>
           {value}
-          {unit && <span className="ml-1 text-[10px] font-normal text-surface-500">{unit}</span>}
+          {unit && <span className="ml-1 text-caption font-normal text-surface-500">{unit}</span>}
         </div>
       </div>
       <span

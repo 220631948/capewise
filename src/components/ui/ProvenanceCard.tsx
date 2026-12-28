@@ -112,7 +112,7 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
           <div className="flex items-start gap-3">
              <ShieldCheck className="h-4 w-4 text-state-success mt-0.5 shrink-0" />
              <div className="min-w-0 flex-1">
-                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Quality / License</p>
+                 <p className="text-caption font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Quality / License</p>
                  <p className="text-sm text-surface-100 font-light break-words">{source.qualityBadge} &middot; {source.licenseNote}</p>
              </div>
           </div>
@@ -120,7 +120,7 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
           <div className="flex items-start gap-3">
              <Database className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
              <div className="min-w-0 flex-1">
-                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Coverage / Category</p>
+                 <p className="text-caption font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Coverage / Category</p>
                  <p className="text-sm text-surface-100 font-light break-words">{source.coverage} &middot; {source.category}</p>
              </div>
           </div>
@@ -128,7 +128,7 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
           <div className="flex items-start gap-3">
              <Calendar className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
              <div className="min-w-0 flex-1">
-                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Verification Status</p>
+                 <p className="text-caption font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Verification Status</p>
                  <p className="text-sm text-surface-100 font-light break-words">{getIntegrationLabel()}</p>
              </div>
           </div>

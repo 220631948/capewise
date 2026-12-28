@@ -148,24 +148,24 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
           <MessageSquare className="h-3.5 w-3.5 text-primary-600" aria-hidden />
           Notes & Activity
           {isDemo && (
-            <span className="ml-1 rounded-full border border-state-warning-border bg-state-warning-bg px-1.5 py-0.5 text-[10px] font-bold uppercase text-state-warning flex items-center gap-1">
+            <span className="ml-1 rounded-full border border-state-warning-border bg-state-warning-bg px-1.5 py-0.5 text-caption font-bold uppercase text-state-warning flex items-center gap-1">
               <AlertTriangle className="h-3 w-3" aria-hidden /> Demo fixture
             </span>
           )}
         </h4>
         {relatedDeal ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-state-success-border bg-state-success-bg px-2 py-0.5 text-[11px] font-mono font-semibold text-state-success">
+          <span className="inline-flex items-center gap-1 rounded-full border border-state-success-border bg-state-success-bg px-2 py-0.5 text-caption font-mono font-semibold text-state-success">
             <Activity className="h-3 w-3" aria-hidden />
             {relatedDeal.activityCount ?? 0} notes · {relatedDeal.lastActivity ? new Date(String(relatedDeal.lastActivity)).toLocaleDateString() : 'no activity'}
           </span>
         ) : (
-          <span className="text-[11px] text-surface-500">No linked deal — saves as annotation</span>
+          <span className="text-meta text-surface-500">No linked deal — saves as annotation</span>
         )}
       </div>
 
       {relatedDeal?.notes && (
         <div className="max-h-[120px] overflow-auto rounded-lg border border-border-default bg-elevated/40 p-2.5">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-surface-500">Linked deal notes</p>
+          <p className="text-meta font-bold uppercase tracking-widest text-surface-500">Linked deal notes</p>
           <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-fg-secondary">{String(relatedDeal.notes).slice(0, 800)}</p>
         </div>
       )}
@@ -183,7 +183,7 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
       />
 
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-surface-500">
+        <p className="text-meta text-surface-500">
           Persists via <span className="font-mono font-semibold text-fg-secondary">useDeals.updateDeal</span> when linked, else{' '}
           <span className="font-mono font-semibold">useAnnotations</span>. TenantId carried by hook.
         </p>
@@ -203,7 +203,7 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
         </InlineAlert>
       )}
 
-      <p className="text-[11px] leading-relaxed text-surface-500">
+      <p className="text-meta leading-relaxed text-surface-500">
         Activity count increments on each save. Last activity timestamp is ISO. Export via MAP→TABLE→DETAIL→DEAL→EXPORT reflects persisted notes.
       </p>
     </div>

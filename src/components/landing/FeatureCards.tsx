@@ -285,7 +285,7 @@ export const FeatureCards: React.FC = () => {
                         aria-hidden="true"
                       />
                     </div>
-                    <span className="rounded bg-surface-800 border border-surface-700 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-300">
+                    <span className="rounded bg-surface-800 border border-surface-700 px-2 py-0.5 font-mono text-caption font-bold uppercase text-surface-300">
                       {feature.badge}
                     </span>
                   </div>

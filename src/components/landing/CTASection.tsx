@@ -201,7 +201,7 @@ export const CTASection: React.FC = () => {
           whileInView={{ opacity: 1 }}
           viewport={{ once: true }}
           transition={reduceMotion ? { duration: 0 } : { delay: 0.35 }}
-          className="mt-14 flex flex-wrap items-center justify-center gap-6 border-t border-surface-800/60 pt-8 font-mono text-[11px] text-surface-400"
+          className="mt-14 flex flex-wrap items-center justify-center gap-6 border-t border-surface-800/60 pt-8 font-mono text-meta text-surface-400"
         >
           <span className="flex items-center gap-1.5">
             <MapPin className="h-3 w-3 text-primary-400" aria-hidden="true" />

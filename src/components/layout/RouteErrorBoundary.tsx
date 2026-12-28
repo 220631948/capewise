@@ -203,7 +203,7 @@ class RouteErrorBoundaryInner extends Component<
               )}
             </div>
             <div className="min-w-0 flex-1 space-y-2">
-              <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-state-error">
+              <p className="text-meta font-mono font-bold uppercase tracking-wider text-state-error">
                 {chunkError ? 'Module Load Error' : 'View Recovery'}
               </p>
               <h1 className={headingClass}>
@@ -270,15 +270,15 @@ class RouteErrorBoundaryInner extends Component<
               >
                 Developer Diagnostics (hidden in production)
               </summary>
-              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] text-state-error">
+              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-meta text-state-error">
                 {this.state.error.toString()}
               </pre>
               {this.state.componentStack && (
                 <pre
                   className={
                     isPublicEditorial
-                      ? 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-surface-300'
-                      : 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-surface-600'
+                      ? 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-caption text-surface-300'
+                      : 'mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-caption text-surface-600'
                   }
                 >
                   {this.state.componentStack}

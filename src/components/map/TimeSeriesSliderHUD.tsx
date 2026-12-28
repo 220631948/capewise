@@ -231,7 +231,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
                 <span className="text-surface-500">Time Filter:</span>
                 <span className="font-bold text-primary-600 dark:text-primary-400 text-sm">{activeYear}</span>
-                {selectedYear === null && <span className="text-[10px] text-state-success bg-state-success/10 px-1.5 py-0.5 rounded font-sans font-medium">Full History</span>}
+                {selectedYear === null && <span className="text-caption text-state-success bg-state-success/10 px-1.5 py-0.5 rounded font-sans font-medium">Full History</span>}
               </div>
             </div>
 
@@ -279,11 +279,11 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <h4 className="text-sm font-bold text-fg-primary tracking-wide">Spatial Time-Series Filter</h4>
-                    <span className="text-[11px] font-mono tracking-normal bg-primary-500/10 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-500/20 dark:border-primary-800/50 px-2 py-0.5 rounded-md">
+                    <span className="text-caption font-mono tracking-normal bg-primary-500/10 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-500/20 dark:border-primary-800/50 px-2 py-0.5 rounded-md">
                       CoCT Deeds & GIS
                     </span>
                   </div>
-                  <p className="text-[11px] font-semibold text-surface-500">Filter property transactions & historical urban growth layers by year</p>
+                  <p className="text-meta font-semibold text-surface-500">Filter property transactions & historical urban growth layers by year</p>
                 </div>
               </div>
 
@@ -333,7 +333,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 >
                   {/* Mode Selector */}
                   <div className="flex flex-col gap-1.5 flex-1">
-                    <span className="text-[11px] font-semibold text-surface-500">Target layer:</span>
+                    <span className="text-meta font-semibold text-surface-500">Target layer:</span>
                     <div className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
                       {(['all', 'transactions', 'urban_layers'] as TimeSeriesTargetMode[]).map((m) => (
                         <button
@@ -352,7 +352,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                   {/* Filter Strategy */}
                   <div className="flex flex-col gap-1.5 flex-1">
-                    <span className="text-[11px] font-semibold text-surface-500">Filter window:</span>
+                    <span className="text-meta font-semibold text-surface-500">Filter window:</span>
                     <div className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
                       {(['exact', 'cumulative', 'range'] as TimeSeriesFilterStrategy[]).map((s) => (
                         <button
@@ -379,11 +379,11 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   <span className="text-xs text-surface-500 font-mono">Selected Era:</span>
                   <span className="tabular-nums font-mono text-2xl font-black text-primary-600 dark:text-primary-400 tracking-tight">{activeYear}</span>
                   {selectedYear === null ? (
-                    <span className="text-[10px] tabular-nums font-mono text-state-success bg-state-success/10 border border-state-success/20 px-2 py-0.5 rounded-md">
+                    <span className="text-caption tabular-nums font-mono text-state-success bg-state-success/10 border border-state-success/20 px-2 py-0.5 rounded-md">
                       Showing All History
                     </span>
                   ) : (
-                    <span className="text-[10px] tabular-nums font-mono text-fg-secondary bg-muted px-2 py-0.5 rounded-md capitalize">
+                    <span className="text-caption tabular-nums font-mono text-fg-secondary bg-muted px-2 py-0.5 rounded-md capitalize">
                       {filterStrategy} Mode
                     </span>
                   )}
@@ -392,14 +392,14 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 {/* Benchmark Mini Badge */}
                 <div className="hidden sm:flex items-center gap-3 text-right">
                   <div>
-                    <div className="text-[11px] font-semibold text-surface-500 font-mono">CoCT Avg Sales Index</div>
+                    <div className="text-meta font-semibold text-surface-500 font-mono">CoCT Avg Sales Index</div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
                       R {(benchmark.avgPriceZar / 1000000).toFixed(2)}M
                     </div>
                   </div>
                   <div className="h-6 w-px bg-muted" />
                   <div>
-                    <div className="text-[11px] font-semibold text-surface-500 font-mono">Registered Deeds</div>
+                    <div className="text-meta font-semibold text-surface-500 font-mono">Registered Deeds</div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-fg-secondary">
                       {benchmark.volume} / yr
                     </div>
@@ -540,7 +540,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             {benchmark.notes && (
               <div className="flex items-center gap-2 text-xs text-fg-secondary bg-muted/70 border border-border-default/80 px-3 py-2.5 rounded-xl">
                 <span
-                  className="shrink-0 tabular-nums font-mono text-[10px] text-fg-secondary bg-muted/80 border border-border-default/70 px-2 py-0.5 rounded font-semibold"
+                  className="shrink-0 tabular-nums font-mono text-caption text-fg-secondary bg-muted/80 border border-border-default/70 px-2 py-0.5 rounded font-semibold"
                   title="Model benchmark, not a statutory municipal tariff"
                 >
                   GV tariff {benchmark.gvTariff} · model benchmark

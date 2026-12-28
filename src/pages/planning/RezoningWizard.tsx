@@ -634,7 +634,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 : 'bg-muted text-fg-secondary'
             }`}
           >
-            <span className="w-5 h-5 rounded-full bg-surface-900/15 flex items-center justify-center text-[10px]">
+            <span className="w-5 h-5 rounded-full bg-surface-900/15 flex items-center justify-center text-caption">
               {s.num}
             </span>
             <span>{s.label}</span>

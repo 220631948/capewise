@@ -77,7 +77,7 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
 
   return (
     <div className="flex items-center gap-1 bg-surface-50 dark:bg-surface-100 border border-border-default rounded-xl px-2 py-1">
-      <span className="text-[11px] font-semibold text-fg-secondary shrink-0">
+      <span className="text-meta font-semibold text-fg-secondary shrink-0">
         Scope: {scopeSize} suburb{scopeSize !== 1 ? 's' : ''}
       </span>
 
@@ -96,7 +96,7 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
       ))}
 
       {hasMore && (
-        <span className="text-[10px] font-medium text-fg-secondary shrink-0">
+        <span className="text-caption font-medium text-fg-secondary shrink-0">
           +{hasMore} more
         </span>
       )}

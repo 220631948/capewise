@@ -1403,7 +1403,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                             </option>
                           ))}
                         </select>
-                        <p className="text-[11px] text-surface-500">{fieldMeta.hint}</p>
+                        <p className="text-meta text-surface-500">{fieldMeta.hint}</p>
                       </div>
                     ))}
                   </div>
@@ -1591,7 +1591,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                         <Badge
                           variant="outline"
                           className={cn(
-                            'capitalize text-[11px]',
+                            'capitalize text-meta',
                             item.status === 'completed' && 'border-state-success text-state-success',
                             item.status === 'failed' && 'border-state-error text-state-error',
                             (item.status === 'running' || item.status === 'queued') && 'border-primary-400 text-primary-700',
@@ -1600,14 +1600,14 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           {item.status}
                         </Badge>
                         {isSelected && (
-                          <Badge variant="default" className="text-[11px]">
+                          <Badge variant="default" className="text-meta">
                             Active
                           </Badge>
                         )}
                       </div>
                       <div className="text-xs text-surface-500 flex flex-wrap items-center gap-x-3 gap-y-0.5">
                         <span>{formatImportTimestamp(item.createdAt)}</span>
-                        <span className="font-mono text-[11px]">{item.jobId}</span>
+                        <span className="font-mono text-meta">{item.jobId}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-3 text-xs shrink-0">
@@ -2089,7 +2089,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                                   variant="outline"
                                   disabled={status === 'submitting' || status === 'polling'}
                                   onClick={() => void handleRetryRows([item])}
-                                  className="h-6 px-2 text-[11px] inline-flex items-center gap-1"
+                                  className="h-6 px-2 text-meta inline-flex items-center gap-1"
                                 >
                                   <RotateCcw className="h-3 w-3" /> Retry
                                 </Button>

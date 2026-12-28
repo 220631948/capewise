@@ -131,7 +131,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         title="View Recent Map Interaction History"
       >
         <Clock className="w-3.5 h-3.5 shrink-0 text-primary-400" />
-        <span className="text-[11px] whitespace-nowrap">History ({activities.length})</span>
+        <span className="text-meta whitespace-nowrap">History ({activities.length})</span>
       </button>
     );
   }
@@ -189,7 +189,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                 key={act.id}
                 type="button"
                 onClick={() => onRestoreActivity(act)}
-                className="group w-full p-2.5 rounded-xl border border-surface-900/60 bg-surface-900/40 hover:bg-surface-900 hover:border-surface-800 cursor-pointer flex items-start gap-2.5 text-left transition-[color,background-color,border-color,opacity,transform] text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="group w-full p-2.5 rounded-xl border border-surface-900/60 bg-surface-900/40 hover:bg-surface-900 hover:border-surface-800 cursor-pointer flex items-start gap-2.5 text-left transition-[color,background-color,border-color,opacity,transform] text-meta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <div className="mt-0.5 p-1 rounded-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 shadow-inner">
                   {getActivityIcon(act.type)}
@@ -207,17 +207,17 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                     {act.title}
                   </p>
                   {act.type === 'parcel' && act.metadata?.suburb && (
-                    <p className="text-[10px] text-surface-400 truncate">
+                    <p className="text-caption text-surface-400 truncate">
                       {act.metadata.suburb} {act.metadata.zoning ? `• Zoning: ${act.metadata.zoning}` : ''}
                     </p>
                   )}
                   {act.type === 'annotation' && act.metadata?.body && (
-                    <p className="text-[10px] text-surface-400 line-clamp-1 italic">
+                    <p className="text-caption text-surface-400 line-clamp-1 italic">
                       "{act.metadata.body}"
                     </p>
                   )}
                   {act.type === 'snapshot' && act.metadata?.zoom && (
-                    <p className="text-[10px] text-surface-400 font-mono">
+                    <p className="text-caption text-surface-400 font-mono">
                       Zoom: {Math.round(act.metadata.zoom)} • [{act.metadata.latitude.toFixed(4)}, {act.metadata.longitude.toFixed(4)}]
                     </p>
                   )}

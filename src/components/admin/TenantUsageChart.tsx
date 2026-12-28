@@ -85,7 +85,7 @@ export const TenantUsageChart: React.FC = () => {
         <Activity className="w-5 h-5 text-primary-500" />
         <div>
            <h2 className="font-semibold text-sm text-surface-900">Tenant Usage Telemetry</h2>
-           <p className="text-[10px] text-surface-500">Cross-tenant resource utilization over last 7 days.</p>
+           <p className="text-caption text-surface-500">Cross-tenant resource utilization over last 7 days.</p>
         </div>
       </div>
 

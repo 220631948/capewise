@@ -128,7 +128,7 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
               if (active && payload && payload.length) {
                 const item = payload[0].payload as ForecastPoint;
                 return (
-                  <div className="bg-surface-50 border border-surface-200 p-2 shadow-xl rounded-lg text-[10px]">
+                  <div className="bg-surface-50 border border-surface-200 p-2 shadow-xl rounded-lg text-caption">
                     <p className="font-bold text-surface-900 mb-1">{item.year} {item.type === 'projected' ? '(Est.)' : ''}</p>
                     <p className="text-primary-600 font-mono font-bold leading-none">{formatCurrency(item.value)}</p>
                   </div>

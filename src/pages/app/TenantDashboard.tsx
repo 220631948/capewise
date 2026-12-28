@@ -243,7 +243,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
           {profile?.role === 'tenant_admin' || isSuperAdmin ? (
              <button
               onClick={() => setShowCreateModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-state-success-solid border border-state-success-border text-[11px] font-bold tracking-wide uppercase text-state-success-on-solid hover:bg-state-success-solid/90 hover:text-state-success-on-solid cursor-pointer transition-colors shadow-sm"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-state-success-solid border border-state-success-border text-meta font-bold tracking-wide uppercase text-state-success-on-solid hover:bg-state-success-solid/90 hover:text-state-success-on-solid cursor-pointer transition-colors shadow-sm"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>Create User</span>
@@ -272,13 +272,13 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
             className="p-5 rounded-xl bg-elevated border border-border-default flex items-center justify-between gap-4 shadow-sm"
           >
             <div className="space-y-1.5 min-w-0">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
+              <span className="text-caption font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
                 {item.label}
               </span>
               <span className="text-2xl font-bold text-fg-primary tracking-tight tabular-nums">
                 {item.value}
               </span>
-              <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
+              <span className="text-caption text-surface-400 dark:text-surface-500 block truncate">
                 {item.desc}
               </span>
             </div>
@@ -294,7 +294,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-border-default">
           <div>
             <h2 className="font-semibold text-fg-primary text-sm">Workspace Team Impersonation Portal</h2>
-            <p className="text-surface-500 text-[11px] mt-0.5">
+            <p className="text-surface-500 text-meta mt-0.5">
               Impersonate workspace users to browse or audit drawing datasets and checklists.
             </p>
           </div>
@@ -318,7 +318,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Tenant team members with email, role and workspace session audit.</caption>
-            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+            <thead className="bg-elevated/40 text-caption font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-2.5 px-3">Team Member Details</th>
                 <th scope="col" className="py-2.5 px-3">Primary Email</th>
@@ -347,11 +347,11 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                       <td className="py-3 px-3 font-semibold text-fg-primary">
                         {user.fullName || 'Workspace Analyst'}
                       </td>
-                      <td className="py-3 px-3 font-mono text-[11px] text-fg-secondary">
+                      <td className="py-3 px-3 font-mono text-meta text-fg-secondary">
                         {user.email}
                       </td>
                       <td className="py-3 px-3">
-                        <span className={`px-2 py-0.5 rounded text-[11px] font-bold tracking-wide border ${
+                        <span className={`px-2 py-0.5 rounded text-caption font-bold tracking-wide border ${
                           user.role === 'tenant_admin'
                             ? "bg-state-success-bg dark:bg-state-success/10 text-state-success border-state-success-border dark:border-state-success/20"
                             : "bg-primary-50 dark:bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-100 dark:border-primary-500/20"
@@ -361,12 +361,12 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                       </td>
                       <td className="py-3 px-3 text-right">
                         {isSelf ? (
-                          <span className="text-[10px] text-surface-400 dark:text-surface-500">You (Owner)</span>
+                          <span className="text-caption text-surface-400 dark:text-surface-500">You (Owner)</span>
                         ) : (
                           <button
                             onClick={() => handleImpersonateUser(user.id, user.email)}
                             disabled={impingUid === user.id}
-                            className="inline-flex items-center gap-1 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-fg-secondary rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
+                            className="inline-flex items-center gap-1 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-caption font-bold text-fg-secondary rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
                           >
                             <LogIn className="w-3 h-3 shrink-0" />
                             <span>{impingUid === user.id ? 'Starting...' : 'Impersonate Profile'}</span>

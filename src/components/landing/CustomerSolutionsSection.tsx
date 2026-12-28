@@ -417,7 +417,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                     height={180}
                   />
                 </React.Suspense>
-                <div className="flex items-center justify-between px-3 py-2 font-mono text-[10px] text-surface-400">
+                <div className="flex items-center justify-between px-3 py-2 font-mono text-caption text-surface-400">
                   <span>
                     Illustrative schematic · {current.erfNumber} · {current.zoningCode} · no live data
                   </span>
@@ -440,14 +440,14 @@ export const CustomerSolutionsSection: React.FC = () => {
                 />
 
                 <div className="mb-4 rounded-xl border border-surface-800/60 bg-surface-950/60 p-3">
-                  <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                  <div className="mb-2 font-mono text-caption font-bold uppercase tracking-wider text-surface-400">
                     Spatial Compute Pipeline
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {current.spatialPipeline.map((step, idx) => (
                       <span
                         key={idx}
-                        className="rounded bg-surface-800 border border-surface-700/60 px-2 py-0.5 font-mono text-[10px] text-primary-300"
+                        className="rounded bg-surface-800 border border-surface-700/60 px-2 py-0.5 font-mono text-caption text-primary-300"
                       >
                         {idx + 1}. {step}
                       </span>

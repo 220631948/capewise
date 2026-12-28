@@ -50,7 +50,7 @@ export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }
   return (
     <div className={cn("bg-surface-50 p-4 rounded-lg border border-surface-200 mt-4", className)}>
       <div className="flex items-start justify-between mb-3">
-        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1.5">
+        <span className="text-caption uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1.5">
           <PieChart className="h-3 w-3" /> Market Segmentation
         </span>
         <ConfidenceScoreBadge 
@@ -63,7 +63,7 @@ export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }
         <div className="text-xl font-bold text-surface-900 leading-tight">
           {segmentation.segment}
         </div>
-        <p className="text-[10px] text-surface-500 mt-1 uppercase font-semibold">
+        <p className="text-caption text-surface-500 mt-1 uppercase font-semibold">
            Cluster: {segmentation.topComparableCluster}
         </p>
       </div>
@@ -71,8 +71,8 @@ export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }
       <div className="space-y-2 mb-3">
         {segmentation.drivers.map((d, i) => (
           <div key={i} className="bg-surface-50 border border-surface-100 rounded px-2.5 py-1.5 flex flex-col gap-0.5">
-             <span className="text-[10px] font-bold text-surface-700">{d.feature}</span>
-             <span className="text-[10px] text-surface-500 leading-tight">{d.impact}</span>
+             <span className="text-caption font-bold text-surface-700">{d.feature}</span>
+             <span className="text-caption text-surface-500 leading-tight">{d.impact}</span>
           </div>
         ))}
       </div>

@@ -148,7 +148,7 @@ export class RootErrorBoundary extends Component<
               )}
             </div>
             <div className="min-w-0 flex-1 space-y-2">
-              <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-state-error">
+              <p className="text-meta font-mono font-bold uppercase tracking-wider text-state-error">
                 {chunkError ? 'Network & Module Recovery' : 'CapeWise Recovery'}
               </p>
               <h1 className="text-xl font-display font-bold text-fg-primary">
@@ -193,11 +193,11 @@ export class RootErrorBoundary extends Component<
               <summary className="cursor-pointer font-mono font-semibold text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded">
                 Developer Error Details (hidden in production)
               </summary>
-              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] text-state-error">
+              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-meta text-state-error">
                 {this.state.error.toString()}
               </pre>
               {this.state.componentStack && (
-                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-fg-secondary">
+                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap font-mono text-caption text-fg-secondary">
                   {this.state.componentStack}
                 </pre>
               )}

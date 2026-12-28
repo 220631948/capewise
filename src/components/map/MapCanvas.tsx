@@ -379,7 +379,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
               : 'Preparing map canvas…'}
           </span>
           {loadingLayers[0] && (loadingLayers[0][1].loaded ?? 0) > 0 && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-mono font-semibold text-fg-secondary">
+            <span className="rounded-full bg-muted px-2 py-0.5 text-caption font-mono font-semibold text-fg-secondary">
               {loadingLayers[0][1].loaded}
               {loadingLayers[0][1].total ? ` / ${loadingLayers[0][1].total}` : ''}
             </span>
@@ -400,7 +400,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
             <p className="text-xs font-semibold leading-tight text-fg-primary">
               Layer failed to load
             </p>
-            <p className="truncate text-[11px] leading-tight text-fg-secondary">
+            <p className="truncate text-meta leading-tight text-fg-secondary">
               {activeError[0]}: {activeError[1].error}
             </p>
           </div>

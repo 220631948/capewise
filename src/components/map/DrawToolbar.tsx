@@ -332,7 +332,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                       style={{ width: '6rem' }}
                     />
                   </TooltipTrigger>
-                  <TooltipContent side="left" className="font-mono text-[11px]">
+                  <TooltipContent side="left" className="font-mono text-meta">
                     Map Layer Opacity
                   </TooltipContent>
                 </Tooltip>
@@ -376,7 +376,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
 
     {activeMode !== 'select' && activeMode !== 'edit' && (
       <div className="absolute right-full top-12 mr-4 p-3 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-xl">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">How to use</p>
+        <p className="text-caption font-bold uppercase tracking-wider text-surface-500 mb-1">How to use</p>
         <p className="text-xs text-surface-700 leading-relaxed">
           {activeMode === 'point' && "Click on the map to place a point. You can add multiple points."}
           {activeMode === 'line' && "Click to add points to your line. Double-click or press Enter to finish."}
@@ -429,7 +429,7 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
           )}
         </button>
       </TooltipTrigger>
-      <TooltipContent side="left" className="font-mono text-[11px]">
+      <TooltipContent side="left" className="font-mono text-meta">
         {label}
       </TooltipContent>
     </Tooltip>

@@ -53,7 +53,7 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
   
   if (source.isPublic && !isPending) {
     return (
-      <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-success/15 text-state-success border-state-success/30 shadow-sm", className)} title="Authoritative Public Source">
+      <span className={cn("inline-flex items-center gap-1 text-caption uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-success/15 text-state-success border-state-success/30 shadow-sm", className)} title="Authoritative Public Source">
         {showIcon && <Shield className="h-3 w-3" />}
         Public Auth
       </span>
@@ -62,7 +62,7 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
 
   if (isPending) {
     return (
-      <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning/15 text-state-warning border-state-warning/30", className)} title="Pending System Integration">
+      <span className={cn("inline-flex items-center gap-1 text-caption uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning/15 text-state-warning border-state-warning/30", className)} title="Pending System Integration">
         {showIcon && <ShieldAlert className="h-3 w-3" />}
         Pending
       </span>
@@ -70,7 +70,7 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
   }
 
   return (
-    <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-primary-500/15 text-primary-400 border-primary-500/30", className)} title="Contextual Source">
+    <span className={cn("inline-flex items-center gap-1 text-caption uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-primary-500/15 text-primary-400 border-primary-500/30", className)} title="Contextual Source">
       {showIcon && <Server className="h-3 w-3" />}
       Contextual
     </span>
@@ -78,7 +78,7 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
 };
 
 export const PlaceholderSourceBadge: React.FC<{ className?: string }> = ({ className }) => (
-  <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning/15 text-state-warning border-state-warning/30", className)} title="Not Live">
+  <span className={cn("inline-flex items-center gap-1 text-caption uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning/15 text-state-warning border-state-warning/30", className)} title="Not Live">
     <ShieldAlert className="h-3 w-3" />
     Placeholder
   </span>

@@ -148,10 +148,10 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
         className={`relative bg-muted border border-border-default/70 rounded-xl flex flex-col items-center justify-center p-4 text-center ${className || ''}`}
       >
         <Camera className="w-5 h-5 text-surface-400 mb-1" aria-hidden="true" />
-        <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
+        <span className="text-caption font-bold uppercase tracking-wider text-fg-secondary">
           Imagery Unavailable
         </span>
-        <span className="text-[10px] text-surface-500 mt-0.5">
+        <span className="text-caption text-surface-500 mt-0.5">
           {coordsValid ? 'No Street View or cadastral thumbnail available' : 'Invalid coordinates'}
         </span>
       </div>
@@ -165,7 +165,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
         className={`relative bg-muted border border-border-default/70 rounded-xl flex flex-col items-center justify-center p-4 text-center ${className || ''}`}
       >
         <Loader2 className="w-5 h-5 text-primary-500 animate-spin mb-1" aria-hidden="true" />
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+        <span className="text-caption font-bold uppercase tracking-wider text-surface-500">
           Checking Imagery...
         </span>
       </div>
@@ -188,7 +188,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
           }}
           className="absolute inset-0 w-full h-full object-cover"
         />
-        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm flex items-center gap-1">
+        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-caption font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm flex items-center gap-1">
           <MapIcon className="w-3 h-3 text-primary-400" aria-hidden="true" />
           Cadastral Aerial Context
         </div>
@@ -220,13 +220,13 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
           <Loader2 className="w-5 h-5 text-primary-500 animate-spin mb-1" aria-hidden="true" />
-          <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+          <span className="text-caption font-bold uppercase tracking-wider text-surface-500">
             Loading Street View...
           </span>
         </div>
       )}
       {streetViewLoaded && (
-        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
+        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-caption font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
           Street View
         </div>
       )}

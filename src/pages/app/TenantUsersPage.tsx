@@ -210,7 +210,7 @@ export const TenantUsersPage: React.FC = () => {
           {(tenant?.tier || tenant?.contactEmail) && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-surface-600">
               {tenant?.tier && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-surface-200 bg-surface-100 font-semibold uppercase tracking-wide text-[10px]">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-surface-200 bg-surface-100 font-semibold uppercase tracking-wide text-caption">
                   {tenant.tier} tenant
                 </span>
               )}
@@ -229,10 +229,10 @@ export const TenantUsersPage: React.FC = () => {
           )}
           <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-100 text-surface-800 text-xs border border-surface-200">
             <span className="font-semibold">Current Session Active Role:</span>
-            <span className="font-mono bg-surface-50 px-1.5 py-0.5 rounded border border-surface-300 font-bold uppercase text-[10px] text-primary-700">
+            <span className="font-mono bg-surface-50 px-1.5 py-0.5 rounded border border-surface-300 font-bold uppercase text-caption text-primary-700">
               {profile?.role || 'user'}
             </span>
-            {isSuperAdmin && <span className="text-[10px] bg-state-error/10 text-state-error px-1 border border-state-error/20 rounded uppercase font-extrabold ml-1">Admin Override</span>}
+            {isSuperAdmin && <span className="text-caption bg-state-error/10 text-state-error px-1 border border-state-error/20 rounded uppercase font-extrabold ml-1">Admin Override</span>}
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -285,7 +285,7 @@ export const TenantUsersPage: React.FC = () => {
                 >
                   <span>{item.label}</span>
                   <span className={cn(
-                    "px-2 py-0.5 rounded-full text-[10px] font-mono",
+                    "px-2 py-0.5 rounded-full text-caption font-mono",
                     selectedRoleFilter === item.id ? "bg-primary-200 text-primary-800" : "bg-surface-100 text-surface-500"
                   )}>
                     {item.count}
@@ -298,7 +298,7 @@ export const TenantUsersPage: React.FC = () => {
           <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">
             <Compass className="w-6 h-6 text-primary-300" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-primary-200">Regulatory Security</h3>
-            <p className="text-[11px] text-primary-100 leading-relaxed">
+            <p className="text-meta text-primary-100 leading-relaxed">
               Every member assigned to this spatial boundary must undergo validation check-ups. Use direct credentials impersonation only with active audit protocols.
             </p>
           </div>
@@ -345,7 +345,7 @@ export const TenantUsersPage: React.FC = () => {
               <table className="w-full text-left border-collapse tabular-nums">
                 <caption className="sr-only">Tenant system users with security role, access state, activity period and database actions.</caption>
                 <thead>
-                  <tr className="border-b border-surface-200 text-[11px] uppercase tracking-wider text-surface-400 bg-surface-50 font-mono font-bold">
+                  <tr className="border-b border-surface-200 text-meta uppercase tracking-wider text-surface-400 bg-surface-50 font-mono font-bold">
                     <th scope="col" className="px-6 py-3.5">System Identifiers & Profile</th>
                     <th scope="col" className="px-6 py-3.5">Security Role</th>
                     <th scope="col" className="px-6 py-3.5">Access State</th>
@@ -376,7 +376,7 @@ export const TenantUsersPage: React.FC = () => {
                             </div>
                             <div className="min-w-0">
                               <div id={itemIds.headingId} className="text-sm font-semibold text-surface-900 truncate">{u.fullName || 'Unnamed Analyst'}</div>
-                              <div className="text-[10px] text-surface-400 font-mono truncate">{u.email || u.uid}</div>
+                              <div className="text-caption text-surface-400 font-mono truncate">{u.email || u.uid}</div>
                             </div>
                           </div>
                         </td>
@@ -384,7 +384,7 @@ export const TenantUsersPage: React.FC = () => {
                           <div className="flex items-center gap-1.5">
                             <Shield className="w-3 h-3 text-surface-400 shrink-0" />
                             <span className={cn(
-                              "text-[10px] font-bold tracking-wide px-2 py-0.5 rounded border-sm",
+                              "text-caption font-bold tracking-wide px-2 py-0.5 rounded border-sm",
                               roleBadgeTone(u.role) === 'danger' ? "bg-state-error-bg text-state-error border-state-error-border" :
                               roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
                               "bg-state-success-bg text-state-success border-state-success-border"
@@ -411,7 +411,7 @@ export const TenantUsersPage: React.FC = () => {
                                   onClick={() => handleImpersonateClick(u.uid)}
                                   disabled={impersonatingUid === u.uid}
                                   aria-labelledby={loginAsAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-caption font-bold cursor-pointer transition-all h-8 select-none"
                                   title="Gain safe administrative viewport bypass"
                                 >
                                   <Key className="h-3 w-3" aria-hidden="true" />
@@ -423,7 +423,7 @@ export const TenantUsersPage: React.FC = () => {
                                 <button 
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
                                   aria-labelledby={editAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-caption font-bold cursor-pointer transition-all h-8 select-none"
                                 >
                                   <Edit2 className="h-3 w-3" aria-hidden="true" />
                                   <span id={editAction.labelId}>Edit</span>
@@ -434,7 +434,7 @@ export const TenantUsersPage: React.FC = () => {
                                 <button 
                                   onClick={() => handleRemoveUser(u)}
                                   aria-labelledby={deleteAction.labelledBy}
-                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-caption font-bold cursor-pointer transition-all h-8 select-none"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span id={deleteAction.labelId}>Delete</span>

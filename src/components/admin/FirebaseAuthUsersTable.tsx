@@ -119,7 +119,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
           caption="Authentication user accounts"
           className="w-full text-left text-xs text-fg-secondary"
         >
-          <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+          <thead className="bg-elevated/40 text-caption font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
             <tr>
               <TableHead className="h-auto py-3 px-4 font-bold text-inherit">UID / Email</TableHead>
               <TableHead className="h-auto py-3 px-4 font-bold text-inherit">Status & Login</TableHead>
@@ -133,12 +133,12 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                 <tr key={user.uid} className="hover:bg-muted/10 transition-colors">
                   <td className="py-3 px-4">
                     <div className="flex flex-col min-w-0">
-                      <span className="font-mono font-bold text-surface-900 dark:text-white text-[11px]">{user.uid}</span>
-                      <span className="text-[10px] text-surface-500 mt-0.5">{user.email}</span>
+                      <span className="font-mono font-bold text-surface-900 dark:text-white text-meta">{user.uid}</span>
+                      <span className="text-caption text-surface-500 mt-0.5">{user.email}</span>
                     </div>
                   </td>
                   <td className="py-3 px-4">
-                    <div className="flex flex-col gap-1 text-[10px]">
+                    <div className="flex flex-col gap-1 text-caption">
                       <span className={`inline-flex items-center gap-1 w-max px-2 py-0.5 rounded-sm font-bold tracking-wide uppercase border ${user.disabled ? 'bg-state-error-bg text-state-error border-state-error-border' : 'bg-state-success-bg text-state-success border-state-success-border'}`}>
                         {user.disabled ? 'Disabled' : 'Active'}
                       </span>
@@ -149,20 +149,20 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                     </div>
                   </td>
                   <td className="py-3 px-4">
-                    <span className="px-2 py-0.5 bg-muted border border-border-default rounded text-[10px] font-mono font-bold text-fg-secondary">
+                    <span className="px-2 py-0.5 bg-muted border border-border-default rounded text-caption font-mono font-bold text-fg-secondary">
                       {user.customClaims?.role || 'user'}
                     </span>
                   </td>
                   <td className="py-3 px-4">
                     {user.customClaims?.tenantId ? (
-                      <span className="px-2 py-0.5 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 border border-primary-200 dark:border-primary-800/50 rounded text-[10px] font-mono font-bold">
+                      <span className="px-2 py-0.5 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 border border-primary-200 dark:border-primary-800/50 rounded text-caption font-mono font-bold">
                         {user.customClaims.tenantId}
                       </span>
                     ) : (
-                      <span className="text-surface-400 text-[10px] italic">Global / None</span>
+                      <span className="text-surface-400 text-caption italic">Global / None</span>
                     )}
                   </td>
-                  <td className="py-3 px-4 text-right text-[10px] text-surface-500 font-mono">
+                  <td className="py-3 px-4 text-right text-caption text-surface-500 font-mono">
                     {user.creationTime ? new Date(user.creationTime).toLocaleDateString() : 'Unknown'}
                   </td>
                 </tr>

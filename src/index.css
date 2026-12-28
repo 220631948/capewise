@@ -82,6 +82,9 @@
  *   - 2026-12-27: Unlocked native OpenType fvar weight axes on self-hosted variable fonts
  *     (Inter 100 900, JetBrains Mono 400 800) to eliminate browser faux-bolding, and added
  *     --text-caption (0.625rem / 10px) as the compact GIS badge/caption floor below text-meta.
+ *   - 2026-12-28: Added semantic scrim and on-dark overlay tokens (--bg-scrim*, --on-dark-*)
+ *     across :root, .dark, .public-editorial, and @theme so authenticated surfaces never need
+ *     raw bg-black/*, bg-white/*, border-black/*, or border-white/* utilities.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -299,6 +302,20 @@
   --color-border-default: var(--border-default);
   --color-border-control: var(--border-control);
 
+  /* Semantic scrim and on-dark overlay tokens (defined in :root, .dark, and .public-editorial).
+     Generates bg-scrim, bg-scrim-subtle, bg-scrim-strong, bg-on-dark-tint-subtle,
+     bg-on-dark-tint, bg-on-dark-surface, border-on-dark-border-subtle,
+     border-on-dark-border, border-on-dark-border-strong. */
+  --color-scrim: var(--bg-scrim);
+  --color-scrim-subtle: var(--bg-scrim-subtle);
+  --color-scrim-strong: var(--bg-scrim-strong);
+  --color-on-dark-tint-subtle: var(--on-dark-tint-subtle);
+  --color-on-dark-tint: var(--on-dark-tint);
+  --color-on-dark-surface: var(--on-dark-surface);
+  --color-on-dark-border-subtle: var(--on-dark-border-subtle);
+  --color-on-dark-border: var(--on-dark-border);
+  --color-on-dark-border-strong: var(--on-dark-border-strong);
+
   /* Semantic status tokens (define --state-* in :root / .dark) */
   --color-state-success: var(--state-success);
   --color-state-success-bg: var(--state-success-bg);
@@ -474,6 +491,17 @@
   --fg-placeholder: #5A677A;
   --border-default: #CBD5E1;
   --border-control: #64748B;
+
+  /* Semantic scrim and on-dark overlay tokens */
+  --bg-scrim: rgba(0, 0, 0, 0.5);
+  --bg-scrim-subtle: rgba(0, 0, 0, 0.4);
+  --bg-scrim-strong: rgba(0, 0, 0, 0.7);
+  --on-dark-tint-subtle: rgba(0, 0, 0, 0.1);
+  --on-dark-tint: rgba(0, 0, 0, 0.2);
+  --on-dark-surface: rgba(255, 255, 255, 0.1);
+  --on-dark-border-subtle: rgba(255, 255, 255, 0.05);
+  --on-dark-border: rgba(255, 255, 255, 0.1);
+  --on-dark-border-strong: rgba(255, 255, 255, 0.2);
 
   /*
    * WCAG AA text contrast (Wave 3, 2026-11-29). The @theme primary-500 (#0e98d9)
@@ -674,6 +702,17 @@
   --fg-placeholder: #A3B2C6;
   --border-default: #334155;
   --border-control: #94A3B8;
+
+  /* Semantic scrim and on-dark overlay tokens */
+  --bg-scrim: rgba(0, 0, 0, 0.5);
+  --bg-scrim-subtle: rgba(0, 0, 0, 0.4);
+  --bg-scrim-strong: rgba(0, 0, 0, 0.7);
+  --on-dark-tint-subtle: rgba(0, 0, 0, 0.1);
+  --on-dark-tint: rgba(0, 0, 0, 0.2);
+  --on-dark-surface: rgba(255, 255, 255, 0.1);
+  --on-dark-border-subtle: rgba(255, 255, 255, 0.05);
+  --on-dark-border: rgba(255, 255, 255, 0.1);
+  --on-dark-border-strong: rgba(255, 255, 255, 0.2);
 
   /*
    * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
@@ -1020,6 +1059,15 @@ body {
   --fg-placeholder: #A3B2C6;
   --border-default: #1E293B;
   --border-control: #94A3B8;
+  --bg-scrim: rgba(0, 0, 0, 0.5);
+  --bg-scrim-subtle: rgba(0, 0, 0, 0.4);
+  --bg-scrim-strong: rgba(0, 0, 0, 0.7);
+  --on-dark-tint-subtle: rgba(0, 0, 0, 0.1);
+  --on-dark-tint: rgba(0, 0, 0, 0.2);
+  --on-dark-surface: rgba(255, 255, 255, 0.1);
+  --on-dark-border-subtle: rgba(255, 255, 255, 0.05);
+  --on-dark-border: rgba(255, 255, 255, 0.1);
+  --on-dark-border-strong: rgba(255, 255, 255, 0.2);
   --color-canvas: #020617;
   --color-elevated: #0F172A;
   --color-muted: #1E293B;
@@ -1033,6 +1081,15 @@ body {
   --color-fg-placeholder: #A3B2C6;
   --color-border-default: #1E293B;
   --color-border-control: #94A3B8;
+  --color-scrim: rgba(0, 0, 0, 0.5);
+  --color-scrim-subtle: rgba(0, 0, 0, 0.4);
+  --color-scrim-strong: rgba(0, 0, 0, 0.7);
+  --color-on-dark-tint-subtle: rgba(0, 0, 0, 0.1);
+  --color-on-dark-tint: rgba(0, 0, 0, 0.2);
+  --color-on-dark-surface: rgba(255, 255, 255, 0.1);
+  --color-on-dark-border-subtle: rgba(255, 255, 255, 0.05);
+  --color-on-dark-border: rgba(255, 255, 255, 0.1);
+  --color-on-dark-border-strong: rgba(255, 255, 255, 0.2);
   /* Default top HUD inset for public routes (header + mobile nav fallback before ResizeObserver) */
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 12.25rem);
 }

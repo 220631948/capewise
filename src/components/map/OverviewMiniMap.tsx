@@ -345,7 +345,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       )}>
         <div className="flex items-center gap-1.5 min-w-0">
           <Compass className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
-          <span className="text-[11px] font-medium tracking-normal text-surface-500 font-mono truncate">Overview Map</span>
+          <span className="text-meta font-medium tracking-normal text-surface-500 font-mono truncate">Overview Map</span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           {isOpen && (
@@ -383,7 +383,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
               className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center bg-muted text-fg-secondary"
             >
               <AlertTriangle className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
-              <p className="text-[11px] font-medium leading-tight">
+              <p className="text-meta font-medium leading-tight">
                 Overview basemap tiles unavailable
               </p>
               <button
@@ -393,7 +393,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                   setIsMiniMapReady(false);
                   setRetryKey((k) => k + 1);
                 }}
-                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-lg border border-border-default bg-elevated text-[11px] font-semibold text-fg-secondary hover:bg-muted/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-lg border border-border-default bg-elevated text-meta font-semibold text-fg-secondary hover:bg-muted/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" />
                 <span>Retry tiles</span>
@@ -405,7 +405,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="absolute inset-0 z-status flex items-center justify-center bg-muted/90 text-[11px] font-mono text-fg-secondary pointer-events-none"
+                  className="absolute inset-0 z-status flex items-center justify-center bg-muted/90 text-meta font-mono text-fg-secondary pointer-events-none"
                 >
                   Loading overview tiles…
                 </div>
@@ -492,7 +492,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
 
           {/* Compass / Center Overlay Badge on Map */}
           <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-elevated/90 backdrop-blur px-2.5 py-1 rounded-full border border-border-default shadow-md">
-            <span className="text-[11px] font-mono tabular-nums text-fg-secondary font-medium">
+            <span className="text-meta font-mono tabular-nums text-fg-secondary font-medium">
               COCT • {mainViewState.latitude.toFixed(4)}, {mainViewState.longitude.toFixed(4)}
             </span>
           </div>

@@ -215,13 +215,13 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
               <h2 className="text-sm font-bold text-fg-primary">
                 {scheme.name}
               </h2>
-              <p className="text-[11px] font-mono text-fg-secondary uppercase tracking-wider">
+              <p className="text-meta font-mono text-fg-secondary uppercase tracking-wider">
                 Scheme {scheme.schemeNumber} • {scheme.status}
               </p>
             </div>
             <div className="flex items-end gap-4 text-right sm:text-left">
               <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block">
                   Registered
                 </span>
                 <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
@@ -229,7 +229,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block">
                   Total sections
                 </span>
                 <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
@@ -237,7 +237,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block">
                   Total PQ
                 </span>
                 <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
@@ -245,7 +245,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block">
                   Floor area
                 </span>
                 <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
@@ -255,7 +255,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             </div>
           </div>
           {ratesUnavailable && (
-            <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] font-semibold text-state-warning">
+            <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-meta font-semibold text-state-warning">
               <span aria-label="Advisory">Rates unavailable (no municipal roll value)</span>
             </div>
           )}
@@ -315,7 +315,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             />
           </div>
           {filteredSections.length !== sections.length && (
-            <span className="text-[11px] font-mono text-fg-secondary tabular-nums">
+            <span className="text-meta font-mono text-fg-secondary tabular-nums">
               {filteredSections.length} of {sections.length} units
             </span>
           )}
@@ -325,25 +325,25 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <table role="grid" aria-label="Sectional scheme unit roster" className="w-full text-sm border-collapse">
             <thead>
               <tr>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-left text-caption font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Section #
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-left text-caption font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Door #
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-left text-caption font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Floor Area m²
                 </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-right text-caption font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   PQ %
                 </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-right text-caption font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Est. Value
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-left text-caption font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   EUAs
                 </th>
-                <th scope="col" className="text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-right w-12 text-caption font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   &nbsp;
                 </th>
               </tr>
@@ -402,7 +402,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                       className="p-3 align-middle text-fg-secondary border-b border-border-default/60"
                     >
                       {unit.exclusiveUseAreas.length > 0 ? (
-                        <span className="tabular-nums font-mono text-[11px]">
+                        <span className="tabular-nums font-mono text-meta">
                           {unit.exclusiveUseAreas.map((e) => e.euaIdentifier).join(', ')}
                         </span>
                       ) : (
@@ -438,7 +438,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </div>
 
         {ratesUnavailable && (
-          <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] font-semibold text-state-warning">
+          <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-meta font-semibold text-state-warning">
             <span aria-label="Advisory">Rates unavailable (no municipal roll value)</span>
           </div>
         )}

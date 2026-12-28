@@ -72,7 +72,7 @@ export class DrawerErrorBoundary extends React.Component<
           className="p-4 bg-state-error/10 border border-state-error/30 rounded-xl text-surface-900 text-xs space-y-2.5 m-4 shadow-xs"
         >
           <p className="font-bold text-state-error">Parcel Analytics Preview</p>
-          <p className="text-[11px] leading-relaxed text-surface-600">
+          <p className="text-meta leading-relaxed text-surface-600">
             Some analytical modules for this parcel could not be rendered, but all core spatial attributes remain intact.
           </p>
           <button

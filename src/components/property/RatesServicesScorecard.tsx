@@ -187,7 +187,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       >
         <AlertTriangle className="w-6 h-6 text-state-error mx-auto" aria-hidden="true" />
         <p className="text-xs font-semibold text-surface-100">Rates Scorecard Unavailable</p>
-        <p className="text-[11px] text-surface-400">{error}</p>
+        <p className="text-meta text-surface-400">{error}</p>
         {onOpenRatesCalculator ? (
           <button
             type="button"
@@ -223,12 +223,12 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
         {parcelContextLabel && (
           <p
             data-testid="rates-scorecard-parcel-id"
-            className="text-[11px] font-mono font-semibold text-primary-300"
+            className="text-meta font-mono font-semibold text-primary-300"
           >
             {parcelContextLabel}
           </p>
         )}
-        <p className="text-[11px] text-surface-400">
+        <p className="text-meta text-surface-400">
           Select a parcel with a verified GV2025 municipal value or model a custom valuation in the Rates Calculator.
         </p>
         {onOpenRatesCalculator ? (
@@ -322,13 +322,13 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           </div>
           <div className="text-left">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="text-[11px] font-bold uppercase text-surface-300 tracking-wide">
+              <h4 className="text-meta font-bold uppercase text-surface-300 tracking-wide">
                 CoCT Statutory Tariffs
               </h4>
               {parcelContextLabel && (
                 <span
                   data-testid="rates-scorecard-parcel-id"
-                  className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full border border-primary-700/60 bg-primary-950/50 text-primary-300"
+                  className="text-caption font-mono font-semibold px-2 py-0.5 rounded-full border border-primary-700/60 bg-primary-950/50 text-primary-300"
                 >
                   {parcelContextLabel}
                 </span>
@@ -369,7 +369,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               )}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black text-surface-400 uppercase tracking-widest leading-none">{item.name}</span>
+                <span className="text-caption font-black text-surface-400 uppercase tracking-widest leading-none">{item.name}</span>
                 <Icon className={cn("w-4 h-4 shrink-0", item.color)} />
               </div>
               
@@ -401,7 +401,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               {selectedYear === '2026' ? 'Uniform Rate' : `Tier: ${ratesMatrix.band.tier}`}
             </span>
           </div>
-          <p className="text-[11px] text-surface-400 tracking-normal leading-relaxed text-left">
+          <p className="text-meta text-surface-400 tracking-normal leading-relaxed text-left">
             {selectedYear === '2026'
               ? 'Post-SAPOA FY2026/27 uniform property rates schedule.'
               : ratesMatrix.band.description}
@@ -425,7 +425,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             <button
               type="button"
               onClick={onOpenRatesCalculator}
-              className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-lg text-[10px] flex items-center gap-1.5 font-bold shrink-0 cursor-pointer"
+              className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-lg text-caption flex items-center gap-1.5 font-bold shrink-0 cursor-pointer"
             >
               <Calculator className="w-3.5 h-3.5" aria-hidden />
               <span>Calculator</span>
@@ -433,7 +433,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           ) : (
             <Link
               to={ratesFallbackPath}
-              className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-lg text-[10px] flex items-center gap-1.5 font-bold shrink-0"
+              className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-lg text-caption flex items-center gap-1.5 font-bold shrink-0"
             >
               <Calculator className="w-3.5 h-3.5" aria-hidden />
               <span>Calculator</span>
@@ -444,7 +444,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             href="https://www.capetown.gov.za/Family%20and%20home/Residential-utility-services/Residential-billing-and-payments/tariffs-and-charges" 
             target="_blank" 
             rel="noopener noreferrer"
-            className="px-3 py-2 min-h-[44px] bg-surface-800 hover:bg-surface-700 border border-surface-700 hover:border-surface-500 text-surface-200 hover:text-surface-50 rounded-lg text-[10px] flex items-center gap-1.5 font-bold transition-all shrink-0 cursor-pointer"
+            className="px-3 py-2 min-h-[44px] bg-surface-800 hover:bg-surface-700 border border-surface-700 hover:border-surface-500 text-surface-200 hover:text-surface-50 rounded-lg text-caption flex items-center gap-1.5 font-bold transition-all shrink-0 cursor-pointer"
           >
             <span>City Tariffs</span>
             <ExternalLink className="w-3 h-3" />

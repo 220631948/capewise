@@ -227,7 +227,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                       <div className="font-semibold text-state-error">
                         {blocker.name}
                       </div>
-                      <div className="text-[11px] text-fg-secondary mt-0.5">
+                      <div className="text-meta text-fg-secondary mt-0.5">
                         Statute: {blocker.statute}
                       </div>
                       <p className="text-xs text-fg-secondary mt-1 leading-snug">
@@ -302,7 +302,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               {evaluation.approvalPathway}
             </div>
           </div>
-          <div className="mt-3 flex items-center gap-1 text-[11px] text-fg-secondary">
+          <div className="mt-3 flex items-center gap-1 text-meta text-fg-secondary">
             <Scale className="w-3.5 h-3.5 shrink-0" />
             <span>CoCT Municipal Planning By-Law (2015)</span>
           </div>
@@ -331,7 +331,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Building Height Ceiling
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-surface-500 text-meta">
                   Limit: {zoningRules.maxHeightM}m
                 </span>
                 <span
@@ -364,7 +364,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Floor Space Ratio (FAR)
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-surface-500 text-meta">
                   Limit: {zoningRules.maxFloorFactor}
                 </span>
                 <span
@@ -397,7 +397,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Maximum Ground Coverage
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-surface-500 text-meta">
                   Limit: {zoningRules.maxCoveragePct}%
                 </span>
                 <span
@@ -430,7 +430,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Street Boundary Setback
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-surface-500 text-meta">
                   Limit: {zoningRules.streetSetbackM ?? 3.5}m
                 </span>
                 <span
@@ -463,7 +463,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Common Boundary Setback (Side/Rear)
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-surface-500 text-meta">
                   Limit: {zoningRules.commonSetbackM ?? 3.0}m
                 </span>
                 <span
@@ -594,18 +594,18 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                   <h6 className="text-xs font-bold text-fg-primary">
                     {item.label}
                   </h6>
-                  <span className="text-[11px] text-fg-secondary block mt-0.5">
+                  <span className="text-meta text-fg-secondary block mt-0.5">
                     Statutory limit: {item.statutoryLimit} {item.unit}
                   </span>
                 </div>
 
                 {item.departureRequired ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-state-error/10 text-state-error border border-state-error/20">
+                  <span className="inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded-full bg-state-error/10 text-state-error border border-state-error/20">
                     <AlertTriangle className="w-3 h-3" />
                     +{item.deltaPct}% variance
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20">
+                  <span className="inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20">
                     <CheckCircle2 className="w-3 h-3" />
                     Compliant
                   </span>
@@ -617,7 +617,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               </p>
 
               {item.departureRequired && (
-                <div className="mt-2.5 pt-2 border-t border-border-default/50 flex items-center justify-between text-[11px] text-fg-secondary">
+                <div className="mt-2.5 pt-2 border-t border-border-default/50 flex items-center justify-between text-meta text-fg-secondary">
                   <span>{item.statutoryAuthority}</span>
                   <span className="font-semibold text-primary-600 dark:text-primary-400">
                     Section 42(b)

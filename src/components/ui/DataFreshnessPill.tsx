@@ -67,7 +67,7 @@ export const DataFreshnessPill: React.FC<DataFreshnessPillProps> = ({
         aria-label={`Data freshness status: ${label}`}
         title={`Status: ${label}`}
         className={cn(
-          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-muted text-fg-secondary border border-border-default transition-colors",
+          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-caption font-bold uppercase tracking-wider bg-muted text-fg-secondary border border-border-default transition-colors",
           className
         )}
       >
@@ -87,7 +87,7 @@ export const DataFreshnessPill: React.FC<DataFreshnessPillProps> = ({
       aria-label={`Data freshness status: ${fullLabel}`}
       title={fullLabel}
       className={cn(
-        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-state-success-bg text-state-success border border-state-success/80 dark:border-state-success-border transition-colors",
+        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-caption font-bold uppercase tracking-wider bg-state-success-bg text-state-success border border-state-success/80 dark:border-state-success-border transition-colors",
         className
       )}
     >

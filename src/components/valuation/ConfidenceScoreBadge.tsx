@@ -73,7 +73,7 @@ export const ConfidenceScoreBadge: React.FC<Props> = ({ score, category }) => {
         <button
           type="button"
           className={cn(
-            "min-h-6 flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold uppercase cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            "min-h-6 flex items-center gap-1 px-2 py-0.5 rounded border text-caption font-bold uppercase cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             bgStyles[category]
           )}
         >
@@ -81,7 +81,7 @@ export const ConfidenceScoreBadge: React.FC<Props> = ({ score, category }) => {
           <span>{category} ({score}%)</span>
         </button>
       </TooltipTrigger>
-      <TooltipContent side="bottom" align="end" className="max-w-48 text-[10px]">
+      <TooltipContent side="bottom" align="end" className="max-w-48 text-caption">
         This score indicates how reliable the estimated property value is based on available data.
       </TooltipContent>
     </Tooltip>

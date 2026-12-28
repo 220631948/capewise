@@ -102,13 +102,13 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
               15-Minute City & Transit Scorecard
             </h5>
-            <p className="text-[11px] text-fg-secondary">
+            <p className="text-meta text-fg-secondary">
               Amenity density & multi-modal catchment
             </p>
           </div>
         </div>
 
-        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 shrink-0">
+        <span className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 shrink-0">
           Walkable Metro
         </span>
       </div>
@@ -120,7 +120,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             <Footprints className="h-5 w-5" />
           </div>
           <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+            <span className="text-caption uppercase font-bold tracking-wider opacity-80">
               15-Min Walk Score
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
@@ -134,7 +134,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             <Bus className="h-5 w-5" />
           </div>
           <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+            <span className="text-caption uppercase font-bold tracking-wider opacity-80">
               Transit Proximity
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
@@ -146,7 +146,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
       {/* Amenity Breakdown List */}
       <div className="space-y-1.5 pt-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary font-mono">
+        <span className="text-caption font-bold uppercase tracking-wider text-fg-secondary font-mono">
           Accessible Within 15 Min (~1.2 km)
         </span>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
@@ -201,12 +201,12 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
       </div>
 
       {/* Mandatory Statutory & Methodological Disclaimer */}
-      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
+      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-meta text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
           <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
           <span>Straight-Line Estimate Notice (SPEC-UPDATE-087)</span>
         </div>
-        <p className="leading-relaxed text-[10px] text-fg-secondary">
+        <p className="leading-relaxed text-caption text-fg-secondary">
           Isochrone radii represent straight-line geodesic distance estimates (~5/10/15 min walking; unrouted). Terrain slope, perimeter walls, and pedestrian access gates may alter actual walking duration.
         </p>
       </div>

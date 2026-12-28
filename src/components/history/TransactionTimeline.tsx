@@ -131,7 +131,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
 
   return (
     <div className={cn("space-y-4", className)}>
-      <p className="text-[10px] text-surface-500 mb-2">Linear timeline of transactions and price history.</p>
+      <p className="text-caption text-surface-500 mb-2">Linear timeline of transactions and price history.</p>
       
       <AccessibleChartContainer
         label="Property transaction price timeline chart"
@@ -180,7 +180,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
       </AccessibleChartContainer>
 
       {anomalies.length > 0 && (
-        <div className="text-[10px] bg-state-error-bg text-state-error p-2 rounded -mt-2">
+        <div className="text-caption bg-state-error-bg text-state-error p-2 rounded -mt-2">
            <strong>Flag:</strong> High price volatility within short period (&lt;6 months, &gt;30%).
         </div>
       )}
