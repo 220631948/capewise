@@ -24,7 +24,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Firestore database, and external municipal/cloud GIS providers.
  *
  * KEY ELEMENTS:
- *   - startServer(): Main server initialization and route registration
+ *   - createApp(options?): Test-safe Express + HTTP server factory returning { app, httpServer, close }
+ *   - startServer(): CLI runtime entrypoint (dotenv, Sentry, signal handlers, httpServer.listen)
+ *   - isDirectCliExecution(): ESM + CJS direct-invocation guard preventing side effects on import
  *   - /api/cct-cadastre: Upstream ArcGIS Proxy with Hartebeesthoek94 reprojection
  *   - /api/gemini/*: Server-side Gemini AI generation endpoints
  *   - /api/auth/*: Dev login, role synchronization, and impersonation routes
@@ -64,6 +66,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (createApp factory & CLI guard): Extracted exported createApp(options?) factory
+ *     returning { app, httpServer, close } with isolated per-app rate limiters and test-safe options
+ *     (nodeEnv, port, corsOriginsEnv, mountFrontend, runStartupChecks, enableSessionCachePruning);
+ *     moved dotenv/Sentry/process-handler/interval side effects out of module load into startServer()
+ *     and guarded CLI execution for both ESM (tsx) and esbuild CJS (dist/server.cjs).
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -340,7 +347,6 @@ import {
   reconcileFixUserMismatchSql,
 } from './src/server/services/adminUserSyncService.ts';
 import dotenv from 'dotenv';
-dotenv.config();
 import {
   captureServerException,
   flushServerSentry,
@@ -349,23 +355,28 @@ import {
   setupServerErrorHandler,
 } from './src/server/sentry';
 
-// Initialize server-side Sentry error tracking and performance monitoring
-initServerSentry();
+export interface CreateAppOptions {
+  /** Override NODE_ENV for this app instance (defaults to process.env.NODE_ENV). */
+  nodeEnv?: string;
+  /** Port used for dev CORS allowlist and init logging (defaults to Number(process.env.PORT) || 3000). */
+  port?: number;
+  /** Override CORS_ORIGINS env string (defaults to process.env.CORS_ORIGINS). */
+  corsOriginsEnv?: string;
+  /** Mount Vite dev middleware or production static/SPA assets (defaults to false for API tests; true in startServer). */
+  mountFrontend?: boolean;
+  /** Run startup Firestore connectivity check timer (defaults to false for tests; true in startServer). */
+  runStartupChecks?: boolean;
+  /** Start background Google Maps session cache prune interval (defaults to false for tests; true in startServer). */
+  enableSessionCachePruning?: boolean;
+  /** Optional lifecycle hook invoked immediately before Express error-handling middleware is mounted. */
+  onBeforeErrorHandlers?: (app: express.Express) => void;
+}
 
-let activeHttpServer: http.Server | null = null;
-
-// Capture unhandled rejections / uncaught exceptions (while suppressing benign
-// local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
-registerServerProcessErrorHandlers({
-  onShutdown: async (signal) => {
-    console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
-    if (activeHttpServer) {
-      await new Promise<void>((resolve) => {
-        activeHttpServer?.close(() => resolve());
-      });
-    }
-  },
-});
+export interface CreatedApp {
+  app: express.Express;
+  httpServer: http.Server;
+  close: () => Promise<void>;
+}
 
 import http from 'http';
 import express from "express";
@@ -703,137 +714,144 @@ import {
 } from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
-const impersonateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200, // limit each IP to 200 requests per windowMs
-  message: { error: "Too many impersonation requests, please try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-const geminiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
-  message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-const proxyLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000, // 1 minute
-  // One all-layer viewport settle issues ~130 distinct POSTs (count + objectId
-  // chunks per active layer), so 60/min guaranteed 429s for normal use. The
-  // SSRF allowlist/DNS guard remains the security control; this limiter only
-  // shapes load, and 300/min still bounds it.
-  max: 300, // 300 requests per minute
-  message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-// Rate limiters for previously unprotected endpoints (M7)
-const cctCadastreLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 30,
-  message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const searchLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 60,
-  message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const adminBootstrapLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const adminWriteLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const tenantBrandingReadLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 120,
-  message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const registerTenantLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 3,
-  message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const autoProvisionLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const invitePreviewLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 30,
-  message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const billingLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 60,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-// Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
-// limiter protects the descriptor read without coupling it to authenticated app
-// traffic; the client falls back to /api/tiles on any non-200 response.
-const pmtilesDescriptorLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 120,
-  message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-let firebaseConfig: FirebaseAdminConfig | null = null;
-const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
-
-const pruneGoogleMapsSessionCache = () => {
-  const now = Date.now();
-  for (const key in googleMapsSessionCache) {
-    if (googleMapsSessionCache[key].expires < now) {
-      delete googleMapsSessionCache[key];
+export async function createApp(options: CreateAppOptions = {}): Promise<CreatedApp> {
+  const impersonateLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 200, // limit each IP to 200 requests per windowMs
+    message: { error: "Too many impersonation requests, please try again later." },
+    validate: {
+      trustProxy: false,
+      forwardedHeader: false
     }
-  }
-};
-if (typeof setInterval !== 'undefined') {
-  setInterval(pruneGoogleMapsSessionCache, 15 * 60 * 1000).unref();
-}
+  });
 
-async function startServer() {
+  const geminiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
+    message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
+    validate: {
+      trustProxy: false,
+      forwardedHeader: false
+    }
+  });
+
+  const proxyLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    // One all-layer viewport settle issues ~130 distinct POSTs (count + objectId
+    // chunks per active layer), so 60/min guaranteed 429s for normal use. The
+    // SSRF allowlist/DNS guard remains the security control; this limiter only
+    // shapes load, and 300/min still bounds it.
+    max: 300, // 300 requests per minute
+    message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
+    validate: {
+      trustProxy: false,
+      forwardedHeader: false
+    }
+  });
+
+  // Rate limiters for previously unprotected endpoints (M7)
+  const cctCadastreLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000,
+    max: 30,
+    message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+
+  const searchLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000,
+    max: 60,
+    message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+
+  const adminBootstrapLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+
+  const adminWriteLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+
+  const tenantBrandingReadLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 120,
+    message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+
+  const registerTenantLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 3,
+    message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+
+  const autoProvisionLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+
+  const invitePreviewLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+
+  const billingLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+
+  // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
+  // limiter protects the descriptor read without coupling it to authenticated app
+  // traffic; the client falls back to /api/tiles on any non-200 response.
+  const pmtilesDescriptorLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000,
+    max: 120,
+    message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
+    validate: {
+      trustProxy: false,
+      forwardedHeader: false
+    }
+  });
+
+  let firebaseConfig: FirebaseAdminConfig | null = null;
+  const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
+
+  const pruneGoogleMapsSessionCache = () => {
+    const now = Date.now();
+    for (const key in googleMapsSessionCache) {
+      if (googleMapsSessionCache[key].expires < now) {
+        delete googleMapsSessionCache[key];
+      }
+    }
+  };
+  let sessionCachePruneTimer: ReturnType<typeof setInterval> | null = null;
+  if (options.enableSessionCachePruning === true && typeof setInterval !== 'undefined') {
+    sessionCachePruneTimer = setInterval(pruneGoogleMapsSessionCache, 15 * 60 * 1000);
+    sessionCachePruneTimer.unref();
+  }
+
+  const resolvedNodeEnv = options.nodeEnv ?? process.env.NODE_ENV;
+  const resolvedCorsOriginsEnv = options.corsOriginsEnv ?? process.env.CORS_ORIGINS;
+  const mountFrontend = options.mountFrontend ?? false;
+  const runStartupChecks = options.runStartupChecks ?? false;
+
   const app = express();
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isProduction = resolvedNodeEnv === 'production';
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
   if (isProduction) {
@@ -872,10 +890,10 @@ async function startServer() {
     return compression.filter(req, res);
   };
   app.use(compression({ filter: shouldCompress }));
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = options.port ?? (Number(process.env.PORT) || 3000);
 
   console.log(`[INIT] Starting server initialization...`);
-  console.log(`[INIT] Mode: ${process.env.NODE_ENV || 'development'}`);
+  console.log(`[INIT] Mode: ${resolvedNodeEnv || 'development'}`);
   console.log(`[INIT] Port: ${PORT}`);
   console.log(`[INIT] CWD: ${process.cwd()}`);
   console.log(`[INIT] Environment:`, {
@@ -1099,8 +1117,9 @@ async function startServer() {
     process.env.K_SERVICE ||
     process.env.GCE_METADATA_HOST
   );
-  if (hasFirestoreRuntimeCredentials) {
-    setTimeout(async () => {
+  let firestoreHealthTimer: ReturnType<typeof setTimeout> | null = null;
+  if (runStartupChecks && hasFirestoreRuntimeCredentials) {
+    firestoreHealthTimer = setTimeout(async () => {
       try {
         const db = getDb();
         if (!db) {
@@ -1119,7 +1138,8 @@ async function startServer() {
         }
       }
     }, 1000);
-  } else {
+    firestoreHealthTimer.unref();
+  } else if (runStartupChecks) {
     console.info("[INIT] Skipping startup Firestore health check (no explicit Firebase credentials or emulator configured).");
   }
 
@@ -1127,9 +1147,9 @@ async function startServer() {
   // Allowlist = exact production Hosting origins + optional CORS_ORIGINS (credentialed)
   // + exact loopback dev origins when NODE_ENV !== 'production' (non-credentialed).
   app.use('/api', cors(createApiCorsOptionsDelegate({
-    nodeEnv: process.env.NODE_ENV,
+    nodeEnv: resolvedNodeEnv,
     port: PORT,
-    corsOriginsEnv: process.env.CORS_ORIGINS,
+    corsOriginsEnv: resolvedCorsOriginsEnv,
   })));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -5040,7 +5060,7 @@ async function startServer() {
     const authHeader = req.headers.authorization;
 
     // In dev / test environments, accept developer test key
-    if (process.env.NODE_ENV !== 'production') {
+    if (resolvedNodeEnv !== 'production') {
       if (timingSafeSecretEquals(apiKey, 'cw-dev-mcp-key-2026')) return { authed: true };
     }
 
@@ -8998,80 +9018,86 @@ async function startServer() {
     next();
   });
 
-  // Vite middleware for development
-  if (process.env.NODE_ENV !== "production") {
-    console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
-    const { createServer } = await import('vite');
-    const vite = await createServer({
-      html: { cspNonce },
-      server: {
-        middlewareMode: true,
-        hmr: { server: httpServer }
-      },
-      appType: "spa",
-    });
+  let viteServer: { close: () => Promise<void> } | null = null;
+  if (mountFrontend) {
+    // Vite middleware for development
+    if (resolvedNodeEnv !== "production") {
+      console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
+      const { createServer } = await import('vite');
+      const vite = await createServer({
+        html: { cspNonce },
+        server: {
+          middlewareMode: true,
+          hmr: { server: httpServer }
+        },
+        appType: "spa",
+      });
+      viteServer = vite;
 
-    // /api/health is already registered above startServer's dev/prod branch,
-    // so it matches before vite.middlewares and is not swallowed by the SPA
-    // fallback in dev mode.
-    app.use(vite.middlewares);
-  } else {
-    // Production: Serve static assets from 'dist'
-    const distPath = path.resolve(process.cwd(), 'dist');
-    const cachedIndexHtml = await preloadProductionIndexHtml(distPath);
-    const [preloadedMapShell, preloadedChoropleth] = await Promise.all([
-      cachedIndexHtml !== null ? warmMapShellCache(distPath) : Promise.resolve(null),
-      warmChoroplethCache(),
-    ]);
+      // /api/health is already registered above startServer's dev/prod branch,
+      // so it matches before vite.middlewares and is not swallowed by the SPA
+      // fallback in dev mode.
+      app.use(vite.middlewares);
+    } else {
+      // Production: Serve static assets from 'dist'
+      const distPath = path.resolve(process.cwd(), 'dist');
+      const cachedIndexHtml = await preloadProductionIndexHtml(distPath);
+      const [preloadedMapShell, preloadedChoropleth] = await Promise.all([
+        cachedIndexHtml !== null ? warmMapShellCache(distPath) : Promise.resolve(null),
+        warmChoroplethCache(),
+      ]);
 
-    console.log(`[INIT] Running in PRODUCTION mode.`);
-    console.log(`[INIT] Path resolution:`);
-    console.log(`  - cwd: ${process.cwd()}`);
-    console.log(`  - distPath: ${distPath}`);
-    console.log(`  - index.html preloaded: ${cachedIndexHtml !== null}`);
-    console.log(`  - map shell preloaded: ${preloadedMapShell !== null}`);
-    console.log(`  - suburb choropleth preloaded: ${preloadedChoropleth !== null}`);
+      console.log(`[INIT] Running in PRODUCTION mode.`);
+      console.log(`[INIT] Path resolution:`);
+      console.log(`  - cwd: ${process.cwd()}`);
+      console.log(`  - distPath: ${distPath}`);
+      console.log(`  - index.html preloaded: ${cachedIndexHtml !== null}`);
+      console.log(`  - map shell preloaded: ${preloadedMapShell !== null}`);
+      console.log(`  - suburb choropleth preloaded: ${preloadedChoropleth !== null}`);
 
-    // Middleware 1: Static assets with long-term caching
-    app.use('/assets', express.static(path.join(distPath, 'assets'), {
-      maxAge: '1y',
-      immutable: true,
-      fallthrough: false // If it's in assets and not found, it's a 404, not an SPA route
-    }));
+      // Middleware 1: Static assets with long-term caching
+      app.use('/assets', express.static(path.join(distPath, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+        fallthrough: false // If it's in assets and not found, it's a 404, not an SPA route
+      }));
 
-    // Middleware 2: SSR route for /app/map — serves cached shell HTML from memory
-    // for immediate paint before client JS bundle parses, falling back to cached
-    // dist/index.html or 404 without synchronous disk I/O.
-    registerProductionMapSsrRoute(app, { distPath, cachedIndexHtml, renderMapShell });
+      // Middleware 2: SSR route for /app/map — serves cached shell HTML from memory
+      // for immediate paint before client JS bundle parses, falling back to cached
+      // dist/index.html or 404 without synchronous disk I/O.
+      registerProductionMapSsrRoute(app, { distPath, cachedIndexHtml, renderMapShell });
 
-    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
-    // allowed while keeping arbitrary root dotfiles ignored below.
-    app.use('/.well-known', express.static(path.join(distPath, '.well-known'), {
-      dotfiles: 'allow',
-      index: false,
-      fallthrough: true,
-      setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.json')) {
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        }
-      },
-    }));
+      // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
+      // allowed while keeping arbitrary root dotfiles ignored below.
+      app.use('/.well-known', express.static(path.join(distPath, '.well-known'), {
+        dotfiles: 'allow',
+        index: false,
+        fallthrough: true,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.json')) {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          }
+        },
+      }));
 
-    // Middleware 4: Other static files (icons, manifest, etc)
-    app.use(express.static(distPath, { 
-      index: false, // Don't automatically serve index.html via middleware
-      fallthrough: true 
-    }));
+      // Middleware 4: Other static files (icons, manifest, etc)
+      app.use(express.static(distPath, { 
+        index: false, // Don't automatically serve index.html via middleware
+        fallthrough: true 
+      }));
 
-    // Explicit block for dev leaks to prevent confusing 404s
-    app.get(['/src/*splat', '/node_modules/*splat', '/@vite/*splat', '/@fs/*splat'], (req, res) => {
-      console.warn(`[WARN] Blocked dev-mode request: ${req.path}`);
-      res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
-    });
+      // Explicit block for dev leaks to prevent confusing 404s
+      app.get(['/src/*splat', '/node_modules/*splat', '/@vite/*splat', '/@fs/*splat'], (req, res) => {
+        console.warn(`[WARN] Blocked dev-mode request: ${req.path}`);
+        res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
+      });
 
-    // Middleware 5: SPA Fallback - Serve the preloaded index.html Buffer for all other non-api routes
-    registerProductionSpaFallbackRoute(app, { cachedIndexHtml });
+      // Middleware 5: SPA Fallback - Serve the preloaded index.html Buffer for all other non-api routes
+      registerProductionSpaFallbackRoute(app, { cachedIndexHtml });
+    }
   }
+
+  options.onBeforeErrorHandlers?.(app);
 
   // Register Sentry error-handling middleware after all routes
   setupServerErrorHandler(app);
@@ -9081,7 +9107,7 @@ async function startServer() {
   // captured server-side via Sentry (scrubbed by serverBeforeSendScrubber).
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (res.headersSent) return _next(err);
-    const isProd = process.env.NODE_ENV === 'production';
+    const isProd = resolvedNodeEnv === 'production';
 
     // Body-parser failures are the caller's fault, never the server's. Label them
     // as such instead of reporting "Internal server error" for a 400, which sent
@@ -9097,15 +9123,93 @@ async function startServer() {
     const status = (err as { status?: number; statusCode?: number }).status || (err as { status?: number; statusCode?: number }).statusCode || 500;
     res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
   });
-  activeHttpServer = httpServer;
-  httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
+
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    if (firestoreHealthTimer) {
+      clearTimeout(firestoreHealthTimer);
+      firestoreHealthTimer = null;
+    }
+    if (sessionCachePruneTimer) {
+      clearInterval(sessionCachePruneTimer);
+      sessionCachePruneTimer = null;
+    }
+    if (viteServer) {
+      await viteServer.close();
+      viteServer = null;
+    }
+    if (httpServer.listening) {
+      httpServer.closeIdleConnections?.();
+      await new Promise<void>((resolve, reject) => {
+        httpServer.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+  };
+
+  return { app, httpServer, close };
 }
 
-startServer().catch(async (err) => {
-  console.error("[FATAL] Server failed to start:", err);
-  captureServerException(err, { tags: { mechanism: 'startup' } });
-  await flushServerSentry(2000);
-  process.exit(1);
-});
+/**
+ * Returns true only when server.ts (ESM via tsx/node) or dist/server.cjs (esbuild CJS)
+ * is executed directly as the CLI entrypoint, keeping imports side-effect free.
+ */
+export function isDirectCliExecution(): boolean {
+  if (typeof require !== 'undefined' && typeof module !== 'undefined') {
+    return require.main === module;
+  }
+  const entryArg = process.argv[1];
+  if (!entryArg) return false;
+  const resolvedEntry = path.resolve(entryArg);
+  return (
+    resolvedEntry === path.resolve(process.cwd(), 'server.ts') ||
+    path.basename(resolvedEntry) === 'server.ts'
+  );
+}
+
+export async function startServer(): Promise<CreatedApp> {
+  dotenv.config();
+  initServerSentry();
+
+  let activeApp: CreatedApp | null = null;
+  registerServerProcessErrorHandlers({
+    onShutdown: async (signal) => {
+      console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+      if (activeApp) {
+        await activeApp.close();
+      }
+    },
+  });
+
+  const PORT = Number(process.env.PORT) || 3000;
+  const created = await createApp({
+    nodeEnv: process.env.NODE_ENV,
+    port: PORT,
+    corsOriginsEnv: process.env.CORS_ORIGINS,
+    mountFrontend: true,
+    runStartupChecks: true,
+    enableSessionCachePruning: true,
+  });
+  activeApp = created;
+
+  await new Promise<void>((resolve, reject) => {
+    created.httpServer.once('error', reject);
+    created.httpServer.listen(PORT, "0.0.0.0", () => {
+      created.httpServer.off('error', reject);
+      console.log(`Server running on http://localhost:${PORT}`);
+      resolve();
+    });
+  });
+
+  return created;
+}
+
+if (isDirectCliExecution()) {
+  startServer().catch(async (err) => {
+    console.error("[FATAL] Server failed to start:", err);
+    captureServerException(err, { tags: { mechanism: 'startup' } });
+    await flushServerSentry(2000);
+    process.exit(1);
+  });
+}

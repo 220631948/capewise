@@ -21,14 +21,14 @@
  *   middleware can change without touching a single route line.
  *
  * KEY ELEMENTS:
- *   - freePort(): OS-assigned loopback port handed to the child via PORT
- *   - before()/after(): spawn `tsx server.ts` detached, wait on /api/health, kill by group
+ *   - before()/after(): bind createApp({ nodeEnv: 'production', mountFrontend: false })
+ *     in-process on 127.0.0.1:0 and tear it down via close()
  *   - PUBLIC_NOT_GATED / PRIVATE_FAIL_CLOSED: the two contract lists
  *   - POSITIVE CONTROL test: a pathless `app.use(gate)` on a synthetic Express app
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:child_process, node:http, express
- *   - boots server.ts, so Firebase Admin / Firestore / upstream providers are
+ *   - node:test, node:assert/strict, node:http, node:net, express
+ *   - ../server.ts (`createApp`), so Firebase Admin / Firestore / upstream providers are
  *     whatever the local environment provides; only the STATUS CLASS is asserted
  *
  * DATA FLOW:
@@ -36,6 +36,10 @@
  *   Output: status-class assertions; no response bodies are depended on.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated from spawning a detached `tsx server.ts` child process to
+ *     binding `createApp({ nodeEnv: 'production', mountFrontend: false, runStartupChecks: false })`
+ *     in-process on ephemeral port `0`, eliminating subprocess boot overhead and process-group
+ *     teardown hazards while keeping the full Express middleware stack intact.
  *   - Deliberately asserts "not 401 and not 403" rather than "equals 200" for public
  *     routes. A public route may legitimately answer 500/503 when an upstream
  *     provider is unreachable or unconfigured in this environment, and calling that
@@ -44,13 +48,9 @@
  *   - /api/context/weather is included because an accidental global gate swallowed it
  *     in practice. A request that errors or times out (unreachable upstream) is
  *     recorded and NOT failed: only a 401/403 status is treated as a regression.
- *   - The server child is spawned detached and killed by process GROUP. An earlier
- *     version killed only the `npx` wrapper, so the real node server survived, kept
- *     the inherited stdio pipes open, and the test process hung until the runner
- *     timed out with no output at all.
- *   - The port is OS-assigned, not derived from process.pid. A pid-based guess could
- *     collide with another agent or a dev server on this machine, and a bind failure
- *     would surface as a red gate with nothing wrong with the code.
+ *   - The port is OS-assigned (`listen(0, '127.0.0.1')`), not derived from process.pid.
+ *     A pid-based guess could collide with another agent or a dev server on this machine,
+ *     and a bind failure would surface as a red gate with nothing wrong with the code.
  *   - The gate cannot pass vacuously. before() throws unless /api/health answers 200,
  *     and the private-route assertions call statusOf() without catching, so a server
  *     that never boots fails the suite rather than silently satisfying it.
@@ -68,8 +68,7 @@
  *     guard. This probe is the first thing that can.
  *   - 2026-12-24: Set default FIRESTORE_EMULATOR_HOST and GCE_METADATA_HOST to 127.0.0.1:1
  *     (matching pbi039 HTTP tests) and disable keep-alive pooling in statusOf/requestOf so
- *     server.ts's startup Firestore health check stays on loopback instead of crashing the
- *     child server with an uncatchable NO_ADC_FOUND error on ADC-less CI runners.
+ *     Firestore reads fail fast on loopback instead of hanging on ADC-less CI runners.
  *
  * AI AGENT NOTES:
  *   - If a new app.use(...) is added WITHOUT a path argument and carries auth
@@ -85,10 +84,10 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import http from 'node:http';
-import net from 'node:net';
+import type { AddressInfo } from 'node:net';
 import express from 'express';
+import { createApp, type CreatedApp } from '../server.ts';
 
 /** Public surface: reachable with no token. Source: route-auth-parity PUBLIC list + extracted families. */
 const PUBLIC_NOT_GATED = [
@@ -117,23 +116,10 @@ const PRIVATE_FAIL_CLOSED = [
   '/api/admin/auth-diagnostics',
 ];
 
-/**
- * An OS-assigned free port, not a pid-derived guess: two agents running this gate on
- * one machine, or a dev server already holding the range, would otherwise turn a
- * bind failure into a false red. The probe releases the port before the server claims it.
- */
-async function freePort(): Promise<number> {
-  const probe = net.createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const port = (probe.address() as { port: number }).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-}
-
 let base = '';
-
-let child: ChildProcessWithoutNullStreams | undefined;
-let collected = '';
+let serverInstance: CreatedApp | undefined;
+let previousFirestoreEmulatorHost: string | undefined;
+let previousGceMetadataHost: string | undefined;
 
 function statusOf(path: string, method = 'GET'): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -162,95 +148,60 @@ function requestOf(path: string, options: { method?: string; body?: string; head
   });
 }
 
-async function waitForHealth(timeoutMs = 90000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  let last = 'never-reached';
-  while (Date.now() < deadline) {
-    if (child && (child.exitCode !== null || child.signalCode !== null)) {
-      throw new Error(
-        `server exited before becoming healthy (code=${child.exitCode}, signal=${child.signalCode})\n--- child output ---\n${collected}`
-      );
-    }
-    try {
-      const code = await statusOf('/api/health');
-      if (code === 200) return;
-      last = String(code);
-    } catch (err) {
-      last = (err as Error).message;
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`server did not become healthy (last: ${last})\n--- child output ---\n${collected}`);
-}
-
 async function stopServer(): Promise<void> {
-  const pid = child?.pid;
-  try {
-    // detached:true puts the child in its own process group, so the negative pid
-    // kills the WHOLE tree. Killing only the `npx` wrapper once left the real
-    // node server alive, holding this test process's stdio pipes open.
-    if (pid) process.kill(-pid, 'SIGKILL');
-  } catch {
-    child?.kill('SIGKILL');
+  if (serverInstance) {
+    await serverInstance.close();
+    serverInstance = undefined;
   }
-  child?.stdout?.destroy();
-  child?.stderr?.destroy();
-  child?.unref();
-  child = undefined;
+  if (previousFirestoreEmulatorHost === undefined) {
+    delete process.env.FIRESTORE_EMULATOR_HOST;
+  } else {
+    process.env.FIRESTORE_EMULATOR_HOST = previousFirestoreEmulatorHost;
+  }
+  if (previousGceMetadataHost === undefined) {
+    delete process.env.GCE_METADATA_HOST;
+  } else {
+    process.env.GCE_METADATA_HOST = previousGceMetadataHost;
+  }
 }
 
 /**
- * Boot the real server on an OS-assigned port. Production mode serves the
- * prebuilt dist/ directly: development's Vite middleware spent tens of seconds
- * on first-run dependency optimisation, enough to blow the health budget on a
- * CI runner where `npm run build` had just finished. The routes under test are
- * identical in both modes.
+ * Boot the real Express app in-process on an OS-assigned ephemeral loopback port.
+ * Frontend mounting and startup Firestore health timers are disabled so the suite
+ * stays fast and deterministic while exercising the full `/api` middleware stack.
  */
-async function startServer(timeoutMs = 90000): Promise<void> {
-  await stopServer();
-  collected = '';
-  const port = await freePort();
-  base = `http://127.0.0.1:${port}`;
-  // Spawn the node binary directly with tsx as an ESM loader, matching
-  // scripts/pbi039.payment_safety.http.test.ts. Going through `npx` put a
-  // wrapper between this test and the process that binds PORT.
-  child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
-    env: {
-      ...process.env,
-      PORT: String(port),
-      NODE_ENV: 'production',
-      FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:1',
-      GCE_METADATA_HOST: process.env.GCE_METADATA_HOST || '127.0.0.1:1',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
+async function startInProcessServer(): Promise<void> {
+  previousFirestoreEmulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
+  previousGceMetadataHost = process.env.GCE_METADATA_HOST;
+  process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:1';
+  process.env.GCE_METADATA_HOST = process.env.GCE_METADATA_HOST || '127.0.0.1:1';
+
+  const created = await createApp({
+    nodeEnv: 'production',
+    mountFrontend: false,
+    runStartupChecks: false,
+    enableSessionCachePruning: false,
   });
-  child.stdout?.on('data', (d) => { collected += d.toString(); });
-  child.stderr?.on('data', (d) => { collected += d.toString(); });
-  await waitForHealth(timeoutMs);
+  await new Promise<void>((resolve, reject) => {
+    created.httpServer.once('error', reject);
+    created.httpServer.listen(0, '127.0.0.1', () => {
+      created.httpServer.off('error', reject);
+      resolve();
+    });
+  });
+
+  serverInstance = created;
+  const { port } = created.httpServer.address() as AddressInfo;
+  base = `http://127.0.0.1:${port}`;
+
+  const healthCode = await statusOf('/api/health');
+  assert.equal(healthCode, 200, `in-process server /api/health must answer 200, got ${healthCode}`);
 }
 
-/**
- * A CI runner can take the shared child away mid-suite (reaped process group,
- * container memory). Every test that needs the server asks for it first, so a
- * dead listener becomes a bounded re-boot instead of a bare ECONNREFUSED that
- * says nothing about the code under test.
- */
-async function ensureServer(): Promise<void> {
-  if (child) {
-    try {
-      if ((await statusOf('/api/health')) === 200) return;
-    } catch {
-      // The listener is gone; restart below.
-    }
-  }
-  await startServer(30000);
-}
-
-before(() => startServer());
+before(() => startInProcessServer());
 after(() => stopServer());
 
-test('public routes are reachable without a bearer token', { timeout: 180000 }, async () => {
+test('public routes are reachable without a bearer token', { timeout: 60000 }, async () => {
   const gated: string[] = [];
   const results: Record<string, number | string> = {};
   for (const path of PUBLIC_NOT_GATED) {
@@ -267,16 +218,14 @@ test('public routes are reachable without a bearer token', { timeout: 180000 }, 
   assert.deepEqual(gated, [], `public routes answered an auth failure (no global auth middleware may gate unlisted paths): ${JSON.stringify(results)}`);
 });
 
-test('private routes fail closed with 401 when unauthenticated', { timeout: 120000 }, async () => {
-  await ensureServer();
+test('private routes fail closed with 401 when unauthenticated', { timeout: 60000 }, async () => {
   for (const path of PRIVATE_FAIL_CLOSED) {
     const status = await statusOf(path);
-    assert.equal(status, 401, `${path} must reject an unauthenticated request, got ${status}\n--- child output ---\n${collected}`);
+    assert.equal(status, 401, `${path} must reject an unauthenticated request, got ${status}`);
   }
 });
 
-test('POST on a private route also fails closed, not just GET', { timeout: 120000 }, async () => {
-  await ensureServer();
+test('POST on a private route also fails closed, not just GET', { timeout: 60000 }, async () => {
   // POST-only routes must be probed with POST. /api/db/sync-user is deliberately
   // NOT in PRIVATE_FAIL_CLOSED: a GET to it does not match a route, and the
   // unauthenticated 401 seen on unmatched /api paths would satisfy the assertion
@@ -294,7 +243,6 @@ test('POST on a private route also fails closed, not just GET', { timeout: 12000
  * page to both clients and smoke tests.
  */
 test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60000 }, async () => {
-  await ensureServer();
   for (const path of ['/api/reachability-probe-does-not-exist', '/api']) {
     const res = await requestOf(path);
     assert.equal(res.status, 404, `${path} must 404, got ${res.status}`);
@@ -309,7 +257,6 @@ test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60
  * sent clients hunting a server fault for their own bad JSON.
  */
 test('a malformed JSON body returns 400 invalid_json, not a server error', { timeout: 60000 }, async () => {
-  await ensureServer();
   const res = await requestOf('/api/places/nearbySearch', {
     method: 'POST',
     body: '{not json',
