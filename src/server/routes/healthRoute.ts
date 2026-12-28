@@ -46,7 +46,7 @@ export interface HealthRouteDependencies {
 }
 
 export function createHealthHandler(deps: HealthRouteDependencies): RequestHandler {
-  return (_req, res) => {
+  return (_req, res, _next) => {
     console.log(`[HEALTH] Check requested. Status: ok`);
     const telemetryEnabled = deps.getTelemetryEnabled
       ? deps.getTelemetryEnabled()

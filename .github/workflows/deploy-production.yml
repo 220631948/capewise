@@ -248,6 +248,7 @@ jobs:
           fi
           npx --yes @sentry/cli@2.43.1 releases new "${SENTRY_RELEASE}"
           npx --yes @sentry/cli@2.43.1 sourcemaps inject dist/assets
+          # shellcheck disable=SC2088 # '~/assets' is Sentry's literal URL prefix syntax, not $HOME
           npx --yes @sentry/cli@2.43.1 sourcemaps upload --release "${SENTRY_RELEASE}" --url-prefix '~/assets' dist/assets
           npx --yes @sentry/cli@2.43.1 releases finalize "${SENTRY_RELEASE}"
 
