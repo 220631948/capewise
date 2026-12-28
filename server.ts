@@ -325,10 +325,11 @@ import {
   isMcpSessionExpired,
 } from './src/server/mcpSessionOwnership.ts';
 import {
-  lookupLiveCoctErf,
+  lookupLiveCoctErf as defaultLookupLiveCoctErf,
   CoctCadastreUnavailableError,
 } from './src/server/commercial/coctErfLookupService.ts';
 import {
+  type ArtifactBlobStore,
   AzureArtifactBlobStore,
   fulfillAndStoreSealedDossier,
   fetchVerifiedSealedPdf,
@@ -349,23 +350,8 @@ import {
   setupServerErrorHandler,
 } from './src/server/sentry';
 
-// Initialize server-side Sentry error tracking and performance monitoring
-initServerSentry();
-
 let activeHttpServer: http.Server | null = null;
-
-// Capture unhandled rejections / uncaught exceptions (while suppressing benign
-// local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
-registerServerProcessErrorHandlers({
-  onShutdown: async (signal) => {
-    console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
-    if (activeHttpServer) {
-      await new Promise<void>((resolve) => {
-        activeHttpServer?.close(() => resolve());
-      });
-    }
-  },
-});
+let googleMapsSessionPruneTimer: ReturnType<typeof setInterval> | null = null;
 
 import http from 'http';
 import express from "express";
@@ -376,7 +362,7 @@ import {
   type FirebaseAdminConfig,
   initializeServerAdminApp,
   getAdminApp,
-  getAdminAuth,
+  getAdminAuth as defaultGetAdminAuth,
   getAdminDb,
 } from './src/server/firebaseAdmin.ts';
 import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
@@ -517,7 +503,7 @@ import {
   MockPaymentProvider,
   buildPaymentGatewayService,
   isValidOrderLookupToken,
-  resolvePaymentProvider,
+  resolvePaymentProvider as defaultResolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
@@ -591,9 +577,11 @@ import {
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
+import type { DevelopmentPrecedentDependencies } from './src/services/planning/developmentPrecedentService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
+import type { AccessibilityScorecardService } from './src/services/urban/AccessibilityScorecardService.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -827,13 +815,26 @@ const pruneGoogleMapsSessionCache = () => {
     }
   }
 };
-if (typeof setInterval !== 'undefined') {
-  setInterval(pruneGoogleMapsSessionCache, 15 * 60 * 1000).unref();
+export interface CreateAppOverrides {
+  getDb?: () => FirebaseFirestore.Firestore | null;
+  getAdminAuth?: () => ReturnType<typeof defaultGetAdminAuth>;
+  resolvePaymentProvider?: (env?: NodeJS.ProcessEnv) => ReturnType<typeof defaultResolvePaymentProvider>;
+  getPaymentGatewayService?: (db: FirebaseFirestore.Firestore) => PaymentGatewayService | null;
+  getPaymentGateway?: () => PaymentGatewayService | null;
+  lookupLiveCoctErf?: typeof defaultLookupLiveCoctErf;
+  getCommercialBlobStore?: () => ArtifactBlobStore | null;
+  developmentPrecedentDeps?: DevelopmentPrecedentDependencies;
+  accessibilityService?: AccessibilityScorecardService;
+  enableMockPaymentComplete?: boolean;
+  skipAdminInit?: boolean;
+  includeFrontendMiddleware?: boolean;
+  onHttpServer?: (server: http.Server) => void;
 }
 
-async function startServer() {
+export async function createApp(overrides: CreateAppOverrides = {}): Promise<express.Express> {
   const app = express();
   const isProduction = process.env.NODE_ENV === 'production';
+  const includeFrontendMiddleware = overrides.includeFrontendMiddleware === true;
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
   if (isProduction) {
@@ -844,7 +845,10 @@ async function startServer() {
     contentSecurityPolicy = contentSecurityPolicyForMode('development', cspNonce);
   }
   const solarSiteService = new SolarSiteService();
-  const httpServer = http.createServer(app);
+  const httpServer = includeFrontendMiddleware ? http.createServer(app) : null;
+  if (httpServer && overrides.onHttpServer) {
+    overrides.onHttpServer(httpServer);
+  }
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -908,7 +912,18 @@ async function startServer() {
     console.log("[INIT] Project ID detected in env/config: " + (process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || firebaseConfig?.projectId));
   }
 
-  const getDb = () => getAdminDb(firebaseConfig?.firestoreDatabaseId);
+  const getDb = () =>
+    overrides.getDb ? overrides.getDb() : getAdminDb(firebaseConfig?.firestoreDatabaseId);
+  const getAdminAuth = () =>
+    overrides.getAdminAuth ? overrides.getAdminAuth() : defaultGetAdminAuth();
+  const resolvePaymentProvider = (env?: NodeJS.ProcessEnv) =>
+    overrides.resolvePaymentProvider
+      ? overrides.resolvePaymentProvider(env)
+      : defaultResolvePaymentProvider(env);
+  const lookupLiveCoctErf: typeof defaultLookupLiveCoctErf = (erfNumber, suburb) =>
+    overrides.lookupLiveCoctErf
+      ? overrides.lookupLiveCoctErf(erfNumber, suburb)
+      : defaultLookupLiveCoctErf(erfNumber, suburb);
 
   /**
    * Authorization roles that grant platform-wide privilege.
@@ -1068,6 +1083,9 @@ async function startServer() {
   // no PSP is configured. The dev-secret fallback in resolvePaymentSecretKey is
   // only acceptable for local development; production must set PAYMENT_HMAC_SECRET.
   const getPaymentGateway = (): PaymentGatewayService | null => {
+    if (overrides.getPaymentGateway) {
+      return overrides.getPaymentGateway();
+    }
     const provider = resolvePaymentProvider();
     const secretKey = resolvePaymentSecretKey();
     if (!secretKey) {
@@ -1086,13 +1104,16 @@ async function startServer() {
     });
   };
 
-  initializeServerAdminApp(firebaseConfig);
+  const skipAdminInit = overrides.skipAdminInit ?? (!includeFrontendMiddleware || Boolean(overrides.getDb || overrides.getAdminAuth));
+  if (!skipAdminInit) {
+    initializeServerAdminApp(firebaseConfig);
+  }
 
   // Diagnostic check for Firestore — only run when credentials, an emulator, or a
   // GCP runtime metadata service are configured; otherwise google-gax's internal
   // gRPC stub creation can emit an unhandled NO_ADC_FOUND rejection and crash the
   // server during credential-free CI/local runs (e.g. route-reachability tests).
-  const hasFirestoreRuntimeCredentials = Boolean(
+  const hasFirestoreRuntimeCredentials = !skipAdminInit && Boolean(
     process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
     process.env.GOOGLE_APPLICATION_CREDENTIALS ||
     process.env.FIRESTORE_EMULATOR_HOST ||
@@ -2833,6 +2854,9 @@ async function startServer() {
   // -------------------------------------------------------------------------
 
   function getPaymentGatewayService(db: FirebaseFirestore.Firestore): PaymentGatewayService | null {
+    if (overrides.getPaymentGatewayService) {
+      return overrides.getPaymentGatewayService(db);
+    }
     return buildPaymentGatewayService(db);
   }
 
@@ -3249,7 +3273,7 @@ async function startServer() {
   });
 
   // 4. Mock payment completion (dev/test offline bypass — non-production mock mode only)
-  if (isMockPaymentCompleteEnabled()) {
+  if (overrides.enableMockPaymentComplete ?? isMockPaymentCompleteEnabled()) {
     app.post(
       "/api/billing/mock-complete",
       requireAuth({ structuredErrors: true }),
@@ -5510,9 +5534,9 @@ async function startServer() {
   app.use('/api/environmental/risk', mapsLimiter);
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
-  app.use(createDevelopmentPrecedentRouter(requireAuth()));
+  app.use(createDevelopmentPrecedentRouter(requireAuth(), overrides.developmentPrecedentDeps));
   app.use('/api/accessibility/scorecard', mapsLimiter);
-  app.use(createAccessibilityRouter(undefined, requireAuth()));
+  app.use(createAccessibilityRouter(overrides.accessibilityService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
@@ -7225,7 +7249,10 @@ async function startServer() {
   // ---------------------------------------------------------------------------
 
   // Helper: construct Azure Blob artifact store for commercial sealed dossiers
-  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
+  const getCommercialBlobStore = (): ArtifactBlobStore | null => {
+    if (overrides.getCommercialBlobStore) {
+      return overrides.getCommercialBlobStore();
+    }
     const cfg = getAzureStorageConfig();
     if (!cfg) return null;
     return new AzureArtifactBlobStore({
@@ -8998,7 +9025,8 @@ async function startServer() {
     next();
   });
 
-  // Vite middleware for development
+  // Vite middleware for development (only attached when running as standalone HTTP server)
+  if (includeFrontendMiddleware) {
   if (process.env.NODE_ENV !== "production") {
     console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
     const { createServer } = await import('vite');
@@ -9006,7 +9034,7 @@ async function startServer() {
       html: { cspNonce },
       server: {
         middlewareMode: true,
-        hmr: { server: httpServer }
+        hmr: httpServer ? { server: httpServer } : undefined,
       },
       appType: "spa",
     });
@@ -9072,6 +9100,7 @@ async function startServer() {
     // Middleware 5: SPA Fallback - Serve the preloaded index.html Buffer for all other non-api routes
     registerProductionSpaFallbackRoute(app, { cachedIndexHtml });
   }
+  }
 
   // Register Sentry error-handling middleware after all routes
   setupServerErrorHandler(app);
@@ -9097,15 +9126,63 @@ async function startServer() {
     const status = (err as { status?: number; statusCode?: number }).status || (err as { status?: number; statusCode?: number }).statusCode || 500;
     res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
   });
-  activeHttpServer = httpServer;
-  httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
+
+  return app;
 }
 
-startServer().catch(async (err) => {
-  console.error("[FATAL] Server failed to start:", err);
-  captureServerException(err, { tags: { mechanism: 'startup' } });
-  await flushServerSentry(2000);
-  process.exit(1);
-});
+function isDirectExecution(): boolean {
+  if (typeof require !== 'undefined' && typeof module !== 'undefined') {
+    return require.main === module;
+  }
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const base = path.basename(path.resolve(entry));
+  return base === 'server.ts' || base === 'server.cjs' || base === 'server.js';
+}
+
+export async function startServer(): Promise<http.Server> {
+  // Initialize server-side Sentry error tracking and performance monitoring
+  initServerSentry();
+
+  // Capture unhandled rejections / uncaught exceptions (while suppressing benign
+  // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
+  registerServerProcessErrorHandlers({
+    onShutdown: async (signal) => {
+      console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+      if (activeHttpServer) {
+        await new Promise<void>((resolve) => {
+          activeHttpServer?.close(() => resolve());
+        });
+      }
+    },
+  });
+
+  if (typeof setInterval !== 'undefined' && !googleMapsSessionPruneTimer) {
+    googleMapsSessionPruneTimer = setInterval(pruneGoogleMapsSessionCache, 15 * 60 * 1000);
+    googleMapsSessionPruneTimer.unref();
+  }
+
+  const PORT = Number(process.env.PORT) || 3000;
+  let httpServer: http.Server | null = null;
+  const app = await createApp({
+    includeFrontendMiddleware: true,
+    onHttpServer: (srv) => {
+      httpServer = srv;
+    },
+  });
+  const server = httpServer ?? http.createServer(app);
+  activeHttpServer = server;
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
+  return server;
+}
+
+if (isDirectExecution()) {
+  startServer().catch(async (err) => {
+    console.error("[FATAL] Server failed to start:", err);
+    captureServerException(err, { tags: { mechanism: 'startup' } });
+    await flushServerSentry(2000);
+    process.exit(1);
+  });
+}
