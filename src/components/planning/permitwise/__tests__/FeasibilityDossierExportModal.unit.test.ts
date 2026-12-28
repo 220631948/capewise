@@ -685,3 +685,268 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
     globalThis.fetch = origFetch;
   }
 });
+
+test('14. Active workspace subscriber sees remaining monthly export quota and exports without PayFast prompt', async () => {
+  const { auth } = await import('@/lib/firebase');
+  const origCurrentUser = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+  Object.defineProperty(auth, 'currentUser', {
+    configurable: true,
+    value: {
+      uid: 'sub-user-1',
+      email: 'pro@example.com',
+      getIdToken: async () => 'stub-id-token-subscriber',
+    },
+  });
+
+  const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_1_FACTUAL',
+  });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      return new Response(
+        JSON.stringify({
+          entitled: true,
+          entitlementSource: 'subscription',
+          planId: 'pro',
+          exportsUsed: 3,
+          exportQuota: 25,
+          quotaExhausted: false,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: { ...mockFeature, propertyId: 'C0160000000001029000000000' },
+              initialProfile: 'TIER_1_FACTUAL',
+            })
+          );
+        });
+        await flushMicrotasks(6);
+
+        const banner = document.querySelector('[data-testid="subscription-entitlement-banner"]');
+        assert.ok(banner, 'Subscription entitlement banner must render for active workspace subscribers');
+        assert.ok(
+          (banner.textContent || '').includes('Pro Plan Export Active'),
+          'Banner must identify the active workspace plan'
+        );
+        assert.ok(
+          (banner.textContent || '').includes('22 of 25 monthly workspace exports remaining'),
+          'Banner must show remaining monthly workspace export quota'
+        );
+        assert.ok(
+          findButtonByText(document, 'Download Official PDF'),
+          'Active subscriber must see Download Official PDF button directly'
+        );
+        assert.equal(
+          findButtonByText(document, 'PayFast'),
+          undefined,
+          'Active subscriber with remaining quota must not see a PayFast payment button'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCurrentUser) {
+      Object.defineProperty(auth, 'currentUser', origCurrentUser);
+    } else {
+      delete (auth as unknown as Record<string, unknown>).currentUser;
+    }
+  }
+});
+
+test('15. Exhausted workspace subscriber sees both Billing & Plans link and single-parcel PayFast purchase option', async () => {
+  const { auth } = await import('@/lib/firebase');
+  const origCurrentUser = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+  Object.defineProperty(auth, 'currentUser', {
+    configurable: true,
+    value: {
+      uid: 'sub-user-exhausted',
+      email: 'exhausted@example.com',
+      getIdToken: async () => 'stub-id-token-exhausted',
+    },
+  });
+
+  const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+  });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      return new Response(
+        JSON.stringify({
+          entitled: false,
+          entitlementSource: 'subscription',
+          planId: 'pro',
+          exportsUsed: 25,
+          exportQuota: 25,
+          quotaExhausted: true,
+          reason: 'QUOTA_EXHAUSTED',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: { ...mockFeature, propertyId: 'C0160000000001029000000000' },
+              initialProfile: 'TIER_2_FEASIBILITY',
+            })
+          );
+        });
+        await flushMicrotasks(6);
+
+        const banner = document.querySelector('[data-testid="subscription-quota-exhausted-banner"]');
+        assert.ok(banner, 'Quota exhausted banner must render');
+        assert.ok(
+          (banner.textContent || '').includes('25 / 25'),
+          'Banner must show exhausted quota count'
+        );
+        const billingLink = document.querySelector('[data-testid="quota-exhausted-billing-link"]') as HTMLAnchorElement | null;
+        assert.ok(billingLink, 'Billing & Plans link must render');
+        assert.equal(billingLink.getAttribute('href'), '/app/settings?tab=billing');
+        assert.ok(
+          findButtonByText(document, 'Unlock PDF with PayFast (R450)'),
+          'Single-parcel PayFast purchase button must remain available when quota is exhausted'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCurrentUser) {
+      Object.defineProperty(auth, 'currentUser', origCurrentUser);
+    } else {
+      delete (auth as unknown as Record<string, unknown>).currentUser;
+    }
+  }
+});
+
+test('16. Returning Tier 1 buyer upgrading to Tier 2 sees R251 upgrade delta in modal pricing and CTA', async () => {
+  const { auth } = await import('@/lib/firebase');
+  const origCurrentUser = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+  Object.defineProperty(auth, 'currentUser', {
+    configurable: true,
+    value: {
+      uid: 'upgrade-user-1',
+      email: 'upgrade@example.com',
+      getIdToken: async () => 'stub-id-token-upgrade',
+    },
+  });
+
+  const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+  });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      return new Response(
+        JSON.stringify({
+          entitled: false,
+          reason: 'SUBSCRIPTION_REQUIRED',
+          isUpgradeEligible: true,
+          priorPaidAmountZar: 199,
+          upgradeAmountZar: 251,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: { ...mockFeature, propertyId: 'C0160000000001029000000000' },
+              initialProfile: 'TIER_2_FEASIBILITY',
+            })
+          );
+        });
+        await flushMicrotasks(6);
+
+        const pricingSummary = document.querySelector('[data-testid="dossier-pricing-summary"]');
+        assert.ok(pricingSummary, 'Pricing summary must render');
+        assert.ok(
+          (pricingSummary.textContent || '').includes('R251'),
+          'Pricing summary must display R251 upgrade delta'
+        );
+        assert.ok(
+          (document.body.textContent || '').includes('Tier 1 credit applied (R199 paid)'),
+          'Modal must explain the R199 Tier 1 credit'
+        );
+        assert.ok(
+          findButtonByText(document, 'Upgrade PDF with PayFast (R251)'),
+          'Primary CTA must display Upgrade PDF with PayFast (R251)'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCurrentUser) {
+      Object.defineProperty(auth, 'currentUser', origCurrentUser);
+    } else {
+      delete (auth as unknown as Record<string, unknown>).currentUser;
+    }
+  }
+});

@@ -805,5 +805,161 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
     });
+
+    test('26. checkEntitlement falls back to buyerEmail for legacy uid:null guest orders and isolates other uids', async () => {
+      const sg26 = 'C0160000000001029000000001';
+      const token = gateway.issueEntitlementToken({
+        sealId: 'seal-legacy-guest-1',
+        buyerEmail: 'legacy-buyer@example.com',
+        sg26,
+        profile: 'TIER_1_FACTUAL',
+        durationHours: 24,
+      });
+      mockDbState['commercial_transactions/ord_legacy_guest_1'] = {
+        pspReference: 'ord_legacy_guest_1',
+        sessionId: 'sess_legacy_guest_1',
+        amountZar: 199,
+        buyerEmail: 'legacy-buyer@example.com',
+        uid: null,
+        sg26,
+        erfNumber: '1029',
+        suburb: 'Claremont',
+        profile: 'TIER_1_FACTUAL',
+        status: 'PAID',
+        entitlementToken: token,
+        expiresAt: new Date(Date.now() + 12 * 3600 * 1000).toISOString(),
+      };
+
+      // Signed-in user with matching verified email unlocks legacy uid:null purchase
+      const legacyMatch = await gateway.checkEntitlement({
+        uid: 'signed-in-uid-123',
+        buyerEmail: 'LEGACY-BUYER@example.com',
+        sg26,
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(legacyMatch.entitled, true);
+      assert.equal(legacyMatch.token, token);
+      assert.equal(legacyMatch.orderId, 'ord_legacy_guest_1');
+
+      // Paid order belonging to a different uid must NOT unlock another signed-in user even if email matches
+      const otherUidSg26 = 'C0160000000001029000000002';
+      mockDbState['commercial_transactions/ord_other_uid_1'] = {
+        pspReference: 'ord_other_uid_1',
+        sessionId: 'sess_other_uid_1',
+        amountZar: 199,
+        buyerEmail: 'shared-email@example.com',
+        uid: 'owner-uid-999',
+        sg26: otherUidSg26,
+        erfNumber: '1030',
+        suburb: 'Claremont',
+        profile: 'TIER_1_FACTUAL',
+        status: 'PAID',
+        entitlementToken: token,
+        expiresAt: new Date(Date.now() + 12 * 3600 * 1000).toISOString(),
+      };
+
+      const crossUidAttempt = await gateway.checkEntitlement({
+        uid: 'intruder-uid-111',
+        buyerEmail: 'shared-email@example.com',
+        sg26: otherUidSg26,
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(crossUidAttempt.entitled, false);
+    });
+
+    test('27. findPriorTier1PaidAmount resolves prior R199 Tier 1 orders by uid, buyerEmail fallback, sg26, or erf+suburb', async () => {
+      const sg26 = 'C0160000000005544300000000';
+      mockDbState['commercial_transactions/ord_tier1_guest_upgrade'] = {
+        pspReference: 'ord_tier1_guest_upgrade',
+        sessionId: 'sess_tier1_guest_upgrade',
+        amountZar: 199,
+        buyerEmail: 'upgrader@example.com',
+        uid: null,
+        sg26,
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        profile: 'TIER_1_FACTUAL',
+        status: 'PAID',
+      };
+
+      // Matches by sg26 + buyerEmail fallback when signed in
+      const bySg26 = await gateway.findPriorTier1PaidAmount({
+        uid: 'user-upgrader-1',
+        buyerEmail: 'upgrader@example.com',
+        sg26,
+      });
+      assert.deepEqual(bySg26, {
+        priorPaidAmountZar: 199,
+        priorOrderId: 'ord_tier1_guest_upgrade',
+      });
+
+      // Matches by erfNumber + suburb when sg26 is omitted
+      const byErfSuburb = await gateway.findPriorTier1PaidAmount({
+        buyerEmail: 'UPGRADER@example.com',
+        erfNumber: '55443',
+        suburb: 'claremont',
+      });
+      assert.deepEqual(byErfSuburb, {
+        priorPaidAmountZar: 199,
+        priorOrderId: 'ord_tier1_guest_upgrade',
+      });
+
+      // Different parcel returns null
+      const diffParcel = await gateway.findPriorTier1PaidAmount({
+        buyerEmail: 'upgrader@example.com',
+        erfNumber: '99999',
+        suburb: 'Sea Point',
+      });
+      assert.equal(diffParcel, null);
+
+      // Unpaid order is ignored
+      mockDbState['commercial_transactions/ord_tier1_unpaid'] = {
+        pspReference: 'ord_tier1_unpaid',
+        amountZar: 199,
+        buyerEmail: 'unpaid@example.com',
+        uid: 'user-unpaid-1',
+        sg26: 'C0160000000008888800000000',
+        erfNumber: '88888',
+        suburb: 'Camps Bay',
+        profile: 'TIER_1_FACTUAL',
+        status: 'FAILED',
+      };
+      const unpaid = await gateway.findPriorTier1PaidAmount({
+        uid: 'user-unpaid-1',
+        buyerEmail: 'unpaid@example.com',
+        sg26: 'C0160000000008888800000000',
+      });
+      assert.equal(unpaid, null);
+    });
+
+    test('28. PayFastPaymentProvider propagates authenticated uid via custom_str5', async () => {
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase: 'test-passphrase-value',
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+      const session = await pfGateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'signedin@example.com',
+        uid: 'uid_signed_in_42',
+        sg26: 'C0160000000005544300000000',
+        priorPaidAmountZar: 199,
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      assert.equal(session.amountZar, 251);
+      assert.equal(session.isUpgrade, true);
+      const url = new URL(session.checkoutUrl);
+      assert.equal(url.searchParams.get('amount'), '251.00');
+      assert.equal(url.searchParams.get('custom_str5'), 'uid_signed_in_42');
+    });
   });
 });

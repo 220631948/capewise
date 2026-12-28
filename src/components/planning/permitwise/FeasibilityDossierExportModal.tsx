@@ -34,6 +34,9 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added workspace subscription entitlement banner with remaining monthly
+ *     export quota, surfaced R251 Tier 2 upgrade delta when a prior Tier 1 payment exists,
+ *     and clarified single-parcel vs plan-upgrade choices on workspace quota exhaustion.
  *   - 2026-12-25: Moved dossier compilation to POST /api/permitwise/parcels/:sg26/dossier/compile
  *     with AbortController cancellation, stale-dossier clearing on switch, and ErrorState retry UI.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
@@ -143,6 +146,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     exportsUsed: subscriptionExportsUsed,
     exportQuota: subscriptionExportQuota,
     quotaExhausted: subscriptionQuotaExhausted,
+    isUpgradeEligible,
+    priorPaidAmountZar,
+    upgradeAmountZar,
     isLoading: isEntitlementLoading,
     isCheckingOut,
     checkoutError,
@@ -164,6 +170,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const formattedPlanLabel = subscriptionPlanId
     ? subscriptionPlanId.charAt(0).toUpperCase() + subscriptionPlanId.slice(1)
     : 'Workspace';
+  const hasTier2UpgradeCredit =
+    selectedProfile === 'TIER_2_FEASIBILITY' && isUpgradeEligible && upgradeAmountZar !== null;
+  const effectivePriceZar = hasTier2UpgradeCredit
+    ? upgradeAmountZar
+    : DOSSIER_TIERS[selectedProfile].priceZar;
 
   useEffect(() => {
     setSelectedProfile(initialProfile);
@@ -502,20 +513,44 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <span>Checking 24-hour parcel access status…</span>
                 </div>
               ) : effectiveIsEntitled ? (
-                <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
-                    <div>
-                      <span className="font-bold">24-Hour Parcel Access Active</span>
-                      <span className="text-[10px] block text-state-success/80">
-                        Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
-                      </span>
+                isSubscriptionEntitled ? (
+                  <div
+                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between gap-2 text-xs"
+                    data-testid="subscription-entitlement-banner"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">
+                          {formattedPlanLabel} Plan Export Active
+                        </span>
+                        <span className="text-[10px] block text-state-success/80">
+                          {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
+                            ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} monthly workspace exports remaining · Export Erf ${erfLabel} without extra payment`
+                            : `Included in your ${formattedPlanLabel} workspace subscription · Export Erf ${erfLabel} without extra payment`}
+                        </span>
+                      </div>
                     </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs shrink-0">
+                      PLAN QUOTA
+                    </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
-                    UNLOCKED
-                  </span>
-                </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">24-Hour Parcel Access Active</span>
+                        <span className="text-[10px] block text-state-success/80">
+                          Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
+                      UNLOCKED
+                    </span>
+                  </div>
+                )
               ) : subscriptionQuotaExhausted ? (
                 <div
                   className="p-3.5 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning space-y-2"
@@ -529,7 +564,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                           Monthly Workspace Export Quota Exhausted ({subscriptionExportsUsed ?? 0} / {subscriptionExportQuota ?? 0})
                         </span>
                         <p className="text-[10px] leading-relaxed">
-                          Your {formattedPlanLabel} plan has reached its monthly dossier export limit. Upgrade your workspace plan in Billing &amp; Plans or unlock this parcel individually below.
+                          Your {formattedPlanLabel} plan has reached its monthly dossier export limit. Upgrade your workspace plan in Billing &amp; Plans, or unlock this single parcel for R{effectivePriceZar} below.
                         </p>
                       </div>
                     </div>
@@ -560,15 +595,24 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                           {DOSSIER_TIERS[selectedProfile].title}
                         </span>
                         <p className="text-[10px] text-surface-600">
-                          {DOSSIER_TIERS[selectedProfile].summary} Includes 24h access.
+                          {hasTier2UpgradeCredit
+                            ? `Tier 1 credit applied (R${priorPaidAmountZar ?? DOSSIER_TIERS.TIER_1_FACTUAL.priceZar} paid). Upgrade this parcel to Tier 2 with 24h access.`
+                            : `${DOSSIER_TIERS[selectedProfile].summary} Includes 24h access.`}
                         </p>
                       </div>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right" data-testid="dossier-pricing-summary">
+                      {hasTier2UpgradeCredit && (
+                        <span className="text-[10px] text-surface-500 line-through mr-1.5 font-mono">
+                          R{DOSSIER_TIERS[selectedProfile].priceZar}
+                        </span>
+                      )}
                       <span className="text-sm font-black text-state-success">
-                        R{DOSSIER_TIERS[selectedProfile].priceZar}
+                        R{effectivePriceZar}
                       </span>
-                      <span className="text-[9px] text-surface-500 block font-mono">one-time</span>
+                      <span className="text-[9px] text-surface-500 block font-mono">
+                        {hasTier2UpgradeCredit ? 'upgrade delta' : 'one-time'}
+                      </span>
                     </div>
                   </div>
                   {checkoutError && (
@@ -940,7 +984,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <>
                     <CreditCard className="w-3.5 h-3.5" />
                     <span>
-                      Unlock PDF with PayFast (R{DOSSIER_TIERS[selectedProfile].priceZar})
+                      {hasTier2UpgradeCredit
+                        ? `Upgrade PDF with PayFast (R${effectivePriceZar})`
+                        : `Unlock PDF with PayFast (R${effectivePriceZar})`}
                     </span>
                   </>
                 )}

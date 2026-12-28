@@ -27,6 +27,8 @@
  *   Output: isEntitled, entitlementToken, expiresAt, startCheckout()
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Exposed isUpgradeEligible, priorPaidAmountZar, and upgradeAmountZar
+ *     on DossierEntitlementState for R251 Tier 2 upgrade display.
  *   - 2026-10-28 (PBI-039): Created for R199/R450 commercial wedge entitlement management.
  *   - Refactored to thin wrapper over useBillingEntitlementCore.
  *
@@ -61,6 +63,9 @@ export interface DossierEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  isUpgradeEligible: boolean;
+  priorPaidAmountZar: number | null;
+  upgradeAmountZar: number | null;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;

@@ -27,6 +27,9 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Routed signed-in drawer Export Dossier CTA and PropertyTab tier
+ *     selections to lazy-loaded FeasibilityDossierExportModal so active subscribers
+ *     use workspace quota, keeping CommercialSnapshotCheckoutModal as guest fallback.
  *   - 2026-12-26: Added dedicated onLaunchSiteAssembly prop for multi-parcel mode
  *     (decoupled from single-parcel onAddCurrentFeatureToAssembly) and preserved
  *     valid subtab identifiers (e.g. 'assembly') in tabContext so DealsTab opens
@@ -86,7 +89,9 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useAnnotations, type Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
+import type { ErfRecord } from '@/types/spatial';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment, evaluateFloodAndWaterTableRisk } from '@/services/riskService';
@@ -151,6 +156,11 @@ const MultiParcelPortfolioSummary = lazy(() =>
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
     default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
+const FeasibilityDossierExportModal = lazy(() =>
+  import('@/components/planning/permitwise/FeasibilityDossierExportModal').then((m) => ({
+    default: m.FeasibilityDossierExportModal,
   }))
 );
 const SectionalUnitsTab = lazy(() =>
@@ -290,8 +300,22 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
   const [isAddDealOpen, setIsAddDealOpen] = useState(false);
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
+  const [isFeasibilityModalOpen, setIsFeasibilityModalOpen] = useState(false);
   const [commercialInitialProfile, setCommercialInitialProfile] =
     useState<DossierProfile>('TIER_1_FACTUAL');
+  const optionalAuth = useOptionalAuth();
+  const currentUser = optionalAuth?.user ?? auth.currentUser;
+  const handleOpenDossierExport = useCallback(
+    (profile: DossierProfile = 'TIER_1_FACTUAL') => {
+      setCommercialInitialProfile(profile);
+      if (currentUser) {
+        setIsFeasibilityModalOpen(true);
+      } else {
+        setIsCommercialModalOpen(true);
+      }
+    },
+    [currentUser]
+  );
   const { deals } = useDeals();
   const { toast } = useToast();
   const [compRadiusKm, setCompRadiusKm] = useState<number>(1.0);
@@ -734,8 +758,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     setCompDateWindowMonths,
     onOpenRatesCalculator,
     onOpenCommercialCheckout: (profile?: DossierProfile) => {
-      setCommercialInitialProfile(profile ?? 'TIER_1_FACTUAL');
-      setIsCommercialModalOpen(true);
+      handleOpenDossierExport(profile ?? 'TIER_1_FACTUAL');
     },
     isActive,
     isInert,
@@ -770,10 +793,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               <Button
                 type="button"
                 size="sm"
-                onClick={() => {
-                  setCommercialInitialProfile('TIER_1_FACTUAL');
-                  setIsCommercialModalOpen(true);
-                }}
+                onClick={() => handleOpenDossierExport('TIER_1_FACTUAL')}
                 className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
@@ -1124,13 +1144,25 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         </Suspense>
       )}
 
-      {/* Commercial Pay-Per-Dossier Checkout Modal */}
+      {/* Subscription-Aware Feasibility Dossier Export Modal (Signed-In Users) */}
+      {isFeasibilityModalOpen && feature && (
+        <Suspense fallback={null}>
+          <FeasibilityDossierExportModal
+            isOpen={isFeasibilityModalOpen}
+            onClose={() => setIsFeasibilityModalOpen(false)}
+            feature={feature as unknown as ErfRecord}
+            initialProfile={commercialInitialProfile}
+          />
+        </Suspense>
+      )}
+
+      {/* Commercial Pay-Per-Dossier Checkout Modal (Guest Fallback) */}
       {isCommercialModalOpen && feature && (
         <Suspense fallback={null}>
           <CommercialSnapshotCheckoutModal
             isOpen={isCommercialModalOpen}
             onClose={() => setIsCommercialModalOpen(false)}
-            user={auth.currentUser}
+            user={currentUser}
             erfNumber={String(feature.erfNumber || feature.id || '')}
             suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
             initialProfile={commercialInitialProfile}

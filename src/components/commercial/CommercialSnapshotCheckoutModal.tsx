@@ -40,6 +40,9 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Attached optional Firebase Bearer Authorization header in
+ *     handleCreateSession when signed in so /api/commercial/checkout/snapshot
+ *     records authenticated uid while keeping guest checkout intact.
  *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
  *     rendered error alerts whenever error is non-null (including INVALID_BUYER_EMAIL),
  *     reserved Try again for transient/session/download failures, replaced copy-pasted
@@ -73,6 +76,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { auth } from '@/lib/firebase';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   DOSSIER_TIERS,
@@ -226,9 +230,15 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           ...(targetSuburb ? { suburb: targetSuburb } : {}),
         }).toString();
 
+        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (idToken) {
+          headers.Authorization = `Bearer ${idToken}`;
+        }
+
         const response = await fetch(resolveApiUrl('/api/commercial/checkout/snapshot'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             profile: selectedProfile,
             erfNumber: resolvedErf,

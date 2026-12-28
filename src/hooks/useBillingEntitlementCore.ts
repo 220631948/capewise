@@ -36,6 +36,8 @@
  *     isLoading, isCheckingOut, checkoutError, checkStatus, startCheckout)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added isUpgradeEligible, priorPaidAmountZar, and upgradeAmountZar
+ *     from /api/billing/entitlements/status so modals display R251 Tier 2 upgrade pricing.
  *   - Extracted from useDossierEntitlement and useEntitlement to unify
  *     PBI-039 fail-closed state handling and checkout polling logic.
  *
@@ -83,6 +85,9 @@ export interface BillingEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  isUpgradeEligible: boolean;
+  priorPaidAmountZar: number | null;
+  upgradeAmountZar: number | null;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
@@ -110,6 +115,9 @@ export function useBillingEntitlementCore({
   const [exportsUsed, setExportsUsed] = useState<number | null>(null);
   const [exportQuota, setExportQuota] = useState<number | null>(null);
   const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const [isUpgradeEligible, setIsUpgradeEligible] = useState(false);
+  const [priorPaidAmountZar, setPriorPaidAmountZar] = useState<number | null>(null);
+  const [upgradeAmountZar, setUpgradeAmountZar] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -155,6 +163,9 @@ export function useBillingEntitlementCore({
       exportQuota?: number | null;
       quotaExhausted?: boolean;
       entitlementSource?: EntitlementSource | null;
+      isUpgradeEligible?: boolean;
+      priorPaidAmountZar?: number | null;
+      upgradeAmountZar?: number | null;
     }): boolean => {
       if (!isCurrent()) return false;
       setIsEntitled(false);
@@ -165,6 +176,9 @@ export function useBillingEntitlementCore({
       setExportsUsed(subscriptionMeta?.exportsUsed ?? null);
       setExportQuota(subscriptionMeta?.exportQuota ?? null);
       setQuotaExhausted(Boolean(subscriptionMeta?.quotaExhausted));
+      setIsUpgradeEligible(Boolean(subscriptionMeta?.isUpgradeEligible));
+      setPriorPaidAmountZar(subscriptionMeta?.priorPaidAmountZar ?? null);
+      setUpgradeAmountZar(subscriptionMeta?.upgradeAmountZar ?? null);
       return false;
     };
 
@@ -207,6 +221,15 @@ export function useBillingEntitlementCore({
       const parsedPlanId = typeof data.planId === 'string' ? data.planId : null;
       const parsedExportsUsed = typeof data.exportsUsed === 'number' ? data.exportsUsed : null;
       const parsedExportQuota = typeof data.exportQuota === 'number' ? data.exportQuota : null;
+      const parsedPriorPaid =
+        typeof data.priorPaidAmountZar === 'number' && Number.isFinite(data.priorPaidAmountZar)
+          ? data.priorPaidAmountZar
+          : null;
+      const parsedUpgradeAmount =
+        typeof data.upgradeAmountZar === 'number' && Number.isFinite(data.upgradeAmountZar)
+          ? data.upgradeAmountZar
+          : null;
+      const parsedUpgradeEligible = Boolean(data.isUpgradeEligible) && parsedUpgradeAmount !== null;
       const isQuotaExhausted =
         Boolean(data.quotaExhausted) ||
         data.reason === 'QUOTA_EXHAUSTED' ||
@@ -221,6 +244,9 @@ export function useBillingEntitlementCore({
         setExportsUsed(parsedExportsUsed);
         setExportQuota(parsedExportQuota);
         setQuotaExhausted(false);
+        setIsUpgradeEligible(false);
+        setPriorPaidAmountZar(null);
+        setUpgradeAmountZar(null);
         return true;
       }
       if (source === 'subscription' && isQuotaExhausted) {
@@ -230,9 +256,16 @@ export function useBillingEntitlementCore({
           exportsUsed: parsedExportsUsed,
           exportQuota: parsedExportQuota,
           quotaExhausted: true,
+          isUpgradeEligible: parsedUpgradeEligible,
+          priorPaidAmountZar: parsedPriorPaid,
+          upgradeAmountZar: parsedUpgradeAmount,
         });
       }
-      return applyDenied();
+      return applyDenied({
+        isUpgradeEligible: parsedUpgradeEligible,
+        priorPaidAmountZar: parsedPriorPaid,
+        upgradeAmountZar: parsedUpgradeAmount,
+      });
     } catch (err) {
       console.warn(`[${logTag}] checkStatus error:`, err);
       setIsLoading(false);
@@ -380,6 +413,9 @@ export function useBillingEntitlementCore({
     exportsUsed,
     exportQuota,
     quotaExhausted,
+    isUpgradeEligible,
+    priorPaidAmountZar,
+    upgradeAmountZar,
     isLoading,
     isCheckingOut,
     checkoutError,

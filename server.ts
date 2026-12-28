@@ -68,6 +68,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
  *     so gatewaySubscriptionToken and previousGatewaySubscriptionToken are never returned to clients.
+ *   - 2026-12-27: Wired server-side prior Tier 1 upgrade credit lookup (R251 Tier 2 delta)
+ *     into POST /api/billing/create-checkout-session, POST /api/commercial/checkout/snapshot,
+ *     and GET /api/billing/entitlements/status; added optional verified Firebase Bearer uid
+ *     attribution on snapshot checkout and custom_str5 uid extraction on commercial webhook.
  *   - 2026-12-25 (order status lookup hardening): removed direct commercial_transactions/{reference}
  *     document lookup from GET /api/commercial/orders/:reference/status and restricted lookups to
  *     validated high-entropy sessionId queries via isValidOrderLookupToken (blocking sequential
@@ -1067,9 +1071,7 @@ async function startServer() {
     return new PaymentGatewayService({
       provider,
       db: {
-        collection: (name: string) => ({
-          doc: (id: string) => getDb()!.collection(name).doc(id),
-        }),
+        collection: (name: string) => getDb()!.collection(name),
         runTransaction: <T>(updateFunction: (transaction: FirebaseFirestore.Transaction) => Promise<T>) =>
           getDb()!.runTransaction(updateFunction),
       },
@@ -3009,13 +3011,36 @@ async function startServer() {
           code: 'PSP_NOT_CONFIGURED',
         });
       }
+      const normalizedProfile = profile as DossierProfile;
+      let priorTier1: { priorPaidAmountZar: number; priorOrderId?: string } | null = null;
+      if (normalizedProfile === 'TIER_2_FEASIBILITY') {
+        let lookupTimer: ReturnType<typeof setTimeout> | undefined;
+        priorTier1 = await Promise.race([
+          paymentService.findPriorTier1PaidAmount({
+            uid,
+            buyerEmail,
+            sg26: sg26 ? String(sg26) : undefined,
+            erfNumber: String(erfNumber),
+            suburb: String(suburb),
+          }),
+          new Promise<null>((resolve) => {
+            lookupTimer = setTimeout(() => resolve(null), 3000);
+          }),
+        ])
+          .catch(() => null)
+          .finally(() => {
+            if (lookupTimer) clearTimeout(lookupTimer);
+          });
+      }
       const session = await paymentService.createCheckoutSession({
-        profile: profile as DossierProfile,
+        profile: normalizedProfile,
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail,
         uid,
         sg26: sg26 ? String(sg26) : undefined,
+        priorPaidAmountZar: priorTier1?.priorPaidAmountZar,
+        upgradeFromOrderId: priorTier1?.priorOrderId,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
@@ -3225,6 +3250,25 @@ async function startServer() {
         profile,
         token,
       });
+
+      if (!result.entitled && profile === 'TIER_2_FEASIBILITY') {
+        const priorTier1 = await withFirestoreTimeout(
+          paymentService.findPriorTier1PaidAmount({
+            uid,
+            buyerEmail,
+            sg26,
+          })
+        ).catch(() => null);
+        if (priorTier1 && priorTier1.priorPaidAmountZar > 0) {
+          const upgradePricing = paymentService.calculatePriceZar(profile, priorTier1.priorPaidAmountZar);
+          return res.json({
+            ...result,
+            isUpgradeEligible: upgradePricing.isUpgrade,
+            priorPaidAmountZar: priorTier1.priorPaidAmountZar,
+            upgradeAmountZar: upgradePricing.amountZar,
+          });
+        }
+      }
 
       return res.json(result);
     } catch (err) {
@@ -7267,13 +7311,53 @@ async function startServer() {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
+      // Optional authenticated attribution: attach verified UID when a valid
+      // Firebase Bearer token is sent, while keeping the route guest-reachable.
+      let uid: string | undefined;
+      const authHeader = req.headers.authorization;
+      const adminAuth = getAdminAuth();
+      if (authHeader && authHeader.startsWith('Bearer ') && adminAuth) {
+        try {
+          const decoded = await adminAuth.verifyIdToken(authHeader.slice(7).trim());
+          uid = decoded?.uid || undefined;
+        } catch {
+          // Guest-reachable endpoint: ignore expired/invalid bearer tokens.
+          uid = undefined;
+        }
+      }
+
+      const normalizedProfile = profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+      let priorTier1: { priorPaidAmountZar: number; priorOrderId?: string } | null = null;
+      if (normalizedProfile === 'TIER_2_FEASIBILITY') {
+        let lookupTimer: ReturnType<typeof setTimeout> | undefined;
+        priorTier1 = await Promise.race([
+          gateway.findPriorTier1PaidAmount({
+            uid,
+            buyerEmail: String(buyerEmail),
+            sg26: sg26 ? String(sg26) : undefined,
+            erfNumber: String(erfNumber),
+            suburb: String(suburb),
+          }),
+          new Promise<null>((resolve) => {
+            lookupTimer = setTimeout(() => resolve(null), 3000);
+          }),
+        ])
+          .catch(() => null)
+          .finally(() => {
+            if (lookupTimer) clearTimeout(lookupTimer);
+          });
+      }
+
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
       const session = await gateway.createCheckoutSession({
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+        profile: normalizedProfile,
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail: String(buyerEmail),
+        uid,
+        priorPaidAmountZar: priorTier1?.priorPaidAmountZar,
+        upgradeFromOrderId: priorTier1?.priorOrderId,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
@@ -7370,6 +7454,7 @@ async function startServer() {
           : 'TIER_1_FACTUAL'
       ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
       const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
+      const uid = rawBody.custom_str5 || rawBody.uid ? String(rawBody.custom_str5 || rawBody.uid).trim() : undefined;
 
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
@@ -7437,7 +7522,7 @@ async function startServer() {
           zoningCode: matchedParcel?.zoning,
           address: matchedParcel?.address,
           coordinates: matchedParcel?.coordinates,
-          tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
+          tenantId: uid ? `tenant_${uid}` : 'public',
         },
         { sealStore, blobStore }
       );
@@ -7451,7 +7536,7 @@ async function startServer() {
         erfNumber: fulfilled.sealRecord.erfNumber,
         suburb: fulfilled.sealRecord.allotmentArea,
         profile,
-        uid: rawBody.uid,
+        uid,
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
         metadata: rawBody?.metadata,

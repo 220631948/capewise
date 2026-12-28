@@ -516,3 +516,42 @@ test('MapPage wires multi-parcel bulk deal, polygon-filtered assembly handoff, a
     'handleSetRightDrawerOpen must reset activeMajorOverlay only when right-drawer owns the slot',
   );
 });
+
+test('RightDetailDrawer routes signed-in Export Dossier & PropertyTab tier clicks to FeasibilityDossierExportModal and guests to CommercialSnapshotCheckoutModal', () => {
+  const drawerPath = path.resolve(process.cwd(), 'src/components/map/RightDetailDrawer.tsx');
+  const source = fs.readFileSync(drawerPath, 'utf8');
+
+  assert.ok(
+    source.includes("import('@/components/planning/permitwise/FeasibilityDossierExportModal')"),
+    'RightDetailDrawer must lazy-load FeasibilityDossierExportModal',
+  );
+  assert.ok(
+    source.includes('const optionalAuth = useOptionalAuth();') &&
+      source.includes('const currentUser = optionalAuth?.user ?? auth.currentUser;'),
+    'RightDetailDrawer must derive currentUser via useOptionalAuth with auth.currentUser fallback',
+  );
+  assert.ok(
+    source.includes('if (currentUser)') &&
+      source.includes('setIsFeasibilityModalOpen(true)') &&
+      source.includes('setIsCommercialModalOpen(true)'),
+    'handleOpenDossierExport must open FeasibilityDossierExportModal for signed-in users and CommercialSnapshotCheckoutModal for guests',
+  );
+  assert.ok(
+    source.includes('onClick={() => handleOpenDossierExport(\'TIER_1_FACTUAL\')}'),
+    'Header Export Dossier button must delegate to handleOpenDossierExport',
+  );
+  assert.ok(
+    source.includes('handleOpenDossierExport(profile ?? \'TIER_1_FACTUAL\')'),
+    'PropertyTab onOpenCommercialCheckout callback must delegate to handleOpenDossierExport',
+  );
+  assert.ok(
+    source.includes('{isFeasibilityModalOpen && feature && (') &&
+      source.includes('<FeasibilityDossierExportModal'),
+    'RightDetailDrawer must render FeasibilityDossierExportModal inside Suspense when open',
+  );
+  assert.ok(
+    source.includes('{isCommercialModalOpen && feature && (') &&
+      source.includes('<CommercialSnapshotCheckoutModal'),
+    'RightDetailDrawer must preserve CommercialSnapshotCheckoutModal as guest fallback',
+  );
+});
