@@ -44,6 +44,9 @@
  *   - Tenant identity for sealing and quota usage is strictly derived from
  *     verified req.auth.identity.tenantId (missing/empty rejects with 403 TENANT_REQUIRED).
  *   - coctFY2025() is the only permitted source of statutory rates.
+ *   - 2026-12-28: Sanitized drawTextOnPage via sanitizePdfText and replaced
+ *     hardcoded white banner foreground ink on Pages 1 and 2 with contrast-safe
+ *     resolvedBranding tokens.
  *
  * AI AGENT NOTES:
  *   - Never hardcode a valuation rate here; call coctFY2025().
@@ -67,6 +70,7 @@ import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
 } from '../../services/branding/pdfBrandingAdapter.ts';
+import { sanitizePdfText } from '../../services/pdf/pdfTextLayout.ts';
 
 export interface ValuationAppealPacketDependencies {
   getDb: () => any;
@@ -168,6 +172,26 @@ export function createValuationAppealPacketHandler(
         const primaryDark = resolvedBranding.isWhiteLabeled
           ? rgb(resolvedBranding.primaryDarkRgb.r, resolvedBranding.primaryDarkRgb.g, resolvedBranding.primaryDarkRgb.b)
           : rgb(0.03, 0.40, 0.60);
+        const primaryOnColor = rgb(
+          resolvedBranding.primaryOnColorRgb.r,
+          resolvedBranding.primaryOnColorRgb.g,
+          resolvedBranding.primaryOnColorRgb.b
+        );
+        const primaryOnColorMuted = rgb(
+          resolvedBranding.primaryOnColorMutedRgb.r,
+          resolvedBranding.primaryOnColorMutedRgb.g,
+          resolvedBranding.primaryOnColorMutedRgb.b
+        );
+        const primaryDarkOnColor = rgb(
+          resolvedBranding.primaryDarkOnColorRgb.r,
+          resolvedBranding.primaryDarkOnColorRgb.g,
+          resolvedBranding.primaryDarkOnColorRgb.b
+        );
+        const primaryDarkOnColorMuted = rgb(
+          resolvedBranding.primaryDarkOnColorMutedRgb.r,
+          resolvedBranding.primaryDarkOnColorMutedRgb.g,
+          resolvedBranding.primaryDarkOnColorMutedRgb.b
+        );
         const surface900 = rgb(0.06, 0.09, 0.16);
         const surface700 = rgb(0.20, 0.25, 0.35);
         const surface500 = rgb(0.39, 0.45, 0.55);
@@ -181,7 +205,7 @@ export function createValuationAppealPacketHandler(
         const pageHeight = 842;
 
         const drawTextOnPage = (p: any, txt: string, x: number, y: number, size = 8, color = surface900, f = font) => {
-          p.drawText(txt, { x, y, size, font: f, color });
+          p.drawText(sanitizePdfText(txt), { x, y, size, font: f, color });
         };
 
         // ================= PAGE 1 =================
@@ -203,11 +227,11 @@ export function createValuationAppealPacketHandler(
           });
           p1HeaderX = margin + embeddedLogo.width + 10;
         }
-        drawTextOnPage(page1, 'CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE', p1HeaderX, pageHeight - 24, 11, rgb(1, 1, 1), fontBold);
-        drawTextOnPage(page1, 'LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)', p1HeaderX, pageHeight - 38, 7.5, rgb(0.9, 0.96, 1), fontBold);
-        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`, p1HeaderX, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
+        drawTextOnPage(page1, 'CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE', p1HeaderX, pageHeight - 24, 11, primaryOnColor, fontBold);
+        drawTextOnPage(page1, 'LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)', p1HeaderX, pageHeight - 38, 7.5, primaryOnColorMuted, fontBold);
+        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`, p1HeaderX, pageHeight - 52, 8.5, primaryOnColor, fontBold);
         if (resolvedBranding.isWhiteLabeled) {
-          drawTextOnPage(page1, `PREPARED BY: ${resolvedBranding.displayNameUpper.slice(0, 32)}`, pageWidth - margin - 170, pageHeight - 22, 6.5, rgb(1, 1, 1), fontBold);
+          drawTextOnPage(page1, `PREPARED BY: ${resolvedBranding.displayNameUpper.slice(0, 32)}`, pageWidth - margin - 170, pageHeight - 22, 6.5, primaryOnColor, fontBold);
         }
 
         let p1Cursor = pageHeight - 82;
@@ -316,8 +340,8 @@ export function createValuationAppealPacketHandler(
 
         // Banner Header
         page2.drawRectangle({ x: 0, y: pageHeight - 48, width: pageWidth, height: 48, color: primaryDark });
-        drawTextOnPage(page2, 'OBJECTION GROUNDS, EVIDENCE SCHEDULE & STATUTORY DECLARATION', margin, pageHeight - 22, 10, rgb(1, 1, 1), fontBold);
-        drawTextOnPage(page2, `ERF ${erfNumber} ${suburb.toUpperCase()}  ·  OBJECTION REF: ${objectionNumber}`, margin, pageHeight - 36, 7, rgb(0.85, 0.92, 1), fontMono);
+        drawTextOnPage(page2, 'OBJECTION GROUNDS, EVIDENCE SCHEDULE & STATUTORY DECLARATION', margin, pageHeight - 22, 10, primaryDarkOnColor, fontBold);
+        drawTextOnPage(page2, `ERF ${erfNumber} ${suburb.toUpperCase()}  ·  OBJECTION REF: ${objectionNumber}`, margin, pageHeight - 36, 7, primaryDarkOnColorMuted, fontMono);
 
         let p2Cursor = pageHeight - 64;
 

@@ -42,6 +42,9 @@
  *   - Image embedding is optional; street-view first, static-thumbnail second, placeholder last.
  *   - 2026-09-22 (CW-PAR-004-ENH): cadastral static-thumbnail fallback when WebGL/street
  *     imagery unavailable; EPSG:4326 bbox derived from lngLat with Null-Island guard.
+ *   - 2026-12-28: Routed all buildPropertyPDFReportBytes drawText calls through
+ *     sanitizePdfText and replaced hardcoded white banner ink with contrast-safe
+ *     resolvedBranding.primaryOnColorRgb / primaryOnColorMutedRgb tokens.
  *
  * AI AGENT NOTES:
  *   - Imagery chain: JPEG embed, PNG embed, static-thumbnail PNG, then placeholder box.
@@ -149,11 +152,25 @@ export async function buildPropertyPDFReportBytes(
     resolvedBranding.primaryRgb.g,
     resolvedBranding.primaryRgb.b
   );
+  const colorPrimaryOn = rgb(
+    resolvedBranding.primaryOnColorRgb.r,
+    resolvedBranding.primaryOnColorRgb.g,
+    resolvedBranding.primaryOnColorRgb.b
+  );
+  const colorPrimaryOnMuted = rgb(
+    resolvedBranding.primaryOnColorMutedRgb.r,
+    resolvedBranding.primaryOnColorMutedRgb.g,
+    resolvedBranding.primaryOnColorMutedRgb.b
+  );
   const colorSecondary = rgb(0.12, 0.16, 0.23); // Slate 900
   const colorTextDark = rgb(0.1, 0.1, 0.1);
   const colorTextMuted = rgb(0.4, 0.45, 0.5);
   const colorCardBg = rgb(0.96, 0.97, 0.98);
   const colorBorder = rgb(0.85, 0.88, 0.92);
+
+  const drawText = (text: string, options: Parameters<typeof page.drawText>[1]) => {
+    page.drawText(sanitizePdfText(text), options);
+  };
 
   const margin = 40;
   let cursorY = height - margin;
@@ -182,20 +199,20 @@ export async function buildPropertyPDFReportBytes(
     headerTextX = margin + embeddedLogo.width + 12;
   }
 
-  page.drawText(resolvedBranding.displayNameUpper, {
+  drawText(resolvedBranding.displayNameUpper, {
     x: headerTextX,
     y: height - 35,
     size: 14,
     font: fontHelveticaBold,
-    color: rgb(1, 1, 1),
+    color: colorPrimaryOn,
   });
 
-  page.drawText('STATUTORY VALUATION & PROPERTY DOSSIER', {
+  drawText('STATUTORY VALUATION & PROPERTY DOSSIER', {
     x: headerTextX,
     y: height - 50,
     size: 8,
     font: fontHelvetica,
-    color: rgb(0.88, 0.95, 1),
+    color: colorPrimaryOnMuted,
   });
 
   const currentDate = new Date().toLocaleDateString('en-ZA', {
@@ -204,18 +221,18 @@ export async function buildPropertyPDFReportBytes(
     day: 'numeric',
   });
 
-  page.drawText(`Date: ${currentDate}`, {
+  drawText(`Date: ${currentDate}`, {
     x: width - margin - 120,
     y: height - 42,
     size: 9,
     font: fontCourier,
-    color: rgb(1, 1, 1),
+    color: colorPrimaryOn,
   });
 
   cursorY = height - 80;
 
   // 2. Erf & Property Title Header
-  page.drawText(`PROPERTY SUMMARY: ERF ${data.erfNumber}`, {
+  drawText(`PROPERTY SUMMARY: ERF ${data.erfNumber}`, {
     x: margin,
     y: cursorY,
     size: 16,
@@ -223,7 +240,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorSecondary,
   });
 
-  page.drawText(`Location: ${data.suburb}, City of Cape Town Metro`, {
+  drawText(`Location: ${data.suburb}, City of Cape Town Metro`, {
     x: margin,
     y: cursorY - 16,
     size: 10,
@@ -247,7 +264,7 @@ export async function buildPropertyPDFReportBytes(
   const col1X = margin + 15;
   const col2X = margin + 280;
 
-  page.drawText('CADASTRAL IDENTIFIERS', {
+  drawText('CADASTRAL IDENTIFIERS', {
     x: col1X,
     y: cursorY - 18,
     size: 9,
@@ -255,7 +272,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorPrimary,
   });
 
-  page.drawText(`ERF Number: ${data.erfNumber}`, {
+  drawText(`ERF Number: ${data.erfNumber}`, {
     x: col1X,
     y: cursorY - 35,
     size: 10,
@@ -263,7 +280,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`Suburb / Allotment: ${data.suburb}`, {
+  drawText(`Suburb / Allotment: ${data.suburb}`, {
     x: col1X,
     y: cursorY - 52,
     size: 10,
@@ -271,7 +288,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText('SPATIAL PARAMETERS', {
+  drawText('SPATIAL PARAMETERS', {
     x: col2X,
     y: cursorY - 18,
     size: 9,
@@ -280,7 +297,7 @@ export async function buildPropertyPDFReportBytes(
   });
 
   const areaStr = data.areaSqm ? `${Number(data.areaSqm).toFixed(1)} m²` : 'N/A';
-  page.drawText(`Extent Area: ${areaStr}`, {
+  drawText(`Extent Area: ${areaStr}`, {
     x: col2X,
     y: cursorY - 35,
     size: 10,
@@ -288,7 +305,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`WGS84 Lng/Lat: ${data.lngLat[0].toFixed(5)}, ${data.lngLat[1].toFixed(5)}`, {
+  drawText(`WGS84 Lng/Lat: ${data.lngLat[0].toFixed(5)}, ${data.lngLat[1].toFixed(5)}`, {
     x: col2X,
     y: cursorY - 52,
     size: 9,
@@ -301,7 +318,7 @@ export async function buildPropertyPDFReportBytes(
   // 4. Statutory Zoning Section
   const zoningDetails = getZoningDetails(data.zoningCode);
 
-  page.drawText('STATUTORY ZONING & SCHEME RESTRICTIONS (CoCT DMS)', {
+  drawText('STATUTORY ZONING & SCHEME RESTRICTIONS (CoCT DMS)', {
     x: margin,
     y: cursorY,
     size: 12,
@@ -321,7 +338,7 @@ export async function buildPropertyPDFReportBytes(
     borderWidth: 1,
   });
 
-  page.drawText(`Zoning Scheme Code: ${zoningDetails.code}`, {
+  drawText(`Zoning Scheme Code: ${zoningDetails.code}`, {
     x: col1X,
     y: cursorY - 18,
     size: 10,
@@ -329,7 +346,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorPrimary,
   });
 
-  page.drawText(`Zoning Description: ${zoningDetails.name}`, {
+  drawText(`Zoning Description: ${zoningDetails.name}`, {
     x: col1X,
     y: cursorY - 33,
     size: 9,
@@ -337,7 +354,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`Category: ${zoningDetails.category}`, {
+  drawText(`Category: ${zoningDetails.category}`, {
     x: col1X,
     y: cursorY - 48,
     size: 9,
@@ -346,7 +363,7 @@ export async function buildPropertyPDFReportBytes(
   });
 
   // Grid of parameters
-  page.drawText(`Max Building Height: ${zoningDetails.maxHeight}`, {
+  drawText(`Max Building Height: ${zoningDetails.maxHeight}`, {
     x: col1X,
     y: cursorY - 68,
     size: 9,
@@ -354,7 +371,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`Floor Factor (FAR): ${zoningDetails.far}`, {
+  drawText(`Floor Factor (FAR): ${zoningDetails.far}`, {
     x: col1X,
     y: cursorY - 83,
     size: 9,
@@ -362,7 +379,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`Max Site Coverage: ${zoningDetails.maxCoverage}`, {
+  drawText(`Max Site Coverage: ${zoningDetails.maxCoverage}`, {
     x: col2X,
     y: cursorY - 68,
     size: 9,
@@ -370,7 +387,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`, {
+  drawText(`Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`, {
     x: col1X,
     y: cursorY - 98,
     size: 8.5,
@@ -381,7 +398,7 @@ export async function buildPropertyPDFReportBytes(
   cursorY -= 130;
 
   // 5. Valuation Metrics & Trends
-  page.drawText('MUNICIPAL VALUATION & HISTORICAL TRENDS', {
+  drawText('MUNICIPAL VALUATION & HISTORICAL TRENDS', {
     x: margin,
     y: cursorY,
     size: 12,
@@ -407,7 +424,7 @@ export async function buildPropertyPDFReportBytes(
     borderWidth: 1,
   });
 
-  page.drawText(`Current Official Base Valuation: ${formattedVal}`, {
+  drawText(`Current Official Base Valuation: ${formattedVal}`, {
     x: col1X,
     y: cursorY - 20,
     size: 11,
@@ -416,7 +433,7 @@ export async function buildPropertyPDFReportBytes(
   });
 
   if (valuation.kind === 'official') {
-    page.drawText('6-Year Estimated Valuation Trajectory (illustrative):', {
+    drawText('6-Year Estimated Valuation Trajectory (illustrative):', {
       x: col1X,
       y: cursorY - 38,
       size: 9,
@@ -428,11 +445,11 @@ export async function buildPropertyPDFReportBytes(
     trajectory.forEach((point, idx) => {
       const valStr = formatZar(point.value);
       const yrX = col1X + (idx * 80);
-      page.drawText(`${point.year}:`, { x: yrX, y: cursorY - 55, size: 8, font: fontHelveticaBold, color: colorTextMuted });
-      page.drawText(valStr, { x: yrX, y: cursorY - 68, size: 7.5, font: fontCourier, color: colorTextDark });
+      drawText(`${point.year}:`, { x: yrX, y: cursorY - 55, size: 8, font: fontHelveticaBold, color: colorTextMuted });
+      drawText(valStr, { x: yrX, y: cursorY - 68, size: 7.5, font: fontCourier, color: colorTextDark });
     });
 
-    page.drawText('Trajectory illustrative only; base value from supplied official record.', {
+    drawText('Trajectory illustrative only; base value from supplied official record.', {
       x: col1X,
       y: cursorY - 90,
       size: 7.5,
@@ -440,7 +457,7 @@ export async function buildPropertyPDFReportBytes(
       color: colorTextMuted,
     });
   } else {
-    page.drawText('Official valuation: Unknown — insufficient data. No trajectory available.', {
+    drawText('Official valuation: Unknown — insufficient data. No trajectory available.', {
       x: col1X,
       y: cursorY - 38,
       size: 9,
@@ -452,7 +469,7 @@ export async function buildPropertyPDFReportBytes(
   cursorY -= 120;
 
   // 6. Associated Ground View Imagery Section
-  page.drawText('ASSOCIATED GROUND-LEVEL EYE VIEW & FRONTAGE', {
+  drawText('ASSOCIATED GROUND-LEVEL EYE VIEW & FRONTAGE', {
     x: margin,
     y: cursorY,
     size: 12,
@@ -531,7 +548,7 @@ export async function buildPropertyPDFReportBytes(
   }
 
   if (staticOverviewUsed) {
-    page.drawText('Static cadastral overview (WebGL/street imagery unavailable)', {
+    drawText('Static cadastral overview (WebGL/street imagery unavailable)', {
       x: margin,
       y: cursorY - imgBoxHeight - 10,
       size: 7.5,
@@ -552,7 +569,7 @@ export async function buildPropertyPDFReportBytes(
       borderWidth: 1,
     });
 
-    page.drawText('GROUND-LEVEL PARCEL FRONTAGE PANORAMA', {
+    drawText('GROUND-LEVEL PARCEL FRONTAGE PANORAMA', {
       x: margin + (imgBoxWidth / 2) - 120,
       y: cursorY - (imgBoxHeight / 2) + 10,
       size: 10,
@@ -560,7 +577,7 @@ export async function buildPropertyPDFReportBytes(
       color: colorPrimary,
     });
 
-    page.drawText(`Coordinates: Latitude ${data.lngLat[1].toFixed(6)}°, Longitude ${data.lngLat[0].toFixed(6)}°`, {
+    drawText(`Coordinates: Latitude ${data.lngLat[1].toFixed(6)}°, Longitude ${data.lngLat[0].toFixed(6)}°`, {
       x: margin + (imgBoxWidth / 2) - 140,
       y: cursorY - (imgBoxHeight / 2) - 10,
       size: 9,
@@ -580,7 +597,7 @@ export async function buildPropertyPDFReportBytes(
   });
 
   if (resolvedBranding.customDisclaimer) {
-    page.drawText(resolvedBranding.customDisclaimer.slice(0, 110), {
+    drawText(resolvedBranding.customDisclaimer.slice(0, 110), {
       x: margin,
       y: 36,
       size: 6.5,
@@ -589,7 +606,7 @@ export async function buildPropertyPDFReportBytes(
     });
   }
 
-  page.drawText(`${resolvedBranding.displayName} — City of Cape Town Statutory Property Record`, {
+  drawText(`${resolvedBranding.displayName} — City of Cape Town Statutory Property Record`, {
     x: margin,
     y: 25,
     size: 7.5,
@@ -597,7 +614,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextMuted,
   });
 
-  page.drawText(`Page 1 of 1`, {
+  drawText(`Page 1 of 1`, {
     x: width - margin - 45,
     y: 25,
     size: 7.5,
