@@ -363,8 +363,13 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
     assert.equal(payload.departures, undefined);
     assert.equal(payload.opportunityScoring, undefined);
     assert.equal(payload.statutoryEnvelope, undefined);
-    // Profile A does not include environmentalHazards (fail-closed data is Profile B only)
-    assert.equal(payload.environmentalHazards, undefined);
+    // Profile A includes canonical flood/coastal environmentalHazards screening,
+    // while excluding Tier 2 earth observation sections (wildfire, NDVI, solar)
+    assert.ok(payload.environmentalHazards);
+    assert.equal(payload.environmentalHazards.verdict, 'NO_MAPPED_INTERSECTION');
+    assert.equal(payload.environmentalHazards.wildfire, undefined);
+    assert.equal(payload.environmentalHazards.ndvi, undefined);
+    assert.equal(payload.environmentalHazards.solar, undefined);
   });
 
   test('4l. Dossier: Profile B feasibility includes scoring and statutory envelope', async () => {
@@ -395,7 +400,8 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
     assert.ok(payload.statutoryEnvelope);
     assert.ok(payload.opportunityScoring);
     assert.equal(payload.opportunityScoring.score, 80);
-    assert.equal(payload.environmentalHazards.floodLineExposure.status, 'DATA_NOT_RELEASED');
+    assert.ok(payload.environmentalHazards);
+    assert.equal(payload.environmentalHazards.verdict, 'NO_MAPPED_INTERSECTION');
   });
 
   // ---- Canonical Digest (seal integrity) ----

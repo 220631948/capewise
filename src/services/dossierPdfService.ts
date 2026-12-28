@@ -34,6 +34,11 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired canonical EnvironmentalHazardService screening onto Page 1
+ *     (Tier 1 & overview), replaced hardcoded floodline disclaimer on Tier 2 with
+ *     real Flood & Coastal Setback, Wildfire (NASA FIRMS), Sentinel-2 NDVI, and
+ *     modelled Rooftop Solar sections with fail-closed UNKNOWN/UNAVAILABLE banners,
+ *     forwarded floodRiskTier through buildDossierPdfDocument, and removed SR1/540 defaults.
  *   - 2026-12-27: Delegated buildLocalTier1FallbackPayload to the pure browser-safe
  *     buildBaseFeasibilityDossierPayload helper in src/utils/feasibilityDossierBuilder.ts
  *     (which composes municipalRatesCalculator.ts, dmsZoningRightsMapper.ts,
@@ -55,8 +60,13 @@
  */
 
 import type { PDFPage, PDFFont, RGB } from 'pdf-lib';
-import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
+import type {
+  DossierEnvironmentalHazards,
+  FeasibilityDossierPayload,
+} from '@/services/permitwise/FeasibilityDossierService';
+import type { HazardType } from '@/types/environmentalHazard';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
   embedBrandingLogoInPdf,
@@ -325,7 +335,12 @@ export async function buildDossierPdfFromPayload(
     color: textMuted,
   });
 
-  page1.drawText(`EXTENT: ${payload.property.extentM2.toLocaleString()} m²`, {
+  const extentLabel =
+    payload.property.extentM2 !== null && Number.isFinite(payload.property.extentM2)
+      ? `${payload.property.extentM2.toLocaleString()} m2`
+      : 'UNAVAILABLE';
+
+  page1.drawText(`EXTENT: ${extentLabel}`, {
     x: 48,
     y: currentY - 45,
     size: 8,
@@ -430,7 +445,7 @@ export async function buildDossierPdfFromPayload(
       color: primaryDark,
     });
 
-    page1.drawText(`${payload.property.extentM2} m2`, {
+    page1.drawText(extentLabel, {
       x: 242,
       y: currentY - 74,
       size: 8,
@@ -668,10 +683,32 @@ export async function buildDossierPdfFromPayload(
     }
   );
 
+  // 5. Compact Environmental Hazard Summary on Page 1 (Tier 1 & Executive Overview)
+  currentY -= 38;
+  const eh = payload.environmentalHazards;
+  page1.drawText('ENVIRONMENTAL HAZARD SCREENING (FLOOD & COASTAL SETBACK)', {
+    x: 36,
+    y: currentY,
+    size: 9.5,
+    font: fontBold,
+    color: primaryDark,
+  });
+
+  currentY -= 7;
+  page1.drawLine({
+    start: { x: 36, y: currentY },
+    end: { x: pageWidth - 36, y: currentY },
+    thickness: 0.5,
+    color: dividerColor,
+  });
+
+  currentY -= 10;
+  drawCompactHazardBox(page1, currentY, pageWidth, eh, fontRegular, fontBold, palette);
+
   // =========================================================================
   // PAGE 2 (Profile B Only): 3D Massing, Departures & Scoring
   // =========================================================================
-  if (!isProfileA && payload.statutoryEnvelope) {
+  if (!isProfileA) {
     const page2 = pdfDoc.addPage([pageWidth, pageHeight]);
 
     // Page 2 Header Banner
@@ -691,17 +728,20 @@ export async function buildDossierPdfFromPayload(
       color: rgb(1, 1, 1),
     });
 
-    page2.drawText(`ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | 3D STATUTORY BULK ENVELOPE`, {
-      x: 36,
-      y: pageHeight - 42,
-      size: 8,
-      font: fontRegular,
-      color: rgb(0.85, 0.95, 1),
-    });
+    page2.drawText(
+      sanitizePdfText(`ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | 3D STATUTORY BULK ENVELOPE`),
+      {
+        x: 36,
+        y: pageHeight - 42,
+        size: 8,
+        font: fontRegular,
+        color: rgb(0.85, 0.95, 1),
+      }
+    );
 
     let p2Y = pageHeight - 75;
 
-    // 1. Statutory Bulk Envelope Cards (6-grid)
+    // 1. Statutory Bulk Envelope Cards (6-grid) or fail-closed UNAVAILABLE notice
     page2.drawText('STATUTORY BUILDING ENVELOPE (DMS 2015 LIMITS)', {
       x: 36,
       y: p2Y,
@@ -721,53 +761,83 @@ export async function buildDossierPdfFromPayload(
     p2Y -= 14;
 
     const env = payload.statutoryEnvelope;
-    const gridCols = 3;
-    const colWidth = (pageWidth - 72 - 16) / gridCols;
-    const gridRowHeight = 40;
+    if (env) {
+      const gridCols = 3;
+      const colWidth = (pageWidth - 72 - 16) / gridCols;
+      const gridRowHeight = 40;
 
-    const envMetrics = [
-      { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
-      { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
-      { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m2` },
-      { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
-      { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m2` },
-      { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
-    ];
+      const envMetrics = [
+        { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
+        { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
+        { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m2` },
+        { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
+        { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m2` },
+        { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
+      ];
 
-    envMetrics.forEach((m, idx) => {
-      const col = idx % gridCols;
-      const row = Math.floor(idx / gridCols);
-      const cardX = 36 + col * (colWidth + 8);
-      const cardY = p2Y - (row + 1) * gridRowHeight;
+      envMetrics.forEach((m, idx) => {
+        const col = idx % gridCols;
+        const row = Math.floor(idx / gridCols);
+        const cardX = 36 + col * (colWidth + 8);
+        const cardY = p2Y - (row + 1) * gridRowHeight;
 
+        page2.drawRectangle({
+          x: cardX,
+          y: cardY,
+          width: colWidth,
+          height: gridRowHeight - 6,
+          color: surfaceLight,
+          borderColor: dividerColor,
+          borderWidth: 0.5,
+        });
+
+        page2.drawText(m.label, {
+          x: cardX + 8,
+          y: cardY + gridRowHeight - 16,
+          size: 6,
+          font: fontBold,
+          color: textMuted,
+        });
+
+        page2.drawText(m.value, {
+          x: cardX + 8,
+          y: cardY + 8,
+          size: 10,
+          font: fontBold,
+          color: textDark,
+        });
+      });
+
+      p2Y -= 2 * gridRowHeight + 15;
+    } else {
       page2.drawRectangle({
-        x: cardX,
-        y: cardY,
-        width: colWidth,
-        height: gridRowHeight - 6,
-        color: surfaceLight,
+        x: 36,
+        y: p2Y - 30,
+        width: pageWidth - 72,
+        height: 30,
+        color: alertAmberBg,
         borderColor: dividerColor,
         borderWidth: 0.5,
       });
-
-      page2.drawText(m.label, {
-        x: cardX + 8,
-        y: cardY + gridRowHeight - 16,
-        size: 6,
+      page2.drawText('STATUTORY BUILDING ENVELOPE: UNAVAILABLE (MISSING ZONING OR PARCEL EXTENT)', {
+        x: 48,
+        y: p2Y - 13,
+        size: 7.5,
         font: fontBold,
-        color: textMuted,
+        color: alertAmberText,
       });
-
-      page2.drawText(m.value, {
-        x: cardX + 8,
-        y: cardY + 8,
-        size: 10,
-        font: fontBold,
-        color: textDark,
-      });
-    });
-
-    p2Y -= 2 * gridRowHeight + 15;
+      page2.drawText(
+        'Derived bulk parameters are suppressed when official zoning or erf area is unavailable.',
+        {
+          x: 48,
+          y: p2Y - 24,
+          size: 6.5,
+          font: fontRegular,
+          color: textMuted,
+        }
+      );
+      p2Y -= 44;
+    }
 
     // 2. Section 42 Departure Pre-Screening
     page2.drawText('SECTION 42 DEPARTURE PRE-SCREENING & HARD BLOCKERS', {
@@ -802,9 +872,11 @@ export async function buildDossierPdfFromPayload(
     });
 
     page2.drawText(
-      hasBlockers
-        ? `HARD BLOCKER IDENTIFIED: ${dep?.blockersSummary.join(', ') || 'Statutory Impediment'}`
-        : `DEPARTURES REQUIRED: ${dep?.requiredDeparturesCount ?? 0} departures detected against standard scheme limits`,
+      sanitizePdfText(
+        hasBlockers
+          ? `HARD BLOCKER IDENTIFIED: ${dep?.blockersSummary.join(', ') || 'Statutory Impediment'}`
+          : `DEPARTURES REQUIRED: ${dep?.requiredDeparturesCount ?? 0} departures detected against standard scheme limits`
+      ),
       {
         x: 48,
         y: p2Y - 14,
@@ -830,7 +902,7 @@ export async function buildDossierPdfFromPayload(
     // 3. Opportunity Scoring Card
     const score = payload.opportunityScoring;
     if (score) {
-      page2.drawText('DEVELOPMENT OPPORTUNITY SCORING (ADR-0025 MCDA WEIGHTING)', {
+      page2.drawText('DEVELOPMENT OPPORTUNITY SCORING (MCDA WEIGHTING)', {
         x: 36,
         y: p2Y,
         size: 9.5,
@@ -848,18 +920,24 @@ export async function buildDossierPdfFromPayload(
 
       p2Y -= 16;
 
-      page2.drawText(`OVERALL OPPORTUNITY SCORE: ${score.score} / 100 (${score.tier})`, {
+      const overallLabel =
+        score.score !== null
+          ? `${score.score} / 100 (${score.tier})`
+          : 'UNAVAILABLE (NOT SUPPLIED)';
+
+      page2.drawText(sanitizePdfText(`OVERALL OPPORTUNITY SCORE: ${overallLabel}`), {
         x: 48,
         y: p2Y,
         size: 11,
         font: fontBold,
-        color: score.score >= 70 ? successGreenText : textDark,
+        color: score.score !== null && score.score >= 70 ? successGreenText : textDark,
       });
 
       p2Y -= 14;
 
+      const fmtSubScore = (val: number | null) => (val !== null ? `${val}/100` : 'UNAVAILABLE');
       page2.drawText(
-        `ZONING CAPACITY: ${score.zoningCapacityScore}/100   |   TRANSIT ACCESSIBILITY: ${score.accessibilityScore}/100   |   CLIMATE RESILIENCE: ${score.climateResilienceScore}/100`,
+        `ZONING CAPACITY: ${fmtSubScore(score.zoningCapacityScore)}   |   TRANSIT ACCESSIBILITY: ${fmtSubScore(score.accessibilityScore)}   |   CLIMATE RESILIENCE: ${fmtSubScore(score.climateResilienceScore)}`,
         {
           x: 48,
           y: p2Y,
@@ -872,53 +950,111 @@ export async function buildDossierPdfFromPayload(
       p2Y -= 20;
     }
 
-    // 4. Environmental Hazards (Fail-Closed Zero-Mock Rule)
-    page2.drawText('ENVIRONMENTAL HAZARD SCREENING & CATCHMENT DISCLOSURE', {
+    // =========================================================================
+    // PAGE 3 (Profile B Only): Environmental Hazards, Earth Observation & Solar
+    // =========================================================================
+    const page3 = pdfDoc.addPage([pageWidth, pageHeight]);
+
+    page3.drawRectangle({
+      x: 0,
+      y: pageHeight - 55,
+      width: pageWidth,
+      height: 55,
+      color: primaryDark,
+    });
+
+    page3.drawText('ENVIRONMENTAL HAZARDS, EARTH OBSERVATION & SOLAR SCREENING', {
       x: 36,
-      y: p2Y,
+      y: pageHeight - 28,
+      size: 12.5,
+      font: fontBold,
+      color: rgb(1, 1, 1),
+    });
+
+    page3.drawText(
+      sanitizePdfText(`ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | STATUTORY & SATELLITE DISCLOSURES`),
+      {
+        x: 36,
+        y: pageHeight - 42,
+        size: 8,
+        font: fontRegular,
+        color: rgb(0.85, 0.95, 1),
+      }
+    );
+
+    let p3Y = pageHeight - 75;
+
+    // 3.1 Flood & Coastal Setback Screening
+    page3.drawText('1. FLOOD & COASTAL SETBACK SCREENING (NWA SECTION 144 / NEM:ICMA)', {
+      x: 36,
+      y: p3Y,
       size: 9.5,
       font: fontBold,
       color: textDark,
     });
-
-    p2Y -= 8;
-    page2.drawLine({
-      start: { x: 36, y: p2Y },
-      end: { x: pageWidth - 36, y: p2Y },
+    p3Y -= 8;
+    page3.drawLine({
+      start: { x: 36, y: p3Y },
+      end: { x: pageWidth - 36, y: p3Y },
       thickness: 0.5,
       color: dividerColor,
     });
+    p3Y -= 12;
+    p3Y -= drawDetailedFloodCoastalBox(page3, p3Y, pageWidth, eh, fontRegular, fontBold, palette) + 18;
 
-    p2Y -= 14;
-
-    page2.drawRectangle({
+    // 3.2 Wildfire Proximity Screening (NASA FIRMS)
+    page3.drawText('2. WILDFIRE PROXIMITY SCREENING (NASA FIRMS)', {
       x: 36,
-      y: p2Y - 28,
-      width: pageWidth - 72,
-      height: 28,
-      color: surfaceLight,
-      borderColor: dividerColor,
-      borderWidth: 0.5,
-    });
-
-    page2.drawText('1:100yr FLOODLINE EXPOSURE: RECORD NOT RELEASED IN OPEN MUNICIPAL REPOSITORY', {
-      x: 48,
-      y: p2Y - 12,
-      size: 7,
+      y: p3Y,
+      size: 9.5,
       font: fontBold,
-      color: alertAmberText,
+      color: textDark,
     });
+    p3Y -= 8;
+    page3.drawLine({
+      start: { x: 36, y: p3Y },
+      end: { x: pageWidth - 36, y: p3Y },
+      thickness: 0.5,
+      color: dividerColor,
+    });
+    p3Y -= 12;
+    p3Y -= drawWildfireBox(page3, p3Y, pageWidth, eh?.wildfire, fontRegular, fontBold, palette) + 18;
 
-    page2.drawText(
-      'Site-specific hydrological assessment required. Synthetic mock flood fixtures are strictly quarantined to preserve evidence integrity.',
-      {
-        x: 48,
-        y: p2Y - 22,
-        size: 6.5,
-        font: fontRegular,
-        color: textMuted,
-      }
-    );
+    // 3.3 Vegetation Health (Sentinel-2 NDVI)
+    page3.drawText('3. VEGETATION HEALTH (COPERNICUS SENTINEL-2 NDVI)', {
+      x: 36,
+      y: p3Y,
+      size: 9.5,
+      font: fontBold,
+      color: textDark,
+    });
+    p3Y -= 8;
+    page3.drawLine({
+      start: { x: 36, y: p3Y },
+      end: { x: pageWidth - 36, y: p3Y },
+      thickness: 0.5,
+      color: dividerColor,
+    });
+    p3Y -= 12;
+    p3Y -= drawNdviBox(page3, p3Y, pageWidth, eh?.ndvi, fontRegular, fontBold, palette) + 18;
+
+    // 3.4 Rooftop Solar Potential Summary (Modelled)
+    page3.drawText('4. ROOFTOP SOLAR POTENTIAL SUMMARY (MODELLED TWO-BRANCH SCREENING)', {
+      x: 36,
+      y: p3Y,
+      size: 9.5,
+      font: fontBold,
+      color: textDark,
+    });
+    p3Y -= 8;
+    page3.drawLine({
+      start: { x: 36, y: p3Y },
+      end: { x: pageWidth - 36, y: p3Y },
+      thickness: 0.5,
+      color: dividerColor,
+    });
+    p3Y -= 12;
+    drawSolarBox(page3, p3Y, pageWidth, eh?.solar, fontRegular, fontBold, palette);
   }
 
   // Draw footers across all generated pages
@@ -940,14 +1076,465 @@ export async function buildDossierPdfFromPayload(
   return await pdfDoc.save();
 }
 
+function formatHazardTypeLabel(type: HazardType): string {
+  switch (type) {
+    case 'flood_1_50':
+      return '1:50yr Riverine Floodline';
+    case 'flood_1_100':
+      return '1:100yr Riverine Floodline';
+    case 'coastal_setback_25yr':
+      return '25-Year Coastal Setback Line';
+    case 'coastal_setback_100yr':
+      return '100-Year Coastal Setback Line';
+    case 'hwm_buffer_100m':
+      return '100m High-Water Mark Coastal Buffer';
+  }
+}
+
+function drawCompactHazardBox(
+  page: PDFPage,
+  topY: number,
+  pageWidth: number,
+  eh: DossierEnvironmentalHazards | undefined,
+  fontRegular: PDFFont,
+  fontBold: PDFFont,
+  palette: DossierPalette
+): number {
+  const isUnknown = !eh || eh.verdict === 'UNKNOWN';
+  const isIntersect = eh?.verdict === 'HAZARD_INTERSECTS';
+  const isProximity = eh?.verdict === 'BUFFER_PROXIMITY';
+
+  const bgColor = isIntersect
+    ? palette.alertRedBg
+    : isUnknown || isProximity
+      ? palette.alertAmberBg
+      : palette.surfaceLight;
+  const borderColor = isIntersect
+    ? palette.alertRedText
+    : isUnknown || isProximity
+      ? palette.alertAmberText
+      : palette.dividerColor;
+  const headlineColor = isIntersect
+    ? palette.alertRedText
+    : isUnknown || isProximity
+      ? palette.alertAmberText
+      : palette.textDark;
+
+  const noticeText = isUnknown
+    ? eh?.statutoryNotice ||
+      'Coordinates missing, invalid, or Null Island [0, 0]. Environmental flood and coastal hazard status could not be verified.'
+    : eh.statutoryNotice;
+  const noticeLines = wrapPdfLines(sanitizePdfText(noticeText), 102).slice(0, 3);
+  const boxHeight = 36 + noticeLines.length * 9;
+
+  page.drawRectangle({
+    x: 36,
+    y: topY - boxHeight,
+    width: pageWidth - 72,
+    height: boxHeight,
+    color: bgColor,
+    borderColor,
+    borderWidth: 0.5,
+  });
+
+  if (isUnknown) {
+    const tierSuffix = eh?.floodRiskTier ? `  |  REPORTED FLOOD TIER: ${eh.floodRiskTier}` : '';
+    page.drawText(
+      sanitizePdfText(`ENVIRONMENTAL HAZARD STATUS: UNKNOWN / UNVERIFIED${tierSuffix}`),
+      {
+        x: 46,
+        y: topY - 12,
+        size: 7.5,
+        font: fontBold,
+        color: headlineColor,
+      }
+    );
+    page.drawText('VERDICT: UNKNOWN  |  FAIL-CLOSED DISCLOSURE (SITE-SPECIFIC VERIFICATION REQUIRED)', {
+      x: 46,
+      y: topY - 23,
+      size: 6.5,
+      font: fontRegular,
+      color: palette.textMuted,
+    });
+  } else {
+    const primaryLabel = eh.primaryHazard
+      ? `${formatHazardTypeLabel(eh.primaryHazard.hazardType)} (${eh.primaryHazard.watercourseOrReach})`
+      : 'No mapped flood or coastal setback intersection';
+    const tierSuffix = eh.floodRiskTier ? `  |  FLOOD TIER: ${eh.floodRiskTier}` : '';
+    page.drawText(
+      sanitizePdfText(`VERDICT: ${eh.verdict}  |  ${primaryLabel}`).slice(0, 108),
+      {
+        x: 46,
+        y: topY - 12,
+        size: 7.2,
+        font: fontBold,
+        color: headlineColor,
+      }
+    );
+    const distLabel = eh.nearestDistanceMeters >= 0 ? `${eh.nearestDistanceMeters} m` : 'UNKNOWN';
+    page.drawText(
+      sanitizePdfText(
+        `NEAREST MAPPED HAZARD: ${distLabel}  |  MATCHED ZONES: ${eh.allHazards.length}${tierSuffix}  |  EVALUATED: ${eh.evaluatedAt.slice(0, 10)}`
+      ),
+      {
+        x: 46,
+        y: topY - 23,
+        size: 6.5,
+        font: fontRegular,
+        color: palette.textMuted,
+      }
+    );
+  }
+
+  noticeLines.forEach((line, idx) => {
+    page.drawText(line, {
+      x: 46,
+      y: topY - 34 - idx * 9,
+      size: 6.2,
+      font: fontRegular,
+      color: palette.textMuted,
+    });
+  });
+
+  return boxHeight;
+}
+
+function drawDetailedFloodCoastalBox(
+  page: PDFPage,
+  topY: number,
+  pageWidth: number,
+  eh: DossierEnvironmentalHazards | undefined,
+  fontRegular: PDFFont,
+  fontBold: PDFFont,
+  palette: DossierPalette
+): number {
+  const isUnknown = !eh || eh.verdict === 'UNKNOWN';
+  const isIntersect = eh?.verdict === 'HAZARD_INTERSECTS';
+  const isProximity = eh?.verdict === 'BUFFER_PROXIMITY';
+
+  const bgColor = isIntersect
+    ? palette.alertRedBg
+    : isUnknown || isProximity
+      ? palette.alertAmberBg
+      : palette.surfaceLight;
+  const borderColor = isIntersect
+    ? palette.alertRedText
+    : isUnknown || isProximity
+      ? palette.alertAmberText
+      : palette.dividerColor;
+  const headlineColor = isIntersect
+    ? palette.alertRedText
+    : isUnknown || isProximity
+      ? palette.alertAmberText
+      : palette.textDark;
+
+  const lines: Array<{ text: string; bold?: boolean; color?: RGB }> = [];
+  if (isUnknown) {
+    lines.push({
+      text: 'FLOOD & COASTAL STATUS: UNKNOWN / UNVERIFIED (FAIL-CLOSED)',
+      bold: true,
+      color: headlineColor,
+    });
+    if (eh?.floodRiskTier) {
+      lines.push({ text: `Caller Reported Flood Risk Tier: ${eh.floodRiskTier}`, color: palette.textDark });
+    }
+    const notice =
+      eh?.statutoryNotice ||
+      'Coordinates missing, invalid, or Null Island [0, 0]. Environmental hazard status could not be evaluated.';
+    for (const wrapped of wrapPdfLines(sanitizePdfText(notice), 98).slice(0, 3)) {
+      lines.push({ text: wrapped, color: palette.textMuted });
+    }
+  } else {
+    lines.push({
+      text: `CANONICAL VERDICT: ${eh.verdict}${eh.floodRiskTier ? `  |  FLOOD RISK TIER: ${eh.floodRiskTier}` : ''}`,
+      bold: true,
+      color: headlineColor,
+    });
+    if (eh.primaryHazard) {
+      lines.push({
+        text: sanitizePdfText(
+          `PRIMARY HAZARD: ${formatHazardTypeLabel(eh.primaryHazard.hazardType)} [${eh.primaryHazard.hazardType}] - ${eh.primaryHazard.watercourseOrReach}`
+        ),
+        bold: true,
+        color: palette.textDark,
+      });
+      lines.push({
+        text: sanitizePdfText(
+          `STATUTE: ${eh.primaryHazard.citation.statute} (${eh.primaryHazard.citation.section})`
+        ),
+        color: palette.textMuted,
+      });
+    } else {
+      lines.push({
+        text: `NEAREST MAPPED HAZARD BOUNDARY: ${eh.nearestDistanceMeters >= 0 ? `${eh.nearestDistanceMeters} m` : 'UNKNOWN'} (Outside 100m buffer; caveat applies)`,
+        color: palette.textDark,
+      });
+    }
+    if (eh.allHazards.length > 1) {
+      const summary = eh.allHazards
+        .map((h) => `${formatHazardTypeLabel(h.hazardType)} (${h.distanceMeters}m)`)
+        .join('; ');
+      for (const wrapped of wrapPdfLines(sanitizePdfText(`ALL MATCHED HAZARDS: ${summary}`), 98).slice(0, 2)) {
+        lines.push({ text: wrapped, color: palette.textMuted });
+      }
+    }
+    for (const wrapped of wrapPdfLines(sanitizePdfText(`STATUTORY NOTICE: ${eh.statutoryNotice}`), 98).slice(0, 4)) {
+      lines.push({ text: wrapped, color: palette.textMuted });
+    }
+  }
+
+  const boxHeight = 14 + lines.length * 10.5;
+  page.drawRectangle({
+    x: 36,
+    y: topY - boxHeight,
+    width: pageWidth - 72,
+    height: boxHeight,
+    color: bgColor,
+    borderColor,
+    borderWidth: 0.5,
+  });
+
+  lines.forEach((line, idx) => {
+    page.drawText(sanitizePdfText(line.text), {
+      x: 46,
+      y: topY - 12 - idx * 10.5,
+      size: line.bold ? 7.3 : 6.6,
+      font: line.bold ? fontBold : fontRegular,
+      color: line.color ?? palette.textDark,
+    });
+  });
+
+  return boxHeight;
+}
+
+function drawWildfireBox(
+  page: PDFPage,
+  topY: number,
+  pageWidth: number,
+  wf: DossierEnvironmentalHazards['wildfire'],
+  fontRegular: PDFFont,
+  fontBold: PDFFont,
+  palette: DossierPalette
+): number {
+  const available = wf?.status === 'AVAILABLE';
+  const lines: Array<{ text: string; bold?: boolean; color?: RGB }> = [];
+
+  if (!available || !wf) {
+    lines.push({
+      text: 'WILDFIRE PROXIMITY: UNAVAILABLE / NOT EVALUATED',
+      bold: true,
+      color: palette.alertAmberText,
+    });
+    lines.push({
+      text: sanitizePdfText(
+        `Reason: ${wf?.unavailableReason ?? 'upstream_unavailable'}  |  Source: NASA FIRMS (fail-closed; no wildfire score fabricated)`
+      ),
+      color: palette.textMuted,
+    });
+  } else {
+    const highRisk = wf.riskTier === 'HIGH' || wf.riskTier === 'EXTREME';
+    lines.push({
+      text: `WILDFIRE RISK TIER: ${wf.riskTier}  |  SCORE: ${wf.wildfireRiskScore ?? 'UNAVAILABLE'} / 100`,
+      bold: true,
+      color: highRisk ? palette.alertRedText : palette.textDark,
+    });
+    const nearest =
+      wf.nearestFireDistanceMeters !== null ? `${wf.nearestFireDistanceMeters.toLocaleString()} m` : 'None within 10 km';
+    lines.push({
+      text: `ACTIVE HOTSPOTS (10km / 72h): ${wf.activeFiresWithin10km ?? 0}  |  HISTORICAL (5km / 5yr): ${wf.historicalFiresWithin5km ?? 0}  |  NEAREST: ${nearest}`,
+      color: palette.textDark,
+    });
+    lines.push({
+      text: sanitizePdfText(
+        `PROVENANCE: ${wf.provenance.source} (${wf.provenance.evidenceTier})  |  QUERIED: ${wf.provenance.queriedAt.slice(0, 10)}`
+      ),
+      color: palette.textMuted,
+    });
+  }
+
+  const boxHeight = 14 + lines.length * 11;
+  page.drawRectangle({
+    x: 36,
+    y: topY - boxHeight,
+    width: pageWidth - 72,
+    height: boxHeight,
+    color: available ? palette.surfaceLight : palette.alertAmberBg,
+    borderColor: available ? palette.dividerColor : palette.alertAmberText,
+    borderWidth: 0.5,
+  });
+
+  lines.forEach((line, idx) => {
+    page.drawText(sanitizePdfText(line.text), {
+      x: 46,
+      y: topY - 12 - idx * 11,
+      size: line.bold ? 7.3 : 6.6,
+      font: line.bold ? fontBold : fontRegular,
+      color: line.color ?? palette.textDark,
+    });
+  });
+
+  return boxHeight;
+}
+
+function drawNdviBox(
+  page: PDFPage,
+  topY: number,
+  pageWidth: number,
+  ndvi: DossierEnvironmentalHazards['ndvi'],
+  fontRegular: PDFFont,
+  fontBold: PDFFont,
+  palette: DossierPalette
+): number {
+  const available = ndvi?.status === 'AVAILABLE';
+  const lines: Array<{ text: string; bold?: boolean; color?: RGB }> = [];
+
+  if (!available || !ndvi) {
+    lines.push({
+      text: 'SENTINEL-2 NDVI VEGETATION STATUS: UNAVAILABLE / NOT EVALUATED',
+      bold: true,
+      color: palette.alertAmberText,
+    });
+    lines.push({
+      text: sanitizePdfText(
+        `Reason: ${ndvi?.unavailableReason ?? 'upstream_unavailable'}  |  Source: Copernicus Sentinel-2 (ESA) via Element84 STAC`
+      ),
+      color: palette.textMuted,
+    });
+  } else {
+    lines.push({
+      text: sanitizePdfText(
+        `SENTINEL-2 SCENE VERIFIED: ${ndvi.sceneId}  |  ACQUIRED: ${ndvi.acquisitionDate?.slice(0, 10) ?? 'UNKNOWN'}`
+      ),
+      bold: true,
+      color: palette.textDark,
+    });
+    lines.push({
+      text: sanitizePdfText(
+        `CLOUD COVER: ${ndvi.cloudCoverPercent !== null ? `${ndvi.cloudCoverPercent}%` : 'UNKNOWN'}  |  FORMULA: ${ndvi.expression}  |  COLLECTION: ${ndvi.provenance.collection}`
+      ),
+      color: palette.textDark,
+    });
+    lines.push({
+      text: sanitizePdfText(
+        `PROVENANCE: ${ndvi.provenance.attribution}  |  RETRIEVED: ${ndvi.provenance.retrievedAt.slice(0, 10)}`
+      ),
+      color: palette.textMuted,
+    });
+  }
+
+  const boxHeight = 14 + lines.length * 11;
+  page.drawRectangle({
+    x: 36,
+    y: topY - boxHeight,
+    width: pageWidth - 72,
+    height: boxHeight,
+    color: available ? palette.surfaceLight : palette.alertAmberBg,
+    borderColor: available ? palette.dividerColor : palette.alertAmberText,
+    borderWidth: 0.5,
+  });
+
+  lines.forEach((line, idx) => {
+    page.drawText(sanitizePdfText(line.text), {
+      x: 46,
+      y: topY - 12 - idx * 11,
+      size: line.bold ? 7.3 : 6.6,
+      font: line.bold ? fontBold : fontRegular,
+      color: line.color ?? palette.textDark,
+    });
+  });
+
+  return boxHeight;
+}
+
+function drawSolarBox(
+  page: PDFPage,
+  topY: number,
+  pageWidth: number,
+  solar: DossierEnvironmentalHazards['solar'],
+  fontRegular: PDFFont,
+  fontBold: PDFFont,
+  palette: DossierPalette
+): number {
+  const available = solar?.status === 'AVAILABLE';
+  const lines: Array<{ text: string; bold?: boolean; color?: RGB }> = [];
+
+  if (!available || !solar) {
+    lines.push({
+      text: 'ROOFTOP SOLAR POTENTIAL: UNAVAILABLE / NOT EVALUATED',
+      bold: true,
+      color: palette.alertAmberText,
+    });
+    lines.push({
+      text: sanitizePdfText(
+        `Reason: ${solar?.unavailableReason ?? 'upstream_unavailable'}  |  Provenance: MODELLED (no solar yield fabricated)`
+      ),
+      color: palette.textMuted,
+    });
+  } else {
+    lines.push({
+      text: `ESTIMATED ROOFTOP PV SYSTEM: ${solar.estimatedCapacityKwp} kWp  |  ANNUAL PV YIELD: ${solar.annualPvYieldKwh?.toLocaleString() ?? 'UNAVAILABLE'} kWh/yr`,
+      bold: true,
+      color: palette.textDark,
+    });
+    lines.push({
+      text: `MODELLED ANNUAL SAVINGS: CoCT R${solar.coctAnnualSavingsZar?.toLocaleString() ?? 'N/A'}  |  Eskom Direct R${solar.eskomAnnualSavingsZar?.toLocaleString() ?? 'N/A'}`,
+      color: palette.textDark,
+    });
+    lines.push({
+      text: sanitizePdfText(
+        `DISTRIBUTOR: Not assumed (two-branch comparison)  |  PROVENANCE: ${solar.provenance} (${solar.evaluatedAt.slice(0, 10)})`
+      ),
+      color: palette.textMuted,
+    });
+  }
+
+  const boxHeight = 14 + lines.length * 11;
+  page.drawRectangle({
+    x: 36,
+    y: topY - boxHeight,
+    width: pageWidth - 72,
+    height: boxHeight,
+    color: available ? palette.surfaceLight : palette.alertAmberBg,
+    borderColor: available ? palette.dividerColor : palette.alertAmberText,
+    borderWidth: 0.5,
+  });
+
+  lines.forEach((line, idx) => {
+    page.drawText(sanitizePdfText(line.text), {
+      x: 46,
+      y: topY - 12 - idx * 11,
+      size: line.bold ? 7.3 : 6.6,
+      font: line.bold ? fontBold : fontRegular,
+      color: line.color ?? palette.textDark,
+    });
+  });
+
+  return boxHeight;
+}
+
 async function buildLocalTier1FallbackPayload(
   options: DossierPdfReportOptions
 ): Promise<FeasibilityDossierPayload> {
-  const erf = String(options.erfNumber || '1029');
+  const erf = String(options.erfNumber || 'UNKNOWN');
   const suburb = options.suburb || 'Cape Town Metro';
-  const zoningCode = String(options.zoningCode ?? 'SR1').toUpperCase().trim();
-  const extentM2 = Number(options.extentM2) || 540;
+  const zoningCode = String(options.zoningCode ?? '').toUpperCase().trim();
+  const parsedExtent = Number(options.extentM2);
+  const extentM2 = Number.isFinite(parsedExtent) && parsedExtent > 0 ? parsedExtent : null;
   const rawValuation = Number(options.municipalValuationZar ?? 0);
+
+  const hazardResult = EnvironmentalHazardService.evaluateCoordinate(options.coordinates);
+  const environmentalHazards: DossierEnvironmentalHazards = {
+    verdict: hazardResult.verdict,
+    hazardIntersects: hazardResult.hazardIntersects,
+    bufferProximity: hazardResult.bufferProximity,
+    primaryHazard: hazardResult.primaryHazard,
+    allHazards: hazardResult.allHazards,
+    nearestDistanceMeters: hazardResult.nearestDistanceMeters,
+    statutoryNotice: hazardResult.statutoryNotice,
+    citations: hazardResult.citations,
+    evaluatedAt: hazardResult.evaluatedAt,
+    ...(options.floodRiskTier !== undefined ? { floodRiskTier: options.floodRiskTier } : {}),
+  };
 
   return buildBaseFeasibilityDossierPayload({
     erfNumber: erf,
@@ -959,6 +1546,7 @@ async function buildLocalTier1FallbackPayload(
     profile: 'TIER_1_FACTUAL',
     tenantId: 'public',
     includeUnvaluedExplanatoryNote: false,
+    environmentalHazards,
   });
 }
 
@@ -972,15 +1560,18 @@ export async function buildDossierPdfDocument(
     erfNumber,
     suburb,
     coordinates,
-    zoningCode = 'SR1',
-    extentM2 = 540,
+    zoningCode,
+    extentM2,
     municipalValuationZar = 0,
+    floodRiskTier,
     branding,
   } = options;
 
   let payload: FeasibilityDossierPayload;
   if (typeof window !== 'undefined' && typeof fetch === 'function') {
     const parcelId = `ERF-${erfNumber}`;
+    const parsedExtent = Number(extentM2);
+    const validExtent = Number.isFinite(parsedExtent) && parsedExtent > 0 ? parsedExtent : undefined;
     const resp = await fetch(
       resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(parcelId)}/dossier/compile`),
       {
@@ -992,12 +1583,13 @@ export async function buildDossierPdfDocument(
             erfNumber,
             suburb,
             allotmentArea: suburb,
-            areaSqm: extentM2 ?? 540,
-            zoning: zoningCode,
+            ...(validExtent !== undefined ? { areaSqm: validExtent } : {}),
+            ...(zoningCode !== undefined ? { zoning: zoningCode } : {}),
             lastValuation: municipalValuationZar ?? 0,
-            center: coordinates ? { lng: coordinates[0], lat: coordinates[1] } : undefined,
+            ...(coordinates ? { center: { lng: coordinates[0], lat: coordinates[1] } } : {}),
           },
           profile: 'TIER_1_FACTUAL',
+          ...(floodRiskTier !== undefined ? { floodRiskTier } : {}),
         }),
       }
     );

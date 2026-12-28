@@ -43,6 +43,9 @@
  *     Cryptographically sealed base FeasibilityDossierPayload
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Included canonical environmentalHazards summary (verdict, hazard
+ *     IDs, distance, wildfire/NDVI/solar status) in the SHA-256 canonical payload
+ *     digest and allowed nullable property.extentM2.
  *   - 2026-12-27: Delegated dual-model rates calculation, DMS 2015 zoning rights mapping,
  *     and statutory provenance strings to municipalRatesCalculator.ts,
  *     dmsZoningRightsMapper.ts, and dossierStatutoryConstants.ts.
@@ -92,8 +95,8 @@ export interface BaseFeasibilityDossierInput {
   sg26Code: string;
   suburb: string;
   municipality?: string;
-  extentM2: number;
-  /** Caller-normalized zoning code (e.g. '' for fail-closed server compilation or 'SR1' for local fallback). */
+  extentM2: number | null;
+  /** Caller-normalized zoning code (empty string fails closed as UNAVAILABLE). */
   zoningCode: string;
   municipalValuationZar: number;
   profile: DossierProfile;
@@ -103,6 +106,7 @@ export interface BaseFeasibilityDossierInput {
   address?: string;
   pdfBinarySha256?: string;
   includeUnvaluedExplanatoryNote: boolean;
+  environmentalHazards?: FeasibilityDossierPayload['environmentalHazards'];
 }
 
 /**
@@ -116,7 +120,10 @@ export async function buildBaseFeasibilityDossierPayload(
   const sg26Code = input.sg26Code;
   const suburb = input.suburb;
   const municipality = input.municipality ?? 'City of Cape Town';
-  const extentM2 = input.extentM2;
+  const extentM2 =
+    typeof input.extentM2 === 'number' && Number.isFinite(input.extentM2) && input.extentM2 > 0
+      ? input.extentM2
+      : null;
   const zoningCode = input.zoningCode.toUpperCase().trim();
   const rawValuation = Number(input.municipalValuationZar) || 0;
   const hasValuation = rawValuation > 0;
@@ -136,6 +143,25 @@ export async function buildBaseFeasibilityDossierPayload(
   const { zoningResolved, zoning } = mapDmsZoningRights(zoningCode);
 
   // 3. Canonical Payload Serialization & SHA-256 Sealing (POPIA Separable Identity)
+  const eh = input.environmentalHazards;
+  const hazardSealSummary = eh
+    ? {
+        verdict: eh.verdict,
+        primaryHazardId: eh.primaryHazard?.hazardId ?? null,
+        primaryHazardType: eh.primaryHazard?.hazardType ?? null,
+        hazardIds: eh.allHazards.map((h) => h.hazardId),
+        nearestDistanceMeters: eh.nearestDistanceMeters,
+        floodRiskTier: eh.floodRiskTier ?? null,
+        wildfireStatus: eh.wildfire?.status ?? null,
+        wildfireRiskTier: eh.wildfire?.riskTier ?? null,
+        wildfireRiskScore: eh.wildfire?.wildfireRiskScore ?? null,
+        ndviStatus: eh.ndvi?.status ?? null,
+        ndviSceneId: eh.ndvi?.sceneId ?? null,
+        solarStatus: eh.solar?.status ?? null,
+        solarAnnualPvYieldKwh: eh.solar?.annualPvYieldKwh ?? null,
+      }
+    : undefined;
+
   const canonicalPayload = {
     erf,
     extentM2,
@@ -145,6 +171,7 @@ export async function buildBaseFeasibilityDossierPayload(
     profile,
     generatedAt: generatedIso,
     tenantId,
+    ...(hazardSealSummary !== undefined ? { environmentalHazards: hazardSealSummary } : {}),
   };
 
   const seal = await computeCanonicalPayloadDigestAsync(
@@ -168,6 +195,7 @@ export async function buildBaseFeasibilityDossierPayload(
     },
     municipalRates,
     zoning,
+    ...(eh !== undefined ? { environmentalHazards: eh } : {}),
     legalAndProvenance: {
       cryptographicSealSha256: seal,
       shortCode,

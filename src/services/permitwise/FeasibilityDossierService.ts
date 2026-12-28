@@ -34,6 +34,12 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced hardcoded DATA_NOT_RELEASED floodline block and fallback
+ *     scores (75/80/70/85) with canonical EnvironmentalHazardService evaluation on both
+ *     tiers, hazard-derived climateResilienceScore, nullable extentM2 (no 540m2 fallback),
+ *     and bounded Tier 2 wildfire (NASA FIRMS), Sentinel-2 NDVI (STAC), and solar
+ *     potential (TwoBranchComparisonService / SolarDispatchEngine) evaluators with
+ *     fail-closed UNAVAILABLE states.
  *   - 2026-12-27: Delegated base dossier construction (dual-model rates, SAPOA judicial
  *     notice, DMS 2015 zoning rights, canonical SHA-256 sealing, statutory provenance) to
  *     src/utils/feasibilityDossierBuilder.ts (which composes municipalRatesCalculator.ts,
@@ -54,12 +60,119 @@
  * ============================================================
  */
 
+import type { Feature, MultiPolygon, Polygon } from 'geojson';
 import { ErfRecord } from '@/types/spatial';
+import type {
+  EnvironmentalHazardResult,
+  EnvironmentalHazardVerdict,
+  HazardCitation,
+  HazardIntersectionDetail,
+} from '@/types/environmentalHazard';
+import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
+import type { NormalizedStacScene } from '@/types/earthObservation';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { computeArtifactDigestAsync } from '@/services/reports/browserSealDigest';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import { queryWildfireRisk } from '@/services/environmental/wildfireRiskService';
+import { NdviStacService } from '@/services/earthObservation/ndviService';
+import { TwoBranchComparisonService } from '@/services/solar/twoBranchComparisonService';
+import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+
+const DEFAULT_EVALUATOR_TIMEOUT_MS = 2_500;
+const CAPE_TOWN_SOLAR_BOUNDS = {
+  minLat: -34.5,
+  maxLat: -33.5,
+  minLon: 18.2,
+  maxLon: 19.2,
+} as const;
+
+export interface DossierWildfireSummary {
+  status: 'AVAILABLE' | 'UNAVAILABLE';
+  riskTier: 'LOW' | 'MODERATE' | 'HIGH' | 'EXTREME' | 'UNAVAILABLE';
+  wildfireRiskScore: number | null;
+  nearestFireDistanceMeters: number | null;
+  activeFiresWithin10km: number | null;
+  historicalFiresWithin5km: number | null;
+  unavailableReason?: string;
+  provenance: {
+    source: string;
+    evidenceTier: string;
+    attribution: string;
+    queriedAt: string;
+  };
+}
+
+export interface DossierNdviSummary {
+  status: 'AVAILABLE' | 'UNAVAILABLE';
+  sceneId: string | null;
+  acquisitionDate: string | null;
+  cloudCoverPercent: number | null;
+  expression: string;
+  unavailableReason?: string;
+  provenance: {
+    provider: string;
+    collection: string;
+    attribution: string;
+    retrievedAt: string;
+  };
+}
+
+export interface DossierSolarSummary {
+  status: 'AVAILABLE' | 'UNAVAILABLE';
+  estimatedCapacityKwp: number | null;
+  annualPvYieldKwh: number | null;
+  coctAnnualSavingsZar: number | null;
+  eskomAnnualSavingsZar: number | null;
+  applicableDistributor: null;
+  provenance: 'MODELLED';
+  evaluatedAt: string;
+  unavailableReason?: string;
+}
+
+export interface DossierEnvironmentalHazards {
+  verdict: EnvironmentalHazardVerdict;
+  hazardIntersects: boolean;
+  bufferProximity: boolean;
+  primaryHazard: HazardIntersectionDetail | null;
+  allHazards: HazardIntersectionDetail[];
+  nearestDistanceMeters: number;
+  statutoryNotice: string;
+  citations: HazardCitation[];
+  evaluatedAt: string;
+  floodRiskTier?: string | null;
+  wildfire?: DossierWildfireSummary;
+  ndvi?: DossierNdviSummary;
+  solar?: DossierSolarSummary;
+  slopeAnalysis?: {
+    gradientPercent: number;
+    category: string;
+  };
+}
+
+export interface FeasibilityDossierEvaluators {
+  evaluateHazard?: (
+    coords: [number, number] | null,
+    geometry?: Feature<Polygon | MultiPolygon> | null
+  ) => EnvironmentalHazardResult;
+  queryWildfire?: (
+    query: { parcelSg26: string; coordinates: [number, number] },
+    timeoutMs: number
+  ) => Promise<EnvironmentalRiskResult>;
+  searchNdviScenes?: (
+    coords: [number, number],
+    generatedIso: string,
+    timeoutMs: number
+  ) => Promise<NormalizedStacScene[]>;
+  evaluateSolar?: (
+    siteId: string,
+    coords: [number, number],
+    extentM2: number | null,
+    evaluatedAt: string
+  ) => Promise<DossierSolarSummary> | DossierSolarSummary;
+}
 
 export interface FeasibilityDossierOptions {
   profile?: DossierProfile;
@@ -69,8 +182,13 @@ export interface FeasibilityDossierOptions {
   climateResilienceScore?: number;
   departuresCount?: number;
   hardBlockers?: string[];
+  floodRiskTier?: string | null;
   tenantId?: string;
   fixedTimestamp?: string;
+  /** Optional bounded timeout (ms) for Tier 2 external wildfire/NDVI/solar evaluators. */
+  evaluatorTimeoutMs?: number;
+  /** Optional dependency injection hooks for deterministic testing of evaluators. */
+  evaluators?: FeasibilityDossierEvaluators;
   /** Optional PDF artefact bytes for seal-after-PDF ordering (PBI-042).
    *  When provided, pdfBinarySha256 is computed over these bytes and included
    *  in legalAndProvenance. When omitted, the canonical payload digest is used
@@ -94,7 +212,7 @@ export interface FeasibilityDossierPayload {
     sg26Code: string;
     suburb: string;
     municipality: string;
-    extentM2: number;
+    extentM2: number | null;
     address?: string;
     registeredOwner: string;
   };
@@ -131,22 +249,13 @@ export interface FeasibilityDossierPayload {
     blockersSummary: string[];
   };
   opportunityScoring?: {
-    score: number;
+    score: number | null;
     tier: string;
-    zoningCapacityScore: number;
-    accessibilityScore: number;
-    climateResilienceScore: number;
+    zoningCapacityScore: number | null;
+    accessibilityScore: number | null;
+    climateResilienceScore: number | null;
   };
-  environmentalHazards?: {
-    floodLineExposure: {
-      status: 'DATA_NOT_RELEASED' | 'RELEASED';
-      disclaimer: string;
-    };
-    slopeAnalysis?: {
-      gradientPercent: number;
-      category: string;
-    };
-  };
+  environmentalHazards?: DossierEnvironmentalHazards;
   legalAndProvenance: {
     cryptographicSealSha256: string;
     shortCode: string;
@@ -159,6 +268,385 @@ export interface FeasibilityDossierPayload {
   };
 }
 
+function asFiniteScore(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  return null;
+}
+
+function asPositiveExtent(feature: ErfRecord): number | null {
+  const candidates = [
+    feature.areaSqm,
+    (feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()'],
+    (feature.properties as Record<string, unknown> | undefined)?.SHAPE_Area,
+  ];
+  for (const candidate of candidates) {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+function extractParcelGeometry(feature: ErfRecord): Feature<Polygon | MultiPolygon> | null {
+  const rawGeom = (feature as unknown as { geometry?: { type?: string; coordinates?: unknown } }).geometry;
+  if (
+    rawGeom &&
+    (rawGeom.type === 'Polygon' || rawGeom.type === 'MultiPolygon') &&
+    Array.isArray(rawGeom.coordinates)
+  ) {
+    return {
+      type: 'Feature',
+      properties: {},
+      geometry: rawGeom as Polygon | MultiPolygon,
+    };
+  }
+  return null;
+}
+
+function extractParcelCoords(feature: ErfRecord): [number, number] | null {
+  const fromCenter = extractValidLngLat(feature.center, NULL_ISLAND_EPSILON_1E4);
+  if (fromCenter) return fromCenter;
+
+  const rawCoords = (feature as unknown as { coordinates?: unknown }).coordinates;
+  const fromCoords = extractValidLngLat(rawCoords, NULL_ISLAND_EPSILON_1E4);
+  if (fromCoords) return fromCoords;
+
+  const rawGeom = (feature as unknown as { geometry?: { type?: string; coordinates?: unknown } }).geometry;
+  if (rawGeom?.type === 'Point') {
+    return extractValidLngLat(rawGeom.coordinates, NULL_ISLAND_EPSILON_1E4);
+  }
+  return null;
+}
+
+async function withBoundedTimeout<T>(
+  promiseFactory: () => Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promiseFactory(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+async function evaluateWildfireSummary(
+  sg26Code: string,
+  coords: [number, number] | null,
+  generatedIso: string,
+  timeoutMs: number,
+  customQuery?: FeasibilityDossierEvaluators['queryWildfire']
+): Promise<DossierWildfireSummary> {
+  const defaultProvenance = {
+    source: 'NASA FIRMS',
+    evidenceTier: 'Tier 1',
+    attribution: 'NASA Fire Information for Resource Management System (FIRMS)',
+    queriedAt: generatedIso,
+  };
+
+  if (!coords) {
+    return {
+      status: 'UNAVAILABLE',
+      riskTier: 'UNAVAILABLE',
+      wildfireRiskScore: null,
+      nearestFireDistanceMeters: null,
+      activeFiresWithin10km: null,
+      historicalFiresWithin5km: null,
+      unavailableReason: 'invalid_coordinates',
+      provenance: defaultProvenance,
+    };
+  }
+
+  try {
+    const result = await withBoundedTimeout(
+      () =>
+        customQuery
+          ? customQuery({ parcelSg26: sg26Code, coordinates: coords }, timeoutMs)
+          : queryWildfireRisk({ parcelSg26: sg26Code, coordinates: coords }, { timeoutMs }),
+      timeoutMs,
+      'Wildfire evaluator'
+    );
+
+    if (result.dataAvailability !== 'available' || result.riskTier === 'UNAVAILABLE') {
+      return {
+        status: 'UNAVAILABLE',
+        riskTier: 'UNAVAILABLE',
+        wildfireRiskScore: null,
+        nearestFireDistanceMeters: null,
+        activeFiresWithin10km: null,
+        historicalFiresWithin5km: null,
+        unavailableReason: result.unavailableReason ?? 'upstream_unavailable',
+        provenance: {
+          source: result.provenance.source,
+          evidenceTier: result.provenance.evidenceTier,
+          attribution: result.provenance.attribution,
+          queriedAt: result.provenance.queriedAt,
+        },
+      };
+    }
+
+    return {
+      status: 'AVAILABLE',
+      riskTier: result.riskTier,
+      wildfireRiskScore: result.wildfireRiskScore,
+      nearestFireDistanceMeters: result.nearestFireDistanceMeters,
+      activeFiresWithin10km: result.activeFiresWithin10km,
+      historicalFiresWithin5km: result.historicalFiresWithin5km,
+      provenance: {
+        source: result.provenance.source,
+        evidenceTier: result.provenance.evidenceTier,
+        attribution: result.provenance.attribution,
+        queriedAt: result.provenance.queriedAt,
+      },
+    };
+  } catch (err) {
+    const isTimeout = err instanceof Error && /timed out|timeout|abort/i.test(err.message);
+    return {
+      status: 'UNAVAILABLE',
+      riskTier: 'UNAVAILABLE',
+      wildfireRiskScore: null,
+      nearestFireDistanceMeters: null,
+      activeFiresWithin10km: null,
+      historicalFiresWithin5km: null,
+      unavailableReason: isTimeout ? 'timeout' : 'upstream_error',
+      provenance: defaultProvenance,
+    };
+  }
+}
+
+async function evaluateNdviSummary(
+  coords: [number, number] | null,
+  generatedIso: string,
+  timeoutMs: number,
+  customSearch?: FeasibilityDossierEvaluators['searchNdviScenes']
+): Promise<DossierNdviSummary> {
+  const defaultProvenance = {
+    provider: 'Element84 Earth Search',
+    collection: 'sentinel-2-l2a',
+    attribution: 'Copernicus Sentinel-2 (ESA) via Element84 STAC',
+    retrievedAt: generatedIso,
+  };
+
+  if (!coords) {
+    return {
+      status: 'UNAVAILABLE',
+      sceneId: null,
+      acquisitionDate: null,
+      cloudCoverPercent: null,
+      expression: '(B08-B04)/(B08+B04)',
+      unavailableReason: 'invalid_coordinates',
+      provenance: defaultProvenance,
+    };
+  }
+
+  try {
+    const scenes = await withBoundedTimeout(async () => {
+      if (customSearch) {
+        return customSearch(coords, generatedIso, timeoutMs);
+      }
+      const [lng, lat] = coords;
+      const delta = 0.005;
+      const endDate = new Date(generatedIso);
+      const safeEnd = Number.isNaN(endDate.getTime()) ? new Date() : endDate;
+      const startDate = new Date(safeEnd.getTime() - 90 * 24 * 60 * 60 * 1000);
+      const dateRange = `${startDate.toISOString().slice(0, 10)}/${safeEnd.toISOString().slice(0, 10)}`;
+      const stacService = new NdviStacService({ timeoutMs });
+      return stacService.searchScenes({
+        bbox: [lng - delta, lat - delta, lng + delta, lat + delta],
+        date: dateRange,
+        maxCloudCover: 20,
+        expression: '(B08-B04)/(B08+B04)',
+      });
+    }, timeoutMs, 'NDVI STAC evaluator');
+
+    if (!Array.isArray(scenes) || scenes.length === 0) {
+      return {
+        status: 'UNAVAILABLE',
+        sceneId: null,
+        acquisitionDate: null,
+        cloudCoverPercent: null,
+        expression: '(B08-B04)/(B08+B04)',
+        unavailableReason: 'no_clear_scenes',
+        provenance: defaultProvenance,
+      };
+    }
+
+    const sorted = [...scenes].sort(
+      (a, b) => Date.parse(b.acquisitionDate) - Date.parse(a.acquisitionDate)
+    );
+    const latest = sorted[0];
+
+    return {
+      status: 'AVAILABLE',
+      sceneId: latest.id,
+      acquisitionDate: latest.acquisitionDate,
+      cloudCoverPercent: latest.cloudCoverPercent,
+      expression: '(B08-B04)/(B08+B04)',
+      provenance: {
+        provider: latest.provenance.provider,
+        collection: latest.provenance.collection,
+        attribution: latest.provenance.attribution,
+        retrievedAt: latest.provenance.retrievedAt,
+      },
+    };
+  } catch (err) {
+    const isTimeout = err instanceof Error && /timed out|timeout|abort/i.test(err.message);
+    return {
+      status: 'UNAVAILABLE',
+      sceneId: null,
+      acquisitionDate: null,
+      cloudCoverPercent: null,
+      expression: '(B08-B04)/(B08+B04)',
+      unavailableReason: isTimeout ? 'timeout' : 'upstream_error',
+      provenance: defaultProvenance,
+    };
+  }
+}
+
+async function evaluateSolarSummary(
+  siteId: string,
+  coords: [number, number] | null,
+  extentM2: number | null,
+  generatedIso: string,
+  timeoutMs: number,
+  customEvaluate?: FeasibilityDossierEvaluators['evaluateSolar']
+): Promise<DossierSolarSummary> {
+  if (!coords) {
+    return {
+      status: 'UNAVAILABLE',
+      estimatedCapacityKwp: null,
+      annualPvYieldKwh: null,
+      coctAnnualSavingsZar: null,
+      eskomAnnualSavingsZar: null,
+      applicableDistributor: null,
+      provenance: 'MODELLED',
+      evaluatedAt: generatedIso,
+      unavailableReason: 'invalid_coordinates',
+    };
+  }
+
+  const [lng, lat] = coords;
+  const inCapeTownBounds =
+    lat >= CAPE_TOWN_SOLAR_BOUNDS.minLat &&
+    lat <= CAPE_TOWN_SOLAR_BOUNDS.maxLat &&
+    lng >= CAPE_TOWN_SOLAR_BOUNDS.minLon &&
+    lng <= CAPE_TOWN_SOLAR_BOUNDS.maxLon;
+
+  if (!inCapeTownBounds) {
+    return {
+      status: 'UNAVAILABLE',
+      estimatedCapacityKwp: null,
+      annualPvYieldKwh: null,
+      coctAnnualSavingsZar: null,
+      eskomAnnualSavingsZar: null,
+      applicableDistributor: null,
+      provenance: 'MODELLED',
+      evaluatedAt: generatedIso,
+      unavailableReason: 'outside_cape_town_bounds',
+    };
+  }
+
+  if (extentM2 === null || extentM2 <= 0) {
+    return {
+      status: 'UNAVAILABLE',
+      estimatedCapacityKwp: null,
+      annualPvYieldKwh: null,
+      coctAnnualSavingsZar: null,
+      eskomAnnualSavingsZar: null,
+      applicableDistributor: null,
+      provenance: 'MODELLED',
+      evaluatedAt: generatedIso,
+      unavailableReason: 'missing_parcel_extent',
+    };
+  }
+
+  try {
+    return await withBoundedTimeout(async () => {
+      if (customEvaluate) {
+        return await customEvaluate(siteId, coords, extentM2, generatedIso);
+      }
+      const estimatedCapacityKwp = Math.min(
+        10,
+        Math.max(3, Math.round(extentM2 * 0.15 * 0.06 * 10) / 10)
+      );
+      const intervals = TwoBranchComparisonService.generateSyntheticAnnualSeries();
+      const comparison = TwoBranchComparisonService.compareBranches({
+        siteId,
+        intervals,
+        pv: { systemCapacityKwp: estimatedCapacityKwp, derateFactor: 0.85 },
+        tariffClass: 'RESIDENTIAL',
+        seed: 42,
+      });
+
+      return {
+        status: 'AVAILABLE',
+        estimatedCapacityKwp,
+        annualPvYieldKwh: Math.round(comparison.coctBranch.causalSummary.totalPvYieldKwh),
+        coctAnnualSavingsZar: Math.round(comparison.coctBranch.causalSummary.totalSavingsZar),
+        eskomAnnualSavingsZar: Math.round(comparison.eskomBranch.causalSummary.totalSavingsZar),
+        applicableDistributor: null,
+        provenance: 'MODELLED',
+        evaluatedAt: generatedIso,
+      };
+    }, timeoutMs, 'Solar evaluator');
+  } catch (err) {
+    const isTimeout = err instanceof Error && /timed out|timeout|abort/i.test(err.message);
+    return {
+      status: 'UNAVAILABLE',
+      estimatedCapacityKwp: null,
+      annualPvYieldKwh: null,
+      coctAnnualSavingsZar: null,
+      eskomAnnualSavingsZar: null,
+      applicableDistributor: null,
+      provenance: 'MODELLED',
+      evaluatedAt: generatedIso,
+      unavailableReason: isTimeout ? 'timeout' : 'evaluation_error',
+    };
+  }
+}
+
+/**
+ * Derives climate resilience score solely from evaluated hazard outputs.
+ * Returns null when hazard evaluation is UNKNOWN (never invents 85).
+ */
+function deriveClimateResilienceScore(
+  hazard: EnvironmentalHazardResult,
+  wildfire?: DossierWildfireSummary
+): number | null {
+  if (hazard.verdict === 'UNKNOWN') {
+    return null;
+  }
+
+  let baseScore: number;
+  if (hazard.verdict === 'HAZARD_INTERSECTS') {
+    baseScore = hazard.primaryHazard?.hazardType === 'coastal_setback_25yr' ? 20 : 30;
+  } else if (hazard.verdict === 'BUFFER_PROXIMITY') {
+    baseScore = 55;
+  } else {
+    // NO_MAPPED_INTERSECTION — never claims 100 or defaults to 85
+    baseScore = 78;
+  }
+
+  if (wildfire?.status === 'AVAILABLE') {
+    if (wildfire.riskTier === 'EXTREME') baseScore = Math.max(10, baseScore - 20);
+    else if (wildfire.riskTier === 'HIGH') baseScore = Math.max(15, baseScore - 12);
+    else if (wildfire.riskTier === 'MODERATE') baseScore = Math.max(20, baseScore - 5);
+  }
+
+  return baseScore;
+}
+
 export class FeasibilityDossierService {
   /**
    * Compiles an immutable, cryptographically sealed feasibility dossier.
@@ -168,11 +656,8 @@ export class FeasibilityDossierService {
     options?: FeasibilityDossierOptions
   ): Promise<FeasibilityDossierPayload> {
     const profile: DossierProfile = options?.profile ?? 'TIER_2_FEASIBILITY';
-    const erf = String(feature.erfNumber || feature.id || '1029');
-    const extentM2 =
-      Number(feature.areaSqm) ||
-      Number((feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()']) ||
-      540;
+    const erf = String(feature.erfNumber || feature.id || 'UNKNOWN');
+    const extentM2 = asPositiveExtent(feature);
     const zoningCode = String(feature.zoning ?? '').toUpperCase().trim();
     const sg26Code =
       (feature as unknown as { sg26Code?: string }).sg26Code ||
@@ -190,6 +675,63 @@ export class FeasibilityDossierService {
 
     const generatedIso = options?.fixedTimestamp ?? new Date().toISOString();
     const dossierId = `DOS-${erf}-${Date.now().toString(36).toUpperCase()}`;
+    const timeoutMs = options?.evaluatorTimeoutMs ?? DEFAULT_EVALUATOR_TIMEOUT_MS;
+
+    // 1. Canonical spatial environmental hazard screening (both Tier 1 and Tier 2)
+    const parcelGeometry = extractParcelGeometry(feature);
+    const coords = extractParcelCoords(feature);
+    const hazardResult = options?.evaluators?.evaluateHazard
+      ? options.evaluators.evaluateHazard(coords, parcelGeometry)
+      : parcelGeometry
+        ? EnvironmentalHazardService.evaluateParcelGeometry(parcelGeometry)
+        : EnvironmentalHazardService.evaluateCoordinate(coords);
+
+    // 2. Tier 2 bounded earth observation, wildfire, and solar screening
+    let wildfire: DossierWildfireSummary | undefined;
+    let ndvi: DossierNdviSummary | undefined;
+    let solar: DossierSolarSummary | undefined;
+
+    if (profile === 'TIER_2_FEASIBILITY') {
+      [wildfire, ndvi, solar] = await Promise.all([
+        evaluateWildfireSummary(
+          sg26Code,
+          coords,
+          generatedIso,
+          timeoutMs,
+          options?.evaluators?.queryWildfire
+        ),
+        evaluateNdviSummary(
+          coords,
+          generatedIso,
+          timeoutMs,
+          options?.evaluators?.searchNdviScenes
+        ),
+        evaluateSolarSummary(
+          sg26Code,
+          coords,
+          extentM2,
+          generatedIso,
+          timeoutMs,
+          options?.evaluators?.evaluateSolar
+        ),
+      ]);
+    }
+
+    const environmentalHazards: DossierEnvironmentalHazards = {
+      verdict: hazardResult.verdict,
+      hazardIntersects: hazardResult.hazardIntersects,
+      bufferProximity: hazardResult.bufferProximity,
+      primaryHazard: hazardResult.primaryHazard,
+      allHazards: hazardResult.allHazards,
+      nearestDistanceMeters: hazardResult.nearestDistanceMeters,
+      statutoryNotice: hazardResult.statutoryNotice,
+      citations: hazardResult.citations,
+      evaluatedAt: options?.fixedTimestamp ?? hazardResult.evaluatedAt,
+      ...(options?.floodRiskTier !== undefined ? { floodRiskTier: options.floodRiskTier } : {}),
+      ...(wildfire !== undefined ? { wildfire } : {}),
+      ...(ndvi !== undefined ? { ndvi } : {}),
+      ...(solar !== undefined ? { solar } : {}),
+    };
 
     // PBI-042: When PDF artefact bytes are provided, compute pdfBinarySha256 over
     // the final PDF bytes (seal-after-PDF ordering). When omitted, the canonical
@@ -199,7 +741,7 @@ export class FeasibilityDossierService {
       pdfBinarySha256 = await computeArtifactDigestAsync(options.pdfBytes);
     }
 
-    // 1-4. Delegate base payload assembly (rates, zoning rights, canonical SHA-256 seal, provenance)
+    // 3. Delegate base payload assembly (rates, zoning rights, canonical SHA-256 seal, provenance)
     const payload = await buildBaseFeasibilityDossierPayload({
       erfNumber: erf,
       sg26Code,
@@ -215,36 +757,40 @@ export class FeasibilityDossierService {
       address: feature.address,
       pdfBinarySha256,
       includeUnvaluedExplanatoryNote: true,
+      environmentalHazards,
     });
 
     const zoningResolved = payload.zoning.code !== 'UNAVAILABLE';
 
-    // 5. Profile-Specific Field Aggregation
+    // 4. Profile-Specific Field Aggregation
     if (profile === 'TIER_2_FEASIBILITY') {
-      const score = options?.opportunityScore ?? 75;
+      const score = asFiniteScore(options?.opportunityScore);
       const tier =
-        score >= 75
+        score === null
+          ? 'UNAVAILABLE'
+          : score >= 75
           ? 'Tier 1 (High Development Potential)'
           : score >= 50
           ? 'Tier 2 (Moderate Feasibility)'
           : 'Tier 3 (Constrained Feasibility)';
 
-      payload.statutoryEnvelope = zoningResolved
-        ? (() => {
-            const baseParams = getDmsZoningParams(zoningCode);
-            const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
-            return {
-              permissibleHeightM: bulk.maxPermissibleHeightMeters,
-              permissibleGfaM2: bulk.gfaM2,
-              floorFactor: bulk.floorFactor,
-              maxCoveragePercent: bulk.maxCoveragePercent,
-              maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
-              streetSetbackM: baseParams.setbacks.streetMeters,
-              commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
-              isFloorSpaceCapped: bulk.isFloorSpaceCapped,
-            };
-          })()
-        : undefined;
+      payload.statutoryEnvelope =
+        zoningResolved && extentM2 !== null && extentM2 > 0
+          ? (() => {
+              const baseParams = getDmsZoningParams(zoningCode);
+              const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
+              return {
+                permissibleHeightM: bulk.maxPermissibleHeightMeters,
+                permissibleGfaM2: bulk.gfaM2,
+                floorFactor: bulk.floorFactor,
+                maxCoveragePercent: bulk.maxCoveragePercent,
+                maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
+                streetSetbackM: baseParams.setbacks.streetMeters,
+                commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
+                isFloorSpaceCapped: bulk.isFloorSpaceCapped,
+              };
+            })()
+          : undefined;
 
       payload.departures = {
         hasDepartures: (options?.departuresCount ?? 0) > 0,
@@ -253,21 +799,18 @@ export class FeasibilityDossierService {
         blockersSummary: options?.hardBlockers ?? [],
       };
 
+      const explicitClimateScore = asFiniteScore(options?.climateResilienceScore);
+      const climateResilienceScore =
+        explicitClimateScore !== null
+          ? explicitClimateScore
+          : deriveClimateResilienceScore(hazardResult, wildfire);
+
       payload.opportunityScoring = {
         score,
         tier,
-        zoningCapacityScore: options?.zoningCapacityScore ?? 80,
-        accessibilityScore: options?.accessibilityScore ?? 70,
-        climateResilienceScore: options?.climateResilienceScore ?? 85,
-      };
-
-      // Zero-mock hazard screening: floodlines fail-closed with DATA_NOT_RELEASED
-      payload.environmentalHazards = {
-        floodLineExposure: {
-          status: 'DATA_NOT_RELEASED',
-          disclaimer:
-            'Official 1:100yr Municipal Flood Line Data Not Released in City Open Data Portal — Site-specific hydrological engineering assessment required.',
-        },
+        zoningCapacityScore: asFiniteScore(options?.zoningCapacityScore),
+        accessibilityScore: asFiniteScore(options?.accessibilityScore),
+        climateResilienceScore,
       };
     }
 

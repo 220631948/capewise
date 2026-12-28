@@ -110,7 +110,8 @@ test('3. Profile B (TIER_2_FEASIBILITY) generates full mathematical pre-feasibil
   assert.strictEqual(dossier.departures?.requiredDeparturesCount, 1);
   assert.ok(dossier.opportunityScoring !== undefined, 'Profile B must include opportunity scoring');
   assert.strictEqual(dossier.opportunityScoring?.score, 78);
-  assert.strictEqual(dossier.environmentalHazards?.floodLineExposure.status, 'DATA_NOT_RELEASED');
+  assert.strictEqual(dossier.environmentalHazards?.verdict, 'NO_MAPPED_INTERSECTION');
+  assert.ok(dossier.environmentalHazards?.statutoryNotice.length > 0);
 });
 
 test('4. Vector PDF Rendering: buildDossierPdfFromPayload produces valid PDF binary for Profile A', async () => {

@@ -53,6 +53,7 @@ import {
   DOSSIER_CADASTRAL_SOURCE,
 } from '@/utils/feasibilityDossierBuilder';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { buildDossierPdfDocument } from '@/services/dossierPdfService';
 import {
   computeCanonicalPayloadDigestAsync,
@@ -91,6 +92,15 @@ const commercialErf: ErfRecord = {
 
 describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
   test('1. Valued residential parcel produces identical output and canonical SHA-256 seal across builder and FeasibilityDossierService', async () => {
+    const hazardEval = EnvironmentalHazardService.evaluateCoordinate([
+      residentialErf.center.lng,
+      residentialErf.center.lat,
+    ]);
+    const environmentalHazards = {
+      ...hazardEval,
+      evaluatedAt: FIXED_TIMESTAMP,
+    };
+
     const fromBuilder = await buildBaseFeasibilityDossierPayload({
       erfNumber: '1029',
       sg26Code: 'ERF-1029',
@@ -104,6 +114,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       dossierId: 'DOS-1029-FIXED',
       address: '14 Keurboom Road, Claremont',
       includeUnvaluedExplanatoryNote: true,
+      environmentalHazards,
     });
 
     const fromService = await FeasibilityDossierService.generateDossier(residentialErf, {
@@ -126,6 +137,21 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       profile: 'TIER_1_FACTUAL',
       generatedAt: FIXED_TIMESTAMP,
       tenantId: 'tenant-abc',
+      environmentalHazards: {
+        verdict: hazardEval.verdict,
+        primaryHazardId: hazardEval.primaryHazard?.hazardId ?? null,
+        primaryHazardType: hazardEval.primaryHazard?.hazardType ?? null,
+        hazardIds: hazardEval.allHazards.map((h) => h.hazardId),
+        nearestDistanceMeters: hazardEval.nearestDistanceMeters,
+        floodRiskTier: null,
+        wildfireStatus: null,
+        wildfireRiskTier: null,
+        wildfireRiskScore: null,
+        ndviStatus: null,
+        ndviSceneId: null,
+        solarStatus: null,
+        solarAnnualPvYieldKwh: null,
+      },
     } as unknown as CanonicalSealPayload);
 
     assert.strictEqual(fromBuilder.legalAndProvenance.cryptographicSealSha256, expectedSeal);
@@ -137,6 +163,14 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
   });
 
   test('2. Valued commercial parcel computes commercial sliding-scale and 1.308% interim rates identically', async () => {
+    const commercialHazard = {
+      ...EnvironmentalHazardService.evaluateCoordinate([
+        commercialErf.center.lng,
+        commercialErf.center.lat,
+      ]),
+      evaluatedAt: FIXED_TIMESTAMP,
+    };
+
     const fromBuilder = await buildBaseFeasibilityDossierPayload({
       erfNumber: '500',
       sg26Code: 'ERF-500',
@@ -149,6 +183,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       generatedAt: FIXED_TIMESTAMP,
       address: '100 Bree Street, Cape Town',
       includeUnvaluedExplanatoryNote: true,
+      environmentalHazards: commercialHazard,
     });
 
     const fromService = await FeasibilityDossierService.generateDossier(commercialErf, {

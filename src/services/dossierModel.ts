@@ -44,6 +44,9 @@
  *     DossierModel with null/unknown states wherever records are absent
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired EnvironmentalHazardService.evaluateCoordinate(lngLat) into
+ *     buildDossierModel (replacing void lngLat) and removed silent SR1 zoning and
+ *     500 m2 area fallbacks in buildPlanningSection.
  *   - 2026-09-14: Created for dossier de-fabrication (Task 1). Replaces
  *     ERF-digit risk math, the hardcoded 1.8km coast distance, the R1.85M
  *     fallback value, and the invented 3.8% p.a. history previously computed
@@ -81,6 +84,8 @@ import {
   DevelopmentRightsService,
   type DevelopmentRightsResult,
 } from '@/services/planning/DevelopmentRightsService';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import {
   NULL_ISLAND_EPSILON_1E3,
   isValidLngLat,
@@ -113,6 +118,7 @@ export interface DossierModel {
   distanceToCoastKm: number | null;
   history: DossierHistoryPoint[];
   dataQuality: DossierDataQuality;
+  environmentalHazard: EnvironmentalHazardResult;
 }
 
 /**
@@ -216,7 +222,6 @@ function readExplicitSeries(source: any): { year: number; value: number }[] | nu
  * distances, or rates anywhere on this path.
  */
 export function buildDossierModel(properties: any, lngLat: [number, number]): DossierModel {
-  void lngLat;
   const source = properties && typeof properties === 'object' ? properties : {};
 
   const erfNumber = asDisplayString(
@@ -236,13 +241,34 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
   const areaSqm = firstFiniteNumber(source, AREA_KEYS);
   const distanceToCoastKm = firstFiniteNumber(source, COAST_DISTANCE_KEYS);
 
-  // The ONLY permitted risk signal: flood-flag derivation. Anything else —
-  // including ERF digits — must not influence risk.
+  // Canonical spatial flood & coastal evaluation from valid lngLat coordinates.
+  const environmentalHazard = EnvironmentalHazardService.evaluateCoordinate(
+    isValidWgs84Coord(lngLat) ? lngLat : null,
+  );
+
+  // Derive flood/coastal risk from canonical EnvironmentalHazardService verdict
+  // (falling back to OS zoning / explicit floodRisk flag only when unmapped).
   const zoningText = zoningCode === 'N/A' ? '' : zoningCode;
-  const isFloodFlag =
+  const legacyFloodFlag =
     zoningText.includes('OS') || source.floodRisk === 'High';
-  const riskScore = isFloodFlag ? FLOOD_FLAG_RISK_SCORE : null;
-  const riskTrend: DossierRiskTrend = isFloodFlag ? 'High' : 'unknown';
+
+  let riskScore: number | null = null;
+  let riskTrend: DossierRiskTrend = 'unknown';
+  let riskQuality: DossierDataQuality['risk'] = 'unknown';
+
+  if (environmentalHazard.verdict === 'HAZARD_INTERSECTS') {
+    riskScore = FLOOD_FLAG_RISK_SCORE;
+    riskTrend = 'High';
+    riskQuality = 'derived-flood-flag';
+  } else if (environmentalHazard.verdict === 'BUFFER_PROXIMITY') {
+    riskScore = null;
+    riskTrend = 'Moderate';
+    riskQuality = 'derived-flood-flag';
+  } else if (legacyFloodFlag) {
+    riskScore = FLOOD_FLAG_RISK_SCORE;
+    riskTrend = 'High';
+    riskQuality = 'derived-flood-flag';
+  }
 
   // History is emitted ONLY when anchored to a genuine official value.
   let history: DossierHistoryPoint[] = [];
@@ -283,9 +309,10 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
     riskTrend,
     distanceToCoastKm,
     history,
+    environmentalHazard,
     dataQuality: {
       valuation: officialValueZar !== null ? 'official' : 'unknown',
-      risk: isFloodFlag ? 'derived-flood-flag' : 'unknown',
+      risk: riskQuality,
       coast: distanceToCoastKm !== null ? 'measured' : 'unknown',
       history:
         officialValueZar !== null && history.length > 0
@@ -389,6 +416,8 @@ function safeIllustrativeAmortization(): UdzAmortizationResult | null {
  */
 export interface DossierPlanningSection {
   coordValid: boolean;
+  zoningCode: string | null;
+  erfAreaSqm: number | null;
   heritage: ReturnType<typeof HeritageService.checkHeritageStatus> | null;
   developmentRights: DevelopmentRightsResult | null;
   provenanceNote: string | null;
@@ -397,7 +426,7 @@ export interface DossierPlanningSection {
 /**
  * Build the dossier planning and heritage section from DevelopmentRightsService
  * and HeritageService. Invalid or missing coords yield coordValid false with nulls —
- * never throws, never invents rights or grading.
+ * never throws, never invents rights, zoning codes, erf areas, or grading.
  */
 export function buildPlanningSection(
   properties: any,
@@ -407,30 +436,36 @@ export function buildPlanningSection(
   if (!isValidWgs84Coord(lngLat)) {
     return {
       coordValid: false,
+      zoningCode: null,
+      erfAreaSqm: null,
       heritage: null,
       developmentRights: null,
       provenanceNote: null,
     };
   }
 
-  const zoningCode = String(
+  const rawZoning =
     properties?.zoning ??
-      properties?.ZONING ??
-      properties?.zoningCode ??
-      properties?.LU_ZONING ??
-      'SR1'
-  ).trim();
+    properties?.ZONING ??
+    properties?.zoningCode ??
+    properties?.LU_ZONING ??
+    null;
+  const zoningCode =
+    typeof rawZoning === 'string' && rawZoning.trim() !== ''
+      ? rawZoning.trim()
+      : null;
 
   const areaRaw =
     properties?.SHAPE_Area ??
     properties?.['SHAPE.STArea()'] ??
+    properties?.Shape_Area ??
+    properties?.Shape__Area ??
     properties?.areaSqm ??
     properties?.area ??
-    500;
+    null;
+  const parsedArea = asFiniteNumber(areaRaw);
   const erfAreaSqm =
-    typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0
-      ? Math.round(areaRaw)
-      : 500;
+    parsedArea !== null && parsedArea > 0 ? Math.round(parsedArea) : null;
 
   const yearBuiltCandidate =
     options?.yearBuilt !== undefined
@@ -455,10 +490,15 @@ export function buildPlanningSection(
     source: options?.source ?? (parsedYearBuilt !== null ? 'user-entered' : 'unverified'),
     structureAgeYears: options?.structureAgeYears,
   });
-  const developmentRights = safeEvaluateDevelopmentRights(zoningCode, erfAreaSqm);
+  const developmentRights =
+    zoningCode !== null && erfAreaSqm !== null
+      ? safeEvaluateDevelopmentRights(zoningCode, erfAreaSqm)
+      : null;
 
   return {
     coordValid: true,
+    zoningCode,
+    erfAreaSqm,
     heritage,
     developmentRights,
     provenanceNote:

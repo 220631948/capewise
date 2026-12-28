@@ -39,6 +39,8 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Forwarded optional floodRiskTier in createPermitwiseDossierCompileHandler
+ *     into FeasibilityDossierService.generateDossier.
  *   - 2026-12-25: Added createPermitwiseDossierCompileHandler for
  *     POST /api/permitwise/parcels/:sg26/dossier/compile so feasibility dossier
  *     compilation and SHA-256 sealing run exclusively server-side under Node.js.
@@ -565,11 +567,19 @@ export function createPermitwiseDossierCompileHandler(
         properties: safeProperties as ErfRecord['properties'],
       };
 
+      const floodRiskTier =
+        typeof raw.floodRiskTier === 'string' && raw.floodRiskTier.trim() !== ''
+          ? raw.floodRiskTier.trim().slice(0, 64)
+          : raw.floodRiskTier === null
+            ? null
+            : undefined;
+
       const payload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
         profile,
         opportunityScore,
         departuresCount,
         hardBlockers,
+        ...(floodRiskTier !== undefined ? { floodRiskTier } : {}),
       });
 
       return res.json(payload);

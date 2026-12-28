@@ -239,14 +239,14 @@ describe('PBI-032: Feasibility Dossier Service Unit & Contract Tests', () => {
     assert.doesNotMatch(JSON.stringify(dossier), /John Doe/i);
   });
 
-  test('8. Zero-Mock Hazard Strategy: flood lines fail-closed without synthetic mock fixtures in Profile B', async () => {
+  test('8. Canonical Hazard Screening: fails closed to UNKNOWN without coordinates in Profile B', async () => {
     const dossier = await FeasibilityDossierService.generateDossier(mockErfClaremont, {
       profile: 'TIER_2_FEASIBILITY',
     });
 
     assert.ok(dossier.environmentalHazards, 'Environmental hazards section must be present in Profile B');
-    assert.equal(dossier.environmentalHazards.floodLineExposure.status, 'DATA_NOT_RELEASED');
-    assert.match(dossier.environmentalHazards.floodLineExposure.disclaimer, /Site-specific hydrological/i);
+    assert.equal(dossier.environmentalHazards.verdict, 'UNKNOWN');
+    assert.match(dossier.environmentalHazards.statutoryNotice, /could not be evaluated|invalid|missing/i);
   });
 
   test('9. Statutory Safe-Harbor Disclaimers: includes Act 36 of 2002 and CoCT Policy 27781 citations', async () => {
