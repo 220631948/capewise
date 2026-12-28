@@ -62,6 +62,7 @@
 
 import { Wgs84Coord } from './spatial';
 import { Evidence } from './evidence-model';
+import type { ParcelRecord } from './domain';
 
 // ---------------------------------------------------------------------------
 // 1. AI-Assisted Development Application Pre-Screening (Feature 1)
@@ -545,3 +546,86 @@ export interface PlanningAgentActivity {
   message: string;
   evidenceRefId?: string;
 }
+
+// ---------------------------------------------------------------------------
+// Unified Server-Side Planning Workspace Contract
+// ---------------------------------------------------------------------------
+
+export type StudioAvailability = 'live' | 'derived' | 'empty' | 'gated' | 'unavailable';
+
+export interface StudioProvenance {
+  source: string;
+  custodian: string;
+  lastUpdated: string;
+  version: string;
+  availability: StudioAvailability;
+  note?: string;
+}
+
+export interface PlanningSuburbSummary {
+  suburb: string;
+  medianValueZar: number;
+  propertyCount: number;
+  medianLandExtentM2: number;
+  zarPerSqm: number;
+  valueChangePct: number;
+  source: string;
+  lastUpdated: string;
+}
+
+export interface PlanningWorkspaceResponse {
+  success: true;
+  suburb: string;
+  suburbStats: PlanningSuburbSummary | null;
+  center: Wgs84Coord;
+  activeParcel: ParcelRecord | null;
+  commercialClearanceApproved: boolean;
+  generatedAt: string;
+  tenantId: string;
+  studios: {
+    observatory: {
+      metrics: ObservatoryMetric[];
+      provenance: StudioProvenance;
+    };
+    housing: {
+      scores: HousingSuitabilityScore[];
+      provenance: StudioProvenance;
+    };
+    infrastructure: {
+      result: InfrastructureScenarioResult;
+      provenance: StudioProvenance;
+    };
+    accessibility: {
+      profile: FifteenMinuteCityProfile | null;
+      provenance: StudioProvenance;
+    };
+    change: {
+      observations: UrbanChangeObservation[];
+      provenance: StudioProvenance;
+    };
+    hotspots: {
+      clusters: ServiceHotspotCluster[];
+      provenance: StudioProvenance;
+    };
+    climate: {
+      profile: ParcelClimateResilienceProfile | null;
+      provenance: StudioProvenance;
+    };
+    community: {
+      submissions: ParticipatorySubmission[];
+      provenance: StudioProvenance;
+    };
+    screening: {
+      assessment: ScreeningAssessment | null;
+      provenance: StudioProvenance;
+    };
+    reports: {
+      provenance: StudioProvenance;
+    };
+    taxUdz: {
+      provenance: StudioProvenance;
+    };
+  };
+  agentActivities: PlanningAgentActivity[];
+}
+
