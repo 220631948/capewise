@@ -52,6 +52,23 @@ export const SPATIAL_BUCKET_ZOOM = 13;
 export const MAX_MERCATOR_LAT = 85.05112878;
 export const MAX_BUCKETS_PER_DOCUMENT = 256;
 export const MAX_PARENT_FANOUT_ZOOM_DELTA = 2;
+export const TILE_INDEX_STATUS_COLLECTION = 'tile_index_status';
+
+export type TileIndexBackfillStatus = 'in_progress' | 'complete';
+
+export interface TileIndexStatusDocument {
+  collection: string;
+  status: TileIndexBackfillStatus;
+  bucketZoom: number;
+  startedAt?: string;
+  completedAt?: string;
+  updatedAt?: string;
+  scanned?: number;
+  updated?: number;
+  skippedUpToDate?: number;
+  skippedNoGeometry?: number;
+  batchesCommitted?: number;
+}
 
 export interface TileXY {
   x: number;

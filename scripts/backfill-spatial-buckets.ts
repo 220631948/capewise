@@ -50,8 +50,10 @@ import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   SPATIAL_BUCKET_ZOOM,
+  TILE_INDEX_STATUS_COLLECTION,
   computeDocumentSpatialBuckets,
   type SpatialBucketableDocument,
+  type TileIndexStatusDocument,
 } from '../src/server/tiles/spatialBuckets.ts';
 
 export const DEFAULT_BACKFILL_COLLECTIONS = ['property_data', 'erfs'] as const;
@@ -59,6 +61,10 @@ export const DEFAULT_BACKFILL_BATCH_SIZE = 400;
 
 export interface BackfillDocRefLike {
   id: string;
+}
+
+export interface BackfillStatusDocRefLike {
+  set(data: Record<string, unknown>, options?: { merge?: boolean }): Promise<unknown>;
 }
 
 export interface BackfillDocSnapshotLike {
@@ -72,13 +78,16 @@ export interface BackfillBatchLike {
   commit(): Promise<unknown>;
 }
 
+export interface BackfillCollectionLike {
+  get(): Promise<{
+    docs?: BackfillDocSnapshotLike[];
+    forEach(cb: (doc: BackfillDocSnapshotLike) => void): void;
+  }>;
+  doc?(id: string): BackfillStatusDocRefLike;
+}
+
 export interface BackfillFirestoreLike {
-  collection(name: string): {
-    get(): Promise<{
-      docs?: BackfillDocSnapshotLike[];
-      forEach(cb: (doc: BackfillDocSnapshotLike) => void): void;
-    }>;
-  };
+  collection(name: string): BackfillCollectionLike;
   batch(): BackfillBatchLike;
 }
 
@@ -86,6 +95,8 @@ export interface BackfillOptions {
   dryRun?: boolean;
   batchSize?: number;
   bucketZoom?: number;
+  statusCollection?: string;
+  now?: () => Date;
 }
 
 export interface BackfillCollectionSummary {
@@ -108,6 +119,11 @@ function arraysEqual(a: unknown, b: readonly string[]): boolean {
 /**
  * Backfills `spatialBuckets` for all documents in a single Firestore collection.
  * Pure against the `BackfillFirestoreLike` interface for deterministic unit testing.
+ *
+ * In live mode (`dryRun === false`), writes a server-only completeness marker to
+ * `tile_index_status/{collectionName}` with `status: 'in_progress'` before scanning
+ * and `status: 'complete'` (plus `bucketZoom` and completion metadata) only after
+ * all batches commit successfully.
  */
 export async function backfillCollectionSpatialBuckets(
   db: BackfillFirestoreLike,
@@ -117,6 +133,23 @@ export async function backfillCollectionSpatialBuckets(
   const dryRun = options.dryRun ?? false;
   const batchSize = Math.min(500, Math.max(1, options.batchSize ?? DEFAULT_BACKFILL_BATCH_SIZE));
   const bucketZoom = options.bucketZoom ?? SPATIAL_BUCKET_ZOOM;
+  const statusCollection = options.statusCollection ?? TILE_INDEX_STATUS_COLLECTION;
+  const now = options.now ?? (() => new Date());
+
+  const statusCol = db.collection(statusCollection);
+  const statusDocRef = !dryRun && typeof statusCol.doc === 'function' ? statusCol.doc(collectionName) : null;
+
+  if (statusDocRef) {
+    const startedAt = now().toISOString();
+    const inProgressPayload: TileIndexStatusDocument = {
+      collection: collectionName,
+      status: 'in_progress',
+      bucketZoom,
+      startedAt,
+      updatedAt: startedAt,
+    };
+    await statusDocRef.set({ ...inProgressPayload }, { merge: true });
+  }
 
   const snapshot = await db.collection(collectionName).get();
   const docs: BackfillDocSnapshotLike[] = [];
@@ -163,6 +196,23 @@ export async function backfillCollectionSpatialBuckets(
   if (!dryRun && pendingInBatch > 0) {
     await batch.commit();
     summary.batchesCommitted += 1;
+  }
+
+  if (statusDocRef) {
+    const completedAt = now().toISOString();
+    const completePayload: TileIndexStatusDocument = {
+      collection: collectionName,
+      status: 'complete',
+      bucketZoom,
+      completedAt,
+      updatedAt: completedAt,
+      scanned: summary.scanned,
+      updated: summary.updated,
+      skippedUpToDate: summary.skippedUpToDate,
+      skippedNoGeometry: summary.skippedNoGeometry,
+      batchesCommitted: summary.batchesCommitted,
+    };
+    await statusDocRef.set({ ...completePayload }, { merge: true });
   }
 
   return summary;

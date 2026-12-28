@@ -236,6 +236,16 @@ test('Firestore Rules: /tenants/{tenantId}/apiKeys/{keyId} and /api_key_hashes/{
   );
 });
 
+test('Firestore Rules: /tile_index_status/{collectionName} denies all client reads and writes (Admin SDK only)', () => {
+  const statusMatch = rulesContent.match(/match\s+\/tile_index_status\/\{collectionName\}\s*\{([\s\S]*?)\}/);
+  assert.ok(statusMatch, 'match /tile_index_status/{collectionName} rule block must exist in firestore.rules');
+  assert.match(
+    statusMatch[1],
+    /allow read,\s*write:\s*if\s+false;/,
+    '/tile_index_status/{collectionName} must deny all client reads and writes'
+  );
+});
+
 test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdmin() only', () => {
   const aiMatch = rulesContent.match(/match\s+\/ai_configurations\/\{docId\}\s*\{([\s\S]*?)\}/);
   assert.ok(aiMatch, 'match /ai_configurations/{docId} rule block must exist in firestore.rules');

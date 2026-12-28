@@ -53,10 +53,18 @@ import {
   type FirestoreQueryLike,
 } from './propertyTileService.ts';
 import {
+  SPATIAL_BUCKET_ZOOM,
+  TILE_INDEX_STATUS_COLLECTION,
   computeDocumentSpatialBuckets,
   lonLatToTileXY,
   withSpatialBuckets,
+  type SpatialBucketableDocument,
 } from './spatialBuckets.ts';
+import {
+  computeDocumentSpatialBuckets as computeFunctionsSpatialBuckets,
+  handleSpatialBucketWrite,
+  type SpatialBucketAfterSnapshotLike,
+} from '../../../functions/src/spatialBucketIndex.ts';
 
 interface MockDocRecord {
   id: string;
@@ -82,6 +90,7 @@ function createMockFirestore(
   options: MockFirestoreOptions = {}
 ) {
   const queryLog: QueryLogEntry[] = [];
+  const docReadLog: Array<{ collection: string; id: string; exists: boolean }> = [];
   let totalDocsRead = 0;
 
   function makeQuery(
@@ -104,6 +113,23 @@ function createMockFirestore(
       },
       limit(n: number) {
         return makeQuery(collectionName, filters, selectedFields, n);
+      },
+      doc(id: string) {
+        return {
+          async get() {
+            if (options.delayMs) {
+              await new Promise((resolve) => setTimeout(resolve, options.delayMs));
+            }
+            const rawDocs = collections[collectionName] ?? [];
+            const found = rawDocs.find((d) => d.id === id);
+            docReadLog.push({ collection: collectionName, id, exists: Boolean(found) });
+            return {
+              id,
+              exists: Boolean(found),
+              data: () => (found ? { ...found.data } : undefined),
+            };
+          },
+        };
       },
       async get() {
         if (options.delayMs) {
@@ -185,8 +211,16 @@ function createMockFirestore(
   return {
     db,
     queryLog,
+    docReadLog,
     getTotalDocsRead: () => totalDocsRead,
   };
+}
+
+function makeCompleteIndexStatusDocs(bucketZoom: number = SPATIAL_BUCKET_ZOOM): MockDocRecord[] {
+  return [
+    { id: 'property_data', data: { collection: 'property_data', status: 'complete', bucketZoom } },
+    { id: 'erfs', data: { collection: 'erfs', status: 'complete', bucketZoom } },
+  ];
 }
 
 function makeSmallParcelPolygon(lng: number, lat: number, delta = 0.0005): number[][][] {
@@ -232,6 +266,7 @@ test('concurrency: 20 simultaneous requests inside one spatial bucket trigger ON
     {
       property_data: [{ id: 'prop-1', data: propDoc }],
       erfs: [{ id: 'erf-1', data: erfDoc }],
+      [TILE_INDEX_STATUS_COLLECTION]: makeCompleteIndexStatusDocs(),
     },
     { delayMs: 25 }
   );
@@ -336,10 +371,12 @@ test('benchmark: viewport tile reads scale with local parcel density rather than
   const smallMock = createMockFirestore({
     property_data: smallDataset.propertyDocs,
     erfs: smallDataset.erfDocs,
+    [TILE_INDEX_STATUS_COLLECTION]: makeCompleteIndexStatusDocs(),
   });
   const largeMock = createMockFirestore({
     property_data: largeDataset.propertyDocs,
     erfs: largeDataset.erfDocs,
+    [TILE_INDEX_STATUS_COLLECTION]: makeCompleteIndexStatusDocs(),
   });
 
   const smallService = createPropertyTileService({ cadastreParcelsStore: [] });
@@ -394,6 +431,7 @@ test('tenant isolation: allowedTenant defense-in-depth and distinct super_admin 
           }),
         },
       ],
+      [TILE_INDEX_STATUS_COLLECTION]: makeCompleteIndexStatusDocs(),
     },
     { ignoreTenantFilterToTestDefenseInDepth: true }
   );
@@ -445,6 +483,7 @@ test('deduplication: multi-bucket polygon renders cleanly on parent z12 tile wit
   const mock = createMockFirestore({
     property_data: [],
     erfs: [{ id: 'erf-span', data: polyDoc }],
+    [TILE_INDEX_STATUS_COLLECTION]: makeCompleteIndexStatusDocs(),
   });
 
   const service = createPropertyTileService({ cadastreParcelsStore: [] });
@@ -570,7 +609,11 @@ test('preserves CADASTRE_PARCELS_STORE fallback when Firestore bucket has no pol
   ];
   assert.ok(computeDocumentSpatialBuckets({ coordinates: cadastreFixtures[0].coordinates }).length > 0);
 
-  const emptyMock = createMockFirestore({ property_data: [], erfs: [] });
+  const emptyMock = createMockFirestore({
+    property_data: [],
+    erfs: [],
+    [TILE_INDEX_STATUS_COLLECTION]: makeCompleteIndexStatusDocs(),
+  });
   const service = createPropertyTileService({ cadastreParcelsStore: cadastreFixtures });
 
   const tile = await service.getTilePbf({
@@ -583,4 +626,348 @@ test('preserves CADASTRE_PARCELS_STORE fallback when Firestore bucket has no pol
     allowedTenant: defaultAllowedTenant('tenant_a', false),
   });
   assert.ok(tile && tile.byteLength > 0);
+});
+
+test('mixed-state partial backfill merges indexed and unindexed docs in same and different z13 buckets until marker is complete', async () => {
+  // Two points inside the SAME z13 bucket but distinct z15 sub-tiles
+  const baseLng = 18.4241;
+  const baseLat = -33.9249;
+  const z13Same = lonLatToTileXY(baseLng, baseLat, 13);
+
+  // Place backfilled parcel in one z15 quadrant and unbackfilled parcel in another z15 quadrant
+  // of the same z13 bucket, plus another unbackfilled parcel in a completely different z13 bucket.
+  const sameBucketUnindexedLng = baseLng + 0.015;
+  const sameBucketUnindexedLat = baseLat + 0.008;
+  assert.deepEqual(
+    lonLatToTileXY(sameBucketUnindexedLng, sameBucketUnindexedLat, 13),
+    z13Same,
+    'Fixture points must share the same z13 bucket'
+  );
+  const z15Indexed = lonLatToTileXY(baseLng, baseLat, 15);
+  const z15SameBucketUnindexed = lonLatToTileXY(sameBucketUnindexedLng, sameBucketUnindexedLat, 15);
+  assert.notDeepEqual(z15Indexed, z15SameBucketUnindexed, 'Sub-tiles must be distinct at z15');
+
+  const otherBucketLng = 18.55;
+  const otherBucketLat = -34.02;
+  const z13Other = lonLatToTileXY(otherBucketLng, otherBucketLat, 13);
+  assert.notDeepEqual(z13Other, z13Same, 'Other-bucket fixture must be in a different z13 bucket');
+  const z15OtherBucket = lonLatToTileXY(otherBucketLng, otherBucketLat, 15);
+
+  const mixedErfs: MockDocRecord[] = [
+    {
+      id: 'erf-backfilled-1',
+      data: withSpatialBuckets({
+        tenantId: 'tenant_mixed',
+        erfNumber: 'BF-1',
+        coordinates: makeSmallParcelPolygon(baseLng, baseLat, 0.0003),
+      }),
+    },
+    {
+      id: 'erf-unindexed-same-bucket',
+      data: {
+        tenantId: 'tenant_mixed',
+        erfNumber: 'UN-1',
+        coordinates: makeSmallParcelPolygon(sameBucketUnindexedLng, sameBucketUnindexedLat, 0.0003),
+      },
+    },
+    {
+      id: 'erf-unindexed-other-bucket',
+      data: {
+        tenantId: 'tenant_mixed',
+        erfNumber: 'UN-2',
+        coordinates: makeSmallParcelPolygon(otherBucketLng, otherBucketLat, 0.0003),
+      },
+    },
+  ];
+
+  // Case A: Marker is absent -> all 3 parcels (1 indexed + 2 unindexed across same & different z13 buckets) render
+  const absentMarkerMock = createMockFirestore({
+    property_data: [],
+    erfs: mixedErfs,
+  });
+  const absentService = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: () => {} },
+  });
+
+  const tileIndexedA = await absentService.getTilePbf({
+    db: absentMarkerMock.db,
+    z: 15,
+    x: z15Indexed.x,
+    y: z15Indexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  const tileSameBucketUnindexedA = await absentService.getTilePbf({
+    db: absentMarkerMock.db,
+    z: 15,
+    x: z15SameBucketUnindexed.x,
+    y: z15SameBucketUnindexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  const tileOtherBucketA = await absentService.getTilePbf({
+    db: absentMarkerMock.db,
+    z: 15,
+    x: z15OtherBucket.x,
+    y: z15OtherBucket.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+
+  assert.ok(tileIndexedA && tileIndexedA.byteLength > 0, 'Indexed parcel must render when marker absent');
+  assert.ok(
+    tileSameBucketUnindexedA && tileSameBucketUnindexedA.byteLength > 0,
+    'Unindexed parcel in SAME z13 bucket must render when marker absent'
+  );
+  assert.ok(
+    tileOtherBucketA && tileOtherBucketA.byteLength > 0,
+    'Unindexed parcel in DIFFERENT z13 bucket must render when marker absent'
+  );
+
+  // Case B: Marker is status: 'in_progress' -> still merges legacy fallback & deduplicates backfilled doc
+  const inProgressMock = createMockFirestore({
+    property_data: [],
+    erfs: mixedErfs,
+    [TILE_INDEX_STATUS_COLLECTION]: [
+      { id: 'property_data', data: { collection: 'property_data', status: 'in_progress', bucketZoom: 13 } },
+      { id: 'erfs', data: { collection: 'erfs', status: 'in_progress', bucketZoom: 13 } },
+    ],
+  });
+  const inProgressService = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: () => {} },
+  });
+
+  const tileIndexedB = await inProgressService.getTilePbf({
+    db: inProgressMock.db,
+    z: 15,
+    x: z15Indexed.x,
+    y: z15Indexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  const tileSameBucketUnindexedB = await inProgressService.getTilePbf({
+    db: inProgressMock.db,
+    z: 15,
+    x: z15SameBucketUnindexed.x,
+    y: z15SameBucketUnindexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  assert.ok(tileIndexedB && tileIndexedB.byteLength > 0);
+  assert.ok(
+    tileSameBucketUnindexedB && tileSameBucketUnindexedB.byteLength > 0,
+    'Unindexed parcel must render while status is in_progress'
+  );
+
+  // Case C: Marker is status: 'complete' for active bucketZoom (13) -> skips legacy scan completely
+  const completeMock = createMockFirestore({
+    property_data: [],
+    erfs: mixedErfs,
+    [TILE_INDEX_STATUS_COLLECTION]: makeCompleteIndexStatusDocs(13),
+  });
+  const completeService = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: () => {} },
+  });
+
+  const tileIndexedC = await completeService.getTilePbf({
+    db: completeMock.db,
+    z: 15,
+    x: z15Indexed.x,
+    y: z15Indexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  const tileSameBucketUnindexedC = await completeService.getTilePbf({
+    db: completeMock.db,
+    z: 15,
+    x: z15SameBucketUnindexed.x,
+    y: z15SameBucketUnindexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+
+  assert.ok(tileIndexedC && tileIndexedC.byteLength > 0);
+  // Deduplication check: tileIndexedB (merged indexed + legacy) must be byte-identical to tileIndexedC (indexed only)
+  assert.deepEqual(
+    tileIndexedB,
+    tileIndexedC,
+    'Merged indexed + legacy fallback must deduplicate backfilled doc by document ID'
+  );
+  // Once marked complete, legacy scan is skipped so unindexed doc is not scanned
+  assert.equal(tileSameBucketUnindexedC, null);
+  const legacyScansAfterComplete = completeMock.queryLog.filter(
+    (q) => !q.filters.some((f) => f.field === 'spatialBuckets')
+  );
+  assert.equal(
+    legacyScansAfterComplete.length,
+    0,
+    'Expected 0 legacy fallback scans once tile_index_status is complete'
+  );
+  // Status marker reads are cached (1 read per collection, not repeated per tile)
+  assert.equal(completeMock.docReadLog.length, 2);
+
+  // Case D: Marker is complete for a DIFFERENT bucketZoom (e.g. 12 != 13) -> still merges legacy fallback
+  const wrongZoomMock = createMockFirestore({
+    property_data: [],
+    erfs: mixedErfs,
+    [TILE_INDEX_STATUS_COLLECTION]: makeCompleteIndexStatusDocs(12),
+  });
+  const wrongZoomService = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: () => {} },
+  });
+  const tileWrongZoom = await wrongZoomService.getTilePbf({
+    db: wrongZoomMock.db,
+    z: 15,
+    x: z15SameBucketUnindexed.x,
+    y: z15SameBucketUnindexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  assert.ok(
+    tileWrongZoom && tileWrongZoom.byteLength > 0,
+    'Marker with mismatched bucketZoom must not skip legacy fallback'
+  );
+});
+
+test('Cloud Function trigger handleSpatialBucketWrite is idempotent and prevents write loops', async () => {
+  const updates: Array<{ spatialBuckets: string[] }> = [];
+  let docState: SpatialBucketableDocument = {
+    tenantId: 'tenant_alpha',
+    erfNumber: '4200',
+    coordinates: makeSmallParcelPolygon(18.4241, -33.9249),
+  };
+
+  const makeSnap = (exists: boolean): SpatialBucketAfterSnapshotLike => ({
+    exists,
+    data: () => (exists ? { ...docState } : undefined),
+    ref: {
+      async update(payload: { spatialBuckets: string[] }) {
+        updates.push(payload);
+        docState = { ...docState, spatialBuckets: payload.spatialBuckets };
+      },
+    },
+  });
+
+  // 1. Initial create with geometry -> populates spatialBuckets (1 write)
+  const wroteFirst = await handleSpatialBucketWrite(makeSnap(true));
+  assert.equal(wroteFirst, true);
+  assert.equal(updates.length, 1);
+  assert.deepEqual(
+    docState.spatialBuckets,
+    computeDocumentSpatialBuckets(docState)
+  );
+
+  // 2. Second trigger invocation with identical spatialBuckets -> 0 writes (no loop)
+  const wroteSecond = await handleSpatialBucketWrite(makeSnap(true));
+  assert.equal(wroteSecond, false);
+  assert.equal(updates.length, 1);
+
+  // 3. Non-geometry field update -> 0 writes
+  docState = { ...docState, erfNumber: '4200-UPDATED' };
+  const wroteMetadataOnly = await handleSpatialBucketWrite(makeSnap(true));
+  assert.equal(wroteMetadataOnly, false);
+  assert.equal(updates.length, 1);
+
+  // 4. Geometry moves to a new bucket -> 1 write with updated keys
+  docState = { ...docState, coordinates: makeSmallParcelPolygon(18.55, -34.02) };
+  const wroteMoved = await handleSpatialBucketWrite(makeSnap(true));
+  assert.equal(wroteMoved, true);
+  assert.equal(updates.length, 2);
+  assert.deepEqual(docState.spatialBuckets, computeDocumentSpatialBuckets(docState));
+
+  // 5. Geometry removed -> clears stale spatialBuckets (1 write), subsequent run skips (0 writes)
+  docState = { tenantId: 'tenant_alpha', spatialBuckets: docState.spatialBuckets };
+  const wroteCleared = await handleSpatialBucketWrite(makeSnap(true));
+  assert.equal(wroteCleared, true);
+  assert.deepEqual(docState.spatialBuckets, []);
+  assert.equal(updates.length, 3);
+  const wroteClearedAgain = await handleSpatialBucketWrite(makeSnap(true));
+  assert.equal(wroteClearedAgain, false);
+  assert.equal(updates.length, 3);
+
+  // 6. Document deletion -> 0 writes
+  const wroteDeleted = await handleSpatialBucketWrite(makeSnap(false));
+  assert.equal(wroteDeleted, false);
+  assert.equal(updates.length, 3);
+});
+
+test('bucket-key parity: functions/src spatialBuckets matches src/server/tiles/spatialBuckets across points, polygons, and out-of-bounds coordinates', () => {
+  const cases: Array<{ label: string; doc: SpatialBucketableDocument }> = [
+    {
+      label: 'point via location',
+      doc: { location: { lat: -33.9249, lng: 18.4241 } },
+    },
+    {
+      label: 'point via center',
+      doc: { center: { lat: -34.0123, lng: 18.5678 } },
+    },
+    {
+      label: 'small parcel polygon via coordinates',
+      doc: { coordinates: makeSmallParcelPolygon(18.4241, -33.9249) },
+    },
+    {
+      label: 'multi-bucket spanning polygon',
+      doc: {
+        coordinates: [
+          [
+            [18.38, -33.96],
+            [18.48, -33.96],
+            [18.48, -33.88],
+            [18.38, -33.88],
+            [18.38, -33.96],
+          ],
+        ],
+      },
+    },
+    {
+      label: 'GeoJSON MultiPolygon geometry',
+      doc: {
+        geometry: {
+          type: 'MultiPolygon',
+          coordinates: [
+            makeSmallParcelPolygon(18.41, -33.91, 0.002),
+            makeSmallParcelPolygon(18.45, -33.94, 0.002),
+          ],
+        },
+      },
+    },
+    {
+      label: 'Null Island [0, 0] rejected',
+      doc: { location: { lat: 0, lng: 0 }, coordinates: [[0, 0]] },
+    },
+    {
+      label: 'out-of-bounds Web Mercator latitudes rejected',
+      doc: {
+        location: { lat: 89.5, lng: 18.42 },
+        center: { lat: -86.0, lng: 18.42 },
+        coordinates: [[181, -33.9], [Number.NaN, -33.9]],
+      },
+    },
+    {
+      label: 'empty / geometry-less document',
+      doc: { tenantId: 'tenant_a', erfNumber: 'NO-GEOM' },
+    },
+  ];
+
+  for (const c of cases) {
+    const serverKeys = computeDocumentSpatialBuckets(c.doc);
+    const functionsKeys = computeFunctionsSpatialBuckets(c.doc);
+    assert.deepEqual(
+      functionsKeys,
+      serverKeys,
+      `Bucket-key parity mismatch for case "${c.label}"`
+    );
+  }
 });

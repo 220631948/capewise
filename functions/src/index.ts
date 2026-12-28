@@ -57,9 +57,10 @@
  *   - onPropertyCreated, onPropertyUpdated  (from ./watchlistAlerts)
  *   - gisAgent                              (from ./gisAgent)
  *   - validateInviteCode                    (from ./invite)
+ *   - syncErfSpatialBuckets, syncPropertyDataSpatialBuckets (from ./spatialBucketIndex)
  *
  * DEPENDENCIES:
- *   - ./watchlistAlerts, ./gisAgent, ./invite
+ *   - ./watchlistAlerts, ./gisAgent, ./invite, ./spatialBucketIndex
  *
  * DATA FLOW:
  *   Input:
@@ -80,3 +81,7 @@
 export { onPropertyCreated, onPropertyUpdated } from './watchlistAlerts';
 export { gisAgent } from './gisAgent';
 export { validateInviteCode } from './invite';
+export {
+  syncErfSpatialBuckets,
+  syncPropertyDataSpatialBuckets,
+} from './spatialBucketIndex';

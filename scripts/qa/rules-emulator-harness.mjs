@@ -248,6 +248,9 @@ async function runInner() {
       // Scope 10 fixtures: import_jobs, rows, and user-scoped ownerUid collections
       'import_jobs/ijob-A': { ownerId: 'u-su-a', tenantId: 'tenant-A', status: 'queued' },
       'import_jobs/ijob-A/rows/chunk-A': { tenantId: 'tenant-A', rowCount: 10 },
+      // Server-only tile index backfill status markers
+      'tile_index_status/property_data': { collection: 'property_data', status: 'complete', bucketZoom: 13 },
+      'tile_index_status/erfs': { collection: 'erfs', status: 'in_progress', bucketZoom: 13 },
       'import_jobs/ijob-A/rows/chunk-del': { tenantId: 'tenant-A', rowCount: 5 },
       'tasks/task-A': { ownerUid: 'u-su-a', title: 'Task A' },
       'tasks/task-del': { ownerUid: 'u-su-a', title: 'Task Delete' },
@@ -729,6 +732,24 @@ async function runInner() {
     WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
+
+  // 8. /tile_index_status/{collectionName} (server Admin SDK only)
+  await assert('DENY', 'tile_index_status/property_data get by anonymous', 'firestore.rules:tile_index_status',
+    READ('tile_index_status/property_data', P.ANON));
+  await assert('DENY', 'tile_index_status/property_data get by standard_user', 'firestore.rules:tile_index_status',
+    READ('tile_index_status/property_data', P.SU_A));
+  await assert('DENY', 'tile_index_status/property_data get by tenant_admin', 'firestore.rules:tile_index_status',
+    READ('tile_index_status/property_data', P.TA_A));
+  await assert('DENY', 'tile_index_status/property_data get by super_admin', 'firestore.rules:tile_index_status',
+    READ('tile_index_status/property_data', P.SUPER));
+  await assert('DENY', 'tile_index_status/erfs update by standard_user', 'firestore.rules:tile_index_status',
+    WRITE('tile_index_status/erfs', P.SU_A, { status: 'complete', bucketZoom: 13 }, 'update'));
+  await assert('DENY', 'tile_index_status/erfs update by super_admin', 'firestore.rules:tile_index_status',
+    WRITE('tile_index_status/erfs', P.SUPER, { status: 'complete', bucketZoom: 13 }, 'update'));
+  await assert('DENY', 'tile_index_status/custom create by super_admin', 'firestore.rules:tile_index_status',
+    WRITE('tile_index_status/custom', P.SUPER, { status: 'complete', bucketZoom: 13 }, 'create'));
+  await assert('DENY', 'tile_index_status/erfs delete by super_admin', 'firestore.rules:tile_index_status',
+    DEL('tile_index_status/erfs', P.SUPER));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

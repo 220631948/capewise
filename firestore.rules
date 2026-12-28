@@ -645,6 +645,11 @@ service cloud.firestore {
       allow read, write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Tile Index Backfill Status (server Admin SDK only) ──────────
+    match /tile_index_status/{collectionName} {
+      allow read, write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Diagnostics ─────────────────────────────────────────────────
     match /diagnostics/{docId} {
       allow read: if isSuperAdmin();

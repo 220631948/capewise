@@ -141,7 +141,7 @@ test('computeDocumentSpatialBuckets handles point geometries and multi-bucket po
   assert.deepEqual(enriched.spatialBuckets, pointBuckets);
 });
 
-test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon docs idempotently', async () => {
+test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon docs idempotently and manages tile_index_status markers', async () => {
   const docsStore = new Map<string, SpatialBucketableDocument>([
     [
       'pt-1',
@@ -174,8 +174,12 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
     ],
   ]);
 
+  const statusHistory: Array<{ id: string; data: Record<string, unknown> }> = [];
+  const statusStore = new Map<string, Record<string, unknown>>();
+  let failBatchCommit = false;
+
   const mockDb: BackfillFirestoreLike = {
-    collection: () => ({
+    collection: (name: string) => ({
       get: async () => {
         const snapshots: BackfillDocSnapshotLike[] = [...docsStore.entries()].map(([id, data]) => ({
           id,
@@ -187,6 +191,13 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
           forEach: (cb) => snapshots.forEach(cb),
         };
       },
+      doc: (id: string) => ({
+        async set(data: Record<string, unknown>) {
+          assert.equal(name, 'tile_index_status');
+          statusHistory.push({ id, data: { ...data } });
+          statusStore.set(id, { ...(statusStore.get(id) ?? {}), ...data });
+        },
+      }),
     }),
     batch: () => {
       const pending: Array<{ id: string; data: Record<string, unknown> }> = [];
@@ -195,6 +206,9 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
           pending.push({ id: ref.id, data });
         },
         async commit() {
+          if (failBatchCommit) {
+            throw new Error('Simulated batch commit failure');
+          }
           for (const op of pending) {
             const existing = docsStore.get(op.id) ?? {};
             docsStore.set(op.id, { ...existing, ...op.data });
@@ -204,7 +218,7 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
     },
   };
 
-  // Dry run reports updates without mutating store
+  // Dry run reports updates without mutating store or tile_index_status marker
   const drySummary = await backfillCollectionSpatialBuckets(mockDb, 'property_data', {
     dryRun: true,
     batchSize: 1,
@@ -214,8 +228,21 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
   assert.equal(drySummary.skippedNoGeometry, 1);
   assert.equal(drySummary.batchesCommitted, 0);
   assert.equal(docsStore.get('pt-1')?.spatialBuckets, undefined);
+  assert.equal(statusHistory.length, 0, 'Dry run must not mutate tile_index_status');
 
-  // Live run writes deterministically in batches
+  // Failed batch commit writes in_progress but NEVER writes complete
+  failBatchCommit = true;
+  await assert.rejects(
+    () => backfillCollectionSpatialBuckets(mockDb, 'property_data', { dryRun: false, batchSize: 1 }),
+    /Simulated batch commit failure/
+  );
+  assert.equal(statusHistory.length, 1);
+  assert.equal(statusHistory[0].data.status, 'in_progress');
+  assert.equal(statusStore.get('property_data')?.status, 'in_progress');
+  failBatchCommit = false;
+  statusHistory.length = 0;
+
+  // Live run writes in_progress before scanning, commits batches, then writes complete
   const liveSummary = await backfillCollectionSpatialBuckets(mockDb, 'property_data', {
     dryRun: false,
     batchSize: 1,
@@ -224,6 +251,17 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
   assert.equal(liveSummary.updated, 2);
   assert.equal(liveSummary.skippedNoGeometry, 1);
   assert.equal(liveSummary.batchesCommitted, 2);
+  assert.equal(statusHistory.length, 2);
+  assert.equal(statusHistory[0].id, 'property_data');
+  assert.equal(statusHistory[0].data.status, 'in_progress');
+  assert.equal(statusHistory[0].data.bucketZoom, SPATIAL_BUCKET_ZOOM);
+  assert.equal(statusHistory[1].id, 'property_data');
+  assert.equal(statusHistory[1].data.status, 'complete');
+  assert.equal(statusHistory[1].data.bucketZoom, SPATIAL_BUCKET_ZOOM);
+  assert.equal(statusHistory[1].data.scanned, 3);
+  assert.equal(statusHistory[1].data.updated, 2);
+  assert.equal(statusHistory[1].data.batchesCommitted, 2);
+  assert.equal(typeof statusHistory[1].data.completedAt, 'string');
 
   const ptBuckets = docsStore.get('pt-1')?.spatialBuckets as string[];
   const polyBuckets = docsStore.get('poly-multi')?.spatialBuckets as string[];
