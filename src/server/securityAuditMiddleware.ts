@@ -23,14 +23,14 @@
  * KEY ELEMENTS:
  *   - getRequestCorrelationId
  *   - createSecurityAuditMiddleware
- *   - createAuthRejectionAuditHandler
+ *   - createAccessDenialAuditHandler
  *   - recordRoleChangeAudit, recordDossierSealAudit, recordDossierExportAudit
  *
  * DEPENDENCIES:
  *   - node:crypto (randomUUID)
  *   - express (type imports)
  *   - ../services/audit/AuditLogService.ts (AuditLogService)
- *   - ./authGuard.ts (type-only AuthRejectionEvent, AuthedRequest)
+ *   - ./authGuard.ts (type-only AccessDenialEvent, AuthedRequest)
  *   - ./logger.ts (serverLogger)
  *
  * DATA FLOW:
@@ -47,7 +47,7 @@
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AuditLogService } from '../services/audit/AuditLogService.ts';
-import type { AuthedRequest, AuthRejectionEvent } from './authGuard.ts';
+import type { AuthedRequest, AccessDenialEvent } from './authGuard.ts';
 import { serverLogger } from './logger.ts';
 
 interface CorrelatedRequest extends Request {
@@ -88,15 +88,15 @@ function getRequestIp(req: Request): string | null {
 }
 
 /**
- * Create an `onAuthRejected` callback for AuthGuardDeps so createRequireAuth,
+ * Create an `onAccessDenied` callback for AuthGuardDeps so createRequireAuth,
  * createRequireRole, and enforceSearchAccess immediately record `auth.rejected`
  * events with the request correlation ID.
  */
-export function createAuthRejectionAuditHandler(
+export function createAccessDenialAuditHandler(
   getAuditLogService: () => AuditLogService | null | undefined,
   req?: Request
-): (event: AuthRejectionEvent) => void {
-  return (event: AuthRejectionEvent) => {
+): (event: AccessDenialEvent) => void {
+  return (event: AccessDenialEvent) => {
     const targetReq = event.req ?? req;
     if (targetReq) {
       (targetReq as CorrelatedRequest).__auditAuthRejectedLogged = true;
@@ -174,7 +174,7 @@ export function createSecurityAuditMiddleware(
         if (path && !path.startsWith('/api')) return;
 
         const auth = (req as Partial<AuthedRequest>).auth;
-        const handler = createAuthRejectionAuditHandler(getAuditLogService, req);
+        const handler = createAccessDenialAuditHandler(getAuditLogService, req);
         handler({
           status,
           reason: status === 401 ? 'unauthorized_response' : 'forbidden_response',

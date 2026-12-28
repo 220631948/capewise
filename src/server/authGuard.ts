@@ -81,7 +81,7 @@ export interface AuthedRequest extends Request {
   };
 }
 
-export interface AuthRejectionEvent {
+export interface AccessDenialEvent {
   status: 401 | 403;
   reason: string;
   path?: string;
@@ -99,15 +99,15 @@ export interface AuthRejectionEvent {
 export interface AuthGuardDeps {
   verifyToken: (idToken: string) => Promise<DecodedIdToken>;
   resolveIdentity: (decoded: DecodedIdToken) => Promise<RequesterIdentity>;
-  onAuthRejected?: (event: AuthRejectionEvent) => void | Promise<void>;
+  onAccessDenied?: (event: AccessDenialEvent) => void | Promise<void>;
 }
 
-function notifyAuthRejected(
+function emitDenialAudit(
   deps: AuthGuardDeps,
   req: Request,
-  details: Omit<AuthRejectionEvent, 'path' | 'method' | 'correlationId' | 'rawIp' | 'userAgent' | 'req'>
+  details: Omit<AccessDenialEvent, 'path' | 'method' | 'correlationId' | 'rawIp' | 'userAgent' | 'req'>
 ): void {
-  if (!deps.onAuthRejected) return;
+  if (!deps.onAccessDenied) return;
   const correlationHeader = req.headers?.['x-correlation-id'] ?? req.headers?.['x-request-id'];
   const correlationId =
     (req as { correlationId?: string }).correlationId ??
@@ -115,7 +115,7 @@ function notifyAuthRejected(
   const uaHeader = req.headers?.['user-agent'];
   const userAgent = typeof uaHeader === 'string' ? uaHeader : undefined;
   try {
-    const maybePromise = deps.onAuthRejected({
+    const maybePromise = deps.onAccessDenied({
       ...details,
       path: req.path,
       method: req.method,
@@ -149,7 +149,7 @@ export function createRequireAuth(
     try {
       const token = extractBearerToken(req);
       if (!token) {
-        notifyAuthRejected(deps, req, {
+        emitDenialAudit(deps, req, {
           status: 401,
           reason: 'missing_bearer_token',
         });
@@ -166,7 +166,7 @@ export function createRequireAuth(
           throw new Error('Invalid verified principal');
         }
       } catch {
-        notifyAuthRejected(deps, req, {
+        emitDenialAudit(deps, req, {
           status: 401,
           reason: 'invalid_or_expired_token',
         });
@@ -199,7 +199,7 @@ export function createRequireRole(
       if (res.headersSent) return;
       const { identity, decodedToken } = (req as AuthedRequest).auth;
       if (!identity.isSuperAdmin && (identity.role === null || !roles.includes(identity.role))) {
-        notifyAuthRejected(deps, req, {
+        emitDenialAudit(deps, req, {
           status: 403,
           reason: 'insufficient_role',
           uid: identity.uid ?? decodedToken?.uid ?? null,
@@ -236,7 +236,7 @@ export async function enforceSearchAccess(
   const token = extractBearerToken(req);
   if (!token) {
     if (tenantId) {
-      notifyAuthRejected(deps, req, {
+      emitDenialAudit(deps, req, {
         status: 401,
         reason: 'missing_bearer_token_for_tenant_search',
         tenantId,
@@ -249,7 +249,7 @@ export async function enforceSearchAccess(
   try {
     decoded = await deps.verifyToken(token);
   } catch {
-    notifyAuthRejected(deps, req, {
+    emitDenialAudit(deps, req, {
       status: 401,
       reason: 'invalid_or_expired_token',
       tenantId: tenantId ?? null,
@@ -258,7 +258,7 @@ export async function enforceSearchAccess(
   }
   const identity = await deps.resolveIdentity(decoded);
   if (tenantId && !identity.isSuperAdmin && identity.tenantId !== tenantId) {
-    notifyAuthRejected(deps, req, {
+    emitDenialAudit(deps, req, {
       status: 403,
       reason: 'tenant_mismatch',
       uid: identity.uid ?? decoded?.uid ?? null,

@@ -16,6 +16,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
@@ -27,7 +28,7 @@ import {
 } from '../services/audit/AuditLogService.ts';
 import { createRequireAuth, createRequireRole, type AuthGuardDeps } from './authGuard.ts';
 import {
-  createAuthRejectionAuditHandler,
+  createAccessDenialAuditHandler,
   createSecurityAuditMiddleware,
   recordDossierExportAudit,
   recordDossierSealAudit,
@@ -56,6 +57,7 @@ test('securityAuditMiddleware + authGuard emit auth.rejected, role.change, dossi
   const auditService = new AuditLogService(store, 'test-audit-salt-strong', mockSink);
 
   const app = express();
+  app.use(rateLimit({ windowMs: 60_000, max: 1000 }));
   app.use(express.json());
   app.use(createSecurityAuditMiddleware(() => auditService));
 
@@ -75,7 +77,7 @@ test('securityAuditMiddleware + authGuard emit auth.rejected, role.change, dossi
       }
       return { uid: 'u-std', email: 'analyst@tenant-a.co.za', role: 'standard_user', isSuperAdmin: false, tenantId: 'tenant-a' };
     },
-    onAuthRejected: createAuthRejectionAuditHandler(() => auditService, req),
+    onAccessDenied: createAccessDenialAuditHandler(() => auditService, req),
   });
 
   app.get('/api/protected', (req, res, next) => createRequireAuth(makeDeps(req))(req, res, next), (_req, res) => {
@@ -202,6 +204,7 @@ test('failing external SIEM sink never turns 401 or 403 into 500', async () => {
   const auditService = new AuditLogService(store, 'test-audit-salt-strong', crashingSink);
 
   const app = express();
+  app.use(rateLimit({ windowMs: 60_000, max: 1000 }));
   app.use(createSecurityAuditMiddleware(() => auditService));
   app.get(
     '/api/secret',
@@ -211,7 +214,7 @@ test('failing external SIEM sink never turns 401 or 403 into 500', async () => {
           throw new Error('bad');
         },
         resolveIdentity: async () => ({ uid: null, email: null, role: null, isSuperAdmin: false }),
-        onAuthRejected: createAuthRejectionAuditHandler(() => auditService, req),
+        onAccessDenied: createAccessDenialAuditHandler(() => auditService, req),
       })(req, res, next),
     (_req, res) => res.json({ ok: true })
   );

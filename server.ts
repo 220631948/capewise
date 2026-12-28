@@ -572,7 +572,7 @@ import { serverLogger } from './src/server/logger.ts';
 import { validateAuditBootConfig } from './src/server/auditBootConfig.ts';
 import { createConfiguredAuditSink } from './src/server/auditSinks.ts';
 import {
-  createAuthRejectionAuditHandler,
+  createAccessDenialAuditHandler,
   createSecurityAuditMiddleware,
   getRequestCorrelationId,
   recordDossierSealAudit,
@@ -1032,7 +1032,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
-        onAuthRejected: createAuthRejectionAuditHandler(() => getAuditLogService(), req),
+        onAccessDenied: createAccessDenialAuditHandler(() => getAuditLogService(), req),
       };
       createRequireRole(roles, deps)(req, res, next);
     };
@@ -1044,7 +1044,7 @@ async function startServer() {
   const requireAuth = (options: { structuredErrors?: boolean; allowApiKey?: boolean } = {}): express.RequestHandler => {
     return (req, res, next) => {
       if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && req.headers['x-api-key'])) {
-        createAuthRejectionAuditHandler(() => getAuditLogService(), req)({
+        createAccessDenialAuditHandler(() => getAuditLogService(), req)({
           status: 401,
           reason: 'missing_bearer_token',
           path: req.path,
@@ -1067,7 +1067,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
-        onAuthRejected: createAuthRejectionAuditHandler(() => getAuditLogService(), req),
+        onAccessDenied: createAccessDenialAuditHandler(() => getAuditLogService(), req),
       };
       if (options.allowApiKey) {
         createRequireAuthOrApiKey(deps, { getDb }, options)(req, res, next);
@@ -1522,7 +1522,7 @@ async function startServer() {
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
       verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
-      onAuthRejected: createAuthRejectionAuditHandler(() => getAuditLogService(), req),
+      onAccessDenied: createAccessDenialAuditHandler(() => getAuditLogService(), req),
     });
     if (searchAccess.allowed === false) {
       return res.status(searchAccess.status).json({ error: searchAccess.error });
