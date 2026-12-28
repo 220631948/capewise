@@ -12,7 +12,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 
 describe('RatesCalculatorPanel Exports & Multi-Snapshot Comparison', () => {
@@ -171,6 +171,346 @@ describe('RatesCalculatorPanel Exports & Multi-Snapshot Comparison', () => {
       dom.window.HTMLAnchorElement.prototype.click = origClick;
       URL.createObjectURL = origCreateObjectURL;
       URL.revokeObjectURL = origRevokeObjectURL;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('copies shareable /rates link and renders /sign-in CTA with location state and local-storage copy', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: 'http://localhost/rates?val=3200000&cat=industrial',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevNavigator = g.navigator;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    let copiedText = '';
+    const mockNavigator = {
+      onLine: true,
+      clipboard: {
+        writeText: async (text: string) => {
+          copiedText = text;
+        },
+      },
+    };
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    Object.defineProperty(g, 'navigator', {
+      value: mockNavigator,
+      configurable: true,
+      writable: true,
+    });
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const { RatesCalculatorPanel } = await import('@/components/rates/RatesCalculatorPanel');
+
+    let signInFromPathname = '';
+    const SignInProbe: React.FC = () => {
+      const loc = useLocation();
+      const state = loc.state as { from?: { pathname?: string } } | null;
+      signInFromPathname = state?.from?.pathname || '';
+      return React.createElement('div', { 'data-testid': 'sign-in-probe' }, 'Sign In Page');
+    };
+
+    const container = dom.window.document.getElementById('root')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates?val=3200000&cat=industrial'] },
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, {
+                path: '/rates',
+                element: React.createElement(RatesCalculatorPanel, {
+                  variant: 'editorial',
+                  initialValuationZar: 3_200_000,
+                  initialCategory: 'industrial',
+                  initialMeterSizeMm: 25,
+                  erfNumber: '1234',
+                  initialSuburb: 'SEA POINT',
+                  hasExplicitUrlParams: true,
+                }),
+              }),
+              React.createElement(Route, {
+                path: '/sign-in',
+                element: React.createElement(SignInProbe),
+              })
+            )
+          )
+        );
+      });
+
+      const findBtn = (label: string) =>
+        (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+          (b.textContent || '').includes(label)
+        );
+
+      // Copy shareable link
+      const copyBtn = findBtn('Copy shareable link');
+      assert.ok(copyBtn, 'Copy shareable link button must render');
+      await act(async () => {
+        copyBtn.click();
+      });
+      assert.ok(
+        copiedText.includes('/rates?val=3200000&cat=industrial&meter=25&erf=1234&suburb=SEA+POINT'),
+        `Expected shareable /rates URL, received: ${copiedText}`
+      );
+
+      // Save snapshot in editorial mode shows unauthorized notice with /sign-in Link and local-storage copy
+      const saveBtn = findBtn('Save Estimate Snapshot');
+      assert.ok(saveBtn);
+      await act(async () => {
+        saveBtn.click();
+      });
+
+      const statusText = container.textContent || '';
+      assert.ok(
+        statusText.includes('local storage'),
+        'Unauthorized notice must accurately describe local browser storage'
+      );
+      assert.ok(
+        !statusText.includes('across devices'),
+        'Unauthorized notice must not promise cross-device sync'
+      );
+
+      const signInLink = container.querySelector('a[href="/sign-in"]') as HTMLAnchorElement | null;
+      assert.ok(signInLink, 'Unauthorized notice must render a Link to /sign-in');
+
+      await act(async () => {
+        signInLink.click();
+      });
+      assert.strictEqual(signInFromPathname, '/rates');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      g.window = prevWindow;
+      g.document = prevDocument;
+      Object.defineProperty(g, 'navigator', {
+        value: prevNavigator,
+        configurable: true,
+        writable: true,
+      });
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('handles live Erf lookup 409 disambiguation, 200 parcel + GV2025 suburb median prefill, 404, and 503 states', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevFetch = globalThis.fetch;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    let fetchMode: 'ambiguous_then_ok' | 'not_found' | 'unavailable' = 'ambiguous_then_ok';
+    const requestedUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+
+      if (url.startsWith('/api/commercial/lookup/erf')) {
+        if (fetchMode === 'not_found') {
+          return new Response(JSON.stringify({ error: 'ERF_NOT_FOUND', code: 'ERF_NOT_FOUND' }), {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (fetchMode === 'unavailable') {
+          return new Response(
+            JSON.stringify({
+              error: 'City of Cape Town cadastre service is temporarily unavailable.',
+              code: 'COCT_CADASTRE_UNAVAILABLE',
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (!url.includes('suburb=')) {
+          return new Response(
+            JSON.stringify({
+              error: 'Multiple suburbs match this erf number.',
+              code: 'ERF_AMBIGUOUS',
+              suburbs: ['PAARDEN EILAND', 'SEA POINT'],
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            sg26Code: 'C01600070000123400000',
+            erfNumber: '1234',
+            suburb: 'PAARDEN EILAND',
+            municipality: 'City of Cape Town',
+            extentM2: 1450,
+            zoning: 'General Industrial 1',
+            address: '14 Marine Drive, Paarden Eiland',
+            coordinates: [18.468, -33.914],
+            source: 'coct-property-featureserver',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.startsWith('/api/suburbs')) {
+        return new Response(
+          JSON.stringify({
+            suburbs: [
+              {
+                suburb: 'PAARDEN EILAND',
+                medianValueZar: 6_400_000,
+                zarPerSqm: 12000,
+                propertyCount: 310,
+                valueChangePct: 14,
+                provenanceBadge: 'CoCT GV2025',
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 10,
+            totalPages: 1,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const { RatesCalculatorPanel } = await import('@/components/rates/RatesCalculatorPanel');
+
+    const container = dom.window.document.getElementById('root')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    const findBtn = (label: string) =>
+      (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+        (b.textContent || '').includes(label)
+      );
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates'] },
+            React.createElement(RatesCalculatorPanel, { variant: 'editorial' })
+          )
+        );
+      });
+
+      const erfInput = container.querySelector('#rates-erf-input') as HTMLInputElement | null;
+      assert.ok(erfInput, 'Erf lookup input must render in editorial mode');
+
+      await act(async () => {
+        setNativeValue(erfInput, '1234');
+      });
+
+      // 1. 409 ERF_AMBIGUOUS renders suburb picker
+      const lookupBtn = findBtn('Look up Erf');
+      assert.ok(lookupBtn, 'Look up Erf button must render');
+      await act(async () => {
+        lookupBtn.click();
+      });
+
+      const paardenBtn = findBtn('PAARDEN EILAND');
+      const seaPointBtn = findBtn('SEA POINT');
+      assert.ok(paardenBtn && seaPointBtn, '409 response must render suburb disambiguation options');
+
+      // 2. Selecting suburb retries and succeeds (200) + loads GV2025 median prefill
+      await act(async () => {
+        paardenBtn.click();
+      });
+
+      const textAfter200 = container.textContent || '';
+      assert.ok(textAfter200.includes('Erf 1234'));
+      assert.ok(textAfter200.includes('PAARDEN EILAND'));
+      assert.ok(textAfter200.includes('General Industrial 1'));
+      assert.ok(textAfter200.includes('14 Marine Drive, Paarden Eiland'));
+      assert.ok(
+        textAfter200.includes('without individual parcel GV2025 valuation roll values'),
+        'Must show advisory note explaining live cadastre omits individual parcel GV2025 roll values'
+      );
+
+      const industrialRadio = Array.from<Element>(
+        container.querySelectorAll('[role="radio"]')
+      ).find((el) => (el.textContent || '').includes('Industrial'));
+      assert.strictEqual(
+        industrialRadio?.getAttribute('aria-checked'),
+        'true',
+        'General Industrial 1 zoning must infer industrial category'
+      );
+
+      const medianBtn = findBtn('Use PAARDEN EILAND median');
+      assert.ok(medianBtn, 'One-click GV2025 suburb median prefill button must render');
+      await act(async () => {
+        medianBtn.click();
+      });
+
+      const valInput = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
+      assert.strictEqual(valInput?.value, '6400000');
+
+      // 3. 404 ERF_NOT_FOUND renders alert while manual ZAR input remains functional
+      fetchMode = 'not_found';
+      await act(async () => {
+        findBtn('Look up Erf')?.click();
+      });
+      assert.ok(
+        container.querySelector('[role="alert"]')?.textContent?.includes('No City of Cape Town parcel found'),
+        '404 must display an accessible alert'
+      );
+
+      // 4. 503 unavailable renders alert while manual ZAR input remains functional
+      fetchMode = 'unavailable';
+      await act(async () => {
+        findBtn('Look up Erf')?.click();
+      });
+      assert.ok(
+        container.querySelector('[role="alert"]')?.textContent?.includes('temporarily unavailable'),
+        '503 must display an accessible alert'
+      );
+
+      // Manual ZAR entry remains functional after lookup errors
+      assert.ok(valInput);
+      await act(async () => {
+        setNativeValue(valInput, '3000000');
+      });
+      assert.strictEqual(valInput.value, '3000000');
+      assert.ok(requestedUrls.some((u) => u.includes('/api/suburbs?search=PAARDEN%20EILAND')));
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
       g.window = prevWindow;
       g.document = prevDocument;
       g.IS_REACT_ACT_ENVIRONMENT = prevAct;
