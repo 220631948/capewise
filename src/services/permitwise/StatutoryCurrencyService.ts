@@ -14,17 +14,27 @@
 
 import {
   getCurrentSchemeVersion,
+  getStatutorySchemeVersion,
   listSchemeVersions,
   computeNormativeRuleHash,
+  diffNormativeRuleFields,
   STATUTORY_SCHEME_VERSIONS,
 } from './statutoryVersions';
 import { ReportSealStore } from '../reports/ReportSealStore';
 import { db } from '../../lib/firebase';
 import { isValidSg26 } from './PermitwiseJobService';
 
+export type RegulatoryCurrencyStatus =
+  | 'CURRENT'
+  | 'AMENDMENT_DETECTED'
+  | 'SUPERSEDED'
+  | 'UNKNOWN_VERSION'
+  | 'UNKNOWN_ZONING';
+
 export interface RegulatoryCurrencyReport {
   sg26: string;
   zoningCode: string;
+  status: RegulatoryCurrencyStatus;
   isCurrent: boolean;
   evaluatedAt: string;
   currentSchemeVersion: string;
@@ -58,9 +68,9 @@ export class StatutoryCurrencyService {
   ): Promise<RegulatoryCurrencyReport> {
     const evaluatedAt = new Date().toISOString();
     const store = sealStore || new ReportSealStore({ db: db as any });
-    let zoningCode = query.zoningCode?.trim().toUpperCase() || 'SR1';
-    let assessedVersionId = query.assessedSchemeVersion;
-    let sealedAt = query.sealedAt;
+    let zoningCode = query.zoningCode?.trim().toUpperCase() || '';
+    let assessedVersionId = query.assessedSchemeVersion?.trim() || undefined;
+    let sealedAt = query.sealedAt?.trim() || undefined;
     let supersededBySealId: string | undefined;
 
     // If sealId is provided, enrich from the immutable seal record
@@ -68,14 +78,14 @@ export class StatutoryCurrencyService {
       try {
         const record = await store.getSealByIdOrShortCode(query.sealId);
         if (record) {
-          if (!query.zoningCode && record.zoningCode) {
+          if (!zoningCode && record.zoningCode) {
             zoningCode = record.zoningCode.trim().toUpperCase();
           }
           if (!sealedAt && record.generatedAt) {
             sealedAt = record.generatedAt;
           }
           if (!assessedVersionId && record.statutorySchemeVersion) {
-            assessedVersionId = record.statutorySchemeVersion;
+            assessedVersionId = record.statutorySchemeVersion.trim();
           }
 
           // Check if already superseded via reverse lookup
@@ -94,63 +104,114 @@ export class StatutoryCurrencyService {
     // Determine assessed version by effective dates if not explicitly recorded
     if (!assessedVersionId && sealedAt) {
       const sealDate = new Date(sealedAt).getTime();
-      const matched = STATUTORY_SCHEME_VERSIONS.find((v) => {
-        const start = new Date(v.effectiveFrom).getTime();
-        const end = v.effectiveTo ? new Date(v.effectiveTo).getTime() : Number.POSITIVE_INFINITY;
-        return sealDate >= start && sealDate <= end;
-      });
-      if (matched) {
-        assessedVersionId = matched.versionId;
+      if (Number.isFinite(sealDate)) {
+        const matched = STATUTORY_SCHEME_VERSIONS.find((v) => {
+          const start = new Date(v.effectiveFrom).getTime();
+          const end = v.effectiveTo ? new Date(v.effectiveTo).getTime() : Number.POSITIVE_INFINITY;
+          return sealDate >= start && sealDate <= end;
+        });
+        if (matched) {
+          assessedVersionId = matched.versionId;
+        }
       }
     }
 
-    if (!assessedVersionId) {
-      assessedVersionId = currentVersion.versionId;
+    const assessedVersion = assessedVersionId ? getStatutorySchemeVersion(assessedVersionId) : undefined;
+    if (!assessedVersion) {
+      const report: RegulatoryCurrencyReport = {
+        sg26: query.sg26,
+        zoningCode: zoningCode || 'UNKNOWN',
+        status: 'UNKNOWN_VERSION',
+        isCurrent: false,
+        evaluatedAt,
+        currentSchemeVersion: currentVersion.versionId,
+        assessedSchemeVersion: assessedVersionId || 'UNKNOWN_VERSION',
+        amendmentDetected: false,
+        summaryOfChanges:
+          'Assessed statutory scheme version is missing or unrecognized; currency cannot be confirmed.',
+        affectedFields: [],
+        discountedReassessmentAvailable: true,
+        discountedPriceZar: 99,
+      };
+      if (query.sealId) {
+        report.sealId = query.sealId;
+      }
+      if (supersededBySealId) {
+        report.supersededBySealId = supersededBySealId;
+      }
+      return report;
+    }
+
+    if (!zoningCode) {
+      const report: RegulatoryCurrencyReport = {
+        sg26: query.sg26,
+        zoningCode: 'UNKNOWN',
+        status: 'UNKNOWN_ZONING',
+        isCurrent: false,
+        evaluatedAt,
+        currentSchemeVersion: currentVersion.versionId,
+        assessedSchemeVersion: assessedVersion.versionId,
+        amendmentDetected: false,
+        summaryOfChanges: 'Zoning classification is missing; normative rule currency cannot be evaluated.',
+        affectedFields: [],
+        discountedReassessmentAvailable: true,
+        discountedPriceZar: 99,
+      };
+      if (query.sealId) {
+        report.sealId = query.sealId;
+      }
+      if (supersededBySealId) {
+        report.supersededBySealId = supersededBySealId;
+      }
+      return report;
     }
 
     const currentHash = computeNormativeRuleHash(zoningCode, currentVersion.versionId);
-    const assessedHash = computeNormativeRuleHash(zoningCode, assessedVersionId);
+    const assessedHash = computeNormativeRuleHash(zoningCode, assessedVersion.versionId);
 
-    const isCurrent = currentHash === assessedHash && !supersededBySealId;
-    const amendmentDetected = !isCurrent;
+    const rulesChanged = currentHash !== assessedHash;
+    const isCurrent = !rulesChanged && !supersededBySealId;
+    const amendmentDetected = rulesChanged;
+    const status: RegulatoryCurrencyStatus = supersededBySealId
+      ? 'SUPERSEDED'
+      : amendmentDetected
+        ? 'AMENDMENT_DETECTED'
+        : 'CURRENT';
 
-    const affectedFields: string[] = [];
-    let summaryOfChanges: string | undefined;
+    const affectedFields = amendmentDetected
+      ? diffNormativeRuleFields(zoningCode, assessedVersion.versionId, currentVersion.versionId)
+      : [];
 
-    if (amendmentDetected) {
-      summaryOfChanges =
-        currentVersion.summaryOfChanges[zoningCode] ||
-        currentVersion.summaryOfChanges['ALL'] ||
-        'Statutory development rules updated under municipal by-law amendment.';
-
-      if (zoningCode === 'SR1') {
-        affectedFields.push('secondDwellingParking', 'wallHeightMeasuringPoints');
-      } else if (zoningCode === 'GR2' || zoningCode === 'GR4') {
-        affectedFields.push('inclusionaryIncentives', 'microUnitDensity');
-      } else if (zoningCode.startsWith('GB') || zoningCode.startsWith('MU')) {
-        affectedFields.push('activeFrontages', 'parkingRatios');
-      } else {
-        affectedFields.push('generalProvisions');
-      }
-    }
-
-    return {
+    const report: RegulatoryCurrencyReport = {
       sg26: query.sg26,
       zoningCode,
+      status,
       isCurrent,
       evaluatedAt,
       currentSchemeVersion: currentVersion.versionId,
-      assessedSchemeVersion: assessedVersionId,
+      assessedSchemeVersion: assessedVersion.versionId,
       amendmentDetected,
-      amendmentTitle: amendmentDetected ? currentVersion.byLawName : undefined,
-      amendmentDate: amendmentDetected ? currentVersion.effectiveFrom : undefined,
-      summaryOfChanges,
       affectedFields,
-      discountedReassessmentAvailable: amendmentDetected,
+      discountedReassessmentAvailable: !isCurrent,
       discountedPriceZar: 99,
-      sealId: query.sealId,
-      supersededBySealId,
     };
+
+    if (amendmentDetected) {
+      report.amendmentTitle = currentVersion.byLawName;
+      report.amendmentDate = currentVersion.effectiveFrom;
+      report.summaryOfChanges =
+        currentVersion.summaryOfChanges[zoningCode] ||
+        currentVersion.summaryOfChanges['ALL'] ||
+        'Statutory development rules updated under municipal by-law amendment.';
+    }
+    if (query.sealId) {
+      report.sealId = query.sealId;
+    }
+    if (supersededBySealId) {
+      report.supersededBySealId = supersededBySealId;
+    }
+
+    return report;
   }
 }
 
