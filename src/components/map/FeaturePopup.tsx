@@ -533,7 +533,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     {valuationState.status === 'official' && (
                       <span
                         data-testid="popup-valuation-source-badge"
-                        className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-state-success/10 text-state-success border border-state-success/30 shrink-0"
+                        className="text-caption font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-state-success/10 text-state-success border border-state-success/30 shrink-0"
                       >
                         Official Roll
                       </span>
@@ -868,7 +868,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 <span className="text-[10px] text-state-success uppercase font-bold tracking-wider flex items-center gap-1.5 leading-none">
                   <TrendingUp className="h-3.5 w-3.5 text-state-success" /> Illustrative Valuation Trajectory (ZAR)
                 </span>
-                <span className="text-[9px] uppercase font-semibold tracking-wider text-surface-500">
+                <span className="text-caption uppercase font-semibold tracking-wider text-surface-500">
                   Illustrative
                 </span>
               </div>

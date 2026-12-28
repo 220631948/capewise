@@ -341,7 +341,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
 
       {/* Profile Results Display */}
       {profileResult && (
-        <div className="space-y-5 animate-in fade-in">
+        <div className="space-y-5">
           {/* Accessibility Summary Card */}
           <AccessibilitySummary
             indicators={profileResult.nearestIndicators}

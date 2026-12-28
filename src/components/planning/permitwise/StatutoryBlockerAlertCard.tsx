@@ -249,7 +249,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
                         {finding.name}
                       </span>
                       <span
-                        className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                        className={`text-caption font-extrabold uppercase px-1.5 py-0.5 rounded ${
                           finding.severity === 'FATAL_BLOCKER'
                             ? 'bg-state-error/20 text-state-error'
                             : 'bg-primary-500/20 text-primary-700 dark:text-primary-300'

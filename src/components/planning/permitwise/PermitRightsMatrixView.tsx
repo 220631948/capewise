@@ -642,12 +642,12 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
                           <span>{item.label}</span>
                           {item.required && (
-                            <span className="text-[9px] font-mono text-state-error uppercase font-bold">Required</span>
+                            <span className="text-caption font-mono text-state-error uppercase font-bold">Required</span>
                           )}
                         </div>
                         <p className="text-[10px] text-surface-500">{item.description}</p>
                         {item.citation && (
-                          <span className="text-[9px] font-mono text-surface-400 block">
+                          <span className="text-caption font-mono text-surface-400 block">
                             Citation: {item.citation.citation}
                           </span>
                         )}
@@ -815,12 +815,12 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
                           <span>{item.label}</span>
                           {item.required && (
-                            <span className="text-[9px] font-mono text-state-error uppercase font-bold">Required</span>
+                            <span className="text-caption font-mono text-state-error uppercase font-bold">Required</span>
                           )}
                         </div>
                         <p className="text-[10px] text-surface-500">{item.description}</p>
                         {item.citation && (
-                          <span className="text-[9px] font-mono text-surface-400 block">
+                          <span className="text-caption font-mono text-surface-400 block">
                             Citation: {item.citation.citation}
                           </span>
                         )}
@@ -988,12 +988,12 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
                           <span>{item.label}</span>
                           {item.required && (
-                            <span className="text-[9px] font-mono text-state-error uppercase font-bold">Required</span>
+                            <span className="text-caption font-mono text-state-error uppercase font-bold">Required</span>
                           )}
                         </div>
                         <p className="text-[10px] text-surface-500">{item.description}</p>
                         {item.citation && (
-                          <span className="text-[9px] font-mono text-surface-400 block">
+                          <span className="text-caption font-mono text-surface-400 block">
                             Citation: {item.citation.citation}
                           </span>
                         )}

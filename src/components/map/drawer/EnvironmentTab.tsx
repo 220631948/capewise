@@ -147,7 +147,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
     });
 
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn("space-y-4", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
       <PropertySpatialContextCard feature={feature} />
 

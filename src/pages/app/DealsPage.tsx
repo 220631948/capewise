@@ -744,7 +744,7 @@ export default function DealsPage() {
 
   return (
     <div className="min-h-screen bg-surface-50 text-surface-900 p-4 sm:p-6 md:p-8 transition-colors selection:bg-primary-500/30">
-      <a href="#deals-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-surface-900 focus:shadow-lg">Skip to deals content</a>
+      <a href="#deals-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-modal focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-surface-900 focus:shadow-lg">Skip to deals content</a>
       <div className="max-w-[1700px] mx-auto space-y-6 sm:space-y-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-surface-200 pb-6">
           <div className="min-w-0">
@@ -948,7 +948,7 @@ export default function DealsPage() {
                   </span>
 
                   {isColMenuOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-100 border border-surface-300/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
+                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-100 border border-surface-300/80 p-3 shadow-2xl z-tool-strip space-y-2 backdrop-blur-xl">
                       <div className="flex items-center justify-between border-b border-surface-200 pb-2">
                         <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-700">Visible Columns</span>
                         <button
@@ -1006,7 +1006,7 @@ export default function DealsPage() {
 
             {/* Batch Action Bar */}
             {selectedDealIds.size > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-primary-950/40 border border-primary-500/40 rounded-2xl px-4 py-2.5 backdrop-blur-md shadow-lg animate-in fade-in duration-200">
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-primary-950/40 border border-primary-500/40 rounded-2xl px-4 py-2.5 backdrop-blur-md shadow-lg motion-enter-fade">
                 <div className="flex items-center gap-2.5">
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-600 text-[11px] font-mono font-bold text-surface-900">
                     {selectedDealIds.size}
@@ -1061,7 +1061,7 @@ export default function DealsPage() {
               <div ref={tableScrollRef} data-scroll-padding-container="true" className="overflow-auto max-h-[70vh] scroll-pad-sticky-header">
                 <table className="w-full text-left text-xs tabular-nums">
                   <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
-                  <thead ref={tableHeaderRef} className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
+                  <thead ref={tableHeaderRef} className="bg-surface-100 border-b border-surface-200 text-surface-500 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-status">
                     <tr>
                       <th scope="col" className="py-3 px-3 w-12 text-center">
                         <div className="flex items-center justify-center">
@@ -1217,7 +1217,7 @@ export default function DealsPage() {
                               </button>
                               {pendingDealIds.has(deal.id) && (
                                 <span
-                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase border bg-state-warning/15 text-state-warning border-state-warning/40"
+                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-caption font-mono font-bold uppercase border bg-state-warning/15 text-state-warning border-state-warning/40"
                                   title="Saved locally — pending cloud sync"
                                 >
                                   <CloudOff className="h-2.5 w-2.5" aria-hidden="true" />
