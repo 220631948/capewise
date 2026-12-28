@@ -111,6 +111,21 @@ import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
+import { buildUpsellBillingUrl } from '@/hooks/useMonetizedExport';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
+const ExportUpsellModal = lazy(() =>
+  import('@/components/commercial/ExportUpsellModal').then((m) => ({
+    default: m.ExportUpsellModal,
+  }))
+);
 
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
@@ -223,6 +238,27 @@ const ParcelDetailPageContent = () => {
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
+  const [isDossierUpsellOpen, setIsDossierUpsellOpen] = useState(false);
+  const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
+  const [purchasedDossierToken, setPurchasedDossierToken] = useState<string | null>(null);
+  const auth = useOptionalAuth();
+  const isSuperAdmin = Boolean(
+    auth?.role === 'super_admin' ||
+      (typeof auth?.isSuperAdmin === 'function' ? auth.isSuperAdmin() : false)
+  );
+  const dossierSg26 = String(
+    parcelData?.propertyId || parcelData?.erfNumber || parcelId || ''
+  ).trim();
+  const dossierErfNumber = String(parcelData?.erfNumber || parcelId || 'Unknown');
+  const dossierSuburb = String(parcelData?.allotmentArea || 'Cape Town');
+  const dossierEntitlement = useDossierEntitlement({
+    sg26: dossierSg26,
+    profile: 'TIER_2_FEASIBILITY',
+    erfNumber: dossierErfNumber,
+    suburb: dossierSuburb,
+  });
+  const isDossierEntitled =
+    isSuperAdmin || dossierEntitlement.isEntitled || Boolean(purchasedDossierToken);
   const [printRequestId, setPrintRequestId] = useState(0);
   const [isPreparingPrint, setIsPreparingPrint] = useState(false);
   const [proximity, setProximity] = useState<ParcelProximitySummary>({ transit: null, safety: null });
@@ -344,12 +380,12 @@ const ParcelDetailPageContent = () => {
     navigate(`/app/appeals?erf=${encodeURIComponent(erf)}`);
   };
 
-  const handleDownloadFeasibilityDossier = async () => {
+  const generateFeasibilityDossierPdf = async (options?: { advisoryWatermark?: boolean }) => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
     setIsDownloadingDossier(true);
     try {
-      const erfNumber = String(parcelData?.erfNumber || parcelId || 'Unknown');
-      const suburb = String(parcelData?.allotmentArea || 'Cape Town');
+      const erfNumber = dossierErfNumber;
+      const suburb = dossierSuburb;
       const hasValidCenter = isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng);
       const coordinates: [number, number] = hasValidCenter
         ? [parcelData.center.lng, parcelData.center.lat]
@@ -359,6 +395,7 @@ const ParcelDetailPageContent = () => {
         fetchActiveTenantBranding(),
         import('@/services/dossierPdfService'),
       ]);
+      const isWatermarkedPreview = Boolean(options?.advisoryWatermark);
       const pdfBytes = await buildDossierPdfDocument({
         erfNumber,
         suburb,
@@ -368,23 +405,31 @@ const ParcelDetailPageContent = () => {
         municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
         marketEstimateZar: valuation?.estimatedValue ?? null,
         branding: resolvedBranding,
+        advisoryWatermark: isWatermarkedPreview
+          ? 'ADVISORY PREVIEW - NOT CERTIFIED'
+          : undefined,
       });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const suffix = isWatermarkedPreview ? '-preview' : '';
       const filename = buildBrandedFilename(
         resolvedBranding,
-        `feasibility-dossier-erf-${safeErf}.pdf`,
+        `feasibility-dossier-erf-${safeErf}${suffix}.pdf`,
         {
-          defaultFilename: `capewise-feasibility-dossier-erf-${safeErf}.pdf`,
+          defaultFilename: `capewise-feasibility-dossier-erf-${safeErf}${suffix}.pdf`,
           lowercase: true,
         }
       );
       downloadBlob(blob, filename);
 
       toast({
-        title: 'Feasibility Dossier Downloaded',
-        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: isWatermarkedPreview
+          ? 'Advisory Preview Downloaded'
+          : 'Feasibility Dossier Downloaded',
+        description: isWatermarkedPreview
+          ? `Downloaded watermarked preview PDF for ERF ${erfNumber} (${suburb}). Purchase a sealed dossier or upgrade to remove the watermark.`
+          : `Generated sealed vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
@@ -396,6 +441,15 @@ const ParcelDetailPageContent = () => {
     } finally {
       setIsDownloadingDossier(false);
     }
+  };
+
+  const handleDownloadFeasibilityDossier = async () => {
+    if (isParcelActionDisabled || isDownloadingDossier) return;
+    if (!isDossierEntitled) {
+      setIsDossierUpsellOpen(true);
+      return;
+    }
+    await generateFeasibilityDossierPdf({ advisoryWatermark: false });
   };
 
   const handleCompareClick = () => {
@@ -560,8 +614,19 @@ const ParcelDetailPageContent = () => {
                         onSelect={() => { void handleDownloadFeasibilityDossier(); }}
                       >
                         <Download className="w-4 h-4 mr-2" aria-hidden="true" />
-                        Download Feasibility Dossier (PDF)
+                        {isDossierEntitled
+                          ? 'Download Feasibility Dossier (PDF)'
+                          : `Unlock Sealed Dossier (${DOSSIER_TIERS.TIER_1_FACTUAL.shortLabel} / ${DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel})`}
                       </DropdownMenuItem>
+                      {!isDossierEntitled && (
+                        <DropdownMenuItem
+                          disabled={isDownloadingDossier}
+                          onSelect={() => { void generateFeasibilityDossierPdf({ advisoryWatermark: true }); }}
+                        >
+                          <Download className="w-4 h-4 mr-2" aria-hidden="true" />
+                          Download Watermarked Preview (Free)
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem
                         disabled={isPreparingPrint}
                         onSelect={handleExportPdfDossier}
@@ -1218,6 +1283,54 @@ const ParcelDetailPageContent = () => {
             />
           </Suspense>
         </PrintReportErrorBoundary>
+      )}
+
+      {isDossierUpsellOpen && (
+        <Suspense fallback={null}>
+          <ExportUpsellModal
+            isOpen={isDossierUpsellOpen}
+            onClose={() => setIsDossierUpsellOpen(false)}
+            exportLabel={`Feasibility Dossier (ERF ${dossierErfNumber})`}
+            featureKey="feasibility-dossier"
+            reason={dossierEntitlement.quotaExhausted ? 'QUOTA_EXHAUSTED' : 'WATERMARK_PREVIEW'}
+            planId={dossierEntitlement.planId}
+            exportsUsed={dossierEntitlement.exportsUsed}
+            exportQuota={dossierEntitlement.exportQuota}
+            erfNumber={dossierErfNumber}
+            previewActionLabel="Download watermarked preview PDF (Free)"
+            onContinuePreview={() => {
+              setIsDossierUpsellOpen(false);
+              void generateFeasibilityDossierPdf({ advisoryWatermark: true });
+            }}
+            singlePackLabel={`Purchase Sealed Dossier (${DOSSIER_TIERS.TIER_1_FACTUAL.shortLabel} / ${DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel})`}
+            onPurchaseSinglePack={() => setIsCheckoutModalOpen(true)}
+            onNavigateUpgrade={(planId) => {
+              navigate(buildUpsellBillingUrl(planId, 'feasibility-dossier', dossierErfNumber));
+            }}
+          />
+        </Suspense>
+      )}
+
+      {isCheckoutModalOpen && parcelData && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCheckoutModalOpen}
+            onClose={() => setIsCheckoutModalOpen(false)}
+            erfNumber={dossierErfNumber}
+            suburb={dossierSuburb}
+            user={auth?.user}
+            initialProfile="TIER_2_FEASIBILITY"
+            onComplete={(result) => {
+              setPurchasedDossierToken(result.entitlementToken);
+              setIsCheckoutModalOpen(false);
+              void dossierEntitlement.checkStatus();
+              toast({
+                title: 'Sealed Dossier Unlocked',
+                description: `Payment confirmed for ERF ${dossierErfNumber}. You can now download the unwatermarked sealed PDF.`,
+              });
+            }}
+          />
+        </Suspense>
       )}
     </Tabs>
   );

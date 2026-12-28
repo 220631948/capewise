@@ -103,6 +103,13 @@ import {
 } from '@/services/comparisonDossierService';
 import { generateComparisonDossierPDF } from '@/utils/pdfGenerator';
 import { normalizeAreaSlug } from '@/utils/areaSlug';
+import { useMonetizedExport } from '@/hooks/useMonetizedExport';
+
+const ExportUpsellModal = React.lazy(() =>
+  import('@/components/commercial/ExportUpsellModal').then((m) => ({
+    default: m.ExportUpsellModal,
+  }))
+);
 
 const WEIGHT_PARAM_KEYS = {
   extent: 'w_extent',
@@ -489,36 +496,76 @@ export const ComparePage = () => {
     void Promise.all(failedParcelIds.map((id) => hydrateItem(id, { force: true })));
   }, [compareItems, failedParcelIds, hydrateAllItems, hydrateItem]);
 
+  const {
+    runTabularExport,
+    runPdfExport,
+    isUpsellOpen,
+    upsellModalProps,
+  } = useMonetizedExport({
+    featureKey: 'compare-export',
+    exportLabel: 'Comparison Pack',
+    freeRowCap: 2,
+  });
+
   const handleExportDossier = useCallback(
     async (format: CompareExportFormat) => {
       if (dossier.entries.length === 0 || activeExportFormat !== null) return;
-      setActiveExportFormat(format);
-      try {
-        let filename = '';
-        if (format === 'csv') {
-          filename = exportComparisonDossierCsv(dossier);
-        } else if (format === 'geojson') {
-          filename = exportComparisonDossierGeoJson(dossier);
-        } else {
-          filename = await generateComparisonDossierPDF(dossier);
+
+      const executeExport = async (
+        entriesToExport: ComparisonDossierEntry[],
+        isPreview: boolean
+      ) => {
+        setActiveExportFormat(format);
+        try {
+          const scopedDossier =
+            entriesToExport.length === dossier.entries.length
+              ? dossier
+              : { ...dossier, entries: entriesToExport };
+          let filename = '';
+          if (format === 'csv') {
+            filename = exportComparisonDossierCsv(scopedDossier);
+          } else if (format === 'geojson') {
+            filename = exportComparisonDossierGeoJson(scopedDossier);
+          } else {
+            filename = await generateComparisonDossierPDF(scopedDossier);
+          }
+          toast({
+            title: isPreview
+              ? `Exported ${format.toUpperCase()} preview`
+              : `Exported ${format.toUpperCase()} dossier`,
+            description: isPreview
+              ? `Downloaded ${filename} (${entriesToExport.length} of ${dossier.entries.length} items). Upgrade to Pro for full exports.`
+              : `Downloaded ${filename}`,
+            variant: 'success',
+          });
+          setExportDialogOpen(false);
+        } catch (err: unknown) {
+          toast({
+            title: `Failed to export ${format.toUpperCase()}`,
+            description: err instanceof Error ? err.message : 'An unexpected export error occurred.',
+            variant: 'destructive',
+          });
+        } finally {
+          setActiveExportFormat(null);
         }
-        toast({
-          title: `Exported ${format.toUpperCase()} dossier`,
-          description: `Downloaded ${filename}`,
-          variant: 'success',
-        });
-        setExportDialogOpen(false);
-      } catch (err: unknown) {
-        toast({
-          title: `Failed to export ${format.toUpperCase()}`,
-          description: err instanceof Error ? err.message : 'An unexpected export error occurred.',
-          variant: 'destructive',
-        });
-      } finally {
-        setActiveExportFormat(null);
+      };
+
+      if (format === 'pdf') {
+        await runPdfExport(
+          async ({ watermark }) => {
+            const entries = watermark ? dossier.entries.slice(0, 2) : dossier.entries;
+            await executeExport(entries, Boolean(watermark));
+          },
+          'Download preview PDF (first 2 items)'
+        );
+        return;
       }
+
+      await runTabularExport(dossier.entries, async (rowsToExport, meta) => {
+        await executeExport(rowsToExport, meta.isPreview);
+      });
     },
-    [dossier, activeExportFormat, toast]
+    [dossier, activeExportFormat, toast, runPdfExport, runTabularExport]
   );
 
   const getIcon = (type: CompareItemType) => {
@@ -793,6 +840,12 @@ export const ComparePage = () => {
         activeExportFormat={activeExportFormat}
         onExport={handleExportDossier}
       />
+
+      {isUpsellOpen && (
+        <React.Suspense fallback={null}>
+          <ExportUpsellModal {...upsellModalProps} />
+        </React.Suspense>
+      )}
     </div>
   );
 };

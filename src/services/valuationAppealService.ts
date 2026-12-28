@@ -70,6 +70,63 @@ import type {
 export const SAPOA_LITIGATION_DISCLAIMER =
   'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
 
+export type EntitlementErrorCode =
+  | 'SUBSCRIPTION_REQUIRED'
+  | 'SUBSCRIPTION_INACTIVE'
+  | 'TIER_UPGRADE_REQUIRED'
+  | 'QUOTA_EXHAUSTED'
+  | 'TENANT_REQUIRED';
+
+export interface EntitlementApiErrorDetails {
+  status: number;
+  code: string;
+  feature?: string;
+  currentTier?: string;
+  requiredTier?: string;
+  exportsUsed?: number;
+  exportQuota?: number;
+  currentPeriodEnd?: string;
+  subscriptionStatus?: string;
+}
+
+export class EntitlementApiError extends Error {
+  public readonly status: number;
+  public readonly code: string;
+  public readonly feature?: string;
+  public readonly currentTier?: string;
+  public readonly requiredTier?: string;
+  public readonly exportsUsed?: number;
+  public readonly exportQuota?: number;
+  public readonly currentPeriodEnd?: string;
+  public readonly subscriptionStatus?: string;
+
+  constructor(message: string, details: EntitlementApiErrorDetails) {
+    super(message);
+    this.name = 'EntitlementApiError';
+    this.status = details.status;
+    this.code = details.code;
+    this.feature = details.feature;
+    this.currentTier = details.currentTier;
+    this.requiredTier = details.requiredTier;
+    this.exportsUsed = details.exportsUsed;
+    this.exportQuota = details.exportQuota;
+    this.currentPeriodEnd = details.currentPeriodEnd;
+    this.subscriptionStatus = details.subscriptionStatus;
+  }
+}
+
+export function isEntitlementApiError(err: unknown): err is EntitlementApiError {
+  return err instanceof EntitlementApiError;
+}
+
+const ENTITLEMENT_ERROR_CODES = new Set<string>([
+  'SUBSCRIPTION_REQUIRED',
+  'SUBSCRIPTION_INACTIVE',
+  'TIER_UPGRADE_REQUIRED',
+  'QUOTA_EXHAUSTED',
+  'TENANT_REQUIRED',
+]);
+
 export class ValuationAppealService {
   /**
    * Computes statutory CoCT property rates by delegating to the canonical
@@ -500,8 +557,33 @@ export class ValuationAppealService {
     });
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || `HTTP ${response.status}: Failed to generate objection packet`);
+      const errorData = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+      const rawMessage =
+        typeof errorData.error === 'string' && errorData.error.trim().length > 0
+          ? errorData.error.trim()
+          : `HTTP ${response.status}: Failed to generate objection packet`;
+      const rawCode = typeof errorData.code === 'string' ? errorData.code : '';
+
+      if (
+        response.status === 402 ||
+        response.status === 403 ||
+        ENTITLEMENT_ERROR_CODES.has(rawCode)
+      ) {
+        throw new EntitlementApiError(rawMessage, {
+          status: response.status,
+          code: rawCode || (response.status === 402 ? 'SUBSCRIPTION_REQUIRED' : 'TIER_UPGRADE_REQUIRED'),
+          feature: typeof errorData.feature === 'string' ? errorData.feature : 'objection-pack',
+          currentTier: typeof errorData.currentTier === 'string' ? errorData.currentTier : undefined,
+          requiredTier: typeof errorData.requiredTier === 'string' ? errorData.requiredTier : undefined,
+          exportsUsed: typeof errorData.exportsUsed === 'number' ? errorData.exportsUsed : undefined,
+          exportQuota: typeof errorData.exportQuota === 'number' ? errorData.exportQuota : undefined,
+          currentPeriodEnd:
+            typeof errorData.currentPeriodEnd === 'string' ? errorData.currentPeriodEnd : undefined,
+          subscriptionStatus: typeof errorData.status === 'string' ? errorData.status : undefined,
+        });
+      }
+
+      throw new Error(rawMessage);
     }
 
     return await response.json();

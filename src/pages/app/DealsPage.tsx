@@ -106,8 +106,15 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useDeals } from '@/hooks/useDeals';
+import { useMonetizedExport } from '@/hooks/useMonetizedExport';
+
+const ExportUpsellModal = lazy(() =>
+  import('@/components/commercial/ExportUpsellModal').then((m) => ({
+    default: m.ExportUpsellModal,
+  }))
+);
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
@@ -683,6 +690,16 @@ export default function DealsPage() {
     });
   };
 
+  const {
+    runTabularExport,
+    isUpsellOpen: isDealExportUpsellOpen,
+    upsellModalProps: dealExportUpsellProps,
+  } = useMonetizedExport({
+    featureKey: 'deals-export',
+    exportLabel: 'Deal Pipeline Dataset',
+    freeRowCap: 5,
+  });
+
   const handleDealExportConfirm = async (
     mode: ExportMode,
     format: ExportFormat,
@@ -696,49 +713,59 @@ export default function DealsPage() {
       toast({ title: 'Nothing to export', description: `No deals for ${mode} scope.`, variant: 'destructive' });
       return;
     }
-    setIsExportBusy(true);
-    try {
-      let filename = '';
-      if (format === 'csv') filename = exportDealsCsv(rows as unknown as never, mode);
-      else if (format === 'geojson') filename = exportDealsGeoJson(rows as unknown as never, mode, { tenantId });
-      else if (format === 'dxf') {
-        const crs = options?.dxfCrs ?? 'lo19';
-        const features = rows
-          .filter((d) => Array.isArray(d.coordinates) && d.coordinates.length === 2)
-          .map((d) => ({
-            type: 'Feature' as const,
-            id: d.id,
-            geometry: { type: 'Point' as const, coordinates: d.coordinates as [number, number] },
-            properties: {
-              dxfLayer: 'ERF_BOUNDARY',
-              erfNumber: d.parcelId,
-              title: d.projectName,
-            },
-          }));
-        const dxfText = convertGeoJsonToDxf({ type: 'FeatureCollection', features }, { crs, title: `CapeWise Deals DXF (${mode})` });
-        const dateStr = new Date().toISOString().slice(0, 10);
-        const suffix = mode === 'full' ? '' : `_${mode}`;
-        filename = `capewise_deals_${dateStr}${suffix}.dxf`;
-        const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
-        downloadBlob(blob, filename);
-      }
-      else if (format === 'json') filename = exportDealsJson(rows as unknown as never, mode);
-      else if (format === 'pdf') {
-        toast({
-          title: 'PDF export unavailable for deal tables',
-          description: 'Use CSV, GeoJSON, DXF, or JSON for tabular exports, or open a deal dossier to print an IC Memo PDF.',
-          variant: 'destructive',
-        });
-        return;
-      }
-      toast({ title: `${format.toUpperCase()} exported`, description: `${filename} — ${rows.length} deals · ${mode}.` });
-      setIsExportOpen(false);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast({ title: 'Export failed', description: msg, variant: 'destructive' });
-    } finally {
-      setIsExportBusy(false);
+    if (format === 'pdf') {
+      toast({
+        title: 'PDF export unavailable for deal tables',
+        description: 'Use CSV, GeoJSON, DXF, or JSON for tabular exports, or open a deal dossier to print an IC Memo PDF.',
+        variant: 'destructive',
+      });
+      return;
     }
+
+    await runTabularExport(rows, async (exportRows, meta) => {
+      setIsExportBusy(true);
+      try {
+        let filename = '';
+        if (format === 'csv') filename = exportDealsCsv(exportRows as unknown as never, mode);
+        else if (format === 'geojson') filename = exportDealsGeoJson(exportRows as unknown as never, mode, { tenantId });
+        else if (format === 'dxf') {
+          const crs = options?.dxfCrs ?? 'lo19';
+          const features = exportRows
+            .filter((d) => Array.isArray(d.coordinates) && d.coordinates.length === 2)
+            .map((d) => ({
+              type: 'Feature' as const,
+              id: d.id,
+              geometry: { type: 'Point' as const, coordinates: d.coordinates as [number, number] },
+              properties: {
+                dxfLayer: 'ERF_BOUNDARY',
+                erfNumber: d.parcelId,
+                title: d.projectName,
+              },
+            }));
+          const dxfText = convertGeoJsonToDxf({ type: 'FeatureCollection', features }, { crs, title: `CapeWise Deals DXF (${mode})` });
+          const dateStr = new Date().toISOString().slice(0, 10);
+          const suffix = mode === 'full' ? '' : `_${mode}`;
+          filename = `capewise_deals_${dateStr}${suffix}.dxf`;
+          const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
+          downloadBlob(blob, filename);
+        }
+        else if (format === 'json') filename = exportDealsJson(exportRows as unknown as never, mode);
+        toast({
+          title: meta.capped
+            ? `${format.toUpperCase()} preview exported`
+            : `${format.toUpperCase()} exported`,
+          description: meta.capped
+            ? `${filename} — ${exportRows.length} of ${rows.length} deals (free tier cap). Upgrade to Pro for full exports.`
+            : `${filename} — ${exportRows.length} deals · ${mode}.`,
+        });
+        setIsExportOpen(false);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        toast({ title: 'Export failed', description: msg, variant: 'destructive' });
+      } finally {
+        setIsExportBusy(false);
+      }
+    });
   };
 
   return (
@@ -1363,6 +1390,11 @@ export default function DealsPage() {
         isBusy={isExportBusy}
         supportedFormats={DEAL_EXPORT_FORMATS}
       />
+      {isDealExportUpsellOpen && (
+        <Suspense fallback={null}>
+          <ExportUpsellModal {...dealExportUpsellProps} />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -64,7 +64,7 @@
  * ============================================================
  */
 
-import React, { useState, useId, useMemo, useEffect, useContext } from 'react';
+import React, { lazy, Suspense, useState, useId, useMemo, useEffect, useContext } from 'react';
 import { Table, TableHead } from '@/components/ui/Table';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -83,7 +83,27 @@ import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
-import { ValuationAppealService } from '@/services/valuationAppealService';
+import {
+  ValuationAppealService,
+  isEntitlementApiError,
+  type EntitlementApiError,
+} from '@/services/valuationAppealService';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import {
+  buildUpsellBillingUrl,
+  type ExportUpsellReason,
+} from '@/hooks/useMonetizedExport';
+
+const ExportUpsellModal = lazy(() =>
+  import('@/components/commercial/ExportUpsellModal').then((m) => ({
+    default: m.ExportUpsellModal,
+  }))
+);
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
@@ -190,6 +210,9 @@ export const ValuationAppealsPage: React.FC = () => {
   );
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [entitlementUpsellError, setEntitlementUpsellError] = useState<EntitlementApiError | null>(null);
+  const [isObjectionPackCheckoutOpen, setIsObjectionPackCheckoutOpen] = useState(false);
+  const auth = useOptionalAuth();
 
   useEffect(() => {
     if (!urlProjectId && workspace?.activeProject?.id) {
@@ -451,6 +474,10 @@ export const ValuationAppealsPage: React.FC = () => {
         description: `Persisted appeal metadata and synthesized MPRA Section 49 packet for Erf ${activeParcel.erfNumber}.`,
       });
     } catch (err: unknown) {
+      if (isEntitlementApiError(err)) {
+        setEntitlementUpsellError(err);
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Failed to synthesize objection dossier.';
       toast({
         title: 'Dossier Generation Error',
@@ -1047,6 +1074,55 @@ export const ValuationAppealsPage: React.FC = () => {
         </>
         )}
       </div>
+
+      {entitlementUpsellError && (
+        <Suspense fallback={null}>
+          <ExportUpsellModal
+            isOpen={Boolean(entitlementUpsellError)}
+            onClose={() => setEntitlementUpsellError(null)}
+            exportLabel={`MPRA Section 49 Objection Packet (Erf ${activeParcel.erfNumber})`}
+            featureKey="objection-pack"
+            reason={
+              (entitlementUpsellError.code === 'SUBSCRIPTION_REQUIRED' ||
+              entitlementUpsellError.code === 'SUBSCRIPTION_INACTIVE' ||
+              entitlementUpsellError.code === 'TIER_UPGRADE_REQUIRED' ||
+              entitlementUpsellError.code === 'QUOTA_EXHAUSTED'
+                ? entitlementUpsellError.code
+                : 'SUBSCRIPTION_REQUIRED') as ExportUpsellReason
+            }
+            planId={entitlementUpsellError.currentTier ?? 'free'}
+            exportsUsed={entitlementUpsellError.exportsUsed ?? null}
+            exportQuota={entitlementUpsellError.exportQuota ?? null}
+            errorMessage={entitlementUpsellError.message}
+            erfNumber={activeParcel.erfNumber}
+            singlePackLabel="Purchase Objection Pack"
+            onPurchaseSinglePack={() => setIsObjectionPackCheckoutOpen(true)}
+            onNavigateUpgrade={(planId) => {
+              navigate(buildUpsellBillingUrl(planId, 'objection-pack', activeParcel.erfNumber));
+            }}
+          />
+        </Suspense>
+      )}
+
+      {isObjectionPackCheckoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isObjectionPackCheckoutOpen}
+            onClose={() => setIsObjectionPackCheckoutOpen(false)}
+            erfNumber={activeParcel.erfNumber}
+            suburb={activeParcel.suburb}
+            user={auth?.user}
+            initialProfile="TIER_2_FEASIBILITY"
+            onComplete={() => {
+              setIsObjectionPackCheckoutOpen(false);
+              toast({
+                title: 'Objection Pack Unlocked',
+                description: `Entitlement confirmed for Erf ${activeParcel.erfNumber}. Click Download MPRA Objection Packet to synthesize your PDF.`,
+              });
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

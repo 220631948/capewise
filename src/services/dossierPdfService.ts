@@ -97,6 +97,7 @@ export interface DossierPdfReportOptions {
   notes?: string;
   generatedBy?: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  advisoryWatermark?: boolean | string;
 }
 
 export interface DossierPdfOptions {
@@ -620,6 +621,7 @@ export async function buildDossierPdfDocument(
     extentM2 = 540,
     municipalValuationZar = 0,
     branding,
+    advisoryWatermark,
   } = options;
 
   let payload: FeasibilityDossierPayload;
@@ -657,7 +659,14 @@ export async function buildDossierPdfDocument(
     payload = await buildLocalTier1FallbackPayload(options);
   }
 
-  return await buildDossierPdfFromPayload(payload, branding !== undefined ? { branding } : undefined);
+  const pdfOpts: DossierPdfOptions | undefined =
+    branding !== undefined || advisoryWatermark !== undefined
+      ? {
+          ...(branding !== undefined ? { branding } : {}),
+          ...(advisoryWatermark !== undefined ? { advisoryWatermark } : {}),
+        }
+      : undefined;
+  return await buildDossierPdfFromPayload(payload, pdfOpts);
 }
 
 export interface StatutorySummaryPdfOptions {
@@ -683,6 +692,8 @@ export interface StatutorySummaryPdfOptions {
   narrative?: string | null;
   disclaimer: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** Optional diagonal advisory watermark drawn on every page for free-tier previews. */
+  advisoryWatermark?: boolean | string;
   /** Optional diagnostic callback receiving every text draw record for layout verification. */
   onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
 }
@@ -711,7 +722,7 @@ function computeSimpleVerificationDigest(seed: string): { shortCode: string; dig
 export async function buildStatutorySummaryPdf(
   options: StatutorySummaryPdfOptions
 ): Promise<Uint8Array> {
-  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
   const resolvedBranding = resolvePdfBranding(options.branding ?? null);
   const palette = createDossierPalette(rgb, resolvedBranding);
   const pdfDoc = await PDFDocument.create();
@@ -886,6 +897,16 @@ export async function buildStatutorySummaryPdf(
     noticeSize: 6.3,
     verificationSize: 6.3,
   });
+
+  if (options.advisoryWatermark) {
+    const watermarkLabel =
+      typeof options.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
+        ? options.advisoryWatermark.trim()
+        : DEFAULT_ADVISORY_WATERMARK_TEXT;
+    for (const page of pdfDoc.getPages()) {
+      drawDiagonalWatermark(page, fontBold, watermarkLabel, rgb, degrees);
+    }
+  }
 
   options.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();

@@ -69,6 +69,7 @@ import {
   truncateText,
   wrapTextLines,
 } from '@/services/pdf/pdfTextLayout';
+import { drawDiagonalWatermark } from '@/services/pdf/pdfLayoutPrimitives';
 import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
@@ -220,6 +221,8 @@ export interface PlanningDossierSheetOptions {
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   enterpriseEligible?: boolean;
   fetchImpl?: typeof fetch;
+  /** Optional diagonal advisory watermark drawn on every page for free-tier previews. */
+  advisoryWatermark?: boolean | string;
 }
 
 export interface ComposedPdfResult {
@@ -1514,7 +1517,7 @@ export async function composePlanningDossierPdf(
     }
   }
 
-  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(sanitizePdfText(report.title || 'Advisory Planning Dossier'));
   pdfDoc.setAuthor(sanitizePdfText(branding.displayName));
@@ -1771,7 +1774,15 @@ export async function composePlanningDossierPdf(
 
   // Stamp statutory footer onto every page
   const totalPages = pages.length;
+  const watermarkLabel = options.advisoryWatermark
+    ? typeof options.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
+      ? options.advisoryWatermark.trim()
+      : 'ADVISORY PREVIEW - NOT CERTIFIED'
+    : null;
   pages.forEach((p, idx) => {
+    if (watermarkLabel) {
+      drawDiagonalWatermark(p, fontBold, watermarkLabel, rgb, degrees);
+    }
     drawSharedStatutoryFooter({
       page: p,
       box: {

@@ -59,7 +59,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -112,6 +112,13 @@ import { downloadBlob } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useMonetizedExport, buildUpsellBillingUrl } from '@/hooks/useMonetizedExport';
+
+const ExportUpsellModal = lazy(() =>
+  import('@/components/commercial/ExportUpsellModal').then((m) => ({
+    default: m.ExportUpsellModal,
+  }))
+);
 
 type StudioTab =
   | 'observatory'
@@ -230,6 +237,15 @@ export const PlanningPage: React.FC = () => {
   const [selectedParcelOverride, setSelectedParcelOverride] = useState<ParcelRecord | null>(
     incomingErf ?? null,
   );
+  const {
+    runPdfExport: runPlanningPdfExport,
+    isUpsellOpen: isPlanningUpsellOpen,
+    upsellModalProps: planningUpsellProps,
+  } = useMonetizedExport({
+    featureKey: 'planning-pdf',
+    exportLabel: 'Planning Dossier PDF',
+    sg26: selectedParcelOverride?.erfNumber ? String(selectedParcelOverride.erfNumber) : undefined,
+  });
   const erfSearchTimerRef = useRef<number | null>(null);
   const erfSearchAbortRef = useRef<AbortController | null>(null);
 
@@ -1552,44 +1568,52 @@ export const PlanningPage: React.FC = () => {
                     size="sm"
                     variant="secondary"
                     disabled={isExportingReportPdf}
-                    onClick={async () => {
+                    onClick={() => {
                       if (!activeReport) return;
-                      setIsExportingReportPdf(true);
-                      setReportPdfError(null);
-                      try {
-                        const [branding, { composePlanningDossierPdf }] = await Promise.all([
-                          fetchActiveTenantBranding(),
-                          import('@/services/cartographicPrintService'),
-                        ]);
-                        const result = await composePlanningDossierPdf({
-                          report: activeReport,
-                          parcelErf: activeParcel?.erfNumber ? String(activeParcel.erfNumber) : undefined,
-                          parcelSuburb: activeParcel?.suburb || selectedGeography,
-                          parcelZoning: activeParcel?.zoning || undefined,
-                          center: workspaceCenter,
-                          branding,
-                        });
-                        const blob = new Blob([result.bytes.slice().buffer], { type: 'application/pdf' });
-                        downloadBlob(blob, result.filename);
-                        toast({
-                          title: 'Planning dossier exported',
-                          description: `Downloaded ${result.filename}`,
-                          variant: 'success',
-                        });
-                      } catch (err) {
-                        const message =
-                          err instanceof Error && err.message
-                            ? err.message
-                            : 'Could not generate the planning dossier PDF.';
-                        setReportPdfError(message);
-                        toast({
-                          title: 'PDF export failed',
-                          description: message,
-                          variant: 'destructive',
-                        });
-                      } finally {
-                        setIsExportingReportPdf(false);
-                      }
+                      void runPlanningPdfExport(
+                        async ({ watermark }) => {
+                          setIsExportingReportPdf(true);
+                          setReportPdfError(null);
+                          try {
+                            const [branding, { composePlanningDossierPdf }] = await Promise.all([
+                              fetchActiveTenantBranding(),
+                              import('@/services/cartographicPrintService'),
+                            ]);
+                            const result = await composePlanningDossierPdf({
+                              report: activeReport,
+                              parcelErf: activeParcel?.erfNumber ? String(activeParcel.erfNumber) : undefined,
+                              parcelSuburb: activeParcel?.suburb || selectedGeography,
+                              parcelZoning: activeParcel?.zoning || undefined,
+                              center: workspaceCenter,
+                              branding,
+                              advisoryWatermark: watermark || undefined,
+                            });
+                            const blob = new Blob([result.bytes.slice().buffer], { type: 'application/pdf' });
+                            downloadBlob(blob, result.filename);
+                            toast({
+                              title: watermark ? 'Planning preview PDF exported' : 'Planning dossier exported',
+                              description: watermark
+                                ? `Downloaded watermarked preview ${result.filename}. Upgrade to Pro for unwatermarked dossiers.`
+                                : `Downloaded ${result.filename}`,
+                              variant: 'success',
+                            });
+                          } catch (err) {
+                            const message =
+                              err instanceof Error && err.message
+                                ? err.message
+                                : 'Could not generate the planning dossier PDF.';
+                            setReportPdfError(message);
+                            toast({
+                              title: 'PDF export failed',
+                              description: message,
+                              variant: 'destructive',
+                            });
+                          } finally {
+                            setIsExportingReportPdf(false);
+                          }
+                        },
+                        'Download watermarked preview PDF'
+                      );
                     }}
                     className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
@@ -1680,6 +1704,24 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {isPlanningUpsellOpen && (
+        <Suspense fallback={null}>
+          <ExportUpsellModal
+            {...planningUpsellProps}
+            erfNumber={activeParcel?.erfNumber ? String(activeParcel.erfNumber) : undefined}
+            onNavigateUpgrade={(planId) => {
+              navigate(
+                buildUpsellBillingUrl(
+                  planId,
+                  'planning-pdf',
+                  activeParcel?.erfNumber ? String(activeParcel.erfNumber) : undefined
+                )
+              );
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

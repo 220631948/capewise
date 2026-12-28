@@ -55,6 +55,13 @@ import {
 } from '@/services/statutoryDossierClient';
 import type { StatutoryDossierRecord, StatutoryParcelSource } from '@/types/statutoryDossier';
 import { downloadPdfBytes } from '@/utils/blobDownload';
+import { useMonetizedExport } from '@/hooks/useMonetizedExport';
+
+const ExportUpsellModal = React.lazy(() =>
+  import('@/components/commercial/ExportUpsellModal').then((m) => ({
+    default: m.ExportUpsellModal,
+  }))
+);
 
 export interface WizardState {
   erfNumber: string;
@@ -361,6 +368,83 @@ export const RezoningWizard: React.FC = () => {
     }
   };
 
+  const {
+    runPdfExport: runRezoningPdfExport,
+    isUpsellOpen: isRezoningUpsellOpen,
+    upsellModalProps: rezoningUpsellProps,
+  } = useMonetizedExport({
+    featureKey: 'rezoning-pdf',
+    exportLabel: 'Rezoning Summary PDF',
+    sg26: state.parcelId || state.erfNumber || undefined,
+  });
+
+  const buildAndDownloadRezoningPdf = async (
+    saved: StatutoryDossierRecord<WizardState>,
+    watermark: boolean | string
+  ) => {
+    const { buildStatutorySummaryPdf } = await import('@/services/dossierPdfService');
+    const pdfBytes = await buildStatutorySummaryPdf({
+      dossierType: 'rezoning',
+      title: `Rezoning & Departure Application Summary (${state.currentZoning} to ${state.proposedZoning})`,
+      erfNumber: saved.erfNumber,
+      parcelId: saved.parcelId,
+      suburb: saved.suburb,
+      projectId: saved.projectId,
+      dossierId: saved.id,
+      version: saved.version,
+      coordinates: state.coordinates,
+      provenance: saved.provenance,
+      sections: [
+        {
+          heading: 'Baseline Cadastre & Proposed Rights',
+          rows: [
+            { label: 'Site Extent', value: `${state.extentM2.toLocaleString()} m²` },
+            { label: 'Current Zoning (DMS 2015)', value: state.currentZoning },
+            { label: 'Target / Proposed Zoning', value: state.proposedZoning },
+            {
+              label: 'Proposed Height',
+              value: `${state.proposedHeightMeters} m (As-of-right: ${currentBulk.maxPermissibleHeightMeters} m${heightDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
+            },
+            {
+              label: 'Proposed Coverage',
+              value: `${state.proposedCoveragePercent}% (As-of-right: ${currentBulk.maxCoveragePercent}%${coverageDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
+            },
+            {
+              label: 'Common Boundary Setback',
+              value: `${state.commonBoundarySetbackMeters} m (Statutory: ${currentBulk.setbacks?.commonBoundaryMeters ?? 3.0} m${setbackDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
+            },
+          ],
+        },
+        {
+          heading: 'SPLUMA Act 16 of 2013 Section 7 Alignment',
+          rows: [
+            { label: 'Spatial Justice', value: state.splumaAlignment.spatialJustice },
+            { label: 'Spatial Sustainability', value: state.splumaAlignment.sustainability },
+            { label: 'Efficiency', value: state.splumaAlignment.efficiency },
+            { label: 'Spatial Resilience', value: state.splumaAlignment.resilience },
+            { label: 'Good Administration', value: state.splumaAlignment.goodAdministration },
+          ],
+        },
+      ],
+      narrative: state.aiDraftedMotivation || null,
+      disclaimer: REZONING_STATUTORY_DISCLAIMER,
+      advisoryWatermark: watermark || undefined,
+    });
+
+    const previewSuffix = watermark ? '-preview' : '';
+    downloadPdfBytes(
+      pdfBytes,
+      `capewise-rezoning-dossier-erf-${saved.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}-v${saved.version}${previewSuffix}.pdf`
+    );
+
+    toast({
+      title: watermark ? 'Rezoning Preview PDF Exported' : 'Rezoning Dossier Saved & Exported',
+      description: watermark
+        ? `Persisted v${saved.version} and downloaded watermarked preview PDF. Upgrade to Pro for unwatermarked statutory summaries.`
+        : `Persisted v${saved.version} to project and downloaded PDF summary.`,
+    });
+  };
+
   const handleCompleteAndExport = async () => {
     setIsPersisting(true);
     setPersistenceError(null);
@@ -368,64 +452,13 @@ export const RezoningWizard: React.FC = () => {
       // 1. Persist to server FIRST — fail honestly if backend save fails
       const saved = await persistWizardState();
 
-      // 2. Build vector PDF summary with dynamic pdf-lib import & verified provenance
-      const { buildStatutorySummaryPdf } = await import('@/services/dossierPdfService');
-      const pdfBytes = await buildStatutorySummaryPdf({
-        dossierType: 'rezoning',
-        title: `Rezoning & Departure Application Summary (${state.currentZoning} to ${state.proposedZoning})`,
-        erfNumber: saved.erfNumber,
-        parcelId: saved.parcelId,
-        suburb: saved.suburb,
-        projectId: saved.projectId,
-        dossierId: saved.id,
-        version: saved.version,
-        coordinates: state.coordinates,
-        provenance: saved.provenance,
-        sections: [
-          {
-            heading: 'Baseline Cadastre & Proposed Rights',
-            rows: [
-              { label: 'Site Extent', value: `${state.extentM2.toLocaleString()} m²` },
-              { label: 'Current Zoning (DMS 2015)', value: state.currentZoning },
-              { label: 'Target / Proposed Zoning', value: state.proposedZoning },
-              {
-                label: 'Proposed Height',
-                value: `${state.proposedHeightMeters} m (As-of-right: ${currentBulk.maxPermissibleHeightMeters} m${heightDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
-              },
-              {
-                label: 'Proposed Coverage',
-                value: `${state.proposedCoveragePercent}% (As-of-right: ${currentBulk.maxCoveragePercent}%${coverageDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
-              },
-              {
-                label: 'Common Boundary Setback',
-                value: `${state.commonBoundarySetbackMeters} m (Statutory: ${currentBulk.setbacks?.commonBoundaryMeters ?? 3.0} m${setbackDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
-              },
-            ],
-          },
-          {
-            heading: 'SPLUMA Act 16 of 2013 Section 7 Alignment',
-            rows: [
-              { label: 'Spatial Justice', value: state.splumaAlignment.spatialJustice },
-              { label: 'Spatial Sustainability', value: state.splumaAlignment.sustainability },
-              { label: 'Efficiency', value: state.splumaAlignment.efficiency },
-              { label: 'Spatial Resilience', value: state.splumaAlignment.resilience },
-              { label: 'Good Administration', value: state.splumaAlignment.goodAdministration },
-            ],
-          },
-        ],
-        narrative: state.aiDraftedMotivation || null,
-        disclaimer: REZONING_STATUTORY_DISCLAIMER,
-      });
-
-      downloadPdfBytes(
-        pdfBytes,
-        `capewise-rezoning-dossier-erf-${saved.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}-v${saved.version}.pdf`
+      // 2. Gate PDF export through useMonetizedExport
+      await runRezoningPdfExport(
+        async ({ watermark }) => {
+          await buildAndDownloadRezoningPdf(saved, watermark);
+        },
+        'Download watermarked preview PDF'
       );
-
-      toast({
-        title: 'Rezoning Dossier Saved & Exported',
-        description: `Persisted v${saved.version} to project and downloaded PDF summary.`,
-      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to persist rezoning dossier.';
       setPersistenceError(msg);
@@ -987,6 +1020,15 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
         </span>
         <p>{REZONING_STATUTORY_DISCLAIMER}</p>
       </div>
+
+      {isRezoningUpsellOpen && (
+        <React.Suspense fallback={null}>
+          <ExportUpsellModal
+            {...rezoningUpsellProps}
+            erfNumber={state.erfNumber}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

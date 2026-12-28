@@ -53,6 +53,13 @@ import {
   saveStatutoryDossier,
 } from '@/services/statutoryDossierClient';
 import { downloadPdfBytes } from '@/utils/blobDownload';
+import { useMonetizedExport } from '@/hooks/useMonetizedExport';
+
+const ExportUpsellModal = React.lazy(() =>
+  import('@/components/commercial/ExportUpsellModal').then((m) => ({
+    default: m.ExportUpsellModal,
+  }))
+);
 
 export interface HeritageScreeningResult {
   parcelId: string;
@@ -270,7 +277,17 @@ export const HeritagePage: React.FC = () => {
     }
   };
 
-  const handleExportPdf = async () => {
+  const {
+    runPdfExport,
+    isUpsellOpen: isHeritageUpsellOpen,
+    upsellModalProps: heritageUpsellProps,
+  } = useMonetizedExport({
+    featureKey: 'heritage-pdf',
+    exportLabel: 'Heritage Screening PDF',
+    sg26: result?.parcelId || result?.erfNumber || undefined,
+  });
+
+  const executeHeritagePdfExport = async (watermark: boolean | string) => {
     if (!result) return;
     setExportingPdf(true);
     try {
@@ -328,15 +345,19 @@ export const HeritagePage: React.FC = () => {
         ],
         narrative: result.assessment.provenanceNote,
         disclaimer: HERITAGE_STATUTORY_DISCLAIMER,
+        advisoryWatermark: watermark || undefined,
       });
 
+      const previewSuffix = watermark ? '-preview' : '';
       downloadPdfBytes(
         bytes,
-        `capewise-heritage-screening-erf-${result.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`
+        `capewise-heritage-screening-erf-${result.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}${previewSuffix}.pdf`
       );
       toast({
-        title: 'Heritage PDF Exported',
-        description: `Downloaded branded screening summary for Erf ${result.erfNumber}.`,
+        title: watermark ? 'Heritage Preview PDF Exported' : 'Heritage PDF Exported',
+        description: watermark
+          ? `Downloaded watermarked preview PDF for Erf ${result.erfNumber}. Upgrade to Pro for unwatermarked statutory exports.`
+          : `Downloaded branded screening summary for Erf ${result.erfNumber}.`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to generate heritage PDF.';
@@ -348,6 +369,16 @@ export const HeritagePage: React.FC = () => {
     } finally {
       setExportingPdf(false);
     }
+  };
+
+  const handleExportPdf = async () => {
+    if (!result) return;
+    await runPdfExport(
+      async ({ watermark }) => {
+        await executeHeritagePdfExport(watermark);
+      },
+      'Download watermarked preview PDF'
+    );
   };
 
   const isLoading = resolvingParcel || screeningLoading;
@@ -659,6 +690,15 @@ export const HeritagePage: React.FC = () => {
             <p>{HERITAGE_STATUTORY_DISCLAIMER}</p>
           </div>
         </div>
+      )}
+
+      {isHeritageUpsellOpen && (
+        <React.Suspense fallback={null}>
+          <ExportUpsellModal
+            {...heritageUpsellProps}
+            erfNumber={result?.erfNumber}
+          />
+        </React.Suspense>
       )}
     </div>
   );

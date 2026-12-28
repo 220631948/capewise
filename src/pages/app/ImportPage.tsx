@@ -58,7 +58,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Table, TableHead } from '@/components/ui/Table';
 import { Link, useSearchParams } from 'react-router';
@@ -113,6 +113,13 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useProjects } from '@/hooks/useProjects';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { useWatchlists } from '@/hooks/useWatchlists';
+import { useMonetizedExport } from '@/hooks/useMonetizedExport';
+
+const ExportUpsellModal = lazy(() =>
+  import('@/components/commercial/ExportUpsellModal').then((m) => ({
+    default: m.ExportUpsellModal,
+  }))
+);
 import { buildImportLayerMapHref } from '@/pages/app/map/importLayerDeepLink';
 
 export type { CsvRow };
@@ -890,22 +897,44 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     });
   };
 
+  const {
+    runTabularExport,
+    isUpsellOpen: isImportUpsellOpen,
+    upsellModalProps: importUpsellProps,
+  } = useMonetizedExport({
+    featureKey: 'import-export',
+    exportLabel: 'Enriched Bulk CSV',
+    freeRowCap: 10,
+  });
+
   const handleExportEnriched = (errorsOnly = false) => {
     if (!jobResult?.enrichedRows?.length) return;
     const exportHeaders =
       headers.length > 0
         ? headers
         : Object.keys(jobResult.enrichedRows[0]?.originalRow ?? {});
-    try {
-      const filename = exportEnrichedImportCsv(jobResult.enrichedRows, exportHeaders, { errorsOnly });
-      toast({
-        title: errorsOnly ? 'Error report exported' : 'Enriched CSV exported',
-        description: `Downloaded ${filename}, ready to open in Excel or any spreadsheet app.`,
-      });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Export failed.';
-      toast({ title: 'Export failed', description: msg, variant: 'destructive' });
-    }
+    const targetRows = errorsOnly
+      ? jobResult.enrichedRows.filter((r) => r.status === 'failed' || r.status === 'ambiguous')
+      : jobResult.enrichedRows;
+
+    void runTabularExport(targetRows, (rowsToExport, meta) => {
+      try {
+        const filename = exportEnrichedImportCsv(rowsToExport, exportHeaders, { errorsOnly });
+        toast({
+          title: errorsOnly
+            ? 'Error report exported'
+            : meta.capped
+              ? 'Enriched CSV preview exported'
+              : 'Enriched CSV exported',
+          description: meta.capped
+            ? `Downloaded ${filename} (${rowsToExport.length} of ${targetRows.length} rows — free tier cap). Upgrade to Pro for full bulk exports.`
+            : `Downloaded ${filename}, ready to open in Excel or any spreadsheet app.`,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Export failed.';
+        toast({ title: 'Export failed', description: msg, variant: 'destructive' });
+      }
+    });
   };
 
   const matchedRows = useMemo(
@@ -2108,6 +2137,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
           </Card>
         )}
       </div>
+
+      {isImportUpsellOpen && (
+        <Suspense fallback={null}>
+          <ExportUpsellModal {...importUpsellProps} />
+        </Suspense>
+      )}
     </div>
   );
 };
