@@ -29,7 +29,7 @@
  * CHANGE NOTES:
  *   - 2026-12-25: Initial creation to replace node:crypto in browser dossier compilation
  *     while maintaining exact SHA-256 and CW- short-code parity with ReportSealEngine.ts.
- *   - 2026-12-28: Delegated canonicalizeObject and deriveShortCode to shared pure ./canonicalSeal.
+ *   - 2026-12-28: Delegated canonicalizeObject and deriveShortCode to ./canonicalSeal.
  * ============================================================
  */
 

@@ -2,41 +2,41 @@
  * ============================================================
  * FILE: src/services/reports/canonicalSeal.ts
  * PURPOSE:
- *   Pure, browser-safe canonical JSON serialization and CW- short-code
- *   derivation shared between Node (ReportSealEngine.ts) and browser
- *   (browserSealDigest.ts) report sealing pipelines.
+ *   Pure, dependency-free canonical JSON serialization and CW- short-code
+ *   derivation shared across browser and server report sealing and solar
+ *   evidence manifests.
  *
  * RESPONSIBILITIES:
- *   - Deterministically serialize plain objects with recursive lexicographic key sorting
- *   - Derive verifiable CW- prefixed 8-character uppercase hex short codes from SHA-256 digests
+ *   - Deterministically serialize plain objects with recursively sorted keys
+ *   - Derive verifiable CW- 8-character uppercase hex short codes from SHA-256 digests
+ *   - Remain strictly free of Node built-in and server-only imports for Vite browser safety
  *
  * ARCHITECTURE ROLE:
- *   Zero-dependency shared core inside src/services/reports/ consumed and
- *   re-exported by ReportSealEngine.ts (server) and browserSealDigest.ts (client).
+ *   Authoritative pure utility layer consumed by ReportSealEngine.ts,
+ *   browserSealDigest.ts, and solarManifestGenerator.ts.
  *
  * KEY ELEMENTS:
- *   - canonicalizeObject
- *   - deriveShortCode
+ *   - canonicalizeObject(obj): recursive key-sorted JSON serialization
+ *   - deriveShortCode(fullHexDigest): CW-XXXXXXXX short-code formatter
  *
  * DEPENDENCIES:
- *   - None (pure JavaScript/TypeScript; zero Node built-ins)
+ *   - None (pure TypeScript / ECMAScript standard library only)
  *
  * DATA FLOW:
  *   Input:
- *     Arbitrary plain object records or full hex SHA-256 digest strings
+ *     Plain object payload or 64-char SHA-256 hex digest string
  *   Output:
- *     Deterministic canonical JSON strings and CW-XXXXXXXX short codes
+ *     Canonical JSON string or CW-XXXXXXXX short-code string
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Extracted from ReportSealEngine.ts and browserSealDigest.ts
- *     to eliminate browser-to-server sealing drift while keeping Vite bundles
- *     free of node:crypto.
+ *   - 2026-12-28: Extracted from ReportSealEngine.ts, browserSealDigest.ts,
+ *     and solarManifestGenerator.ts to eliminate duplicate canonicalization
+ *     and short-code logic while preserving Vite browser bundle isolation.
  *
  * AI AGENT NOTES:
- *   - NEVER import node:crypto, ReportSealEngine, or any Node built-in here;
- *     this module is bundled into the browser via browserSealDigest.ts.
- *   - Preserve exact recursive Object.keys().sort() + JSON.stringify semantics
- *     and CW- short-code formatting so client and server digests stay byte-identical.
+ *   - Never import node:crypto or ReportSealEngine.ts in this module.
+ *   - Preserve exact recursive key-sorting and JSON.stringify behavior so
+ *     existing SHA-256 seals remain byte-for-byte verifiable.
  * ============================================================
  */
 

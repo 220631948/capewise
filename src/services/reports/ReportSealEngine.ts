@@ -40,7 +40,7 @@ export function createReportSealRecord(
     expiresAt?: string | null;
   }
 ): ReportSealRecord {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   const id = crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
   const shortCode = deriveShortCode(id);
 
