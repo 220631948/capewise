@@ -157,7 +157,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
   return (
     <div className={cn(
       // max-w cap: fixed 320px card must not overflow 320px viewports.
-      "bg-elevated/90 backdrop-blur-md border border-border-default/70 text-fg-primary rounded-2xl shadow-2xl p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-[color,background-color,border-color,opacity,transform] animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
+      "bg-elevated/90 backdrop-blur-md border border-border-default/70 text-fg-primary rounded-2xl shadow-2xl p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-[color,background-color,border-color,opacity,transform] motion-enter-down pointer-events-auto",
       className
     )}>
       {/* HUD Header */}
@@ -169,7 +169,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           <div>
             <h4 className="text-xs font-bold text-fg-primary flex items-center gap-1.5 leading-tight">
               Site Dimension Calculator
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-medium bg-state-success/20 text-state-success border border-state-success/30">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-caption font-mono font-medium bg-state-success/20 text-state-success border border-state-success/30">
                 LIVE GIS
               </span>
             </h4>

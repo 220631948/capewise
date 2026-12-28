@@ -142,7 +142,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       style={style}
       className={cn(
         // max-w cap: fixed w-80 panel must not overflow 320px viewports.
-        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md animate-fade-in pointer-events-auto",
+        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md motion-enter-fade pointer-events-auto",
         className ? className : "absolute bottom-10 left-44 z-[var(--z-drawer,50)]"
       )}
     >
@@ -196,10 +196,10 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[9px] font-mono text-surface-500 uppercase tracking-widest font-bold">
+                    <span className="text-caption font-mono text-surface-500 uppercase tracking-widest font-bold">
                       {act.type}
                     </span>
-                    <span className="text-[9px] font-mono text-surface-500 shrink-0">
+                    <span className="text-caption font-mono text-surface-500 shrink-0">
                       {formatTime(act.timestamp)}
                     </span>
                   </div>

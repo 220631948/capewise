@@ -12,36 +12,13 @@
  */
 
 import crypto from 'node:crypto';
+import { canonicalizeObject, deriveShortCode } from './canonicalSeal.js';
 import type { CanonicalSealPayload, ReportSealRecord, SealDossierProfile } from './types.js';
 
-function canonicalizeValue(val: unknown): unknown {
-  if (val instanceof Date) {
-    return Number.isNaN(val.getTime()) ? null : val.toISOString();
-  }
-  if (Array.isArray(val)) {
-    return val.map((item) => (item === undefined ? null : canonicalizeValue(item)));
-  }
-  if (val !== null && typeof val === 'object') {
-    const record = val as Record<string, unknown>;
-    const sortedKeys = Object.keys(record).sort();
-    const sortedObj: Record<string, unknown> = {};
-    for (const key of sortedKeys) {
-      const entry = record[key];
-      if (entry !== undefined) {
-        sortedObj[key] = canonicalizeValue(entry);
-      }
-    }
-    return sortedObj;
-  }
-  return val;
-}
-
-export function canonicalizeObject(obj: Record<string, any>): string {
-  return JSON.stringify(canonicalizeValue(obj));
-}
+export { canonicalizeObject, deriveShortCode };
 
 export function computeCanonicalPayloadDigest(payload: CanonicalSealPayload): string {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   return crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
 }
 
@@ -52,12 +29,6 @@ export function computeCanonicalPayloadDigest(payload: CanonicalSealPayload): st
  */
 export function computeArtifactDigest(pdfBytes: Uint8Array | Buffer): string {
   return crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
-}
-
-export function deriveShortCode(fullHexDigest: string): string {
-  const clean = fullHexDigest.toLowerCase().replace(/[^a-f0-9]/g, '');
-  const prefix = clean.slice(0, 8).toUpperCase();
-  return `CW-${prefix}`;
 }
 
 export function createReportSealRecord(
@@ -73,7 +44,7 @@ export function createReportSealRecord(
     zoningRuleHash?: string;
   }
 ): ReportSealRecord {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   const id = crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
   const shortCode = deriveShortCode(id);
 

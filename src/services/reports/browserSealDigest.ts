@@ -22,16 +22,21 @@
  *   - deriveShortCode
  *
  * DEPENDENCIES:
+ *   - ./canonicalSeal (canonicalizeObject, deriveShortCode)
  *   - ./types (CanonicalSealPayload)
  *   - Web Crypto API (globalThis.crypto.subtle)
  *
  * CHANGE NOTES:
  *   - 2026-12-25: Initial creation to replace node:crypto in browser dossier compilation
  *     while maintaining exact SHA-256 and CW- short-code parity with ReportSealEngine.ts.
+ *   - 2026-12-28: Delegated canonicalizeObject and deriveShortCode to ./canonicalSeal.
  * ============================================================
  */
 
+import { canonicalizeObject, deriveShortCode } from './canonicalSeal';
 import type { CanonicalSealPayload } from './types';
+
+export { canonicalizeObject, deriveShortCode };
 
 function toLowerHex(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -58,32 +63,6 @@ async function digestSha256Hex(bytes: Uint8Array): Promise<string> {
   return toLowerHex(hashBuffer);
 }
 
-function canonicalizeValue(val: unknown): unknown {
-  if (val instanceof Date) {
-    return Number.isNaN(val.getTime()) ? null : val.toISOString();
-  }
-  if (Array.isArray(val)) {
-    return val.map((item) => (item === undefined ? null : canonicalizeValue(item)));
-  }
-  if (val !== null && typeof val === 'object') {
-    const record = val as Record<string, unknown>;
-    const sortedKeys = Object.keys(record).sort();
-    const sortedObj: Record<string, unknown> = {};
-    for (const key of sortedKeys) {
-      const entry = record[key];
-      if (entry !== undefined) {
-        sortedObj[key] = canonicalizeValue(entry);
-      }
-    }
-    return sortedObj;
-  }
-  return val;
-}
-
-export function canonicalizeObject(obj: Record<string, unknown>): string {
-  return JSON.stringify(canonicalizeValue(obj));
-}
-
 export async function computeCanonicalPayloadDigestAsync(
   payload: CanonicalSealPayload
 ): Promise<string> {
@@ -94,10 +73,4 @@ export async function computeCanonicalPayloadDigestAsync(
 
 export async function computeArtifactDigestAsync(pdfBytes: Uint8Array): Promise<string> {
   return digestSha256Hex(pdfBytes);
-}
-
-export function deriveShortCode(fullHexDigest: string): string {
-  const clean = fullHexDigest.toLowerCase().replace(/[^a-f0-9]/g, '');
-  const prefix = clean.slice(0, 8).toUpperCase();
-  return `CW-${prefix}`;
 }
