@@ -1216,7 +1216,7 @@ export default function DealsPage() {
                               </button>
                               {pendingDealIds.has(deal.id) && (
                                 <span
-                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase border bg-state-warning/15 text-state-warning border-state-warning/40"
+                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-caption font-mono font-bold uppercase border bg-state-warning/15 text-state-warning border-state-warning/40"
                                   title="Saved locally — pending cloud sync"
                                 >
                                   <CloudOff className="h-2.5 w-2.5" aria-hidden="true" />
