@@ -540,9 +540,15 @@ export const SitesTab: React.FC = () => {
 
           {/* Roof Captures */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 min-h-0">
-            <aside className="lg:col-span-1 space-y-3 min-h-0 flex flex-col">
+            <aside
+              aria-labelledby="solar-roof-planes-heading"
+              className="lg:col-span-1 space-y-3 min-h-0 flex flex-col"
+            >
               <div className="flex items-center justify-between shrink-0">
-                <h3 className="text-sm font-semibold text-surface-800 uppercase tracking-wider">
+                <h3
+                  id="solar-roof-planes-heading"
+                  className="text-sm font-semibold text-surface-800 uppercase tracking-wider"
+                >
                   Roof Planes ({selectedSite.roofCaptures.length})
                 </h3>
                 <Button

@@ -51,6 +51,14 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/Breadcrumb';
 import { resolveApiUrl } from '@/utils/apiConfig';
 
 type RecoveryStatus = 'idle' | 'submitting' | 'submitted' | 'error';
@@ -113,26 +121,27 @@ export const ReportRecoveryPage: React.FC = () => {
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
-      <nav
-        aria-label="Breadcrumb"
-        className="mb-8 max-w-2xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
-      >
-        <Link
-          to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-        >
-          <ArrowRight className="w-3 h-3 rotate-180" aria-hidden="true" /> Home
-        </Link>
-        <span aria-hidden="true">&rsaquo;</span>
-        <Link
-          to="/support"
-          className="inline-flex min-h-[44px] items-center hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-        >
-          Support
-        </Link>
-        <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Report Recovery</span>
-      </nav>
+      <Breadcrumb className="mb-8 max-w-2xl mx-auto">
+        <BreadcrumbList className="gap-2 sm:gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild className="gap-1 text-surface-200 hover:text-surface-50">
+              <Link to="/">
+                <ArrowRight className="w-3 h-3 rotate-180" aria-hidden="true" /> Home
+              </Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator className="text-surface-200" />
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild className="text-surface-200 hover:text-surface-50">
+              <Link to="/support">Support</Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator className="text-surface-200" />
+          <BreadcrumbItem>
+            <BreadcrumbPage className="font-normal text-surface-200">Report Recovery</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
 
       <div className="max-w-2xl mx-auto space-y-8">
         <header className="space-y-3">

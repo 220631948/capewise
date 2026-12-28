@@ -54,6 +54,14 @@ import React from 'react';
 import { Link } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { Badge } from '@/components/ui/Badge';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/Breadcrumb';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ShieldCheck, Mail, Clock, Trash2, ExternalLink, Link as LinkIcon } from 'lucide-react';
 
@@ -66,16 +74,21 @@ export const PrivacyPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
-      <nav className="mb-8 flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
-        <Link
-          to="/"
-          className="inline-flex min-h-6 items-center gap-1 py-1 hover:text-surface-100 transition-colors target-min-24 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-        >
-          <LinkIcon className="w-3 h-3" /> Home
-        </Link>
-        <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Privacy</span>
-      </nav>
+      <Breadcrumb className="mb-8">
+        <BreadcrumbList className="gap-2 sm:gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild className="gap-1 text-surface-200 hover:text-surface-50">
+              <Link to="/">
+                <LinkIcon className="w-3 h-3" aria-hidden="true" /> Home
+              </Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator className="text-surface-200" />
+          <BreadcrumbItem>
+            <BreadcrumbPage className="font-normal text-surface-200">Privacy</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
 
       <div className="max-w-3xl mx-auto space-y-8">
         <header className="space-y-3">

@@ -52,6 +52,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/Breadcrumb';
 import { auth } from '@/lib/firebase';
 import {
   SUPPORT_CATEGORY_OPTIONS,
@@ -335,19 +343,21 @@ export const SupportPage: React.FC = () => {
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
-      <nav
-        aria-label="Breadcrumb"
-        className="mb-8 max-w-3xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
-      >
-        <Link
-          to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-        >
-          <BookOpen className="w-3 h-3" aria-hidden="true" /> Home
-        </Link>
-        <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Support</span>
-      </nav>
+      <Breadcrumb className="mb-8 max-w-3xl mx-auto">
+        <BreadcrumbList className="gap-2 sm:gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild className="gap-1 text-surface-200 hover:text-surface-50">
+              <Link to="/">
+                <BookOpen className="w-3 h-3" aria-hidden="true" /> Home
+              </Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator className="text-surface-200" />
+          <BreadcrumbItem>
+            <BreadcrumbPage className="font-normal text-surface-200">Support</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
 
       <div className="max-w-3xl mx-auto space-y-10">
         <header className="space-y-3">

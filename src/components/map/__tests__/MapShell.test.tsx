@@ -72,4 +72,8 @@ test("MapShell renderToString produces valid HTML structure", () => {
   assert.ok(html.startsWith("<div"), "should start with div element");
   assert.ok(html.includes("id=\"app-root-container\""), "should have root container id");
   assert.ok(html.includes("role=\"region\""), "should have region role");
+  assert.ok(
+    html.includes('aria-label="Spatial intelligence rail loading"'),
+    "skeleton aside should expose aria-label",
+  );
 });
