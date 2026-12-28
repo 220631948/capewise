@@ -7,6 +7,7 @@
  *   autosave handoff from the public /rates calculator.
  *
  * RESPONSIBILITIES:
+ *   - Set WCAG 2.2 SC 2.4.2 page title via useRouteMeta({ title })
  *   - Parse val, cat, meter, erf, suburb, and autosave query parameters
  *   - Render RatesCalculatorPanel with variant="workspace" using surface-50..900 tokens
  *   - Strip autosave=1 from the URL via replace navigation after one-time snapshot save
@@ -23,6 +24,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Link, useSearchParams)
  *   - lucide-react (Calculator, Map, Scale)
+ *   - @/hooks/useRouteMeta
  *   - @/components/rates/RatesCalculatorPanel
  *   - @/utils/ratesCalculatorUrl
  *
@@ -31,6 +33,8 @@
  *   Output: Workspace rates calculator with localStorage snapshot persistence
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added useRouteMeta({ title }) for WCAG 2.2 SC 2.4.2 page title
+ *     compliance and scripts/route-meta-coverage.static.test.ts parity.
  *   - 2026-12-28: Created protected /app/rates workspace route with URL snapshot
  *     handoff to resolve the /rates sign-in redirect loop.
  *
@@ -43,6 +47,7 @@
 import React, { useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Calculator, Map as MapIcon, Scale } from 'lucide-react';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   RatesCalculatorPanel,
   type RatesCalculatorStateSnapshot,
@@ -55,6 +60,8 @@ import {
 } from '@/utils/ratesCalculatorUrl';
 
 export const AppRatesPage: React.FC = () => {
+  useRouteMeta({ title: 'Rates Calculator — CapeWise GIS' });
+
   const [searchParams, setSearchParams] = useSearchParams();
 
   const hasExplicitUrlParams =
