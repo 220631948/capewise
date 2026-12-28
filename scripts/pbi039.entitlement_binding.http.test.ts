@@ -154,6 +154,7 @@ async function startServer(extraEnv: Record<string, string | undefined>) {
     FIREBASE_AUTH_EMULATOR_HOST: authStub.host,
     FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
     GCE_METADATA_HOST: '127.0.0.1:1',
+    AUDIT_IP_SALT: 'test-entitlement-binding-audit-salt',
     PORT: String(port),
     ...extraEnv,
   };

@@ -81,9 +81,57 @@ export interface AuthedRequest extends Request {
   };
 }
 
+export interface AuthRejectionEvent {
+  status: 401 | 403;
+  reason: string;
+  path?: string;
+  method?: string;
+  correlationId?: string;
+  uid?: string | null;
+  email?: string | null;
+  role?: string | null;
+  tenantId?: string | null;
+  rawIp?: string | null;
+  userAgent?: string;
+  req?: Request;
+}
+
 export interface AuthGuardDeps {
   verifyToken: (idToken: string) => Promise<DecodedIdToken>;
   resolveIdentity: (decoded: DecodedIdToken) => Promise<RequesterIdentity>;
+  onAuthRejected?: (event: AuthRejectionEvent) => void | Promise<void>;
+}
+
+function notifyAuthRejected(
+  deps: AuthGuardDeps,
+  req: Request,
+  details: Omit<AuthRejectionEvent, 'path' | 'method' | 'correlationId' | 'rawIp' | 'userAgent' | 'req'>
+): void {
+  if (!deps.onAuthRejected) return;
+  const correlationHeader = req.headers?.['x-correlation-id'] ?? req.headers?.['x-request-id'];
+  const correlationId =
+    (req as { correlationId?: string }).correlationId ??
+    (typeof correlationHeader === 'string' && correlationHeader.trim() ? correlationHeader.trim() : undefined);
+  const uaHeader = req.headers?.['user-agent'];
+  const userAgent = typeof uaHeader === 'string' ? uaHeader : undefined;
+  try {
+    const maybePromise = deps.onAuthRejected({
+      ...details,
+      path: req.path,
+      method: req.method,
+      correlationId,
+      rawIp: req.ip ?? null,
+      userAgent,
+      req,
+    });
+    if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
+      (maybePromise as Promise<void>).catch(() => {
+        // Never allow an audit callback failure to convert a 401/403 into a 500
+      });
+    }
+  } catch {
+    // Never allow a synchronous audit callback failure to convert a 401/403 into a 500
+  }
 }
 
 export function extractBearerToken(req: Request): string | null {
@@ -101,6 +149,10 @@ export function createRequireAuth(
     try {
       const token = extractBearerToken(req);
       if (!token) {
+        notifyAuthRejected(deps, req, {
+          status: 401,
+          reason: 'missing_bearer_token',
+        });
         res.status(401).json({
           error: 'missing bearer token',
           ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
@@ -114,6 +166,10 @@ export function createRequireAuth(
           throw new Error('Invalid verified principal');
         }
       } catch {
+        notifyAuthRejected(deps, req, {
+          status: 401,
+          reason: 'invalid_or_expired_token',
+        });
         res.status(401).json({
           error: 'invalid or expired token',
           ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
@@ -141,8 +197,16 @@ export function createRequireRole(
         return;
       }
       if (res.headersSent) return;
-      const { identity } = (req as AuthedRequest).auth;
+      const { identity, decodedToken } = (req as AuthedRequest).auth;
       if (!identity.isSuperAdmin && (identity.role === null || !roles.includes(identity.role))) {
+        notifyAuthRejected(deps, req, {
+          status: 403,
+          reason: 'insufficient_role',
+          uid: identity.uid ?? decodedToken?.uid ?? null,
+          email: identity.email ?? decodedToken?.email ?? null,
+          role: identity.role,
+          tenantId: identity.tenantId ?? null,
+        });
         res.status(403).json({ error: 'insufficient role' });
         return;
       }
@@ -172,6 +236,11 @@ export async function enforceSearchAccess(
   const token = extractBearerToken(req);
   if (!token) {
     if (tenantId) {
+      notifyAuthRejected(deps, req, {
+        status: 401,
+        reason: 'missing_bearer_token_for_tenant_search',
+        tenantId,
+      });
       return { allowed: false, status: 401, error: 'authentication required for tenant-scoped search' };
     }
     return { allowed: true, identity: null };
@@ -180,10 +249,23 @@ export async function enforceSearchAccess(
   try {
     decoded = await deps.verifyToken(token);
   } catch {
+    notifyAuthRejected(deps, req, {
+      status: 401,
+      reason: 'invalid_or_expired_token',
+      tenantId: tenantId ?? null,
+    });
     return { allowed: false, status: 401, error: 'invalid or expired token' };
   }
   const identity = await deps.resolveIdentity(decoded);
   if (tenantId && !identity.isSuperAdmin && identity.tenantId !== tenantId) {
+    notifyAuthRejected(deps, req, {
+      status: 403,
+      reason: 'tenant_mismatch',
+      uid: identity.uid ?? decoded?.uid ?? null,
+      email: identity.email ?? decoded?.email ?? null,
+      role: identity.role,
+      tenantId: identity.tenantId ?? tenantId,
+    });
     return { allowed: false, status: 403, error: 'requester identity does not match requested tenant' };
   }
   return { allowed: true, identity, decodedToken: decoded };

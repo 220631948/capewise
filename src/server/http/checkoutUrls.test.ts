@@ -326,6 +326,7 @@ test(
       NODE_ENV: 'production',
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
       GCE_METADATA_HOST: '127.0.0.1:1',
+      AUDIT_IP_SALT: 'test-checkout-urls-audit-salt',
       PORT: String(port),
       PAYFAST_MERCHANT_ID: '10000100',
       PAYFAST_MERCHANT_KEY: 'test-merchant-key',

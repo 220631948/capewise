@@ -274,6 +274,7 @@ async function startServer(extraEnv: Record<string, string | undefined>) {
     GOOGLE_CLOUD_PROJECT: PROJECT_ID,
     GCLOUD_PROJECT: PROJECT_ID,
     GCE_METADATA_HOST: '127.0.0.1:1',
+    AUDIT_IP_SALT: 'test-commercial-recovery-audit-salt',
     PAYMENT_HMAC_SECRET: STRONG_SECRET,
     APP_BASE_URL: 'https://capewise.co.za',
     PORT: String(port),

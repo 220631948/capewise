@@ -30,6 +30,9 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
+import type { AuditEventSink } from './AuditEventSink.ts';
+
+export type { AuditEventSink } from './AuditEventSink.ts';
 
 export type AuditOutcome = 'success' | 'denied' | 'error';
 
@@ -119,21 +122,21 @@ export class AuditAuthorizationError extends Error {
   }
 }
 
-const DEFAULT_SALT = 'capewise-audit-salt-v1';
+export const DEFAULT_AUDIT_IP_SALT = 'capewise-audit-salt-v1';
 
 /**
  * Resolve the audit IP salt. Requires AUDIT_IP_SALT to be configured;
  * refuses to fall back to a hardcoded default so weak/silent hashing
  * cannot be introduced by misconfiguration.
  */
-function getAuditSalt(): string {
+export function getAuditSalt(): string {
   const salt = process.env.AUDIT_IP_SALT;
-  if (!salt || salt === DEFAULT_SALT) {
+  if (!salt || salt.trim() === '' || salt.trim() === DEFAULT_AUDIT_IP_SALT) {
     throw new Error(
       '[AUDIT] AUDIT_IP_SALT environment variable is required; refusing to run with a default/weak salt'
     );
   }
-  return salt;
+  return salt.trim();
 }
 
 export function hashIpAddress(rawIp?: string | null, salt: string = getAuditSalt()): string {
@@ -291,8 +294,28 @@ export class FirestoreAuditLogStore implements AuditLogStore {
 export class AuditLogService {
   constructor(
     private readonly store: AuditLogStore,
-    private readonly salt: string = getAuditSalt()
+    private readonly salt: string = getAuditSalt(),
+    private readonly sink?: AuditEventSink
   ) {}
+
+  private dispatchToSink(entry: AuditLogEntry): void {
+    if (!this.sink) return;
+    // Asynchronous fire-and-forget dispatch: downstream SIEM collector latency
+    // or failure must never block Express responses or suppress Firestore writes.
+    void Promise.resolve()
+      .then(() => this.sink!.send(entry))
+      .catch((sinkErr: unknown) => {
+        const message = sinkErr instanceof Error ? sinkErr.message : String(sinkErr);
+        console.error('[AUDIT_SINK_FAILURE]', {
+          id: entry.id,
+          action: entry.action,
+          tenantId: entry.tenantId,
+          correlationId: entry.correlationId,
+          sink: this.sink?.name ?? 'external',
+          error: message,
+        });
+      });
+  }
 
   /**
    * Record an audit entry.
@@ -350,6 +373,8 @@ export class AuditLogService {
       // reported back as a stored entry.
       if (options.strict) throw err;
     }
+
+    this.dispatchToSink(entry);
 
     return entry;
   }

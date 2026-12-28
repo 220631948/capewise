@@ -221,6 +221,7 @@ async function startServer(timeoutMs = 90000): Promise<void> {
       NODE_ENV: 'production',
       FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:1',
       GCE_METADATA_HOST: process.env.GCE_METADATA_HOST || '127.0.0.1:1',
+      AUDIT_IP_SALT: process.env.AUDIT_IP_SALT || 'test-route-reachability-audit-salt',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,

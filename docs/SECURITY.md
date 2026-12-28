@@ -54,6 +54,23 @@ CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tr
 - [ ] Validate consent/privacy, data retention, licences and source reuse for commercial reports.
 - [ ] Verify report integrity and access controls end-to-end before selling as evidence-sealed.
 
+## SIEM Alert Escalation, Audit Retention & Statutory Incident Response
+
+Detailed operational runbooks live in the root [`SECURITY.md`](../SECURITY.md) policy and are summarized below for engineering and compliance teams:
+
+- **Structured Redacting Logging:** Server logs emit single-line JSON through `src/server/logger.ts`, wrapping `redactAuditMetadata` and masking emails, SA ID numbers, bearer/JWT tokens, invite codes, passwords, and key material. `scripts/quality/security-gate.sh` fails CI if unredacted `console.log` calls reference sensitive identifiers in server code.
+- **Dual-Sink Audit Pipeline:** `AuditLogService` writes immutable audit records (`auth.rejected`, `role.change`, `dossier.seal`, `dossier.export`) with request correlation IDs (`X-Correlation-Id`) to Firestore and dispatches asynchronously to configured external SIEM webhooks (`SIEM_WEBHOOK_URL`) and/or `@sentry/node` security alerts behind bounded retries, strict timeouts, and a circuit breaker. Server boot validates `AUDIT_IP_SALT` and optional SIEM sink configuration fail-fast before serving HTTP traffic.
+- **Audit Retention Schedule:**
+  - Tenant and platform security audit logs: **5 years** (365 days hot in Firestore + 4 years immutable SIEM/cold archive).
+  - Redacted structured application logs: **90 days** hot retention.
+  - Incident response & statutory breach records: **7 years**.
+- **SIEM Alert Escalation:**
+  - **SEV-1 (Active breach / privilege escalation / PII exfiltration):** acknowledge within **15 minutes**; escalate On-call Security Lead -> Information Officer -> Executive Leadership -> Legal Counsel.
+  - **SEV-2 (Intrusion attempt / 401-403 spike / unexpected `role.change` / anomalous `dossier.export`):** acknowledge within **1 hour**; escalate On-call Backend Engineer -> Security Lead.
+  - **SEV-3 (Isolated denial / policy violation):** triage within **1 business day**.
+- **POPIA Section 22 Notification Workflow:** On reasonable grounds of unauthorized access or acquisition of personal information, escalate to the Information Officer within 4 hours, file a Section 22 Security Compromise Notification (SCN1) with the **Information Regulator (South Africa)** as soon as reasonably possible, and notify affected data subjects and tenant administrators in writing unless delayed under Section 22(3) at law-enforcement/Regulator request.
+- **Cybercrimes Act Section 54 (72-Hour SAPS Reporting):** Log the UTC discovery timestamp immediately, preserve correlated SIEM and Firestore audit evidence in write-once storage, and submit a Section 54 report to the **South African Police Service (SAPS)** without undue delay and **within 72 hours** of discovery, recording the SAPS CAS number alongside the POPIA SCN1 reference.
+
 ## Unknowns requiring decision
 
-Threat model owner, incident escalation, retention schedules, production key management, backup encryption, audit log retention, RPO/RTO, SSO support, and SOC/SLA claims are `RESEARCH_REQUIRED`.
+Threat model owner, non-audit operational data retention schedules, production key management, backup encryption, RPO/RTO, SSO support, and SOC/SLA claims remain `RESEARCH_REQUIRED`. (Incident escalation, SIEM alerting, statutory breach reporting, and audit log retention are now defined above and in [`SECURITY.md`](../SECURITY.md).)

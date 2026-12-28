@@ -568,6 +568,16 @@ import {
   FirestoreAuditLogStore,
   AuditAuthorizationError,
 } from './src/services/audit/AuditLogService.ts';
+import { serverLogger } from './src/server/logger.ts';
+import { validateAuditBootConfig } from './src/server/auditBootConfig.ts';
+import { createConfiguredAuditSink } from './src/server/auditSinks.ts';
+import {
+  createAuthRejectionAuditHandler,
+  createSecurityAuditMiddleware,
+  getRequestCorrelationId,
+  recordDossierSealAudit,
+  recordRoleChangeAudit,
+} from './src/server/securityAuditMiddleware.ts';
 import {
   TenantInviteService,
   FirestoreTenantInviteStore,
@@ -832,6 +842,11 @@ if (typeof setInterval !== 'undefined') {
 }
 
 async function startServer() {
+  // Fail-fast startup validation for AUDIT_IP_SALT and optional SIEM/Sentry sinks
+  // before initializing routes or accepting HTTP traffic.
+  const auditBootConfig = validateAuditBootConfig(process.env);
+  const auditEventSink = createConfiguredAuditSink(auditBootConfig);
+
   const app = express();
   const isProduction = process.env.NODE_ENV === 'production';
   let cspNonce: string | undefined;
@@ -872,6 +887,7 @@ async function startServer() {
     return compression.filter(req, res);
   };
   app.use(compression({ filter: shouldCompress }));
+  app.use(createSecurityAuditMiddleware(() => getAuditLogService()));
   const PORT = Number(process.env.PORT) || 3000;
 
   console.log(`[INIT] Starting server initialization...`);
@@ -1016,6 +1032,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        onAuthRejected: createAuthRejectionAuditHandler(() => getAuditLogService(), req),
       };
       createRequireRole(roles, deps)(req, res, next);
     };
@@ -1027,6 +1044,14 @@ async function startServer() {
   const requireAuth = (options: { structuredErrors?: boolean; allowApiKey?: boolean } = {}): express.RequestHandler => {
     return (req, res, next) => {
       if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && req.headers['x-api-key'])) {
+        createAuthRejectionAuditHandler(() => getAuditLogService(), req)({
+          status: 401,
+          reason: 'missing_bearer_token',
+          path: req.path,
+          method: req.method,
+          correlationId: getRequestCorrelationId(req),
+          req,
+        });
         res.status(401).json({ error: 'missing bearer token', code: 'UNAUTHENTICATED' });
         return;
       }
@@ -1042,6 +1067,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        onAuthRejected: createAuthRejectionAuditHandler(() => getAuditLogService(), req),
       };
       if (options.allowApiKey) {
         createRequireAuthOrApiKey(deps, { getDb }, options)(req, res, next);
@@ -1055,7 +1081,11 @@ async function startServer() {
     createRequireAuthOrMediaSignature(scope, requireAuth());
 
   const getAuditLogService = (): AuditLogService => {
-    return new AuditLogService(new FirestoreAuditLogStore(getDb()));
+    return new AuditLogService(
+      new FirestoreAuditLogStore(getDb()),
+      auditBootConfig.auditIpSalt,
+      auditEventSink
+    );
   };
 
   const getTenantInviteService = (): TenantInviteService => {
@@ -1300,7 +1330,10 @@ async function startServer() {
     });
 
     const devLoginHandler = async (req: express.Request, res: express.Response) => {
-      console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
+      serverLogger.info('[DEV_LOGIN] Attempt received', {
+        email: req.body?.email,
+        correlationId: getRequestCorrelationId(req),
+      });
       const { email, password } = req.body || {};
 
       const adminAuth = getAdminAuth();
@@ -1336,9 +1369,17 @@ async function startServer() {
         let customToken: string | null = null;
         try {
           customToken = await getAdminAuth()!.createCustomToken(match.uid, claims);
-          console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
+          serverLogger.info('[DEV_LOGIN] Successfully generated custom token', {
+            uid: match.uid,
+            email: match.email,
+            role: match.role,
+            correlationId: getRequestCorrelationId(req),
+          });
         } catch (tokenErr) {
-          console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
+          serverLogger.warn('[DEV_LOGIN] Custom token signing unavailable; using direct devUser authentication', {
+            error: tokenErr instanceof Error ? tokenErr.message : String(tokenErr),
+            correlationId: getRequestCorrelationId(req),
+          });
         }
 
         return res.json({
@@ -1481,6 +1522,7 @@ async function startServer() {
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
       verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
+      onAuthRejected: createAuthRejectionAuditHandler(() => getAuditLogService(), req),
     });
     if (searchAccess.allowed === false) {
       return res.status(searchAccess.status).json({ error: searchAccess.error });
@@ -2429,7 +2471,10 @@ async function startServer() {
 
       if (!authUser) {
         try {
-          console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${targetUid}' (${stub.email})...`);
+          serverLogger.info('[verifyOrProvisionUser] Auto-creating missing Auth stub user', {
+            targetUid,
+            email: stub.email,
+          });
           // No password is minted: these stub accounts are only ever reached via
           // server-minted custom tokens (impersonation), never via password sign-in.
           // A static shared password would be a standing login credential.
@@ -2744,6 +2789,15 @@ async function startServer() {
         createdAt: FieldValue.serverTimestamp()
       });
 
+      recordRoleChangeAudit(getAuditLogService, {
+        req,
+        tenantId: String(tenantId || 'platform'),
+        targetUid: user.uid,
+        previousRole: null,
+        newRole: role,
+        source: '/api/admin/create-user',
+      });
+
       res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
     } catch (err) {
       console.error('Create User Error', err);
@@ -2806,6 +2860,15 @@ async function startServer() {
 
       // 5. Generate setup link
       const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
+
+      recordRoleChangeAudit(getAuditLogService, {
+        req,
+        tenantId: String(tenantId || 'platform'),
+        targetUid: user.uid,
+        previousRole: null,
+        newRole: role,
+        source: '/api/admin/invite',
+      });
 
       res.json({ success: true, inviteLink, message: "User invited successfully" });
     } catch (err) {
@@ -6502,6 +6565,7 @@ async function startServer() {
     planningError,
     resolvePlanningTenant,
     verificationLedger: DOSSIER_VERIFICATION_LEDGER,
+    getAuditLogService,
   };
 
   app.post(
@@ -6815,6 +6879,14 @@ async function startServer() {
       });
       const sealStore = new ReportSealStore({ db });
       await sealStore.saveSeal(sealRecord);
+      recordDossierSealAudit(getAuditLogService, {
+        req,
+        tenantId: String(mapped.canonical.tenantId || (req as AuthedRequest).auth?.identity?.tenantId || 'platform'),
+        resourceId: sealRecord.id,
+        reportType: 'due_diligence_dossier',
+        shortCode: sealRecord.shortCode,
+        erfNumber: String(mapped.canonical.erfNumber || sg26),
+      });
       res.json({
         status: 'sealed',
         sealId: sealRecord.id,
@@ -7925,6 +7997,7 @@ async function startServer() {
     sanitizeAgentText,
     clampInt,
     planningError,
+    getAuditLogService,
   };
 
   app.post(
@@ -8143,7 +8216,11 @@ async function startServer() {
       const uid = decodedToken.uid;
       const cleanCode = inviteCode.trim().toUpperCase();
 
-      console.log(`[API Invite] Verifying token: ${cleanCode} for UID: ${uid}`);
+      serverLogger.info('[API Invite] Verifying invite token', {
+        inviteCode: cleanCode,
+        uid,
+        correlationId: getRequestCorrelationId(req),
+      });
 
       // Invariant: Guard against silent rebinding: check caller's existing tenant in both users/{uid} and user_profiles/{uid}
       const [existingCallerSnap, existingProfileSnap] = await Promise.all([
@@ -8413,6 +8490,9 @@ async function startServer() {
         }
       }
 
+      const previousRole =
+        typeof targetUser.customClaims?.role === 'string' ? targetUser.customClaims.role : null;
+
       const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
       await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
 
@@ -8427,6 +8507,15 @@ async function startServer() {
 
       await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
       await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
+
+      recordRoleChangeAudit(getAuditLogService, {
+        req,
+        tenantId: targetTenantId,
+        targetUid: targetUser.uid,
+        previousRole,
+        newRole: role,
+        source: '/api/add-member',
+      });
 
       try {
         await getAuditLogService().logEvent({

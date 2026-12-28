@@ -80,6 +80,11 @@ import {
 } from '../../utils/coordinateGuards.ts';
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
+import type { AuditLogService } from '../../services/audit/AuditLogService.ts';
+import {
+  recordDossierExportAudit,
+  recordDossierSealAudit,
+} from '../securityAuditMiddleware.ts';
 
 export interface PlanningDossierDependencies {
   getDb: () => any;
@@ -88,10 +93,11 @@ export interface PlanningDossierDependencies {
   planningError: (res: any, err: any) => void;
   resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
+  getAuditLogService?: () => AuditLogService | null | undefined;
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
+  const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger, getAuditLogService } = deps;
   return async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
@@ -344,6 +350,27 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         tenantId
       };
       verificationLedger.set(sha256Digest.toLowerCase(), record);
+
+      if (getAuditLogService) {
+        const auditShortCode = deriveShortCode(sha256Digest);
+        recordDossierSealAudit(getAuditLogService, {
+          req,
+          tenantId,
+          resourceId: sha256Digest.toLowerCase(),
+          reportType: 'due_diligence_dossier',
+          shortCode: auditShortCode,
+          erfNumber,
+        });
+        recordDossierExportAudit(getAuditLogService, {
+          req,
+          tenantId,
+          resourceId: dossierId,
+          reportType: 'due_diligence_dossier',
+          shortCode: auditShortCode,
+          erfNumber,
+          filename,
+        });
+      }
 
       res.json({
         success: true,

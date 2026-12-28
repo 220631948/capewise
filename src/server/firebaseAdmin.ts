@@ -51,6 +51,7 @@
 import { cert, getApps, initializeApp, type App, type ServiceAccount } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { serverLogger } from './logger.ts';
 
 export type FirebaseAdminConfig = Partial<{
   projectId: string | null;
@@ -162,13 +163,15 @@ export function initializeServerAdminApp(config?: FirebaseAdminConfig | null): A
           console.log(`[INIT] Initialized via Service Account for project: ${projectId}`);
         } catch (parseErr: unknown) {
           const message = parseErr instanceof Error ? parseErr.message : String(parseErr);
-          console.error('[INIT] Critical error parsing FIREBASE_SERVICE_ACCOUNT_KEY:', message);
-          console.log('[INIT] Key hint (first 15 chars):', saKey.trim().substring(0, 15));
+          serverLogger.error('[INIT] Critical error parsing FIREBASE_SERVICE_ACCOUNT_KEY', {
+            error: message,
+            keyLength: saKey.trim().length,
+          });
 
           const projectId =
             config?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;
           adminApp = initializeApp({ projectId });
-          console.log(`[INIT] Falling back to Default Application Credentials for project: ${projectId}`);
+          serverLogger.info('[INIT] Falling back to Default Application Credentials', { projectId });
         }
       } else {
         const projectId =

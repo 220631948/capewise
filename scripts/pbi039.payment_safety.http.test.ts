@@ -35,6 +35,7 @@ for (const configuration of ['unconfigured', 'mock', 'merchant'] as const) {
       NODE_ENV: 'production',
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
       GCE_METADATA_HOST: '127.0.0.1:1',
+      AUDIT_IP_SALT: 'test-payment-safety-audit-salt',
       PORT: String(port),
       ...(configuration === 'mock' ? { MOCK_PAYFAST: 'true' } : {}),
       ...(configuration === 'merchant' ? {

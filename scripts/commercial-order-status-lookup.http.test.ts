@@ -231,6 +231,7 @@ async function startServer(firestoreEmulatorHost: string) {
     GCLOUD_PROJECT: PROJECT_ID,
     FIRESTORE_EMULATOR_HOST: firestoreEmulatorHost,
     GCE_METADATA_HOST: '127.0.0.1:1',
+    AUDIT_IP_SALT: 'test-order-status-lookup-audit-salt',
     PAYMENT_HMAC_SECRET: STRONG_SECRET,
     APP_BASE_URL: 'https://capewise.co.za',
     PORT: String(port),

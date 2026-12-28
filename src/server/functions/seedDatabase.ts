@@ -45,8 +45,8 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import fs from "fs";
 import path from "path";
-
 import crypto from "crypto";
+import { serverLogger } from "../logger.ts";
 
 if (getApps().length === 0) {
   initializeApp();
@@ -283,10 +283,17 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
 `;
     fs.writeFileSync(mdExportPath, mdContent.trim(), "utf8");
 
-    console.log("[SEED] Successfully seeded database collections, authenticated records, and claims.");
-    console.log("[SEED] Exported credentials saved to: seeded_credentials.json and credentials_export.md");
+    serverLogger.info('[SEED] Successfully seeded database collections, authenticated records, and claims.', {
+      seededUserCount: results.length,
+      exportedFiles: ['seeded_credentials.json', 'credentials_export.md'],
+    });
     results.forEach((r) => {
-      console.log(`[SEED_CRED] Role: ${r.role} | Email: ${r.email} | Pass: ${r.password}`);
+      serverLogger.info('[SEED_CRED] Seeded account provisioned', {
+        role: r.role,
+        email: r.email,
+        uid: r.uid,
+        tenantId: r.tenantId,
+      });
     });
 
     res.json({

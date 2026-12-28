@@ -81,6 +81,19 @@ else
   result PASS "no forbidden sensitive files in the staged index"
 fi
 
+# 1b. Unredacted console.log/info/debug calls on sensitive identifiers in server code
+SENSITIVE_CONSOLE_REGEX='console\.(log|info|debug)\(.*\b(email|password|pass|token|cleanCode|secret|apiKey|saKey|FIREBASE_SERVICE_ACCOUNT_KEY|idToken|bearer|idOrRegistrationNumber)\b'
+SENSITIVE_CONSOLE_HITS=$(grep -rnE --exclude='*.test.ts' --exclude='*.spec.ts' "$SENSITIVE_CONSOLE_REGEX" \
+  "$REPO_ROOT/server.ts" "$REPO_ROOT/src/server" 2>/dev/null \
+  | grep -vE '^[[:space:]]*//' || true)
+if [[ -n "$SENSITIVE_CONSOLE_HITS" ]]; then
+  SENSITIVE_CONSOLE_SUMMARY=$(printf '%s\n' "$SENSITIVE_CONSOLE_HITS" | awk -F: '{print $1 ":" $2}' | sed "s|$REPO_ROOT/||g" | head -n 10 | tr '\n' ' ')
+  result FAIL "unredacted server console.log on sensitive identifier(s) (use src/server/logger.ts): ${SENSITIVE_CONSOLE_SUMMARY}"
+  STATUS=1
+else
+  result PASS "no unredacted server console.log calls on sensitive identifiers"
+fi
+
 # 2. Scanner availability
 if ! command -v gitleaks >/dev/null 2>&1; then
   if [[ "$ALLOW_FALLBACK" != true ]]; then

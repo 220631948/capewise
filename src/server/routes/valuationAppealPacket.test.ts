@@ -51,6 +51,15 @@ const realFetch = globalThis.fetch;
 let server: Server | undefined;
 let baseUrl = '';
 
+const VALID_OBJECTOR = {
+  fullName: 'Thabo Mokoena',
+  idOrRegistrationNumber: '7804125123084',
+  role: 'OWNER' as const,
+  contactPhone: '+27 82 555 0147',
+  emailAddress: 'thabo.mokoena@westerncape-holdings.co.za',
+  postalAddress: '14 Kloof Nek Road, Tamboerskloof, Cape Town, 8001',
+};
+
 function mount(options?: {
   auth?: { identity?: { uid?: string; tenantId?: string | null; role?: string; isSuperAdmin?: boolean } } | null;
   db?: any;
@@ -123,7 +132,7 @@ after(() => server?.close());
 
 test('generate-packet returns a valid PDF and unchanged success shape', async () => {
   await start();
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
+  const res = await post({ erfNumber: '1042', suburb: 'Retreat', objector: VALID_OBJECTOR });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -136,19 +145,60 @@ test('generate-packet returns a valid PDF and unchanged success shape', async ()
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
   assert.ok(pdf.length > 2000, 'PDF must not be empty');
+  assert.equal(pdf.includes('8501015024088'), false, 'PDF must never contain hardcoded placeholder SA ID');
 });
 
 test('generate-packet delegates statutory rates to coctFY2025', async () => {
   const current = coctFY2025(4850000, 'Single Residential 1');
   const proposed = coctFY2025(3950000, 'Single Residential 1');
   const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
-  const res = await post({ erfNumber: '1042', rollValuationZar: 4850000, proposedValuationZar: 3950000 });
+  const res = await post({
+    erfNumber: '1042',
+    rollValuationZar: 4850000,
+    proposedValuationZar: 3950000,
+    objector: VALID_OBJECTOR,
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.summary.currentRollValuationZar, 4850000);
   assert.equal(json.summary.projectedMonthlySavingsZar, expectedSavings);
   assert.equal(json.summary.projectedAnnualSavingsZar, expectedSavings * 12);
   assert.equal(json.summary.projectedFiveYearSavingsZar, expectedSavings * 60);
+});
+
+test('generate-packet rejects missing or placeholder objector particulars with HTTP 400 and never injects 8501015024088', async () => {
+  const missingRes = await post({ erfNumber: '1042', suburb: 'Retreat' });
+  assert.equal(missingRes.status, 400);
+  const missingJson: any = await missingRes.json();
+  assert.equal(missingJson.success, false);
+  assert.equal(missingJson.code, 'INVALID_OBJECTOR_DETAILS');
+  assert.ok(missingJson.fieldErrors.fullName);
+  assert.ok(missingJson.fieldErrors.idOrRegistrationNumber);
+  assert.ok(missingJson.fieldErrors.contactPhone);
+  assert.ok(missingJson.fieldErrors.emailAddress);
+  assert.ok(missingJson.fieldErrors.postalAddress);
+
+  const placeholderRes = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    objector: {
+      fullName: 'Registered Property Owner',
+      idOrRegistrationNumber: '8501015024088',
+      role: 'OWNER',
+      contactPhone: '+27 (0)21 400 1111',
+      emailAddress: 'rates-appeals@capewise.co.za',
+      postalAddress: 'N/A',
+    },
+  });
+  assert.equal(placeholderRes.status, 400);
+  const placeholderJson: any = await placeholderRes.json();
+  assert.equal(placeholderJson.success, false);
+  assert.equal(placeholderJson.code, 'INVALID_OBJECTOR_DETAILS');
+  assert.ok(placeholderJson.fieldErrors.fullName);
+  assert.ok(placeholderJson.fieldErrors.idOrRegistrationNumber);
+  assert.ok(placeholderJson.fieldErrors.contactPhone);
+  assert.ok(placeholderJson.fieldErrors.emailAddress);
+  assert.ok(placeholderJson.fieldErrors.postalAddress);
 });
 
 test('generate-packet rejects Null Island with the original error contract', async () => {
@@ -230,7 +280,7 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
         'content-type': 'application/json',
         'x-tenant-id': 'tenant-b',
       },
-      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat' }),
+      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat', objector: VALID_OBJECTOR }),
     });
 
     assert.equal(res.status, 200);
@@ -379,7 +429,7 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
     const res = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ erfNumber: '7711', suburb: 'Claremont' }),
+      body: JSON.stringify({ erfNumber: '7711', suburb: 'Claremont', objector: VALID_OBJECTOR }),
     });
     assert.equal(res.status, 200);
     const json: any = await res.json();
