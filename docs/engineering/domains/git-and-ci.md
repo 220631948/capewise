@@ -3,8 +3,9 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-25 (CI runs five parallel jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
+LAST-VERIFIED: 2026-12-28 (CI runs five parallel jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md; deploy-production.yml and release.yml enforce workflow_dispatch-only refs/heads/master guards, environment bindings, and unconditional npm run test:all)
 CHANGE NOTES:
+  - 2026-12-28: documented trunk-only release/production deployment governance (`deploy-production.yml`, `release.yml`), unconditional `npm run test:all`, `scripts/qa/verify-release-governance.test.mjs`, and the GitHub Environment admin configuration checklist (`production` and `release`).
   - 2026-12-25: sharded `npm run test:discover` across the 4-leg CI `tests` matrix (`--shard=1/4`..`4/4`), pointed `test:all` to `npm run test:discover`, and documented `npm run test:discover` in local gate docs.
   - 2026-12-25: documented automated conflict-triage job, hot-file/wave labels, `.gitattributes` union-merge scope, `package-lock.json` regeneration, and clean branch recreation for historical secret-scan findings.
   - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
@@ -143,6 +144,63 @@ When editing files under `.github/workflows/` or `.github/actions/`, also run th
 actionlint
 zizmor --no-online-audits .github/workflows/ .github/actions/
 ```
+
+## Release and production deployment governance
+
+Production deployments (`.github/workflows/deploy-production.yml`) and official releases
+(`.github/workflows/release.yml`) are **`workflow_dispatch`-only** (no `push` or `pull_request`
+triggers) and enforce both workflow-level trunk guards and protected GitHub Environments so
+unreviewed feature branches cannot bypass branch ruleset `22940676` on `refs/heads/master`.
+
+### Workflow-level enforcement (in-repo)
+
+- **Trunk-only dispatch (`refs/heads/master`):**
+  - `.github/workflows/deploy-production.yml` runs a fail-closed trunk check at the start of
+    `validate_and_test` (before `actions/checkout`) and enforces
+    `github.ref == 'refs/heads/master'` on `deploy_azure` and `deploy_firebase`.
+  - `.github/workflows/release.yml` runs a fail-closed trunk check at the start of
+    `jobs.release` before checkout, build, SLSA provenance attestation, and tagging.
+- **No test bypass on production deploys:** `deploy-production.yml` exposes no `skip_tests`
+  input; `validate_and_test` always runs `./.github/actions/run-gates` (ESLint + `npm run typecheck`)
+  and `npm run test:all` unconditionally before deployment jobs can start.
+- **GitHub Environment bindings:**
+  - `deploy_azure` and `deploy_firebase` bind to `environment: production`.
+  - `jobs.release` binds to `environment: release` (protecting `contents: write`,
+    `id-token: write`, and `attestations: write`).
+- **Regression guardrail:** `scripts/qa/verify-release-governance.test.mjs` (auto-discovered
+  by `npm run test:discover`) fails CI if future edits remove `refs/heads/master` guards,
+  drop `environment:` bindings, reintroduce `skip_tests`, or add `push` triggers.
+
+### Maintainer release approval workflow
+
+1. **Production deployment:** Merge reviewed changes into `master` with `CI & Security Checks`
+   green. Dispatch **Production Deployment (Firebase & Azure)** from `master` with the desired
+   `target` (`all`, `azure-only`, or `firebase-only`). After `validate_and_test` passes, a
+   designated reviewer approves the `production` environment deployment; `deploy_azure`,
+   `deploy_firebase`, and `smoke_test` then execute in sequence.
+2. **Official GitHub Release:** Promote `CHANGELOG.md` entries to `## [X.Y.Z]` on `master`,
+   then dispatch **Release** from `master` with `version: vX.Y.Z`. A designated reviewer
+   approves the `release` environment before `jobs.release` checks out, builds, attests SLSA
+   build provenance, tags `vX.Y.Z`, and publishes the GitHub Release.
+
+### GitHub Environment admin checklist (manual repository settings)
+
+GitHub Environment protection rules and secret scoping are settings-side controls outside
+pull requests. Repository admins must maintain the following configuration under
+**Settings → Environments**:
+
+- [ ] **`production` environment (`id: 32125641471`):** Enable **Required reviewers**
+  (designated maintainers) and configure **Deployment branches and tags**
+  (`deployment_branch_policy`) to allow **Selected branches: `master`** only.
+- [ ] **`release` environment:** Create the `release` environment, enable **Required
+  reviewers**, and configure `deployment_branch_policy` to allow **Selected branches:
+  `master`** only.
+- [ ] **Environment-scoped secrets:** Audit repository-level secrets and ensure
+  `AZURE_WEBAPP_PUBLISH_PROFILE`, `FIREBASE_SERVICE_ACCOUNT`, and `VITE_SENTRY_DSN` are
+  scoped to the `production` environment rather than accessible repository-wide.
+- [ ] **Verification:** Run `gh api repos/220631948/capewise/environments` and confirm
+  non-empty `protection_rules` and a `master`-only `deployment_branch_policy` on both
+  `production` and `release`.
 
 ## Conflict triage and lockfile regeneration
 

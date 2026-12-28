@@ -1,13 +1,15 @@
 # ============================================================
 # FILE: .github/workflows/deploy-production.yml
 # PURPOSE:
-#   Production release pipeline: validate, deploy Azure App Service
-#   (Express bundle) and Firebase Hosting (SPA) in parallel, then run
-#   the post-deploy smoke test. Triggers on trunk pushes and manual
-#   dispatch with target selection.
+#   Production release pipeline: enforce trunk-only dispatch, validate,
+#   deploy Azure App Service (Express bundle) and Firebase Hosting (SPA),
+#   then run the post-deploy smoke test. Triggers on manual
+#   workflow_dispatch from refs/heads/master with target selection.
 #
 # RESPONSIBILITIES:
-#   - Gate releases on lint/typecheck/tests before any deploy
+#   - Reject manual dispatches from any ref other than refs/heads/master
+#   - Gate releases on lint/typecheck/full test suite before any deploy
+#   - Bind production deploys to the protected `production` GitHub Environment
 #   - Serialize production runs (no overlapping deploys)
 #
 # ARCHITECTURE ROLE:
@@ -25,20 +27,22 @@
 #
 # DATA FLOW:
 #   Input:
-#     Trunk push or workflow_dispatch (target, skip_tests)
+#     workflow_dispatch from refs/heads/master (target)
 #   Output:
 #     Live Azure API + Firebase SPA, verified by smoke test
 #
 # CHANGE NOTES:
 #   - Concurrency group has no cancel: queued deploys serialize
 #     instead of aborting a live production rollout
-#   - Emergency skip_tests exists for hotfixes; default runs all gates
 #   - 2026-12-24: pinned all external actions to 40-char commit SHAs and set
 #     persist-credentials: false on all checkout steps.
 #   - 2026-12-25: validate_and_test runs all discovered CI-safe tests via
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2026-12-28: enforced fail-closed refs/heads/master trunk guards across
+#     validate_and_test, deploy_azure, and deploy_firebase, and removed the
+#     skip_tests bypass so npm run test:all always runs before deployment.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
@@ -59,11 +63,6 @@ on:
           - all
           - azure-only
           - firebase-only
-      skip_tests:
-        description: 'Skip Unit/Integration Tests (Emergency Hotfix Only)'
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -77,6 +76,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Enforce trunk-only dispatch (refs/heads/master)
+        shell: bash
+        env:
+          DISPATCH_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$DISPATCH_REF" != "refs/heads/master" ]]; then
+            echo "ERROR: Production deployments may only be dispatched from refs/heads/master (got: ${DISPATCH_REF})." >&2
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,13 +99,12 @@ jobs:
         uses: ./.github/actions/run-gates
 
       - name: Run discovered test suites (test:all)
-        if: ${{ !inputs.skip_tests }}
         run: npm run test:all
 
   deploy_azure:
     name: Deploy to Azure App Service (Express API)
     needs: validate_and_test
-    if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' }}
+    if: ${{ github.ref == 'refs/heads/master' && (inputs.target == 'all' || inputs.target == 'azure-only') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -130,7 +139,7 @@ jobs:
   deploy_firebase:
     name: Deploy to Firebase Hosting (Vite SPA)
     needs: [validate_and_test, deploy_azure]
-    if: always() && needs.validate_and_test.result == 'success' && (needs.deploy_azure.result == 'success' || needs.deploy_azure.result == 'skipped') && (inputs.target == 'all' || inputs.target == 'firebase-only')
+    if: always() && github.ref == 'refs/heads/master' && needs.validate_and_test.result == 'success' && (needs.deploy_azure.result == 'success' || needs.deploy_azure.result == 'skipped') && (inputs.target == 'all' || inputs.target == 'firebase-only')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production

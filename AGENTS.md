@@ -110,6 +110,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
 - Conflict triage & lockfiles: `.github/workflows/jules-pr-reconcile.yml` labels conflicting PRs with hot-file tags (`conflict:package-json`, `conflict:package-lock`, `conflict:server-ts`, `conflict:ci-yml`, `conflict:pages-app`) and wave priority (`conflict-wave:1`–`4`). Root `.gitattributes` applies `merge=union` only to append-only files (`CHANGELOG.md`) — never structured JSON/YAML/TS/lockfiles. Resolve `package-lock.json` conflicts by regenerating: `git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci` (see `docs/engineering/domains/git-and-ci.md`).
+- Release & production deployment guards: `.github/workflows/deploy-production.yml` (`environment: production`, unconditional `npm run test:all`, no `skip_tests`) and `.github/workflows/release.yml` (`environment: release`) are `workflow_dispatch`-only, enforce fail-closed `refs/heads/master` trunk guards, and are locked by `scripts/qa/verify-release-governance.test.mjs` (auto-discovered by `npm run test:discover`). See `docs/engineering/domains/git-and-ci.md` for the approval workflow and GitHub Environment admin checklist.
 
 ## Quality gates
 

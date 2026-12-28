@@ -8,6 +8,8 @@
 #   no push can ever cut a release by accident.
 #
 # RESPONSIBILITIES:
+#   - Reject manual dispatches from any ref other than refs/heads/master
+#   - Require approval via the protected `release` GitHub Environment
 #   - Serialize concurrent release dispatches without canceling
 #   - Validate semver input, tag uniqueness, and CHANGELOG.md entry
 #   - Build dist/, package capewise-<tag>.tar.gz + SHA256SUMS.txt
@@ -47,6 +49,9 @@
 #   - 2026-12-24: pinned all external actions to 40-char commit SHAs, set
 #     persist-credentials: false on checkout, and scoped git push auth to a
 #     single-command http extraheader derived from GH_TOKEN.
+#   - 2026-12-28: bound jobs.release to `environment: release` and added a
+#     fail-closed refs/heads/master trunk guard before checkout, build,
+#     attestation, and tagging.
 #
 # AI AGENT NOTES:
 #   - Never trigger releases from push events; dispatch only
@@ -73,11 +78,23 @@ jobs:
     name: Build, attest, and publish release
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: release
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
+      - name: Enforce trunk-only dispatch (refs/heads/master)
+        shell: bash
+        env:
+          DISPATCH_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$DISPATCH_REF" != "refs/heads/master" ]]; then
+            echo "ERROR: Official releases may only be dispatched from refs/heads/master (got: ${DISPATCH_REF})." >&2
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
