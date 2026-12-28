@@ -77,6 +77,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { RadioGroup, RadioGroupOption } from '@/components/ui/RadioGroup';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/blobDownload';
 import { Drawing } from '@/hooks/useDrawings';
@@ -659,20 +660,25 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
                 3. CAD Coordinate System
               </label>
-              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="DXF coordinate reference system">
+              <RadioGroup
+                value={dxfCrs}
+                onChange={(nextCrs) => {
+                  setDxfCrs(nextCrs);
+                  setSuccessMsg(null);
+                }}
+                aria-label="DXF coordinate reference system"
+                className="grid grid-cols-3 gap-2"
+              >
                 {([
                   { id: 'lo19', label: 'Lo19 Metres', sub: 'EPSG:2048' },
                   { id: 'local', label: 'Local [0, 0]', sub: 'Metres origin' },
                   { id: 'wgs84', label: 'WGS84 Deg', sub: 'EPSG:4326' },
                 ] as const).map((opt) => (
-                  <button
+                  <RadioGroupOption
                     key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={dxfCrs === opt.id}
-                    onClick={() => { setDxfCrs(opt.id); setSuccessMsg(null); }}
+                    value={opt.id}
                     className={cn(
-                      'min-h-[44px] flex flex-col items-center justify-center px-2 py-2 border rounded-xl text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      'min-h-[44px] flex flex-col items-center justify-center px-2 py-2 border rounded-xl text-center transition-colors',
                       dxfCrs === opt.id
                         ? 'border-primary-600 bg-primary-500/10 text-surface-900 font-bold'
                         : 'border-surface-200 bg-surface-50 hover:border-surface-400 text-surface-700',
@@ -680,9 +686,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                   >
                     <span className="text-[10px] font-bold leading-tight">{opt.label}</span>
                     <span className="text-caption font-mono text-surface-600 mt-0.5">{opt.sub}</span>
-                  </button>
+                  </RadioGroupOption>
                 ))}
-              </div>
+              </RadioGroup>
             </div>
           )}
 

@@ -30,6 +30,7 @@ import tsParser from '@typescript-eslint/parser';
 
 const require = createRequire(import.meta.url);
 const rule = require('../../eslint-rules/no-clickable-non-semantic.cjs');
+const noCustomRadioRule = require('../../eslint-rules/no-custom-radio-button.cjs');
 
 function lintTsx(code) {
   const linter = new Linter({ configType: 'flat' });
@@ -106,4 +107,77 @@ test('Table.tsx exports SortableTableHead with aria-sort and native button', () 
   assert.match(content, /export\s*\{[^}]*\bSortableTableHead\b[^}]*\}/);
   assert.match(content, /aria-sort=/);
   assert.match(content, /<button\b[\s\S]*?type="button"/);
+});
+
+function lintRadioTsx(code, filename = 'TestComponent.tsx') {
+  const linter = new Linter({ configType: 'flat' });
+  return linter.verify(
+    code,
+    [
+      {
+        files: ['**/*.tsx'],
+        languageOptions: {
+          parser: tsParser,
+          parserOptions: {
+            ecmaFeatures: { jsx: true },
+          },
+        },
+        plugins: {
+          'custom-rules': {
+            rules: {
+              'no-custom-radio-button': noCustomRadioRule,
+            },
+          },
+        },
+        rules: {
+          'custom-rules/no-custom-radio-button': 'error',
+        },
+      },
+    ],
+    filename
+  );
+}
+
+test('no-custom-radio-button flags hand-rolled role="radio" controls outside RadioGroup.tsx', () => {
+  const invalidCases = [
+    'const A = () => <button type="button" role="radio" aria-checked={true}>Opt A</button>;',
+    'const B = () => <div role="radio" aria-checked={false}>Opt B</div>;',
+    'const C = () => <button type="button" role={"radio"} aria-checked={false}>Opt C</button>;',
+  ];
+
+  for (const code of invalidCases) {
+    const messages = lintRadioTsx(code, 'src/components/ExampleGroup.tsx');
+    assert.equal(
+      messages.length,
+      1,
+      `Expected 1 lint error for: ${code}, got ${JSON.stringify(messages)}`
+    );
+    assert.equal(messages[0].ruleId, 'custom-rules/no-custom-radio-button');
+  }
+});
+
+test('no-custom-radio-button allows native radio inputs, role="radiogroup", and RadioGroup.tsx', () => {
+  const validCases = [
+    {
+      code: 'const A = () => <label className="relative"><input type="radio" name="g" value="a" className="sr-only" />A</label>;',
+      filename: 'src/components/ExampleGroup.tsx',
+    },
+    {
+      code: 'const B = () => <div role="radiogroup" aria-label="Theme"><RadioGroupOption value="light">Light</RadioGroupOption></div>;',
+      filename: 'src/components/ExampleGroup.tsx',
+    },
+    {
+      code: 'const C = () => <button type="button" role="radio" aria-checked={true}>Primitive</button>;',
+      filename: 'src/components/ui/RadioGroup.tsx',
+    },
+  ];
+
+  for (const { code, filename } of validCases) {
+    const messages = lintRadioTsx(code, filename);
+    assert.equal(
+      messages.length,
+      0,
+      `Expected 0 lint errors for: ${code} (${filename}), got ${JSON.stringify(messages)}`
+    );
+  }
 });

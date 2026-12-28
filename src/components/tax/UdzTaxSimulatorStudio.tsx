@@ -72,6 +72,7 @@ import {
   type UdzScenarioPin,
 } from '@/services/proformaExportService';
 import { Button } from '@/components/ui/Button';
+import { RadioGroup, RadioGroupOption } from '@/components/ui/RadioGroup';
 import { useToast } from '@/components/ui/useToast';
 import {
   Building,
@@ -152,31 +153,6 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
 
   // Financial Modeling State
   const [projectType, setProjectType] = useState<UdzProjectType>(initialProjectType);
-  const [radioFocus, setRadioFocus] = useState(0);
-
-  // Radiogroup keyboard navigation: ArrowLeft/Right cycle, Home/End jump; focus moves with selection
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target || !target.closest('[role="radiogroup"]')) return;
-      const order: UdzProjectType[] = ['refurbishment', 'new_erection', 'low_cost_residential'];
-      const idx = order.indexOf(projectType);
-      if (idx === -1) return;
-      let next: number;
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % order.length;
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + order.length) % order.length;
-      else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = order.length - 1;
-      else return;
-      e.preventDefault();
-      setRadioFocus(next);
-      setProjectType(order[next]);
-      const radio = target.closest('[role="radiogroup"]')?.querySelectorAll('[role="radio"]')[next];
-      if (radio instanceof HTMLElement) radio.focus();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [projectType]);
   const [acquisitionMode, setAcquisitionMode] = useState<UdzAcquisitionMode>('direct_cost');
   const [capexZar, setCapexZar] = useState<number>(initialCapexZar);
   const [capexInputText, setCapexInputText] = useState<string>(String(initialCapexZar));
@@ -400,90 +376,81 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
               1. Development Project Classification (Section 13quat)
             </label>
-            <div role="radiogroup" aria-label="Development project classification (Section 13quat)">
-              <div className="grid grid-cols-1 @md:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={projectType === 'refurbishment'}
-                  tabIndex={radioFocus === 0 ? 0 : -1}
-                  onClick={() => { setRadioFocus(0); setProjectType('refurbishment'); }}
-                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
-                    projectType === 'refurbishment'
-                      ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-muted/60 border-border-default hover:border-surface-300'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
-                    <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
-                      <Building className="w-3.5 h-3.5 text-primary-500" />
-                      Building Refurbishment
-                      {projectType === 'refurbishment' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
-                    </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
-                      5 Years
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-surface-500 line-clamp-3">
-                    20% straight-line per annum for 5 years on existing building conversions or upgrades.
-                  </p>
-                </button>
+            <RadioGroup
+              value={projectType}
+              onChange={setProjectType}
+              aria-label="Development project classification (Section 13quat)"
+              className="grid grid-cols-1 @md:grid-cols-3 gap-3"
+            >
+              <RadioGroupOption
+                value="refurbishment"
+                className={`block min-h-[44px] p-3 rounded-lg border text-left transition-all ${
+                  projectType === 'refurbishment'
+                    ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                    : 'bg-muted/60 border-border-default hover:border-surface-300'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
+                  <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
+                    <Building className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                    Building Refurbishment
+                    {projectType === 'refurbishment' && <span className="ml-1 text-primary-600 dark:text-primary-400" aria-hidden="true">✓</span>}
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                    5 Years
+                  </span>
+                </div>
+                <p className="text-[11px] text-surface-500 line-clamp-3">
+                  20% straight-line per annum for 5 years on existing building conversions or upgrades.
+                </p>
+              </RadioGroupOption>
 
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={projectType === 'new_erection'}
-                  tabIndex={radioFocus === 1 ? 0 : -1}
-                  onClick={() => { setRadioFocus(1); setProjectType('new_erection'); }}
-                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
-                    projectType === 'new_erection'
-                      ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-muted/60 border-border-default hover:border-surface-300'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
-                    <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
-                      <Building className="w-3.5 h-3.5 text-primary-500" />
-                      New Building Erection
-                      {projectType === 'new_erection' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
-                    </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
-                      11 Years
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-surface-500 line-clamp-3">
-                    20% in Year 1, followed by 8% per annum over the next 10 years (100% over 11 years).
-                  </p>
-                </button>
+              <RadioGroupOption
+                value="new_erection"
+                className={`block min-h-[44px] p-3 rounded-lg border text-left transition-all ${
+                  projectType === 'new_erection'
+                    ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                    : 'bg-muted/60 border-border-default hover:border-surface-300'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
+                  <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
+                    <Building className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                    New Building Erection
+                    {projectType === 'new_erection' && <span className="ml-1 text-primary-600 dark:text-primary-400" aria-hidden="true">✓</span>}
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                    11 Years
+                  </span>
+                </div>
+                <p className="text-[11px] text-surface-500 line-clamp-3">
+                  20% in Year 1, followed by 8% per annum over the next 10 years (100% over 11 years).
+                </p>
+              </RadioGroupOption>
 
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={projectType === 'low_cost_residential'}
-                  tabIndex={radioFocus === 2 ? 0 : -1}
-                  onClick={() => { setRadioFocus(2); setProjectType('low_cost_residential'); }}
-                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
-                    projectType === 'low_cost_residential'
-                      ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                      : 'bg-muted/60 border-border-default hover:border-surface-300'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
-                    <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
-                      <Building className="w-3.5 h-3.5 text-primary-500" />
-                      Low-Cost Residential
-                      {projectType === 'low_cost_residential' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
-                    </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
-                      7 Years
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-surface-500 line-clamp-3">
-                    25% in Year 1, followed by 13% per annum for 5 years, then 10% in year 7 (100% over 7 years).
-                  </p>
-                </button>
-              </div>
-            </div>
+              <RadioGroupOption
+                value="low_cost_residential"
+                className={`block min-h-[44px] p-3 rounded-lg border text-left transition-all ${
+                  projectType === 'low_cost_residential'
+                    ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                    : 'bg-muted/60 border-border-default hover:border-surface-300'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
+                  <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
+                    <Building className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                    Low-Cost Residential
+                    {projectType === 'low_cost_residential' && <span className="ml-1 text-primary-600 dark:text-primary-400" aria-hidden="true">✓</span>}
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                    7 Years
+                  </span>
+                </div>
+                <p className="text-[11px] text-surface-500 line-clamp-3">
+                  25% in Year 1, followed by 13% per annum for 5 years, then 10% in year 7 (100% over 7 years).
+                </p>
+              </RadioGroupOption>
+            </RadioGroup>
           </div>
 
           {/* Acquisition Method & Deemed Costs (§13quat(3)) */}
