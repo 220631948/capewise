@@ -46,7 +46,7 @@
  */
 
 import { validateDagPlan } from './dagValidator';
-import type { AgentPlan, RunRequest } from '../types';
+import type { AgentPlan, AgentReflectionInput, RunRequest } from '../types';
 
 export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
@@ -135,11 +135,26 @@ export async function planWithLlm(
       },
     });
 
+    const historyPrompt =
+      request.conversationHistory && request.conversationHistory.length > 0
+        ? `Conversation history:\n${request.conversationHistory
+            .slice(-6)
+            .map((t) => `${t.role}: ${t.content.slice(0, 300)}`)
+            .join('\n')}\n`
+        : '';
+
+    const workingParcelsPrompt =
+      request.workingParcelIds && request.workingParcelIds.length > 0
+        ? `Active working parcel IDs (target only these parcels when filtering): ${request.workingParcelIds.slice(0, 50).join(', ')}\n`
+        : '';
+
     const prompt = `User Query: "${request.query}"\n` +
       (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
       (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
       (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
       (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
+      workingParcelsPrompt +
+      historyPrompt +
       `Generate the optimal tool execution DAG plan.`;
 
     const response = await ai.models.generateContent({
@@ -203,6 +218,118 @@ export async function planWithLlm(
     return validation.plan;
   } catch (err) {
     if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      throw err;
+    }
+    return null;
+  }
+}
+
+export async function reflectWithLlm(
+  input: AgentReflectionInput,
+  apiKey?: string
+): Promise<AgentPlan | null> {
+  if (input.signal?.aborted) {
+    const abortErr = new Error('Agent reflection aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+
+  if (input.remainingSteps <= 0 || input.remainingBudgetCent <= 0) {
+    return null;
+  }
+
+  const resolvedKey =
+    apiKey ||
+    (typeof process !== 'undefined' && process.env ? process.env.GEMINI_API_KEY : undefined);
+
+  if (!resolvedKey) {
+    return null;
+  }
+
+  try {
+    const { GoogleGenAI, Type } = await import('@google/genai');
+    if (input.signal?.aborted) {
+      const abortErr = new Error('Agent reflection aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey: resolvedKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'capewise-agent-reflector',
+        },
+      },
+    });
+
+    const priorStepIds = new Set(input.stepResults.map((s) => s.stepId));
+    const compactResults = input.stepResults.map((s) => ({
+      stepId: s.stepId,
+      toolName: s.toolName,
+      ok: s.ok,
+      error: s.error,
+      content: s.result?.content ?? [],
+    }));
+
+    const prompt =
+      `Reflection Iteration ${input.iteration} for User Query: "${input.request.query}"\n` +
+      `Issues Observed: ${input.reasons.join('; ')}\n` +
+      `Remaining Step Budget: ${input.remainingSteps} (new stepIds must NOT reuse: ${[...priorStepIds].join(', ')})\n` +
+      `Remaining Cost Budget (ZAR cents): ${input.remainingBudgetCent}\n` +
+      (input.request.center ? `Center hint: [${input.request.center[0]}, ${input.request.center[1]}]\n` : '') +
+      (input.request.workingParcelIds?.length
+        ? `Working Parcel IDs: ${input.request.workingParcelIds.slice(0, 50).join(', ')}\n`
+        : '') +
+      `Prior Step Results (PII-scrubbed):\n${JSON.stringify(compactResults).slice(0, 10000)}\n\n` +
+      `Propose at most ${input.remainingSteps} recovery/follow-up DAG steps (or empty steps if no recovery is possible). Use unique stepIds like "r${input.iteration}_1".`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-3-flash-preview',
+      contents: prompt,
+      config: {
+        abortSignal: input.signal,
+        systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            intent: { type: Type.STRING },
+            query: { type: Type.STRING },
+            steps: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  stepId: { type: Type.STRING },
+                  toolName: { type: Type.STRING },
+                  rationale: { type: Type.STRING },
+                  input: { type: Type.OBJECT },
+                },
+                required: ['stepId', 'toolName', 'rationale', 'input'],
+              },
+            },
+          },
+          required: ['intent', 'query', 'steps'],
+        },
+      },
+    });
+
+    const rawText = response.text;
+    if (!rawText) return null;
+
+    const parsed = JSON.parse(rawText);
+    const validation = validateDagPlan(parsed, priorStepIds);
+    if (!validation.valid || !validation.plan) {
+      return null;
+    }
+
+    return {
+      ...validation.plan,
+      steps: validation.plan.steps.slice(0, input.remainingSteps),
+    };
+  } catch (err) {
+    if (input.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
       throw err;
     }
     return null;

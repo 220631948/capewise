@@ -170,6 +170,45 @@ export interface AgentRunResult {
   badges: AgentBadge[];
 }
 
+export interface AgentConversationTurn {
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp?: string;
+}
+
+export interface AgentReflectionInput {
+  request: RunRequest;
+  priorPlan: AgentPlan;
+  stepResults: AgentStepResult[];
+  evidence: EvidenceItem[];
+  iteration: number;
+  remainingSteps: number;
+  remainingBudgetCent: number;
+  reasons: string[];
+  signal?: AbortSignal;
+}
+
+export type AgentReflectionPlanner = (
+  input: AgentReflectionInput
+) => Promise<AgentPlan | null>;
+
+export interface AgentSynthesisInput {
+  query: string;
+  stepResults: AgentStepResult[];
+  evidence: EvidenceItem[];
+  badges: AgentBadge[];
+  conversationHistory?: AgentConversationTurn[];
+  workingParcelIds?: string[];
+  signal?: AbortSignal;
+  onToken?: (token: string) => void | Promise<void>;
+}
+
+export type AgentSynthesizer = (
+  input: AgentSynthesisInput
+) => Promise<string | null>;
+
+export type AgentPayloadScrubber = <T>(payload: T) => T;
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
@@ -178,6 +217,10 @@ export interface AgentEngineDeps {
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext
   ) => Promise<Feature | FeatureCollection | null>;
+  planner?: (request: RunRequest, signal?: AbortSignal) => Promise<AgentPlan>;
+  reflect?: AgentReflectionPlanner;
+  synthesizer?: AgentSynthesizer;
+  scrubPayload?: AgentPayloadScrubber;
 }
 
 export interface RunRequest {
@@ -186,6 +229,8 @@ export interface RunRequest {
   radiusMeters?: number;
   erfNo?: string;
   suburb?: string;
+  conversationHistory?: AgentConversationTurn[];
+  workingParcelIds?: string[];
 }
 
 export type AgentStreamEvent =

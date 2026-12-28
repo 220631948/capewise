@@ -57,11 +57,26 @@
  * ============================================================
  */
 
-import { planHybrid, planSync } from './planner';
+import {
+  planHybrid,
+  planSync,
+  partitionPlanIntoWaves,
+  validateDagPlan,
+  reflectWithLlm,
+} from './planner';
 import { findTool } from './tools/registry';
 import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
+import { scrubPayloadForLlm } from './synthesis/piiScrubber';
+import {
+  composeDeterministicSummary,
+  formatEvidenceFooter,
+  getGroundedEvidence,
+  verifyD9Grounding,
+} from './synthesis/d9Grounding';
+import { synthesizeWithGemini } from './synthesis/geminiSynthesizer';
 import type {
   AgentBadge,
+  AgentPlan,
   AgentPlanStep,
   AgentRunResult,
   AgentStepResult,
@@ -71,7 +86,17 @@ import type {
   CapeWiseTool,
   EvidenceItem,
   RunRequest,
+  ToolResult,
 } from './types';
+
+export const MAX_REFLECTION_ITERATIONS = 2;
+
+interface PreparedWaveStep {
+  step: AgentPlanStep;
+  tool: CapeWiseTool;
+  reservedCent: number;
+  startTime: number;
+}
 
 export class AgentEngine {
   private readonly registry: CapeWiseTool[];
@@ -97,6 +122,420 @@ export class AgentEngine {
     );
   }
 
+  private addBadge(badges: AgentBadge[], badge: AgentBadge): void {
+    if (!badges.includes(badge)) {
+      badges.push(badge);
+    }
+  }
+
+  private async emitReasoningToken(
+    onEvent: AgentStreamCallback | undefined,
+    runId: string,
+    token: string,
+    signal?: AbortSignal
+  ): Promise<void> {
+    this.throwIfAborted(signal);
+    if (!token) return;
+    await onEvent?.({
+      type: 'reasoning_token',
+      runId,
+      token,
+      timestamp: this.deps.now().toISOString(),
+    });
+  }
+
+  private isStepResultEmpty(step: AgentStepResult): boolean {
+    if (!step.ok || !step.result) return false;
+    if (step.toolName === 'evidence_compile') return false;
+
+    const hasEvidence = (step.result.evidence?.length ?? 0) > 0;
+    const content = step.result.content ?? [];
+    if (content.length === 0) return !hasEvidence;
+
+    for (const entry of content) {
+      if (entry.type === 'json') {
+        const data = entry.data;
+        if (data === null || data === undefined) return true;
+        if (Array.isArray(data) && data.length === 0) return true;
+        if (typeof data === 'object') {
+          const rec = data as Record<string, unknown>;
+          if (Array.isArray(rec.features) && rec.features.length === 0) {
+            return true;
+          }
+          if (Array.isArray(rec.parcels) && rec.parcels.length === 0) {
+            return true;
+          }
+          if (Array.isArray(rec.results) && rec.results.length === 0) {
+            return true;
+          }
+          if (typeof rec.count === 'number' && rec.count === 0) {
+            return true;
+          }
+        }
+      }
+    }
+
+    return false;
+  }
+
+  private detectReflectionReasons(
+    batchResults: AgentStepResult[],
+    collectedEvidence: EvidenceItem[]
+  ): string[] {
+    const reasons: string[] = [];
+    for (const step of batchResults) {
+      if (!step.ok) {
+        reasons.push(
+          `Step ${step.stepId} (${step.toolName}) failed: ${step.error ?? 'unknown error'}`
+        );
+      } else if (this.isStepResultEmpty(step)) {
+        reasons.push(
+          `Step ${step.stepId} (${step.toolName}) returned empty data`
+        );
+      }
+    }
+
+    const nonCompileSteps = batchResults.filter(
+      (s) => s.toolName !== 'evidence_compile'
+    );
+    if (
+      reasons.length === 0 &&
+      nonCompileSteps.length > 0 &&
+      getGroundedEvidence(collectedEvidence).length === 0
+    ) {
+      reasons.push('No Tier-0 or Tier-1 grounded evidence was captured');
+    }
+
+    return reasons;
+  }
+
+  private async executePlanWaves(
+    steps: AgentPlanStep[],
+    runId: string,
+    traceId: string,
+    ctx: AgentToolContext,
+    governor: BudgetGovernor,
+    stepResults: AgentStepResult[],
+    collectedEvidence: EvidenceItem[],
+    badges: AgentBadge[],
+    onEvent?: AgentStreamCallback
+  ): Promise<{ batchResults: AgentStepResult[]; budgetHalted: boolean }> {
+    const waves = partitionPlanIntoWaves(steps);
+    const batchResults: AgentStepResult[] = [];
+    let budgetHalted = false;
+
+    for (const wave of waves) {
+      this.throwIfAborted(ctx.signal);
+
+      const prepared: PreparedWaveStep[] = [];
+      const preflightFailures: Array<{
+        step: AgentPlanStep;
+        error: string;
+        startTime: number;
+      }> = [];
+
+      // Atomically verify step cap & reserve budget for every step in the wave
+      // BEFORE dispatching concurrent promises so parallel steps can never
+      // exceed ctx.budgetRemainingCent or MAX_STEPS.
+      for (const step of wave) {
+        this.throwIfAborted(ctx.signal);
+        const startTime = Date.now();
+
+        let tool: CapeWiseTool;
+        try {
+          tool = findTool(this.registry, step.toolName);
+        } catch (err) {
+          preflightFailures.push({
+            step,
+            error: err instanceof Error ? err.message : String(err),
+            startTime,
+          });
+          continue;
+        }
+
+        const projectedStepIndex =
+          stepResults.length + prepared.length + preflightFailures.length;
+        const stepCheck = governor.checkStep(
+          projectedStepIndex,
+          tool.costEstimateCent
+        );
+        if (!stepCheck.allowed) {
+          this.addBadge(badges, 'budget-limited');
+          budgetHalted = true;
+          break;
+        }
+
+        const reservation = governor.reserve(tool.costEstimateCent);
+        if (!reservation.allowed) {
+          this.addBadge(badges, 'budget-limited');
+          budgetHalted = true;
+          break;
+        }
+
+        prepared.push({
+          step,
+          tool,
+          reservedCent: reservation.reservedCent,
+          startTime,
+        });
+      }
+
+      // Record any unknown-tool preflight failures cleanly.
+      for (const failure of preflightFailures) {
+        this.throwIfAborted(ctx.signal);
+        await onEvent?.({
+          type: 'step_start',
+          runId,
+          stepId: failure.step.stepId,
+          toolName: failure.step.toolName,
+          input: failure.step.input,
+          rationale: failure.step.rationale,
+          timestamp: this.deps.now().toISOString(),
+        });
+        this.addBadge(badges, 'partial');
+        const failedResult: AgentStepResult = {
+          stepId: failure.step.stepId,
+          toolName: failure.step.toolName,
+          ok: false,
+          error: failure.error,
+        };
+        stepResults.push(failedResult);
+        batchResults.push(failedResult);
+        await onEvent?.({
+          type: 'step_complete',
+          runId,
+          stepId: failure.step.stepId,
+          toolName: failure.step.toolName,
+          ok: false,
+          durationMs: Date.now() - failure.startTime,
+          error: failure.error,
+          evidenceCount: 0,
+          timestamp: this.deps.now().toISOString(),
+        });
+      }
+
+      if (prepared.length > 0) {
+        for (const item of prepared) {
+          this.throwIfAborted(ctx.signal);
+          await onEvent?.({
+            type: 'step_start',
+            runId,
+            stepId: item.step.stepId,
+            toolName: item.step.toolName,
+            input: item.step.input,
+            rationale: item.step.rationale,
+            timestamp: this.deps.now().toISOString(),
+          });
+        }
+
+        const priorSnapshot = [...stepResults];
+        const settled = await Promise.allSettled(
+          prepared.map(async (item): Promise<ToolResult> => {
+            this.throwIfAborted(ctx.signal);
+            const resolvedInput = this.resolveInput(item.step, priorSnapshot);
+            const handlerInput = resolvedInput as Record<string, unknown>;
+            const res = await item.tool.handler(handlerInput, {
+              ...ctx,
+              traceId,
+            });
+            this.throwIfAborted(ctx.signal);
+            return res;
+          })
+        );
+
+        // Check for aborts first and roll back all un-committed reservations
+        let abortError: unknown = null;
+        for (let i = 0; i < settled.length; i++) {
+          const outcome = settled[i];
+          if (
+            outcome.status === 'rejected' &&
+            this.isAbortError(outcome.reason, ctx.signal)
+          ) {
+            abortError = outcome.reason;
+          }
+        }
+        if (abortError || ctx.signal?.aborted) {
+          for (const item of prepared) {
+            governor.rollback(item.reservedCent);
+          }
+          if (abortError) {
+            throw abortError;
+          }
+          this.throwIfAborted(ctx.signal);
+        }
+
+        // Commit successful reservations and roll back failed reservations
+        for (let i = 0; i < settled.length; i++) {
+          const item = prepared[i];
+          const outcome = settled[i];
+          const durationMs = Date.now() - item.startTime;
+
+          if (outcome.status === 'fulfilled') {
+            const toolResult = outcome.value;
+            governor.commit(item.reservedCent);
+
+            for (const ev of toolResult.evidence ?? []) {
+              this.throwIfAborted(ctx.signal);
+              if (!collectedEvidence.find((e) => e.id === ev.id)) {
+                collectedEvidence.push(ev);
+                await onEvent?.({
+                  type: 'evidence_captured',
+                  runId,
+                  stepId: item.step.stepId,
+                  evidence: ev,
+                  timestamp: this.deps.now().toISOString(),
+                });
+              }
+            }
+
+            const stepRes: AgentStepResult = {
+              stepId: item.step.stepId,
+              toolName: item.step.toolName,
+              ok: true,
+              result: toolResult,
+            };
+            stepResults.push(stepRes);
+            batchResults.push(stepRes);
+
+            await onEvent?.({
+              type: 'step_complete',
+              runId,
+              stepId: item.step.stepId,
+              toolName: item.step.toolName,
+              ok: true,
+              durationMs,
+              result: toolResult,
+              evidenceCount: toolResult.evidence?.length ?? 0,
+              timestamp: this.deps.now().toISOString(),
+            });
+          } else {
+            governor.rollback(item.reservedCent);
+            const errorMsg =
+              outcome.reason instanceof Error
+                ? outcome.reason.message
+                : String(outcome.reason);
+            this.addBadge(badges, 'partial');
+
+            const stepRes: AgentStepResult = {
+              stepId: item.step.stepId,
+              toolName: item.step.toolName,
+              ok: false,
+              error: errorMsg,
+            };
+            stepResults.push(stepRes);
+            batchResults.push(stepRes);
+
+            await onEvent?.({
+              type: 'step_complete',
+              runId,
+              stepId: item.step.stepId,
+              toolName: item.step.toolName,
+              ok: false,
+              durationMs,
+              error: errorMsg,
+              evidenceCount: 0,
+              timestamp: this.deps.now().toISOString(),
+            });
+          }
+        }
+      }
+
+      if (budgetHalted || governor.isExhausted()) {
+        if (budgetHalted || governor.getRemainingCents() <= 0) {
+          this.addBadge(badges, 'budget-limited');
+        }
+        budgetHalted = true;
+        break;
+      }
+    }
+
+    return { batchResults, budgetHalted };
+  }
+
+  private async synthesizeAnswer(
+    request: RunRequest,
+    stepResults: AgentStepResult[],
+    collectedEvidence: EvidenceItem[],
+    badges: AgentBadge[],
+    runId: string,
+    ctx: AgentToolContext,
+    onEvent?: AgentStreamCallback
+  ): Promise<string> {
+    this.throwIfAborted(ctx.signal);
+
+    const grounded = getGroundedEvidence(collectedEvidence);
+    if (grounded.length === 0 && !badges.includes('partial')) {
+      this.addBadge(badges, 'general-knowledge');
+    }
+
+    const scrubbedSteps = scrubPayloadForLlm(stepResults, this.deps.scrubPayload);
+    const scrubbedEvidence = scrubPayloadForLlm(
+      collectedEvidence,
+      this.deps.scrubPayload
+    );
+
+    const synthesizer = this.deps.synthesizer ?? synthesizeWithGemini;
+    let streamedAnyToken = false;
+    let synthesizedText: string | null = null;
+
+    try {
+      synthesizedText = await synthesizer({
+        query: request.query,
+        stepResults: scrubbedSteps,
+        evidence: scrubbedEvidence,
+        badges: [...badges],
+        conversationHistory: request.conversationHistory,
+        workingParcelIds: request.workingParcelIds,
+        signal: ctx.signal,
+        onToken: async (token: string) => {
+          streamedAnyToken = true;
+          await this.emitReasoningToken(onEvent, runId, token, ctx.signal);
+        },
+      });
+    } catch (err) {
+      if (this.isAbortError(err, ctx.signal)) {
+        throw err;
+      }
+      synthesizedText = null;
+    }
+
+    this.throwIfAborted(ctx.signal);
+
+    if (synthesizedText && synthesizedText.trim().length > 0) {
+      const groundingCheck = verifyD9Grounding(
+        synthesizedText,
+        collectedEvidence
+      );
+      if (groundingCheck.ok) {
+        if (!streamedAnyToken) {
+          await this.emitReasoningToken(
+            onEvent,
+            runId,
+            synthesizedText,
+            ctx.signal
+          );
+        }
+        return formatEvidenceFooter(synthesizedText, collectedEvidence, badges);
+      }
+    }
+
+    // Fallback to deterministic prose composition (also consumes scrubbed JSON outputs)
+    const fallbackAnswer = composeDeterministicSummary(
+      scrubbedSteps,
+      collectedEvidence,
+      badges
+    );
+    if (!streamedAnyToken) {
+      await this.emitReasoningToken(
+        onEvent,
+        runId,
+        fallbackAnswer.split('\n\n')[0] ?? fallbackAnswer,
+        ctx.signal
+      );
+    }
+    return fallbackAnswer;
+  }
+
   async run(
     request: RunRequest,
     ctx: AgentToolContext,
@@ -107,9 +546,11 @@ export class AgentEngine {
     const traceId = ctx.traceId || `${this.deps.newId()}`;
     const runId = ctx.sessionId ? `${ctx.sessionId}-${traceId.slice(0, 8)}` : traceId;
 
-    let planned;
+    let planned: AgentPlan;
     try {
-      planned = await planHybrid(request, undefined, ctx.signal);
+      planned = this.deps.planner
+        ? await this.deps.planner(request, ctx.signal)
+        : await planHybrid(request, undefined, ctx.signal);
     } catch (planErr) {
       if (this.isAbortError(planErr, ctx.signal)) {
         throw planErr;
@@ -119,6 +560,7 @@ export class AgentEngine {
 
     this.throwIfAborted(ctx.signal);
 
+    const executedSteps: AgentPlanStep[] = [...planned.steps.slice(0, MAX_STEPS)];
     const stepResults: AgentStepResult[] = [];
     const collectedEvidence: EvidenceItem[] = [];
     const badges: AgentBadge[] = [];
@@ -133,103 +575,145 @@ export class AgentEngine {
     });
 
     try {
-      for (const step of planned.steps.slice(0, MAX_STEPS)) {
+      if (planned.steps.length > MAX_STEPS) {
+        this.addBadge(badges, 'partial');
+      }
+
+      let latestWave = await this.executePlanWaves(
+        executedSteps,
+        runId,
+        traceId,
+        ctx,
+        governor,
+        stepResults,
+        collectedEvidence,
+        badges,
+        onEvent
+      );
+
+      // Bounded observe-reflect-replan loop (at most MAX_REFLECTION_ITERATIONS = 2)
+      for (
+        let iteration = 1;
+        iteration <= MAX_REFLECTION_ITERATIONS;
+        iteration += 1
+      ) {
         this.throwIfAborted(ctx.signal);
 
-        const toolName = step.toolName;
-        let ok = false;
-        let error: string | undefined;
-        let result;
-        const startTime = Date.now();
-
-        await onEvent?.({
-          type: 'step_start',
-          runId,
-          stepId: step.stepId,
-          toolName,
-          input: step.input,
-          rationale: step.rationale,
-          timestamp: this.deps.now().toISOString(),
-        });
-
-        try {
-          const resolvedInput = this.resolveInput(step, stepResults);
-          const tool = findTool(this.registry, toolName);
-
-          // Pre-flight budget verification
-          const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
-          if (!stepCheck.allowed) {
-            badges.push('budget-limited');
-            error = stepCheck.reason || 'Step exceeded budget limits';
-            break;
-          }
-
-          const reservation = governor.reserve(tool.costEstimateCent);
-          const handlerInput = resolvedInput as Record<string, unknown>;
-          result = await tool.handler(
-            handlerInput,
-            { ...ctx, traceId }
-          );
-          this.throwIfAborted(ctx.signal);
-          ok = true;
-          governor.commit(reservation.reservedCent);
-
-          for (const item of result.evidence ?? []) {
-            this.throwIfAborted(ctx.signal);
-            if (!collectedEvidence.find((e) => e.id === item.id)) {
-              collectedEvidence.push(item);
-              await onEvent?.({
-                type: 'evidence_captured',
-                runId,
-                stepId: step.stepId,
-                evidence: item,
-                timestamp: this.deps.now().toISOString(),
-              });
-            }
-          }
-        } catch (err) {
-          if (this.isAbortError(err, ctx.signal)) {
-            throw err;
-          }
-          error = err instanceof Error ? err.message : String(err);
-          badges.push('partial');
-        }
-
-        this.throwIfAborted(ctx.signal);
-
-        const durationMs = Date.now() - startTime;
-        stepResults.push({ stepId: step.stepId, toolName, ok, error, result });
-
-        await onEvent?.({
-          type: 'step_complete',
-          runId,
-          stepId: step.stepId,
-          toolName,
-          ok,
-          durationMs,
-          result,
-          error,
-          evidenceCount: result?.evidence?.length ?? 0,
-          timestamp: this.deps.now().toISOString(),
-        });
-
-        if (governor.isExhausted()) {
-          badges.push('budget-limited');
+        const reflectionReasons = this.detectReflectionReasons(
+          latestWave.batchResults,
+          collectedEvidence
+        );
+        if (reflectionReasons.length === 0) {
           break;
         }
+
+        const remainingSteps = MAX_STEPS - stepResults.length;
+        if (
+          latestWave.budgetHalted ||
+          governor.isExhausted() ||
+          remainingSteps <= 0
+        ) {
+          this.addBadge(
+            badges,
+            remainingSteps <= 0 || governor.isExhausted()
+              ? 'budget-limited'
+              : 'partial'
+          );
+          break;
+        }
+
+        await this.emitReasoningToken(
+          onEvent,
+          runId,
+          `Reflecting on step results (iteration ${iteration}/${MAX_REFLECTION_ITERATIONS}): ${reflectionReasons[0]}`,
+          ctx.signal
+        );
+
+        const reflectPlanner = this.deps.reflect ?? reflectWithLlm;
+        const scrubbedSteps = scrubPayloadForLlm(
+          stepResults,
+          this.deps.scrubPayload
+        );
+        const scrubbedEvidence = scrubPayloadForLlm(
+          collectedEvidence,
+          this.deps.scrubPayload
+        );
+
+        let proposed: AgentPlan | null = null;
+        try {
+          proposed = await reflectPlanner({
+            request,
+            priorPlan: { ...planned, steps: [...executedSteps] },
+            stepResults: scrubbedSteps,
+            evidence: scrubbedEvidence,
+            iteration,
+            remainingSteps,
+            remainingBudgetCent: governor.getRemainingCents(),
+            reasons: reflectionReasons,
+            signal: ctx.signal,
+          });
+        } catch (reflectErr) {
+          if (this.isAbortError(reflectErr, ctx.signal)) {
+            throw reflectErr;
+          }
+          proposed = null;
+        }
+
+        this.throwIfAborted(ctx.signal);
+
+        if (!proposed || proposed.steps.length === 0) {
+          break;
+        }
+
+        const priorStepIds = new Set(stepResults.map((s) => s.stepId));
+        const validated = validateDagPlan(proposed, priorStepIds);
+        if (!validated.valid || !validated.plan) {
+          this.addBadge(badges, 'partial');
+          break;
+        }
+
+        const followUpSteps = validated.plan.steps.slice(0, remainingSteps);
+        if (validated.plan.steps.length > remainingSteps) {
+          this.addBadge(badges, 'budget-limited');
+        }
+        if (followUpSteps.length === 0) {
+          break;
+        }
+
+        executedSteps.push(...followUpSteps);
+        latestWave = await this.executePlanWaves(
+          followUpSteps,
+          runId,
+          traceId,
+          ctx,
+          governor,
+          stepResults,
+          collectedEvidence,
+          badges,
+          onEvent
+        );
       }
 
       this.throwIfAborted(ctx.signal);
 
-      if (planned.steps.length > MAX_STEPS) {
-        badges.push('partial');
-      }
+      const answer = await this.synthesizeAnswer(
+        request,
+        stepResults,
+        collectedEvidence,
+        badges,
+        runId,
+        ctx,
+        onEvent
+      );
 
-      const answer = this.answerFromSteps(stepResults, planned.steps, badges, collectedEvidence);
+      const finalPlan: AgentPlan = {
+        ...planned,
+        steps: executedSteps,
+      };
 
       const runResult: AgentRunResult = {
         traceId,
-        plan: planned,
+        plan: finalPlan,
         stepResults,
         answer,
         evidence: collectedEvidence,
@@ -302,56 +786,6 @@ export class AgentEngine {
       return data[ref.field];
     }
     return payload.data;
-  }
-
-  private answerFromSteps(
-    steps: AgentStepResult[],
-    _plannedSteps: AgentPlanStep[],
-    badges: AgentBadge[],
-    evidence: EvidenceItem[] = []
-  ): string {
-    const successes = steps.filter((s) => s.ok);
-    if (successes.length === 0) {
-      return `I could not complete the request with the available tools. ${
-        badges.includes('general-knowledge')
-          ? 'This is general knowledge, not city data.'
-          : ''
-      }`;
-    }
-
-    // D9: the agent must not present a figure as verified unless some tier-0 or
-    // tier-1 evidence backs it. A run whose only support is tier 2, or which
-    // produced no evidence at all, says so instead of reading as authoritative.
-    const grounded = evidence.filter((e) => e.tier === 0 || e.tier === 1);
-
-    // Only steps that produced human-readable text belong in the answer. A
-    // json-only step (evidence_compile aggregates; the spatial tools return
-    // geometry) has nothing to say in prose, and naming it produced
-    // "evidence_compile completed" as a dangling line under the real findings.
-    const textLines = successes
-      .map((s) => s.result?.content.find((c) => c.type === 'text'))
-      .filter((c): c is { type: 'text'; text: string } => c != null && c.type === 'text')
-      .map((c) => c.text);
-    const lines =
-      textLines.length > 0
-        ? textLines
-        : [`Completed ${successes.length} ${successes.length === 1 ? 'step' : 'steps'} with no prose output; see the sources below.`];
-    const badgeSuffix =
-      badges.length > 0 ? ` [${[...new Set(badges)].join(', ')}]` : '';
-    const answer = lines.join('\n') + badgeSuffix;
-
-    // Source line: what the answer rests on, with tier, so a figure can be traced.
-    const sourceLine =
-      grounded.length > 0
-        ? `\n\nSources (${grounded.length}): ` +
-          [...new Set(grounded.map((e) => `${e.source} [tier ${e.tier}]`))].join('; ')
-        : `\n\nSources: none. No tier-0 (computed) or tier-1 (open data) evidence was produced for this answer, so treat every figure above as unverified and confirm it against the municipal source.`;
-
-    const advisory = '\n\nAdvisory: AI-generated insights are indicative and advisory. Always verify against official municipal certificates.';
-    const composed = answer + sourceLine;
-    return composed.includes('AI-generated insights are indicative and advisory')
-      ? composed
-      : composed + advisory;
   }
 }
 

@@ -48,7 +48,7 @@
  *     the MCP server surface and the CLI share one contract.
  * ============================================================
  */
-import { AgentEngine } from './loop';
+import { AgentEngine, MAX_REFLECTION_ITERATIONS } from './loop';
 import { createDefaultRegistry } from './tools/registry';
 import type { AgentEngineDeps } from './types';
 
@@ -56,15 +56,30 @@ export function createEngine(deps: AgentEngineDeps): AgentEngine {
   return new AgentEngine(createDefaultRegistry(deps), deps);
 }
 
-export { AgentEngine };
+export { AgentEngine, MAX_REFLECTION_ITERATIONS };
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
 export { stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';
-export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
-export { planWithLlm } from './planner/llmPlanner';
+export {
+  validateDagPlan,
+  partitionPlanIntoWaves,
+  extractStepReferences,
+  ALLOWED_TOOL_NAMES,
+} from './planner/dagValidator';
+export { planWithLlm, reflectWithLlm } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
+export { scrubPayloadForLlm, AGENT_SCRUB_KEYS } from './synthesis/piiScrubber';
+export {
+  verifyD9Grounding,
+  composeDeterministicSummary,
+  formatEvidenceFooter,
+  getGroundedEvidence,
+  CANONICAL_MUNICIPAL_ADVISORY,
+  D9_UNVERIFIED_SOURCE_NOTICE,
+} from './synthesis/d9Grounding';
+export { synthesizeWithGemini } from './synthesis/geminiSynthesizer';
 export * from './types';
 export type { AgentEngineDeps };

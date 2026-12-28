@@ -51,10 +51,20 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import {
+  createEngine,
+  type AgentConversationTurn,
+  type AgentRunResult,
+  type AgentStepResult,
+  type AgentStreamEvent,
+} from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
+export const MAX_CONVERSATION_TURNS = 10;
+export const MAX_WORKING_PARCEL_IDS = 100;
+export const MAX_CONVERSATIONS = 500;
 
 export interface AgentStreamFingerprintInput {
   query?: string;
@@ -62,6 +72,61 @@ export interface AgentStreamFingerprintInput {
   radiusMeters?: number;
   erfNo?: string;
   suburb?: string;
+  conversationId?: string;
+  conversationHistory?: AgentConversationTurn[];
+  workingParcelIds?: string[];
+}
+
+export interface AgentConversationMemory {
+  conversationId: string;
+  userId: string;
+  tenantId: string;
+  turns: AgentConversationTurn[];
+  workingParcelIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AgentConversationStore {
+  get(conversationId: string): AgentConversationMemory | undefined;
+  set(conversationId: string, memory: AgentConversationMemory): void;
+  delete(conversationId: string): void;
+  prune(nowMs: number, ttlMs: number): void;
+}
+
+export class InMemoryAgentConversationStore implements AgentConversationStore {
+  private readonly store = new Map<string, AgentConversationMemory>();
+  private readonly maxEntries: number;
+
+  constructor(maxEntries: number = MAX_CONVERSATIONS) {
+    this.maxEntries = maxEntries > 0 ? maxEntries : MAX_CONVERSATIONS;
+  }
+
+  get(conversationId: string): AgentConversationMemory | undefined {
+    return this.store.get(conversationId);
+  }
+
+  set(conversationId: string, memory: AgentConversationMemory): void {
+    if (!this.store.has(conversationId) && this.store.size >= this.maxEntries) {
+      const oldestKey = this.store.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.store.delete(oldestKey);
+      }
+    }
+    this.store.set(conversationId, memory);
+  }
+
+  delete(conversationId: string): void {
+    this.store.delete(conversationId);
+  }
+
+  prune(nowMs: number, ttlMs: number): void {
+    for (const [id, entry] of this.store.entries()) {
+      if (nowMs - entry.updatedAt > ttlMs) {
+        this.store.delete(id);
+      }
+    }
+  }
 }
 
 export interface BufferedAgentEvent {
@@ -88,6 +153,9 @@ export interface AgentRunSession {
   finalResult?: unknown;
   error?: string;
   listeners: Set<AgentStreamListener>;
+  conversationId?: string;
+  conversationHistorySnapshot?: AgentConversationTurn[];
+  workingParcelIdsSnapshot?: string[];
 }
 
 export interface AgentStreamRouteDeps {
@@ -95,6 +163,8 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  conversationStore?: AgentConversationStore;
+  conversationTtlMs?: number;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -124,6 +194,88 @@ export function parseSafeCenter(raw: unknown): [number, number] | undefined {
     return [lng, lat];
   }
   return undefined;
+}
+
+export function parseSafeWorkingParcelIds(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const deduped = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const cleaned = sanitizeStreamQuery(item).trim().slice(0, 64);
+      if (cleaned.length > 0) {
+        deduped.add(cleaned);
+        if (deduped.size >= MAX_WORKING_PARCEL_IDS) break;
+      }
+    }
+  }
+  return [...deduped];
+}
+
+export function parseSafeConversationHistory(
+  raw: unknown
+): AgentConversationTurn[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const turns: AgentConversationTurn[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const role = rec.role === 'user' || rec.role === 'assistant' ? rec.role : null;
+    const content = sanitizeStreamQuery(rec.content).trim();
+    if (!role || content.length === 0) continue;
+    const timestamp =
+      typeof rec.timestamp === 'string' && rec.timestamp.trim().length > 0
+        ? rec.timestamp.trim().slice(0, 64)
+        : undefined;
+    turns.push(timestamp ? { role, content, timestamp } : { role, content });
+  }
+  return turns.slice(-MAX_CONVERSATION_TURNS);
+}
+
+function extractParcelIdsFromObject(
+  value: unknown,
+  out: Set<string>,
+  depth: number = 0
+): void {
+  if (depth > 5 || out.size >= MAX_WORKING_PARCEL_IDS || !value || typeof value !== 'object') {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      extractParcelIdsFromObject(item, out, depth + 1);
+      if (out.size >= MAX_WORKING_PARCEL_IDS) break;
+    }
+    return;
+  }
+  const rec = value as Record<string, unknown>;
+  const parcelKeys = ['erfNo', 'erf', 'ERF', 'ERF_NO', 'PRTY_NMBR', 'parcelId', 'SG26', 'sg26'];
+  for (const key of parcelKeys) {
+    const candidate = rec[key];
+    if (typeof candidate === 'string' || typeof candidate === 'number') {
+      const cleaned = String(candidate).trim().slice(0, 64);
+      if (cleaned.length > 0) {
+        out.add(cleaned);
+      }
+    }
+  }
+  for (const entry of Object.values(rec)) {
+    if (entry && typeof entry === 'object') {
+      extractParcelIdsFromObject(entry, out, depth + 1);
+      if (out.size >= MAX_WORKING_PARCEL_IDS) break;
+    }
+  }
+}
+
+function extractDiscoveredParcelIds(stepResults: AgentStepResult[]): string[] {
+  const discovered = new Set<string>();
+  for (const step of stepResults) {
+    if (!step.ok || !step.result) continue;
+    for (const content of step.result.content) {
+      if (content.type === 'json') {
+        extractParcelIdsFromObject(content.data, discovered);
+      }
+    }
+  }
+  return [...discovered].slice(0, MAX_WORKING_PARCEL_IDS);
 }
 
 export function computeAgentRequestFingerprint(
@@ -159,12 +311,42 @@ export function computeAgentRequestFingerprint(
       ? input.suburb.trim().slice(0, 64).toLowerCase()
       : null;
 
+  const normalizedConversationId =
+    typeof input.conversationId === 'string' && input.conversationId.trim().length > 0
+      ? input.conversationId.trim().slice(0, 128).toLowerCase()
+      : null;
+
+  const normalizedConversationHistory = Array.isArray(input.conversationHistory)
+    ? input.conversationHistory
+        .slice(-MAX_CONVERSATION_TURNS)
+        .map((turn) => ({
+          role: turn.role,
+          content: sanitizeStreamQuery(turn.content)
+            .trim()
+            .replace(/\s+/g, ' ')
+            .toLowerCase(),
+        }))
+    : [];
+
+  const normalizedWorkingParcelIds = Array.isArray(input.workingParcelIds)
+    ? [
+        ...new Set(
+          input.workingParcelIds
+            .map((id) => sanitizeStreamQuery(id).trim().slice(0, 64).toLowerCase())
+            .filter((id) => id.length > 0)
+        ),
+      ].sort()
+    : [];
+
   const canonical = JSON.stringify({
     query: normalizedQuery,
     center: normalizedCenter,
     radiusMeters: normalizedRadius,
     erfNo: normalizedErfNo,
     suburb: normalizedSuburb,
+    conversationId: normalizedConversationId,
+    conversationHistory: normalizedConversationHistory,
+    workingParcelIds: normalizedWorkingParcelIds,
   });
 
   return crypto.createHash('sha256').update(canonical).digest('hex');
@@ -203,6 +385,9 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
+  const conversationTtlMs = deps.conversationTtlMs ?? ttlMs;
+  const conversationStore: AgentConversationStore =
+    deps.conversationStore ?? new InMemoryAgentConversationStore();
 
   const sessions = new Map<string, AgentRunSession>();
 
@@ -222,6 +407,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         sessions.delete(runId);
       }
     }
+    conversationStore.prune(currentNow, conversationTtlMs);
   };
 
   const extractIdentity = (req: Request) => {
@@ -249,6 +435,12 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           ? body.runId.trim().slice(0, 128)
           : undefined;
 
+      const rawConversationId = body.conversationId ?? body.sessionId;
+      const requestedConversationId =
+        typeof rawConversationId === 'string' && rawConversationId.trim().length > 0
+          ? rawConversationId.trim().slice(0, 128)
+          : undefined;
+
       const rawLastEventId =
         req.headers['last-event-id'] ??
         req.query?.lastEventId ??
@@ -273,6 +465,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         typeof body.suburb === 'string' && body.suburb.trim().length > 0
           ? body.suburb.trim().slice(0, 64)
           : undefined;
+      const explicitWorkingParcelIds = parseSafeWorkingParcelIds(body.workingParcelIds);
+      const explicitConversationHistory = parseSafeConversationHistory(body.conversationHistory);
 
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -345,12 +539,26 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           return endResponse();
         }
 
+        const resumeConversationId =
+          requestedConversationId !== undefined
+            ? requestedConversationId
+            : session.conversationId;
+        const matchesSessionConversation =
+          resumeConversationId === session.conversationId;
+
         const incomingFingerprint = computeAgentRequestFingerprint({
           query: safeQuery,
           center: safeCenter,
           radiusMeters: safeRadiusMeters,
           erfNo: safeErfNo,
           suburb: safeSuburb,
+          conversationId: resumeConversationId,
+          conversationHistory:
+            explicitConversationHistory ??
+            (matchesSessionConversation ? session.conversationHistorySnapshot : []),
+          workingParcelIds:
+            explicitWorkingParcelIds ??
+            (matchesSessionConversation ? session.workingParcelIdsSnapshot : []),
         });
 
         if (incomingFingerprint !== session.fingerprint) {
@@ -438,6 +646,42 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         return endResponse();
       }
 
+      // Enforce tenant & user ownership on conversational working memory
+      let existingMemory: AgentConversationMemory | undefined;
+      if (requestedConversationId) {
+        existingMemory = conversationStore.get(requestedConversationId);
+        if (
+          existingMemory &&
+          (existingMemory.tenantId !== verifiedTenantId ||
+            existingMemory.userId !== verifiedUserId)
+        ) {
+          sendSseMessage(null, {
+            type: 'error',
+            runId: requestedRunId ?? '',
+            code: 'FORBIDDEN',
+            message: 'Forbidden: conversation session belongs to another user or tenant',
+            timestamp: new Date(now()).toISOString(),
+          });
+          return endResponse();
+        }
+      }
+
+      const effectiveConversationHistory: AgentConversationTurn[] =
+        explicitConversationHistory ??
+        (existingMemory ? [...existingMemory.turns] : []);
+
+      const mergedParcelSet = new Set<string>(existingMemory?.workingParcelIds ?? []);
+      for (const id of explicitWorkingParcelIds ?? []) {
+        mergedParcelSet.add(id);
+      }
+      if (safeErfNo) {
+        mergedParcelSet.add(safeErfNo);
+      }
+      const effectiveWorkingParcelIds = [...mergedParcelSet].slice(
+        0,
+        MAX_WORKING_PARCEL_IDS
+      );
+
       const runId =
         requestedRunId && !sessions.has(requestedRunId)
           ? requestedRunId
@@ -449,6 +693,9 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         radiusMeters: safeRadiusMeters,
         erfNo: safeErfNo,
         suburb: safeSuburb,
+        conversationId: requestedConversationId,
+        conversationHistory: effectiveConversationHistory,
+        workingParcelIds: effectiveWorkingParcelIds,
       });
 
       const abortController = new AbortController();
@@ -463,6 +710,9 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         canceled: false,
         abortController,
         listeners: new Set(),
+        conversationId: requestedConversationId,
+        conversationHistorySnapshot: effectiveConversationHistory,
+        workingParcelIdsSnapshot: effectiveWorkingParcelIds,
       };
       sessions.set(runId, session);
 
@@ -472,6 +722,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         fetch: createAbortableFetch(baseFetch, abortController.signal),
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        scrubPayload: <T>(payload: T) => scrubObject(payload),
       });
 
       const primaryListener: AgentStreamListener = {
@@ -514,18 +765,24 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       (async () => {
         try {
-          const run = await engine.run(
+          const run: AgentRunResult = await engine.run(
             {
               query: safeQuery,
               center: safeCenter,
               radiusMeters: safeRadiusMeters,
               erfNo: safeErfNo,
               suburb: safeSuburb,
+              ...(effectiveConversationHistory.length > 0
+                ? { conversationHistory: effectiveConversationHistory }
+                : {}),
+              ...(effectiveWorkingParcelIds.length > 0
+                ? { workingParcelIds: effectiveWorkingParcelIds }
+                : {}),
             },
             {
               userId: verifiedUserId,
               tenantId: verifiedTenantId,
-              sessionId: runId,
+              sessionId: requestedConversationId ?? runId,
               traceId: crypto.randomUUID(),
               budgetRemainingCent: 200,
               signal: abortController.signal,
@@ -536,6 +793,44 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           if (!session.canceled) {
             session.completed = true;
             session.finalResult = run;
+
+            if (requestedConversationId) {
+              const currentNow = now();
+              const isoNow = new Date(currentNow).toISOString();
+              const discoveredParcels = extractDiscoveredParcelIds(
+                run.stepResults ?? []
+              );
+              const updatedParcels = [
+                ...new Set([...effectiveWorkingParcelIds, ...discoveredParcels]),
+              ].slice(0, MAX_WORKING_PARCEL_IDS);
+
+              const priorMemory = conversationStore.get(requestedConversationId);
+              if (
+                !priorMemory ||
+                (priorMemory.tenantId === verifiedTenantId &&
+                  priorMemory.userId === verifiedUserId)
+              ) {
+                const updatedTurns: AgentConversationTurn[] = [
+                  ...(priorMemory?.turns ?? effectiveConversationHistory),
+                  { role: 'user' as const, content: safeQuery, timestamp: isoNow },
+                  {
+                    role: 'assistant' as const,
+                    content: sanitizeStreamQuery(run.answer ?? '').slice(0, 2000),
+                    timestamp: isoNow,
+                  },
+                ].slice(-MAX_CONVERSATION_TURNS);
+
+                conversationStore.set(requestedConversationId, {
+                  conversationId: requestedConversationId,
+                  userId: verifiedUserId,
+                  tenantId: verifiedTenantId,
+                  turns: updatedTurns,
+                  workingParcelIds: updatedParcels,
+                  createdAt: priorMemory?.createdAt ?? currentNow,
+                  updatedAt: currentNow,
+                });
+              }
+            }
           }
         } catch (err) {
           session.completed = true;
@@ -627,6 +922,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     streamHandler,
     cancelHandler,
     sessions,
+    conversationStore,
     pruneSessions,
   };
 }

@@ -108,7 +108,7 @@ function scanObjectForCoordinates(obj: unknown): string | null {
   return null;
 }
 
-function extractStepReferences(input: unknown): string[] {
+export function extractStepReferences(input: unknown): string[] {
   const refs: string[] = [];
   if (!input || typeof input !== 'object') return refs;
 
@@ -128,7 +128,55 @@ function extractStepReferences(input: unknown): string[] {
   return refs;
 }
 
-export function validateDagPlan(raw: unknown): DagValidationResult {
+/**
+ * Partition an ordered list of DAG steps into topological execution waves.
+ * Steps with no in-batch `$step` dependencies land in wave 0 and can run
+ * concurrently via `Promise.allSettled`. Any step referencing an earlier
+ * in-batch step waits for the wave after its latest dependency. A terminal
+ * `evidence_compile` step with earlier siblings is placed in a trailing wave.
+ */
+export function partitionPlanIntoWaves(steps: AgentPlanStep[]): AgentPlanStep[][] {
+  if (steps.length === 0) return [];
+
+  const stepDepth = new Map<string, number>();
+  const waves: AgentPlanStep[][] = [];
+
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    const refs = extractStepReferences(step.input);
+    let depth = 0;
+
+    for (const ref of refs) {
+      const refDepth = stepDepth.get(ref);
+      if (refDepth !== undefined) {
+        depth = Math.max(depth, refDepth + 1);
+      }
+    }
+
+    const isTrailingEvidenceCompile =
+      step.toolName === 'evidence_compile' &&
+      i === steps.length - 1 &&
+      i > 0 &&
+      refs.length === 0;
+
+    if (isTrailingEvidenceCompile) {
+      depth = waves.length;
+    }
+
+    stepDepth.set(step.stepId, depth);
+    while (waves.length <= depth) {
+      waves.push([]);
+    }
+    waves[depth].push(step);
+  }
+
+  return waves.filter((wave) => wave.length > 0);
+}
+
+export function validateDagPlan(
+  raw: unknown,
+  priorStepIds?: ReadonlySet<string>
+): DagValidationResult {
   if (!raw || typeof raw !== 'object') {
     return { valid: false, error: 'Plan must be a non-null object' };
   }
@@ -160,7 +208,7 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
       return { valid: false, error: `Step at index ${i} missing stepId` };
     }
 
-    if (seenStepIds.has(step.stepId)) {
+    if (seenStepIds.has(step.stepId) || priorStepIds?.has(step.stepId)) {
       return { valid: false, error: `Duplicate stepId '${step.stepId}' at index ${i}` };
     }
     seenStepIds.set(step.stepId, i);
@@ -180,6 +228,9 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
 
     const refs = extractStepReferences(step.input);
     for (const ref of refs) {
+      if (priorStepIds?.has(ref)) {
+        continue;
+      }
       const targetIndex = seenStepIds.get(ref);
       if (targetIndex === undefined) {
         return {

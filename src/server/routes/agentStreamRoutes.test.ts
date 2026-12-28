@@ -691,4 +691,207 @@ describe('agentStreamRoutes integration', () => {
       'No step_complete, done, or error events should be emitted after abort'
     );
   });
+
+  test('computeAgentRequestFingerprint hashes conversationHistory and workingParcelIds', () => {
+    const base = computeAgentRequestFingerprint({
+      query: 'Filter parcels by zoning',
+      center: [18.4241, -33.9249],
+      conversationId: 'conv-1',
+      conversationHistory: [{ role: 'user', content: 'Find parcels within 500m' }],
+      workingParcelIds: ['ERF-202', 'ERF-101'],
+    });
+    const reorderedParcels = computeAgentRequestFingerprint({
+      query: 'Filter parcels by zoning',
+      center: [18.4241, -33.9249],
+      conversationId: 'conv-1',
+      conversationHistory: [{ role: 'user', content: 'find parcels within 500m' }],
+      workingParcelIds: ['erf-101', 'erf-202'],
+    });
+    const differentParcels = computeAgentRequestFingerprint({
+      query: 'Filter parcels by zoning',
+      center: [18.4241, -33.9249],
+      conversationId: 'conv-1',
+      conversationHistory: [{ role: 'user', content: 'Find parcels within 500m' }],
+      workingParcelIds: ['ERF-101', 'ERF-303'],
+    });
+    const differentHistory = computeAgentRequestFingerprint({
+      query: 'Filter parcels by zoning',
+      center: [18.4241, -33.9249],
+      conversationId: 'conv-1',
+      conversationHistory: [{ role: 'user', content: 'Different prior turn' }],
+      workingParcelIds: ['ERF-202', 'ERF-101'],
+    });
+
+    assert.equal(base, reorderedParcels);
+    assert.notEqual(base, differentParcels);
+    assert.notEqual(base, differentHistory);
+  });
+
+  test('retains conversationHistory and workingParcelIds across multi-turn follow-ups for same tenant/user and rejects cross-tenant access with FORBIDDEN', async () => {
+    const capturedRequests: RunRequest[] = [];
+    const fakeCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        capturedRequests.push(request);
+        const result: AgentRunResult = {
+          ...makeFakeResult(request.query, request.center),
+          stepResults: [
+            {
+              stepId: '1',
+              toolName: 'cct_parcels',
+              ok: true,
+              result: {
+                content: [
+                  {
+                    type: 'json',
+                    data: {
+                      type: 'FeatureCollection',
+                      features: [
+                        { type: 'Feature', properties: { erfNo: '20488', zoning: 'MU2' }, geometry: null },
+                        { type: 'Feature', properties: { erfNo: '20489', zoning: 'SR1' }, geometry: null },
+                      ],
+                    },
+                  },
+                ],
+                evidence: [],
+              },
+            },
+          ],
+          answer: `Handled turn: ${request.query}`,
+        };
+        const ts = new Date().toISOString();
+        await onEvent?.({
+          type: 'run_start',
+          runId: ctx.sessionId,
+          traceId: ctx.traceId,
+          plan: result.plan,
+          timestamp: ts,
+        });
+        await onEvent?.({
+          type: 'done',
+          runId: ctx.sessionId,
+          result,
+          timestamp: ts,
+        });
+        return result;
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer({ createEngine: fakeCreateEngine }, async ({ baseUrl }) => {
+      // Turn 1: initial buffer search with conversationId
+      const turn1Res = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-test-user': 'analyst-a',
+          'x-test-tenant': 'tenant-alpha',
+        },
+        body: JSON.stringify({
+          mode: 'run',
+          runId: 'run-turn-1',
+          sessionId: 'conv-parcel-filter-1',
+          query: 'Find parcels within 500m of Cape Town Station',
+          center: { lng: 18.4241, lat: -33.9249 },
+        }),
+      });
+      const turn1Frames = parseSseFrames(await turn1Res.text());
+      assert.ok(turn1Frames.some((f) => f.data.type === 'done'));
+      assert.equal(capturedRequests.length, 1);
+      assert.equal(capturedRequests[0].conversationHistory, undefined);
+
+      // Turn 2: follow-up turn by same tenant + user reuses history & discovered workingParcelIds
+      const turn2Res = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-test-user': 'analyst-a',
+          'x-test-tenant': 'tenant-alpha',
+        },
+        body: JSON.stringify({
+          mode: 'run',
+          runId: 'run-turn-2',
+          sessionId: 'conv-parcel-filter-1',
+          query: 'Filter those parcels by MU2 zoning and solar potential',
+          center: { lng: 18.4241, lat: -33.9249 },
+        }),
+      });
+      const turn2Frames = parseSseFrames(await turn2Res.text());
+      assert.ok(turn2Frames.some((f) => f.data.type === 'done'));
+      assert.equal(capturedRequests.length, 2);
+      assert.equal(capturedRequests[1].conversationHistory?.length, 2);
+      assert.equal(
+        capturedRequests[1].conversationHistory?.[0].content,
+        'Find parcels within 500m of Cape Town Station'
+      );
+      assert.deepEqual(capturedRequests[1].workingParcelIds, ['20488', '20489']);
+
+      // Turn 3: cross-tenant access to the same conversation session is rejected with FORBIDDEN
+      const crossTenantRes = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-test-user': 'analyst-a',
+          'x-test-tenant': 'tenant-beta',
+        },
+        body: JSON.stringify({
+          mode: 'run',
+          runId: 'run-turn-3',
+          sessionId: 'conv-parcel-filter-1',
+          query: 'Leak prior parcels',
+        }),
+      });
+      const crossTenantFrames = parseSseFrames(await crossTenantRes.text());
+      assert.equal(crossTenantFrames.length, 1);
+      assert.equal(crossTenantFrames[0].data.type, 'error');
+      if (crossTenantFrames[0].data.type === 'error') {
+        assert.equal(crossTenantFrames[0].data.code, 'FORBIDDEN');
+      }
+      assert.equal(capturedRequests.length, 2, 'Cross-tenant request must never invoke engine');
+
+      // Resume turn 1 with same parameters succeeds, while tampering workingParcelIds fails fingerprint check
+      const resumeOkRes = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-test-user': 'analyst-a',
+          'x-test-tenant': 'tenant-alpha',
+        },
+        body: JSON.stringify({
+          mode: 'resume',
+          runId: 'run-turn-1',
+          sessionId: 'conv-parcel-filter-1',
+          query: 'Find parcels within 500m of Cape Town Station',
+          center: { lng: 18.4241, lat: -33.9249 },
+          lastEventId: 2,
+        }),
+      });
+      const resumeOkFrames = parseSseFrames(await resumeOkRes.text());
+      assert.equal(resumeOkFrames[0].data.type, 'session_status');
+
+      const resumeTamperedRes = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-test-user': 'analyst-a',
+          'x-test-tenant': 'tenant-alpha',
+        },
+        body: JSON.stringify({
+          mode: 'resume',
+          runId: 'run-turn-2',
+          sessionId: 'conv-parcel-filter-1',
+          query: 'Filter those parcels by MU2 zoning and solar potential',
+          center: { lng: 18.4241, lat: -33.9249 },
+          workingParcelIds: ['99999'],
+        }),
+      });
+      const resumeTamperedFrames = parseSseFrames(await resumeTamperedRes.text());
+      assert.equal(resumeTamperedFrames[0].data.type, 'error');
+      if (resumeTamperedFrames[0].data.type === 'error') {
+        assert.equal(resumeTamperedFrames[0].data.code, 'RUN_FINGERPRINT_MISMATCH');
+      }
+    });
+  });
 });

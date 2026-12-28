@@ -181,10 +181,17 @@ export function extractYearBuilt(query: string): number | undefined {
 
 export function extractErfAndSuburb(
   query: string,
-  request?: Pick<RunRequest, 'erfNo' | 'suburb'>
+  request?: Pick<RunRequest, 'erfNo' | 'suburb' | 'workingParcelIds'>
 ): { erfNo?: string; suburb?: string } {
   const erfMatch = query.match(/\berf\s+(\d+(?:-re)?)\b/i);
-  const erfNo = request?.erfNo?.trim() || (erfMatch ? erfMatch[1].toUpperCase() : undefined);
+  const workingErfFallback =
+    request?.workingParcelIds && request.workingParcelIds.length > 0
+      ? request.workingParcelIds[0]?.trim() || undefined
+      : undefined;
+  const erfNo =
+    request?.erfNo?.trim() ||
+    (erfMatch ? erfMatch[1].toUpperCase() : undefined) ||
+    workingErfFallback;
 
   let suburb = request?.suburb?.trim() || undefined;
   if (!suburb) {
