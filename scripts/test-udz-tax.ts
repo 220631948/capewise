@@ -43,6 +43,9 @@
  *     asserted 25% + 5% x 15 = 16).
  *   - 2026-09-14 (UDZ Task 3): Appended section 8 — extractTaxInputs capex /
  *     project-type extraction cases + plan() end-to-end tax input wiring.
+ *   - 2026-12-28 (S13quat Compliance Hardening): Appended section 9 — s13quat(3B)
+ *     cross-mode rejection tests, 4-year 25% low_cost_residential_refurbishment
+ *     schedule, sunsetDate propagation, and updated SARS compliance checklist/metadata.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [longitude, latitude] coordinate convention enforced.
@@ -50,6 +53,7 @@
  */
 
 import { UdzTaxService } from '../src/services/tax/UdzTaxService';
+import { SARS_UDZ_METADATA } from '../src/data/coctUdzBoundaries';
 import { createTaxUdzSimulatorTool } from '../src/agent-core/tools/taxUdzSimulator';
 import { classifyIntent, extractTaxInputs, plan } from '../src/agent-core/planner/deterministicPlanner';
 
@@ -292,6 +296,35 @@ async function runToolAsync() {
   assert(result.evidence[0].tier === 0, 'Evidence item is Tier-0 computed');
   assert(result.evidence[0].toolName === 'tax_udz_simulator', 'Evidence item tags tax_udz_simulator');
   assert(result.content.length === 2, 'Tool produces JSON and text content');
+  assert(
+    result.evidence[0].assertions.some(a => a.includes('2030-03-31')),
+    'Tool evidence assertions include 2030-03-31 sunset date'
+  );
+
+  // Low-cost residential refurbishment via agent tool
+  const lowCostRefurbToolRes = await taxTool.handler(
+    {
+      capexZar: 12000000,
+      projectType: 'low_cost_residential_refurbishment',
+      acquisitionMode: 'developer_refurb',
+      coord: [18.4241, -33.9249],
+    },
+    { traceId: 'test-trace-lcr', userId: 'u1', tenantId: 't1', sessionId: 's1', budgetRemainingCent: 100 }
+  );
+  const lowCostRefurbJson = (lowCostRefurbToolRes.content[0] as any).data;
+  const lowCostRefurbText = (lowCostRefurbToolRes.content[1] as any).text as string;
+  assert(
+    lowCostRefurbJson.amortization.projectType === 'low_cost_residential_refurbishment',
+    'Tool accepts low_cost_residential_refurbishment projectType'
+  );
+  assert(
+    lowCostRefurbJson.amortization.annualSchedule.length === 4,
+    'Tool returns 4-year schedule for low_cost_residential_refurbishment'
+  );
+  assert(
+    lowCostRefurbJson.amortization.sunsetDate === '2030-03-31' && lowCostRefurbText.includes('2030-03-31'),
+    'Tool JSON and text summary propagate 2030-03-31 sunsetDate'
+  );
 }
 
 runToolAsync().then(() => {
@@ -367,3 +400,79 @@ const taxPlanE2E = plan({
 assert(taxPlanE2E.intent === 'tax_udz_inquiry', 'E2E plan keeps intent tax_udz_inquiry');
 assert((taxPlanE2E.steps[0].input as { capexZar: number }).capexZar === 50000000, `E2E plan step-1 input carries capex 50,000,000 (got ${(taxPlanE2E.steps[0].input as { capexZar: number }).capexZar})`);
 assert((taxPlanE2E.steps[0].input as { projectType: string }).projectType === 'new_erection', `E2E plan step-1 input carries new_erection (got ${(taxPlanE2E.steps[0].input as { projectType: string }).projectType})`);
+
+// 9. s13quat(3B) Cross-Mode Guards, 4-Year Low-Cost Refurbishment, Sunset Date & SARS Metadata
+console.log('\n--- 9. s13quat(3B) Mode Rules, Low-Cost Refurbishment & SARS Metadata ---');
+
+// 9a. Reject incompatible projectType / acquisitionMode combinations (including zero/negative capex)
+const invalidPairs: Array<{ projectType: any; acquisitionMode: any; capexZar: number; label: string }> = [
+  { projectType: 'refurbishment', acquisitionMode: 'developer_new', capexZar: 100000000, label: 'developer_new + refurbishment' },
+  { projectType: 'low_cost_residential_refurbishment', acquisitionMode: 'developer_new', capexZar: 20000000, label: 'developer_new + low_cost_residential_refurbishment' },
+  { projectType: 'new_erection', acquisitionMode: 'developer_refurb', capexZar: 50000000, label: 'developer_refurb + new_erection' },
+  { projectType: 'low_cost_residential', acquisitionMode: 'developer_refurb', capexZar: 20000000, label: 'developer_refurb + low_cost_residential' },
+  { projectType: 'refurbishment', acquisitionMode: 'developer_new', capexZar: 0, label: 'developer_new + refurbishment with 0 capex' },
+  { projectType: 'new_erection', acquisitionMode: 'developer_refurb', capexZar: -1000000, label: 'developer_refurb + new_erection with negative capex' },
+];
+
+for (const pair of invalidPairs) {
+  let threw = false;
+  try {
+    UdzTaxService.calculateAmortization({
+      capexZar: pair.capexZar,
+      projectType: pair.projectType,
+      acquisitionMode: pair.acquisitionMode,
+    });
+  } catch (err: any) {
+    threw = err instanceof Error && err.message.includes('s13quat(3B)');
+  }
+  assert(threw, `Rejects incompatible s13quat(3B) pairing: ${pair.label}`);
+}
+
+// 9b. Valid low-cost developer pairings
+const devNewLowCost = UdzTaxService.calculateAmortization({
+  capexZar: 20000000,
+  projectType: 'low_cost_residential',
+  acquisitionMode: 'developer_new',
+});
+assert(devNewLowCost.deemedQualifyingPercent === 55 && devNewLowCost.totalQualifyingCapexZar === 11000000, 'Allows developer_new (55%) with low_cost_residential');
+
+const devRefurbLowCost = UdzTaxService.calculateAmortization({
+  capexZar: 20000000,
+  projectType: 'low_cost_residential_refurbishment',
+  acquisitionMode: 'developer_refurb',
+});
+assert(devRefurbLowCost.deemedQualifyingPercent === 30 && devRefurbLowCost.totalQualifyingCapexZar === 6000000, 'Allows developer_refurb (30%) with low_cost_residential_refurbishment');
+
+// 9c. 4-year 25% low-cost residential refurbishment schedule (s13quat(3A)(b))
+const lowCostRefurbCalc = UdzTaxService.calculateAmortization({
+  capexZar: 10000000,
+  projectType: 'low_cost_residential_refurbishment',
+  marginalTaxRatePercent: 27,
+  discountRatePercent: 10,
+});
+assert(lowCostRefurbCalc.projectType === 'low_cost_residential_refurbishment', 'Low-cost residential refurbishment projectType preserved');
+assert(lowCostRefurbCalc.annualSchedule.length === 4, 'Low-cost residential refurbishment schedule has exactly 4 annual tranches');
+assert(
+  lowCostRefurbCalc.annualSchedule.every(r => r.ratePercent === 25 && r.writeOffZar === 2500000 && r.taxSavingsZar === 675000),
+  'Each of the 4 tranches is 25% (R2,500,000 write-off, R675,000 tax savings)'
+);
+assert(lowCostRefurbCalc.totalWriteOffZar === 10000000, 'Low-cost residential refurbishment total write-off equals 100% of capex');
+assert(lowCostRefurbCalc.totalTaxSavingsZar === 2700000, 'Low-cost residential refurbishment total tax savings equals R2,700,000');
+
+// 9d. Sunset date propagation & statutory metadata / compliance checklist
+assert(SARS_UDZ_METADATA.sunsetDate === '2030-03-31', 'SARS_UDZ_METADATA exposes 2030-03-31 sunsetDate');
+assert(SARS_UDZ_METADATA.rates.lowCostResidentialRefurbishment.periodYears === 4, 'SARS_UDZ_METADATA exposes 4-year lowCostResidentialRefurbishment rate');
+assert(SARS_UDZ_METADATA.lowCostResidentialCaps.apartmentMaxCostZar === 350000, 'SARS_UDZ_METADATA exposes R350,000 apartment cap');
+assert(SARS_UDZ_METADATA.lowCostResidentialCaps.buildingMaxCostZar === 300000, 'SARS_UDZ_METADATA exposes R300,000 building cap');
+assert(SARS_UDZ_METADATA.lowCostResidentialCaps.maxMonthlyRentalPercent === 0.01, 'SARS_UDZ_METADATA exposes 1% monthly rental cap');
+assert(cbdResult.sunsetDate === '2030-03-31', 'Eligible checkEligibility propagates 2030-03-31 sunsetDate');
+assert(retreatResult.sunsetDate === '2030-03-31', 'Outside checkEligibility propagates 2030-03-31 sunsetDate');
+assert(lowCostRefurbCalc.sunsetDate === '2030-03-31', 'calculateAmortization propagates 2030-03-31 sunsetDate');
+assert(
+  lowCostRefurbCalc.disclaimer.includes('31 March 2030') && lowCostRefurbCalc.disclaimer.includes('UDZ 1 to UDZ 4'),
+  'Disclaimer cites 31 March 2030 sunset date and mandatory UDZ 1 to UDZ 4 forms'
+);
+assert(lowCostRefurbCalc.sarsRequirements.some(r => r.code === 'FLOOR-1000M2'), 'Compliance checklist includes 1,000 m² floor area threshold');
+assert(lowCostRefurbCalc.sarsRequirements.some(r => r.code === 'DEV-REFURB-20'), 'Compliance checklist includes 20% developer refurbishment threshold');
+assert(lowCostRefurbCalc.sarsRequirements.some(r => r.code === 'SUNSET-2030'), 'Compliance checklist includes 31 March 2030 sunset rule');
+assert(lowCostRefurbCalc.sarsRequirements.some(r => r.code === 'UDZ-1-4'), 'Compliance checklist includes UDZ 1 to UDZ 4 5-year retention rule');

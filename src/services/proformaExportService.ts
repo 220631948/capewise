@@ -239,6 +239,8 @@ function formatProjectTypeLabel(type: UdzProjectType): string {
       return 'New Building Erection (11 Years)';
     case 'low_cost_residential':
       return 'Low-Cost Residential (7 Years)';
+    case 'low_cost_residential_refurbishment':
+      return 'Low-Cost Residential Refurbishment (4 Years)';
   }
 }
 
@@ -1045,6 +1047,7 @@ export function buildUdzCsv(payload: UdzExportPayload): string {
     ['Summary', 'Discount Rate (%)', amortization.discountRatePercent, '', '', '', ''],
     ['Summary', 'Total Tax Savings (ZAR)', amortization.totalTaxSavingsZar, '', '', '', ''],
     ['Summary', 'NPV of Tax Savings (ZAR)', amortization.npvTaxSavingsZar, '', '', '', ''],
+    ['Summary', 'Statutory Sunset Date', amortization.sunsetDate, '', '', '', ''],
     ['Warning', 'Section 13quat(1) Land Exclusion', UDZ_LAND_EXCLUSION_WARNING, '', '', '', ''],
     ['', '', '', '', '', '', ''],
     ['Schedule', 'Year', 'Allowance %', 'Tax Write-Off (ZAR)', 'Cash Tax Savings (ZAR)', 'Cumulative Savings (ZAR)', 'NPV Present Value (ZAR)'],
@@ -1079,7 +1082,15 @@ export function buildUdzCsv(payload: UdzExportPayload): string {
   }
 
   rows.push(['', '', '', '', '', '', '']);
-  rows.push(['Disclaimer', 'Statutory Reference', amortization.statutoryReference, amortization.disclaimer, '', '', '']);
+  rows.push([
+    'Disclaimer',
+    'Statutory Reference',
+    amortization.statutoryReference,
+    amortization.disclaimer,
+    `Sunset Date: ${amortization.sunsetDate}`,
+    '',
+    '',
+  ]);
 
   return buildCsvDocument(rows);
 }
@@ -1114,6 +1125,7 @@ export async function buildUdzPdf(payload: UdzExportPayload): Promise<Uint8Array
     ['Tax / Discount Rates', `${amortization.marginalTaxRatePercent}% Marginal Tax | ${amortization.discountRatePercent}% NPV Discount`],
     ['Year 1 Tax Shelter', formatZarPdf(amortization.annualSchedule[0]?.taxSavingsZar ?? 0)],
     ['Total Savings / NPV', `${formatZarPdf(amortization.totalTaxSavingsZar)} Total | ${formatZarPdf(amortization.npvTaxSavingsZar)} NPV`],
+    ['Statutory Sunset Date', `${amortization.sunsetDate} (31 March 2030)`],
   ]);
 
   drawParagraph(ctx, `Spatial Provenance (${eligibility?.boundaryQuality ?? 'indicative-approximate'}): ${provenanceNote}`, {
@@ -1158,7 +1170,11 @@ export async function buildUdzPdf(payload: UdzExportPayload): Promise<Uint8Array
   }
 
   drawSectionHeading(ctx, 'Statutory Reference & Disclaimer');
-  drawParagraph(ctx, `${amortization.statutoryReference}. ${amortization.disclaimer}`, { size: 8 });
+  drawParagraph(
+    ctx,
+    `${amortization.statutoryReference} (Sunset Date: ${amortization.sunsetDate}). ${amortization.disclaimer}`,
+    { size: 8 }
+  );
 
   finalizeFooters(ctx, `${amortization.statutoryReference} | ${DOSSIER_STATUTORY_DISCLAIMER}`);
   return ctx.doc.save();

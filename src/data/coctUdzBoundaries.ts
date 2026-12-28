@@ -51,6 +51,10 @@
  *   - 2026-09-14 (UDZ Task 2): Relabeled dataset as indicative approximations
  *     (boundaryQuality + provenanceNote per zone); removed authoritative/verified
  *     claims — verify against Gazette No. 26860 + SARS UDZ page.
+ *   - 2026-12-28 (S13quat Compliance Hardening): Added 2030-03-31 sunsetDate,
+ *     s13quat(3A)(b) lowCostResidentialRefurbishment (25% x 4 yrs), s13quat(1)
+ *     low-cost unit cost & rental caps, 1,000 m² floor area threshold, 20%
+ *     developer refurbishment spend threshold, and UDZ 1–4 5-year retention rules.
  *
  * AI AGENT NOTES:
  *   - Coordinates are strictly [longitude, latitude] in WGS84 (EPSG:4326).
@@ -147,6 +151,7 @@ export const SARS_UDZ_METADATA = {
   actName: 'Income Tax Act No. 58 of 1962, Section 13quad',
   gazettedNotice: 'Government Gazette No. 26860 (City of Cape Town Urban Development Zone)',
   sarsGuideReference: 'SARS IT12 Guide to the Urban Development Zone Allowance (Issue 10) and SARS "How to work out what to claim" UDZ web guidance (updated 17/06/2026)',
+  sunsetDate: '2030-03-31',
   corporateTaxRate: 0.27,
   defaultDiscountRate: 0.10,
   maxIndividualTaxRate: 0.45,
@@ -174,7 +179,19 @@ export const SARS_UDZ_METADATA = {
       periodYears: 7,
       totalPercent: 1.00,
       description: '25% deduction in Year 1, 13% per annum for the next 5 years, then 10% in the following year (100% total over 7 years) — s13quat(3A)(a).'
+    },
+    lowCostResidentialRefurbishment: {
+      annualRate: 0.25,
+      periodYears: 4,
+      totalPercent: 1.00,
+      description: '25% straight-line annual deduction over 4 years on qualifying low-cost residential refurbishment or conversion expenses — s13quat(3A)(b).'
     }
+  },
+  lowCostResidentialCaps: {
+    apartmentMaxCostZar: 350000,
+    buildingMaxCostZar: 300000,
+    maxMonthlyRentalPercent: 0.01,
+    description: 'Under s13quat(1), a low-cost residential unit may not exceed R350,000 for an apartment or R300,000 for a freestanding building, and monthly rental may not exceed 1% of cost (plus proportionate share of land cost).'
   },
   deemedCosts: {
     developerNewErectionPercent: 0.55,
@@ -215,6 +232,34 @@ export const SARS_UDZ_METADATA = {
       title: 'Solely for Trade / Income Production',
       code: 'INCOME-PROD',
       description: 'The building or part thereof must be brought into use solely for the purposes of the taxpayer’s trade (e.g. rental income or commercial operations).',
+      mandatoryForClaim: true
+    },
+    {
+      id: 'req-udz-floor-area',
+      title: 'Minimum 1,000 m² Floor Area Threshold (§13quat(2))',
+      code: 'FLOOR-1000M2',
+      description: 'The building erected, extended, added to, or improved must have a total floor area of at least 1,000 m² (or be a part purchased from a developer whose qualifying project meets the 1,000 m² threshold).',
+      mandatoryForClaim: true
+    },
+    {
+      id: 'req-udz-dev-refurb-threshold',
+      title: 'Developer Refurbishment 20% Spend Threshold (§13quat(3B))',
+      code: 'DEV-REFURB-20',
+      description: 'When purchasing a refurbished building or part from a developer (30% deemed capex), the developer must have incurred refurbishment expenditure of at least 20% of the purchase price.',
+      mandatoryForClaim: false
+    },
+    {
+      id: 'req-udz-sunset-date',
+      title: 'Statutory Sunset Date (31 March 2030)',
+      code: 'SUNSET-2030',
+      description: 'The qualifying building or part thereof must be brought into use for the purposes of trade on or before 31 March 2030 (2030-03-31) to qualify for the Section 13quat allowance.',
+      mandatoryForClaim: true
+    },
+    {
+      id: 'req-udz-sars-forms',
+      title: 'Mandatory SARS UDZ Forms (UDZ 1 to UDZ 4 — 5-Year Retention)',
+      code: 'UDZ-1-4',
+      description: 'Retain mandatory SARS UDZ 1 (deduction claim), UDZ 2 (purchase from developer), UDZ 3 (developer certificate), and UDZ 4 (developer information) forms for at least 5 years for SARS audit verification.',
       mandatoryForClaim: true
     }
   ]

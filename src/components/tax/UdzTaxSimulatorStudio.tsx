@@ -52,6 +52,10 @@
  *     the narrow drawer; classification cards are a true radiogroup (arrow keys,
  *     aria-checked, checkmark) with min-w-0 / flex-wrap / line-clamp so long copy
  *     cannot overflow.
+ *   - 2026-12-28 (S13quat Compliance Hardening): Added 4-year low-cost residential
+ *     refurbishment card (s13quat(3A)(b)), disabled incompatible s13quat(3B) acquisition
+ *     modes with auto-reset to direct_cost, and surfaced the 31 March 2030 sunset notice
+ *     and s13quat(1) low-cost unit cost/rental caps.
  *
  * AI AGENT NOTES:
  *   - Complies with WCAG 2.2 AA and Tailwind v4 surface-* tokens.
@@ -59,7 +63,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ErfRecord } from '@/types/spatial';
@@ -96,7 +100,15 @@ const PROJECT_TYPE_SHORT_LABELS: Record<UdzProjectType, string> = {
   refurbishment: 'Refurbishment (5y)',
   new_erection: 'New Erection (11y)',
   low_cost_residential: 'Low-Cost (7y)',
+  low_cost_residential_refurbishment: 'Low-Cost Refurb (4y)',
 };
+
+const PROJECT_TYPE_ORDER: UdzProjectType[] = [
+  'refurbishment',
+  'new_erection',
+  'low_cost_residential',
+  'low_cost_residential_refurbishment',
+];
 
 export interface UdzTaxSimulatorStudioProps {
   feature?: ErfRecord | null;
@@ -152,32 +164,46 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
 
   // Financial Modeling State
   const [projectType, setProjectType] = useState<UdzProjectType>(initialProjectType);
-  const [radioFocus, setRadioFocus] = useState(0);
+  const [radioFocus, setRadioFocus] = useState(() => {
+    const idx = PROJECT_TYPE_ORDER.indexOf(initialProjectType);
+    return idx === -1 ? 0 : idx;
+  });
+  const [acquisitionMode, setAcquisitionMode] = useState<UdzAcquisitionMode>('direct_cost');
+
+  const selectProjectType = useCallback((nextType: UdzProjectType, nextFocus?: number) => {
+    setProjectType(nextType);
+    if (typeof nextFocus === 'number') {
+      setRadioFocus(nextFocus);
+    } else {
+      const idx = PROJECT_TYPE_ORDER.indexOf(nextType);
+      if (idx !== -1) setRadioFocus(idx);
+    }
+    setAcquisitionMode((prevMode) =>
+      UdzTaxService.isAcquisitionModeCompatible(nextType, prevMode) ? prevMode : 'direct_cost'
+    );
+  }, []);
 
   // Radiogroup keyboard navigation: ArrowLeft/Right cycle, Home/End jump; focus moves with selection
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target || !target.closest('[role="radiogroup"]')) return;
-      const order: UdzProjectType[] = ['refurbishment', 'new_erection', 'low_cost_residential'];
-      const idx = order.indexOf(projectType);
+      const idx = PROJECT_TYPE_ORDER.indexOf(projectType);
       if (idx === -1) return;
       let next: number;
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % order.length;
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + order.length) % order.length;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % PROJECT_TYPE_ORDER.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + PROJECT_TYPE_ORDER.length) % PROJECT_TYPE_ORDER.length;
       else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = order.length - 1;
+      else if (e.key === 'End') next = PROJECT_TYPE_ORDER.length - 1;
       else return;
       e.preventDefault();
-      setRadioFocus(next);
-      setProjectType(order[next]);
+      selectProjectType(PROJECT_TYPE_ORDER[next], next);
       const radio = target.closest('[role="radiogroup"]')?.querySelectorAll('[role="radio"]')[next];
       if (radio instanceof HTMLElement) radio.focus();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [projectType]);
-  const [acquisitionMode, setAcquisitionMode] = useState<UdzAcquisitionMode>('direct_cost');
+  }, [projectType, selectProjectType]);
   const [capexZar, setCapexZar] = useState<number>(initialCapexZar);
   const [capexInputText, setCapexInputText] = useState<string>(String(initialCapexZar));
   const [taxRatePercent, setTaxRatePercent] = useState<number>(27); // 27% Corporate default
@@ -198,16 +224,26 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
     }
   }, [initialCapexZar]);
 
+  // Ensure acquisitionMode passed to calculation is always statutorily compatible
+  const effectiveAcquisitionMode: UdzAcquisitionMode =
+    UdzTaxService.isAcquisitionModeCompatible(projectType, acquisitionMode)
+      ? acquisitionMode
+      : 'direct_cost';
+  const isDeveloperNewCompatible = UdzTaxService.isAcquisitionModeCompatible(projectType, 'developer_new');
+  const isDeveloperRefurbCompatible = UdzTaxService.isAcquisitionModeCompatible(projectType, 'developer_refurb');
+  const isLowCostSelection =
+    projectType === 'low_cost_residential' || projectType === 'low_cost_residential_refurbishment';
+
   // Amortization Schedule Calculation
   const amortization = useMemo(() => {
     return UdzTaxService.calculateAmortization({
       capexZar,
       projectType,
-      acquisitionMode,
+      acquisitionMode: effectiveAcquisitionMode,
       marginalTaxRatePercent: taxRatePercent,
       discountRatePercent
     });
-  }, [capexZar, projectType, acquisitionMode, taxRatePercent, discountRatePercent]);
+  }, [capexZar, projectType, effectiveAcquisitionMode, taxRatePercent, discountRatePercent]);
 
   // Quick Capex Presets
   const capexPresets = [
@@ -238,7 +274,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         id: `udz-pin-${Date.now()}-${nextIndex}`,
         label: `Scenario ${nextIndex}: ${PROJECT_TYPE_SHORT_LABELS[projectType]}`,
         projectType,
-        acquisitionMode,
+        acquisitionMode: effectiveAcquisitionMode,
         rawExpenditureZar: amortization.rawExpenditureZar,
         totalQualifyingCapexZar: amortization.totalQualifyingCapexZar,
         marginalTaxRatePercent: amortization.marginalTaxRatePercent,
@@ -310,12 +346,16 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border-default pb-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300 border border-primary-200 dark:border-primary-800">
               <Sparkles className="w-3.5 h-3.5 text-primary-500" />
               SARS Section 13quat
             </span>
             <span className="text-xs text-surface-500 font-medium">Urban Development Zone</span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-state-warning-bg text-state-warning border border-state-warning-border">
+              <Clock className="w-3 h-3" aria-hidden="true" />
+              Sunset: 31 March 2030
+            </span>
           </div>
           <h2 className="text-lg font-bold tracking-tight text-fg-primary mt-1">
             Accelerated Depreciation Tax Simulator
@@ -401,13 +441,13 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               1. Development Project Classification (Section 13quat)
             </label>
             <div role="radiogroup" aria-label="Development project classification (Section 13quat)">
-              <div className="grid grid-cols-1 @md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 @md:grid-cols-2 @xl:grid-cols-4 gap-3">
                 <button
                   type="button"
                   role="radio"
                   aria-checked={projectType === 'refurbishment'}
                   tabIndex={radioFocus === 0 ? 0 : -1}
-                  onClick={() => { setRadioFocus(0); setProjectType('refurbishment'); }}
+                  onClick={() => selectProjectType('refurbishment', 0)}
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'refurbishment'
                       ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
@@ -434,7 +474,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   role="radio"
                   aria-checked={projectType === 'new_erection'}
                   tabIndex={radioFocus === 1 ? 0 : -1}
-                  onClick={() => { setRadioFocus(1); setProjectType('new_erection'); }}
+                  onClick={() => selectProjectType('new_erection', 1)}
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'new_erection'
                       ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
@@ -461,7 +501,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   role="radio"
                   aria-checked={projectType === 'low_cost_residential'}
                   tabIndex={radioFocus === 2 ? 0 : -1}
-                  onClick={() => { setRadioFocus(2); setProjectType('low_cost_residential'); }}
+                  onClick={() => selectProjectType('low_cost_residential', 2)}
                   className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                     projectType === 'low_cost_residential'
                       ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
@@ -482,21 +522,58 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                     25% in Year 1, followed by 13% per annum for 5 years, then 10% in year 7 (100% over 7 years).
                   </p>
                 </button>
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={projectType === 'low_cost_residential_refurbishment'}
+                  tabIndex={radioFocus === 3 ? 0 : -1}
+                  onClick={() => selectProjectType('low_cost_residential_refurbishment', 3)}
+                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                    projectType === 'low_cost_residential_refurbishment'
+                      ? 'bg-elevated border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                      : 'bg-muted/60 border-border-default hover:border-surface-300'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
+                    <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5">
+                      <Building className="w-3.5 h-3.5 text-primary-500" />
+                      Low-Cost Refurbishment
+                      {projectType === 'low_cost_residential_refurbishment' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
+                    </span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                      4 Years
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-surface-500 line-clamp-3">
+                    25% straight-line per annum for 4 years on low-cost residential refurbishments (s13quat(3A)(b)).
+                  </p>
+                </button>
               </div>
             </div>
+
+            {isLowCostSelection && (
+              <div className="mt-3 p-3 rounded-lg bg-primary-50/60 dark:bg-primary-950/40 border border-primary-200 dark:border-primary-800 text-xs flex items-start gap-2">
+                <Info className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="text-fg-secondary leading-relaxed">
+                  <strong className="text-fg-primary">Low-Cost Residential Unit Caps (Section 13quat(1)):</strong>{' '}
+                  Qualifying units must not exceed <strong>R350,000</strong> for an apartment or <strong>R300,000</strong> for a freestanding building, and monthly rental may not exceed <strong>1%</strong> of unit cost (plus proportionate land cost).
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Acquisition Method & Deemed Costs (§13quat(3)) */}
+          {/* Acquisition Method & Deemed Costs (§13quat(3B)) */}
           <div className="pt-2 border-t border-border-default">
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
-              Acquisition Structure & Deemed Expenditure Ratio (Section 13quat(3))
+              Acquisition Structure & Deemed Expenditure Ratio (Section 13quat(3B))
             </label>
             <div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setAcquisitionMode('direct_cost')}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
-                  acquisitionMode === 'direct_cost'
+                  effectiveAcquisitionMode === 'direct_cost'
                     ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
                     : 'bg-muted/40 border-border-default text-fg-secondary'
                 }`}
@@ -510,34 +587,54 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
 
               <button
                 type="button"
-                onClick={() => setAcquisitionMode('developer_new')}
-                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
-                  acquisitionMode === 'developer_new'
-                    ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
-                    : 'bg-muted/40 border-border-default text-fg-secondary'
+                disabled={!isDeveloperNewCompatible}
+                aria-disabled={!isDeveloperNewCompatible}
+                onClick={() => {
+                  if (isDeveloperNewCompatible) setAcquisitionMode('developer_new');
+                }}
+                className={`p-2.5 rounded-lg border text-left transition-all ${
+                  !isDeveloperNewCompatible
+                    ? 'bg-muted/30 border-border-default text-surface-400 opacity-50 cursor-not-allowed'
+                    : effectiveAcquisitionMode === 'developer_new'
+                      ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500 cursor-pointer'
+                      : 'bg-muted/40 border-border-default text-fg-secondary cursor-pointer'
                 }`}
               >
                 <div className="font-semibold text-xs flex items-center justify-between">
                   <span>Bought New from Dev</span>
                   <span className="font-bold text-primary-600 dark:text-primary-400">55% Deemed</span>
                 </div>
-                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quat(3)(a): 55% of acquisition price deemed erection capex.</p>
+                <p className="text-[10px] text-surface-500 mt-0.5">
+                  {isDeveloperNewCompatible
+                    ? 'Section 13quat(3B): 55% of acquisition price deemed erection capex.'
+                    : 'Requires New Building Erection or Low-Cost Residential (s13quat(3B)).'}
+                </p>
               </button>
 
               <button
                 type="button"
-                onClick={() => setAcquisitionMode('developer_refurb')}
-                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
-                  acquisitionMode === 'developer_refurb'
-                    ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
-                    : 'bg-muted/40 border-border-default text-fg-secondary'
+                disabled={!isDeveloperRefurbCompatible}
+                aria-disabled={!isDeveloperRefurbCompatible}
+                onClick={() => {
+                  if (isDeveloperRefurbCompatible) setAcquisitionMode('developer_refurb');
+                }}
+                className={`p-2.5 rounded-lg border text-left transition-all ${
+                  !isDeveloperRefurbCompatible
+                    ? 'bg-muted/30 border-border-default text-surface-400 opacity-50 cursor-not-allowed'
+                    : effectiveAcquisitionMode === 'developer_refurb'
+                      ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500 cursor-pointer'
+                      : 'bg-muted/40 border-border-default text-fg-secondary cursor-pointer'
                 }`}
               >
                 <div className="font-semibold text-xs flex items-center justify-between">
                   <span>Bought Refurbished</span>
                   <span className="font-bold text-primary-600 dark:text-primary-400">30% Deemed</span>
                 </div>
-                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quat(3)(b): 30% of acquisition price deemed refurb capex.</p>
+                <p className="text-[10px] text-surface-500 mt-0.5">
+                  {isDeveloperRefurbCompatible
+                    ? 'Section 13quat(3B): 30% of acquisition price deemed refurb capex (20% dev spend min).'
+                    : 'Requires Building Refurbishment or Low-Cost Refurbishment (s13quat(3B)).'}
+                </p>
               </button>
             </div>
           </div>
@@ -546,7 +643,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         {/* Capital Expenditure Input */}
         <div className="bg-elevated/60 p-4 rounded-xl border border-border-default space-y-3">
           <label htmlFor="udz-capex-input" className="text-xs font-bold uppercase tracking-wider text-surface-500 block">
-            2. {acquisitionMode === 'direct_cost' ? 'Qualifying Capex (ZAR)' : 'Purchase Price (ZAR)'}
+            2. {effectiveAcquisitionMode === 'direct_cost' ? 'Qualifying Capex (ZAR)' : 'Purchase Price (ZAR)'}
           </label>
           <div className="relative">
             <span className="absolute left-3 top-2.5 text-sm font-bold text-surface-400">R</span>
@@ -604,7 +701,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               </button>
             ))}
           </div>
-          {acquisitionMode !== 'direct_cost' && (
+          {effectiveAcquisitionMode !== 'direct_cost' && (
             <p className="text-[11px] text-primary-700 dark:text-primary-300 bg-primary-50/60 dark:bg-primary-950/40 p-2 rounded border border-primary-200 dark:border-primary-800">
               Deemed Qualifying Allowance: <strong>{amortization.deemedQualifyingPercent}%</strong> of purchase = <strong>{formatZar(amortization.totalQualifyingCapexZar)}</strong>.
             </p>

@@ -53,6 +53,10 @@
  *   - 2026-09-14 (UDZ Task 2): Propagate boundaryQuality ('indicative-approximate')
  *     + provenanceNote from the matched/nearest zone into every UdzEligibilityResult
  *     (eligible + outside paths) for UI, registry, and agent-evidence consumers.
+ *   - 2026-12-28 (S13quat Compliance Hardening): Enforced s13quat(3B) projectType /
+ *     acquisitionMode compatibility guard, added 4-year 25% low_cost_residential_refurbishment
+ *     schedule (s13quat(3A)(b)), propagated sunsetDate (2030-03-31) on eligibility and
+ *     amortization outputs, and updated disclaimer to cite sunset date and UDZ 1–4 forms.
  *
  * AI AGENT NOTES:
  *   - Calculations are deterministic and advisory-only per SARS rules.
@@ -79,9 +83,11 @@ const turf = {
   pointToPolygonDistance,
 };
 import {
+  UdzAcquisitionMode,
   UdzEligibilityResult,
   UdzAmortizationResult,
   UdzCalculationInput,
+  UdzProjectType,
   UdzYearSchedule,
   assertValidWgs84Coord
 } from '@/types/tax';
@@ -156,7 +162,8 @@ export class UdzTaxService {
         statutoryAct: SARS_UDZ_METADATA.actName,
         authority: 'City of Cape Town & South African Revenue Service (SARS)',
         gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,
-        qualifyingPeriod: 'Section 13quad tax incentive applicable to qualifying building erections and refurbishments.'
+        qualifyingPeriod: 'Section 13quad tax incentive applicable to qualifying building erections and refurbishments brought into use on or before 31 March 2030.',
+        sunsetDate: SARS_UDZ_METADATA.sunsetDate
       };
     }
 
@@ -184,8 +191,32 @@ export class UdzTaxService {
       statutoryAct: SARS_UDZ_METADATA.actName,
       authority: 'City of Cape Town & South African Revenue Service (SARS)',
       gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,
-      qualifyingPeriod: 'Property is outside the promulgated CoCT Urban Development Zone boundary.'
+      qualifyingPeriod: 'Property is outside the promulgated CoCT Urban Development Zone boundary.',
+      sunsetDate: SARS_UDZ_METADATA.sunsetDate
     };
+  }
+
+  /**
+   * Checks whether an acquisitionMode is statutorily compatible with projectType
+   * under Income Tax Act s13quat(3B).
+   * - direct_cost: compatible with all project types.
+   * - developer_new (55% deemed): only new_erection and low_cost_residential.
+   * - developer_refurb (30% deemed): only refurbishment and low_cost_residential_refurbishment.
+   */
+  public static isAcquisitionModeCompatible(
+    projectType: UdzProjectType,
+    acquisitionMode: UdzAcquisitionMode
+  ): boolean {
+    if (acquisitionMode === 'direct_cost') {
+      return true;
+    }
+    if (acquisitionMode === 'developer_new') {
+      return projectType === 'new_erection' || projectType === 'low_cost_residential';
+    }
+    if (acquisitionMode === 'developer_refurb') {
+      return projectType === 'refurbishment' || projectType === 'low_cost_residential_refurbishment';
+    }
+    return false;
   }
 
   /**
@@ -194,8 +225,18 @@ export class UdzTaxService {
    * accounting for Section 13quad(3) developer deemed acquisition costs.
    */
   public static calculateAmortization(input: UdzCalculationInput): UdzAmortizationResult {
-    const rawCapex = Math.max(0, Number(input.capexZar) || 0);
+    const projectType = input.projectType;
     const mode = input.acquisitionMode ?? 'direct_cost';
+
+    if (!UdzTaxService.isAcquisitionModeCompatible(projectType, mode)) {
+      throw new Error(
+        `Incompatible UDZ s13quat(3B) pairing: acquisitionMode '${mode}' cannot be combined with projectType '${projectType}'. ` +
+        `Use 'developer_new' (55% deemed) only with 'new_erection' or 'low_cost_residential', ` +
+        `and 'developer_refurb' (30% deemed) only with 'refurbishment' or 'low_cost_residential_refurbishment'.`
+      );
+    }
+
+    const rawCapex = Math.max(0, Number(input.capexZar) || 0);
 
     let deemedRate = 1.0;
     if (mode === 'developer_new') {
@@ -217,7 +258,6 @@ export class UdzTaxService {
       : (SARS_UDZ_METADATA.defaultDiscountRate * 100);
     const discountRate = discountRatePercent / 100;
 
-    const projectType = input.projectType;
     let yearsCount = 5;
     const rates: number[] = [];
 
@@ -241,6 +281,12 @@ export class UdzTaxService {
         rates.push(0.13); // Years 2-6: 13% each year
       }
       rates.push(0.10); // Year 7: 10%
+    } else if (projectType === 'low_cost_residential_refurbishment') {
+      // s13quat(3A)(b): 25% straight-line per annum for 4 years (100% total).
+      yearsCount = 4;
+      for (let i = 0; i < 4; i++) {
+        rates.push(0.25); // 25% each year for 4 years
+      }
     }
 
     const schedule: UdzYearSchedule[] = [];
@@ -287,7 +333,8 @@ export class UdzTaxService {
         completed: false
       })),
       statutoryReference: SARS_UDZ_METADATA.actName,
-      disclaimer: 'Advisory tax simulation under SARS Section 13quad. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.'
+      sunsetDate: SARS_UDZ_METADATA.sunsetDate,
+      disclaimer: 'Advisory tax simulation under SARS Section 13quad (s13quat). Qualifying buildings must be brought into use on or before the 31 March 2030 (2030-03-31) sunset date. Final claims require formal documentation — including a municipal UDZ location certificate, exclusion of land cost from qualifying expenditure, mandatory SARS UDZ 1 to UDZ 4 forms retained for 5 years — and verification by a registered tax practitioner.'
     };
   }
 

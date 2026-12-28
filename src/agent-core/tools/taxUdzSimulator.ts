@@ -39,6 +39,8 @@
  *     developer deemed cost ratios (55% new, 30% refurbishment).
  *   - 2026-11-11 (S13quat Schedule Correction): Comment aligned to corrected statutory
  *     schedules (5, 7, or 11 years).
+ *   - 2026-12-28 (S13quat Compliance Hardening): Added low_cost_residential_refurbishment
+ *     (4 years) enum & validation and surfaced sunsetDate in tool outputs.
  *
  * AI AGENT NOTES:
  *   - Cost is 0 cents (deterministic statutory computation).
@@ -84,8 +86,18 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
         },
         projectType: {
           type: 'string',
-          enum: ['refurbishment', 'new_erection', 'low_cost_residential'],
+          enum: [
+            'refurbishment',
+            'new_erection',
+            'low_cost_residential',
+            'low_cost_residential_refurbishment',
+          ],
           description: 'Development project classification under Section 13quad.'
+        },
+        acquisitionMode: {
+          type: 'string',
+          enum: ['direct_cost', 'developer_new', 'developer_refurb'],
+          description: 'Acquisition mode under s13quat(3B) (default direct_cost).'
         },
         coord: {
           type: 'array',
@@ -112,8 +124,17 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
         throw new Error('capexZar must be a positive numeric amount.');
       }
 
-      if (!['refurbishment', 'new_erection', 'low_cost_residential'].includes(input.projectType)) {
-        throw new Error("projectType must be 'refurbishment', 'new_erection', or 'low_cost_residential'.");
+      if (
+        ![
+          'refurbishment',
+          'new_erection',
+          'low_cost_residential',
+          'low_cost_residential_refurbishment',
+        ].includes(input.projectType)
+      ) {
+        throw new Error(
+          "projectType must be 'refurbishment', 'new_erection', 'low_cost_residential', or 'low_cost_residential_refurbishment'."
+        );
       }
 
       let eligibility = null;
@@ -144,6 +165,7 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
             `Total Capex: R ${amortization.totalQualifyingCapexZar.toLocaleString()}`,
             `Total Tax Cash Savings: R ${amortization.totalTaxSavingsZar.toLocaleString()} (${amortization.marginalTaxRatePercent}% tax rate)`,
             `Net Present Value of Tax Shelter: R ${amortization.npvTaxSavingsZar.toLocaleString()} (${amortization.discountRatePercent}% discount rate)`,
+            `Statutory Sunset Date: ${amortization.sunsetDate}`,
             eligibility
               ? (eligibility.isEligible
                   ? `Property is WITHIN ${eligibility.zoneName}`
@@ -158,6 +180,7 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
 • Capex: R ${amortization.totalQualifyingCapexZar.toLocaleString()}
 • Tax Savings: R ${amortization.totalTaxSavingsZar.toLocaleString()} over ${amortization.annualSchedule.length} years
 • NPV of Tax Shelter: R ${amortization.npvTaxSavingsZar.toLocaleString()}
+• Sunset Date: ${amortization.sunsetDate}
 ${eligibility ? `• Spatial Eligibility: ${eligibility.isEligible ? `ELIGIBLE (${eligibility.zoneName})` : `OUTSIDE UDZ (${eligibility.distanceMeters}m to ${eligibility.nearestZoneName})`}` : ''}`;
 
       return {

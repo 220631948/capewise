@@ -39,6 +39,8 @@
  *   - 2026-09-14 (UDZ Task 2): Added boundaryQuality ('indicative-approximate' literal)
  *     + provenanceNote to UdzZoneBoundary and UdzEligibilityResult — bundled polygons
  *     are hand-drawn approximations, never statutory demarcations.
+ *   - 2026-12-28 (S13quat Compliance Hardening): Added low_cost_residential_refurbishment
+ *     to UdzProjectType and sunsetDate to UdzAmortizationResult and UdzEligibilityResult.
  *
  * AI AGENT NOTES:
  *   - Strictly adheres to SARS Section 13quad statutory rules.
@@ -51,7 +53,11 @@ import {
   assertValidLngLat as assertValidLngLatGuard,
 } from '../utils/coordinateGuards';
 
-export type UdzProjectType = 'refurbishment' | 'new_erection' | 'low_cost_residential';
+export type UdzProjectType =
+  | 'refurbishment'
+  | 'new_erection'
+  | 'low_cost_residential'
+  | 'low_cost_residential_refurbishment';
 
 export type UdzAcquisitionMode = 'direct_cost' | 'developer_new' | 'developer_refurb';
 
@@ -90,6 +96,7 @@ export interface UdzAmortizationResult {
   annualSchedule: UdzYearSchedule[];
   sarsRequirements: SarsComplianceRequirement[];
   statutoryReference: string;
+  sunsetDate: string;
   disclaimer: string;
 }
 
@@ -133,6 +140,7 @@ export interface UdzEligibilityResult {
   authority: string;
   gazettedNotice: string;
   qualifyingPeriod: string;
+  sunsetDate: string;
 }
 
 export interface UdzCalculationInput {
