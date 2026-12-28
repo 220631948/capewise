@@ -70,6 +70,10 @@ export type GeospatialLayerSource =
   | 'western_cape_gov'
   | 'google_earth_engine'
   | 'stac_sentinel'
+  | 'stac_catalog'
+  | 'pmtiles'
+  | 'geoparquet'
+  | 'cog'
   | 'open_geojson'
   | 'ogc_wms_wmts'
   | 'open_meteo'
@@ -85,7 +89,11 @@ export type GeospatialRenderType =
   | 'vector_geojson'
   | 'raster_tiles'
   | 'vector_tiles'
-  | 'raster_wms';
+  | 'raster_wms'
+  | 'pmtiles'
+  | 'geoparquet'
+  | 'cog'
+  | 'stac_catalog';
 
 export type GeospatialGeometryKind =
   | 'point'
@@ -138,6 +146,12 @@ export interface DiscoveredGeospatialLayer {
   metadata: GeospatialLayerMetadata;
   serviceUrl?: string;
   tileUrlTemplate?: string;
+  pmtilesUrl?: string;
+  sourceLayer?: string;
+  geoparquetUrl?: string;
+  cogAssetUrl?: string;
+  stacCatalogUrl?: string;
+  stacCollectionId?: string;
   isConfigured: boolean;
   unconfiguredReason?: string;
   featureCountEstimate?: string | number;

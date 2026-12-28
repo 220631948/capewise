@@ -34,8 +34,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AdmZip from 'adm-zip';
 import {
+  createBlobAsyncBuffer,
+  detectGisFormat,
   GisUploadValidationError,
+  MAX_GIS_FEATURES,
   parseAndNormalizeGisUpload,
+  queryGeoParquetSpatialSlice,
+  streamGeoParquetExport,
+  streamGeoParquetUpload,
+  type GeoParquetBlobStore,
 } from './gisUploadService.ts';
 
 const HARTEBEESTHOEK94_LO19_SOUTH_PRJ =
@@ -338,4 +345,149 @@ test('rejects Null Island [0,0] and self-intersecting bowtie polygons', async ()
       return true;
     },
   );
+});
+
+function createMockAzureBlobStore(): {
+  store: GeoParquetBlobStore;
+  blobs: Map<string, Buffer>;
+  rangeReadCount: () => number;
+} {
+  const blobs = new Map<string, Buffer>();
+  let rangeReads = 0;
+
+  const store: GeoParquetBlobStore = {
+    async uploadStream(blobPath, stream) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      const data = Buffer.concat(chunks);
+      blobs.set(blobPath, data);
+      return {
+        blobPath,
+        url: `https://capewisestorage.blob.core.windows.net/app-uploads/${blobPath}`,
+        bytesWritten: data.length,
+      };
+    },
+    async getBlobByteLength(blobPath) {
+      const data = blobs.get(blobPath);
+      if (!data) throw new Error(`Blob not found: ${blobPath}`);
+      return data.length;
+    },
+    async downloadRange(blobPath, offset, length) {
+      const data = blobs.get(blobPath);
+      if (!data) throw new Error(`Blob not found: ${blobPath}`);
+      rangeReads += 1;
+      const slice = data.subarray(offset, offset + length);
+      return slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength) as ArrayBuffer;
+    },
+  };
+
+  return { store, blobs, rangeReadCount: () => rangeReads };
+}
+
+test('detectGisFormat recognizes .parquet, .geoparquet, and .gpq extensions', () => {
+  assert.strictEqual(detectGisFormat('cape_town_parcels.parquet'), 'geoparquet');
+  assert.strictEqual(detectGisFormat('regional.geoparquet'), 'geoparquet');
+  assert.strictEqual(detectGisFormat('export.GPQ'), 'geoparquet');
+});
+
+test('streams GeoParquet export and upload above 10,000 features through Azure Blob Storage with bounded heap', async () => {
+  const FEATURE_COUNT = 12_500; // Exceeds MAX_GIS_FEATURES (10_000)
+  assert.ok(FEATURE_COUNT > MAX_GIS_FEATURES);
+
+  const mockBlob = createMockAzureBlobStore();
+
+  // Generator yields 12,500 Cape Town features + 2 invalid Null Island features without allocating a full array
+  function* generateCapeTownFeatures(): Generator<GeoJSON.Feature> {
+    for (let i = 0; i < FEATURE_COUNT; i++) {
+      const lng = 18.36 + (i % 200) * 0.0008;
+      const lat = -34.01 + Math.floor(i / 200) * 0.0008;
+      yield {
+        type: 'Feature',
+        id: `erf-${i + 1}`,
+        geometry: {
+          type: 'Point',
+          coordinates: [lng, lat],
+        },
+        properties: {
+          erfNumber: String(i + 1),
+          suburb: i % 2 === 0 ? 'Green Point' : 'Rondebosch',
+          zoningCode: 'SR1',
+        },
+      };
+    }
+    // Null Island features must be rejected during streaming export
+    yield {
+      type: 'Feature',
+      id: 'bad-null-island',
+      geometry: { type: 'Point', coordinates: [0, 0] },
+      properties: { erfNumber: '0' },
+    };
+  }
+
+  const heapBefore = process.memoryUsage().heapUsed;
+
+  // 1. Stream-export >10,000 features directly into Azure Blob Storage in 2,500-row groups
+  const exported = await streamGeoParquetExport(generateCapeTownFeatures(), {
+    blobStore: mockBlob.store,
+    blobPath: 'users/u1/exports/regional-parcels.parquet',
+    rowGroupSize: 2_500,
+  });
+
+  assert.strictEqual(exported.totalFeatureCount, FEATURE_COUNT + 1);
+  assert.strictEqual(exported.validFeatureCount, FEATURE_COUNT);
+  assert.strictEqual(exported.invalidCount, 1);
+  assert.strictEqual(exported.rowGroupCount, 5);
+  assert.ok(exported.bytesWritten > 0);
+  assert.ok(exported.blobUrl?.endsWith('users/u1/exports/regional-parcels.parquet'));
+  assert.ok(exported.bbox);
+
+  // 2. Stream-ingest directly from Azure Blob Storage via byte-range AsyncBuffer into a normalized target blob
+  const sourceAsyncBuffer = await createBlobAsyncBuffer(
+    mockBlob.store,
+    'users/u1/exports/regional-parcels.parquet',
+  );
+
+  const ingested = await streamGeoParquetUpload(sourceAsyncBuffer, {
+    fileName: 'regional-parcels.parquet',
+    blobStore: mockBlob.store,
+    blobPath: 'users/u1/normalized/regional-parcels.parquet',
+    rowGroupBatchSize: 2_500,
+    previewLimit: 5,
+  });
+
+  const heapAfter = process.memoryUsage().heapUsed;
+  const heapDeltaMb = (heapAfter - heapBefore) / (1024 * 1024);
+
+  assert.strictEqual(ingested.format, 'geoparquet');
+  assert.strictEqual(ingested.totalFeatureCount, FEATURE_COUNT);
+  assert.strictEqual(ingested.validFeatureCount, FEATURE_COUNT);
+  assert.strictEqual(ingested.invalidCount, 0);
+  assert.strictEqual(ingested.rowGroupCount, 5);
+  assert.strictEqual(ingested.previewRows.length, 5);
+  assert.ok(ingested.bytesStreamed > 0);
+  assert.ok(mockBlob.rangeReadCount() > 0, 'Expected byte-range reads against Azure Blob Storage');
+  assert.ok(
+    heapDeltaMb < 256,
+    `Expected bounded heap delta (<256 MB) for streaming 12,500 GeoParquet features, got ${heapDeltaMb.toFixed(1)} MB`,
+  );
+
+  // 3. Query a viewport-bounded spatial slice directly from the normalized Azure Blob
+  const normalizedAsyncBuffer = await createBlobAsyncBuffer(
+    mockBlob.store,
+    'users/u1/normalized/regional-parcels.parquet',
+  );
+  const slice = await queryGeoParquetSpatialSlice(normalizedAsyncBuffer, {
+    bbox: [18.36, -34.01, 18.40, -33.99],
+    limit: 20,
+  });
+  assert.strictEqual(slice.type, 'FeatureCollection');
+  assert.strictEqual(slice.features.length, 20);
+  for (const f of slice.features) {
+    assert.strictEqual(f.geometry.type, 'Point');
+    const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates;
+    assert.ok(lng >= 18.36 && lng <= 18.40);
+    assert.ok(lat >= -34.01 && lat <= -33.99);
+  }
 });

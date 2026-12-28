@@ -26,8 +26,16 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parquetWriteBuffer } from 'hyparquet-writer';
 import { getDmsZoningParams } from '../src/services/ZoningEnvelopeMassingService.ts';
 import crypto from 'node:crypto';
+import {
+  buildSuburbHeadroomFromGeoParquet,
+  DEFAULT_INPUT_GEOPARQUET,
+} from './build-suburb-headroom.ts';
 
 describe('build-suburb-headroom', () => {
   test('classifyParcel: SR1 allows additional dwelling', () => {
@@ -94,5 +102,68 @@ describe('build-suburb-headroom', () => {
     assert.strictEqual(sr1Allowed, true);
     assert.strictEqual(gr2Allowed, true);
     assert.strictEqual(gb1Allowed, false);
+  });
+
+  test('buildSuburbHeadroomFromGeoParquet reads columnar GeoParquet fixture without hardcoded fixtures', async () => {
+    const artefact = await buildSuburbHeadroomFromGeoParquet(DEFAULT_INPUT_GEOPARQUET);
+    const suburbValues = Object.values(artefact.suburbs);
+
+    assert.strictEqual(artefact.rejectedInvalidGeometryCount, 0);
+    assert.strictEqual(artefact.totalParcels, 6);
+    assert.strictEqual(artefact.totalClassified, 3);
+    assert.strictEqual(suburbValues.length, 6);
+    assert.ok(artefact.sourceInput.endsWith('.parquet'));
+    assert.ok(suburbValues.every((s) => s.buildableUnitMedianAvailable === false));
+    assert.ok(suburbValues.every((s) => s.classifiedCount <= s.parcelCount));
+    assert.ok(suburbValues.every((s) => s.sufficientEvidence === false));
+    assert.ok(artefact.auditSample.length > 0);
+    assert.ok(
+      artefact.auditSample.every(
+        (entry) =>
+          /^[0-9a-f]{16}$/.test(entry.hash) &&
+          typeof entry.class === 'string' &&
+          entry.rule_version === artefact.ruleSetVersion
+      )
+    );
+  });
+
+  test('buildSuburbHeadroomFromGeoParquet rejects Null Island [0, 0] parcel geometries', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capewise-headroom-'));
+    const tmpFile = path.join(tmpDir, 'parcels.parquet');
+    try {
+      const buffer = parquetWriteBuffer({
+        columnData: [
+          { name: 'id', data: ['erf-1', 'erf-null-island', 'erf-2'], type: 'STRING' },
+          { name: 'suburb', data: ['Retreat', 'Retreat', 'Retreat'], type: 'STRING' },
+          { name: 'zoning_code', data: ['SR1', 'SR1', 'GB5'], type: 'STRING' },
+          { name: 'valuation_zar', data: [1500000, 999999, 4200000], type: 'DOUBLE' },
+          { name: 'extent_sqm', data: [480, 500, 900], type: 'DOUBLE' },
+          {
+            name: 'geometry',
+            data: [
+              { type: 'Point', coordinates: [18.472, -34.058] },
+              { type: 'Point', coordinates: [0, 0] },
+              { type: 'Point', coordinates: [18.475, -34.061] },
+            ],
+            type: 'GEOMETRY',
+          },
+        ],
+      });
+      fs.writeFileSync(tmpFile, Buffer.from(buffer));
+
+      const artefact = await buildSuburbHeadroomFromGeoParquet(tmpFile);
+      const suburbValues = Object.values(artefact.suburbs);
+
+      assert.strictEqual(artefact.rejectedInvalidGeometryCount, 1);
+      assert.strictEqual(artefact.totalParcels, 2);
+      assert.strictEqual(artefact.totalClassified, 1);
+      assert.strictEqual(suburbValues.length, 1);
+      assert.strictEqual(suburbValues[0].suburb, 'Retreat');
+      assert.strictEqual(suburbValues[0].parcelCount, 2);
+      assert.strictEqual(suburbValues[0].classifiedCount, 1);
+      assert.strictEqual(suburbValues[0].excludedCount, 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

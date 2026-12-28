@@ -59,8 +59,23 @@
  * ============================================================
  */
 
+import { once } from 'node:events';
+import { PassThrough, Readable } from 'node:stream';
 import AdmZip from 'adm-zip';
 import { XMLParser } from 'fast-xml-parser';
+import {
+  asyncBufferFromFile,
+  parquetMetadataAsync,
+  parquetReadObjects,
+  type AsyncBuffer,
+} from 'hyparquet';
+import {
+  ByteWriter,
+  ParquetWriter,
+  schemaFromColumnData,
+  type ColumnSource,
+  type Writer,
+} from 'hyparquet-writer';
 import proj4 from 'proj4';
 import * as shapefile from 'shapefile';
 import { SpatialComputationService } from '../../services/SpatialComputationService.ts';
@@ -70,7 +85,7 @@ import {
 } from '../../utils/coordinateGuards.ts';
 import { autoDetectColumnMapping, type ColumnMapping } from '../../utils/csvImportUtils.ts';
 
-export type SupportedGisFormat = 'geojson' | 'kml' | 'kmz' | 'shapefile';
+export type SupportedGisFormat = 'geojson' | 'kml' | 'kmz' | 'shapefile' | 'geoparquet';
 
 export const MAX_COMPRESSED_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 export const MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024; // 100 MB
@@ -78,6 +93,8 @@ export const MAX_ARCHIVE_ENTRIES = 100;
 export const MAX_GIS_FEATURES = 10_000;
 export const MAX_FIELDS_PER_FEATURE = 100;
 export const MAX_COMPRESSION_RATIO = 200;
+export const DEFAULT_GEOPARQUET_ROW_GROUP_SIZE = 2_000;
+export const DEFAULT_GEOPARQUET_STREAM_FLUSH_BYTES = 512 * 1024; // 512 KB
 
 export interface GisCrsInfo {
   name: string;
@@ -147,6 +164,9 @@ export function detectGisFormat(fileName: string): SupportedGisFormat | null {
   if (lower.endsWith('.kml')) return 'kml';
   if (lower.endsWith('.kmz')) return 'kmz';
   if (lower.endsWith('.zip')) return 'shapefile';
+  if (lower.endsWith('.parquet') || lower.endsWith('.geoparquet') || lower.endsWith('.gpq')) {
+    return 'geoparquet';
+  }
   return null;
 }
 
@@ -932,7 +952,7 @@ export async function parseAndNormalizeGisUpload(
   if (!format) {
     throw new GisUploadValidationError(
       'UNSUPPORTED_FORMAT',
-      `Unsupported file format "${fileName}". Upload a .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip).`,
+      `Unsupported file format "${fileName}". Upload a .geojson, .json, .kml, .kmz, .parquet/.geoparquet, or zipped Shapefile (.zip).`,
     );
   }
 
@@ -945,6 +965,9 @@ export async function parseAndNormalizeGisUpload(
     rawFeatures = parseKmlToFeatures(buffer.toString('utf8'));
   } else if (format === 'kmz') {
     rawFeatures = parseKmzArchive(buffer);
+  } else if (format === 'geoparquet') {
+    const slice = await queryGeoParquetSpatialSlice(buffer, { limit: MAX_GIS_FEATURES + 1 });
+    rawFeatures = slice.features;
   } else {
     const parsedShp = await parseShapefileZip(buffer);
     rawFeatures = parsedShp.features;
@@ -1072,5 +1095,780 @@ export async function parseAndNormalizeGisUpload(
       missingZoning,
       errors: invalidFeatures.slice(0, 20).map((e) => `Feature #${e.index}: ${e.reason}`),
     },
+  };
+}
+
+// ============================================================
+// Cloud-Native GeoParquet Row-Group Streaming & Azure Blob Storage
+// ============================================================
+
+export interface GeoParquetBlobStore {
+  uploadStream(
+    blobPath: string,
+    stream: Readable,
+    options?: { contentType?: string; bufferSize?: number; maxConcurrency?: number },
+  ): Promise<{ blobPath: string; url: string; bytesWritten: number }>;
+  getBlobByteLength(blobPath: string): Promise<number>;
+  downloadRange(blobPath: string, offset: number, length: number): Promise<ArrayBuffer>;
+}
+
+export interface AzureGeoParquetBlobStoreConfig {
+  connectionString?: string;
+  containerName?: string;
+  loadSdk?: () => Promise<typeof import('@azure/storage-blob')>;
+}
+
+/**
+ * Create an Azure Blob Storage streaming adapter for GeoParquet row-group
+ * uploads and byte-range reads. Never logs AZURE_STORAGE_CONNECTION_STRING.
+ */
+export function createAzureGeoParquetBlobStore(
+  config: AzureGeoParquetBlobStoreConfig = {},
+): GeoParquetBlobStore {
+  const connectionString = config.connectionString ?? process.env.AZURE_STORAGE_CONNECTION_STRING ?? '';
+  const containerName = config.containerName ?? process.env.AZURE_STORAGE_CONTAINER ?? 'app-uploads';
+  const loadSdk = config.loadSdk ?? (() => import('@azure/storage-blob'));
+
+  async function getBlockBlobClient(blobPath: string) {
+    if (!connectionString) {
+      throw new GisUploadValidationError(
+        'AZURE_STORAGE_UNCONFIGURED',
+        'Azure Blob Storage connection string is not configured for GeoParquet streaming.',
+        503,
+      );
+    }
+    const sdk = await loadSdk();
+    const service = sdk.BlobServiceClient.fromConnectionString(connectionString);
+    const container = service.getContainerClient(containerName);
+    return container.getBlockBlobClient(blobPath);
+  }
+
+  return {
+    async uploadStream(blobPath, stream, options) {
+      const client = await getBlockBlobClient(blobPath);
+      const bufferSize = options?.bufferSize ?? 4 * 1024 * 1024;
+      const maxConcurrency = options?.maxConcurrency ?? 4;
+      let bytesWritten = 0;
+      const counter = new PassThrough();
+      counter.on('data', (chunk: Buffer) => {
+        bytesWritten += chunk.length;
+      });
+      stream.pipe(counter);
+      await client.uploadStream(counter, bufferSize, maxConcurrency, {
+        blobHTTPHeaders: {
+          blobContentType: options?.contentType ?? 'application/vnd.apache.parquet',
+        },
+      });
+      return { blobPath, url: client.url, bytesWritten };
+    },
+
+    async getBlobByteLength(blobPath) {
+      const client = await getBlockBlobClient(blobPath);
+      const props = await client.getProperties();
+      return Number(props.contentLength ?? 0);
+    },
+
+    async downloadRange(blobPath, offset, length) {
+      const client = await getBlockBlobClient(blobPath);
+      const buf = await client.downloadToBuffer(offset, length);
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+    },
+  };
+}
+
+/**
+ * Wrap a GeoParquetBlobStore object as a hyparquet AsyncBuffer so row groups
+ * can be range-read directly from Azure Blob Storage without buffering the
+ * entire file in Express memory.
+ */
+export async function createBlobAsyncBuffer(
+  blobStore: GeoParquetBlobStore,
+  blobPath: string,
+): Promise<AsyncBuffer> {
+  const byteLength = await blobStore.getBlobByteLength(blobPath);
+  return {
+    byteLength,
+    slice(start: number, end?: number): Promise<ArrayBuffer> {
+      const clampedStart = Math.max(0, start);
+      const clampedEnd = Math.min(byteLength, end ?? byteLength);
+      const length = Math.max(0, clampedEnd - clampedStart);
+      if (length === 0) {
+        return Promise.resolve(new ArrayBuffer(0));
+      }
+      return blobStore.downloadRange(blobPath, clampedStart, length);
+    },
+  };
+}
+
+export type GeoParquetInputSource = string | AsyncBuffer | Buffer | Uint8Array;
+
+async function toAsyncBuffer(input: GeoParquetInputSource): Promise<AsyncBuffer> {
+  if (typeof input === 'string') {
+    return asyncBufferFromFile(input);
+  }
+  if (input instanceof Uint8Array) {
+    const ab = input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer;
+    return {
+      byteLength: ab.byteLength,
+      slice(start: number, end?: number): ArrayBuffer {
+        return ab.slice(start, end);
+      },
+    };
+  }
+  return input;
+}
+
+/**
+ * Streaming ByteWriter that flushes accumulated Parquet chunks into a Node
+ * PassThrough stream with backpressure while keeping `writer.offset` accurate
+ * for Parquet row-group and footer offsets.
+ */
+function createStreamingParquetWriter(
+  outputStream: PassThrough,
+  flushThresholdBytes = DEFAULT_GEOPARQUET_STREAM_FLUSH_BYTES,
+): { writer: Writer; getBytesWritten: () => number } {
+  const bw = new ByteWriter() as ByteWriter & {
+    index: number;
+    flush?: () => void | Promise<void>;
+  };
+  let bytesWritten = 0;
+
+  const flushChunk = async (): Promise<void> => {
+    if (bw.index <= 0) return;
+    const copy = Buffer.from(new Uint8Array(bw.buffer, 0, bw.index));
+    bytesWritten += copy.length;
+    bw.index = 0;
+    const canContinue = outputStream.write(copy);
+    if (!canContinue) {
+      await once(outputStream, 'drain');
+    }
+  };
+
+  bw.flush = async () => {
+    if (bw.index >= flushThresholdBytes) {
+      await flushChunk();
+    }
+  };
+
+  bw.getBuffer = () => {
+    throw new Error('getBuffer is not supported on streaming GeoParquet writer');
+  };
+  bw.getBytes = () => {
+    throw new Error('getBytes is not supported on streaming GeoParquet writer');
+  };
+  bw.finish = async () => {
+    await flushChunk();
+    outputStream.end();
+  };
+
+  return {
+    writer: bw as unknown as Writer,
+    getBytesWritten: () => bytesWritten,
+  };
+}
+
+function updateBboxFromGeometry(
+  geometry: GeoJSON.Geometry,
+  acc: [number, number, number, number],
+): void {
+  const visitCoord = (c: number[]): void => {
+    if (c[0] < acc[0]) acc[0] = c[0];
+    if (c[1] < acc[1]) acc[1] = c[1];
+    if (c[0] > acc[2]) acc[2] = c[0];
+    if (c[1] > acc[3]) acc[3] = c[1];
+  };
+
+  switch (geometry.type) {
+    case 'Point':
+      visitCoord(geometry.coordinates);
+      break;
+    case 'MultiPoint':
+    case 'LineString':
+      geometry.coordinates.forEach(visitCoord);
+      break;
+    case 'MultiLineString':
+    case 'Polygon':
+      geometry.coordinates.forEach((ring) => ring.forEach(visitCoord));
+      break;
+    case 'MultiPolygon':
+      geometry.coordinates.forEach((poly) => poly.forEach((ring) => ring.forEach(visitCoord)));
+      break;
+    case 'GeometryCollection':
+      geometry.geometries.forEach((g) => updateBboxFromGeometry(g, acc));
+      break;
+  }
+}
+
+function geometryIntersectsBbox(
+  geometry: GeoJSON.Geometry,
+  bbox: [number, number, number, number],
+): boolean {
+  const geomBox: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  updateBboxFromGeometry(geometry, geomBox);
+  if (!Number.isFinite(geomBox[0])) return false;
+  return (
+    geomBox[2] >= bbox[0] &&
+    geomBox[0] <= bbox[2] &&
+    geomBox[3] >= bbox[1] &&
+    geomBox[1] <= bbox[3]
+  );
+}
+
+function extractGeometryFromParquetRow(
+  row: Record<string, unknown>,
+  geomColumnName: string,
+): GeoJSON.Geometry | null {
+  const raw = row[geomColumnName];
+  if (!raw) return null;
+  if (typeof raw === 'object' && 'type' in (raw as Record<string, unknown>)) {
+    return raw as GeoJSON.Geometry;
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as GeoJSON.Geometry;
+      if (parsed && typeof parsed === 'object' && typeof parsed.type === 'string') {
+        return parsed;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function resolveGeoParquetMetadata(
+  keyValueMetadata?: Array<{ key: string; value?: string }>,
+  schemaNames: string[] = [],
+): { geometryColumn: string; crsText: string | null } {
+  const geoEntry = keyValueMetadata?.find((kv) => kv.key === 'geo');
+  if (geoEntry?.value) {
+    try {
+      const parsed = JSON.parse(geoEntry.value) as {
+        primary_column?: string;
+        columns?: Record<string, { crs?: unknown }>;
+      };
+      const primary = parsed.primary_column || 'geometry';
+      const colMeta = parsed.columns?.[primary];
+      let crsText: string | null = null;
+      if (typeof colMeta?.crs === 'string') {
+        crsText = colMeta.crs;
+      } else if (colMeta?.crs && typeof colMeta.crs === 'object') {
+        const crsObj = colMeta.crs as { name?: string; id?: { authority?: string; code?: string | number } };
+        if (crsObj.id?.authority === 'EPSG' && crsObj.id?.code) {
+          crsText = `AUTHORITY["EPSG","${crsObj.id.code}"]`;
+        } else if (crsObj.name) {
+          crsText = crsObj.name;
+        }
+      }
+      return { geometryColumn: primary, crsText };
+    } catch {
+      // Fallback to schema detection below
+    }
+  }
+
+  const candidateNames = ['geometry', 'geom', 'wkb_geometry', 'shape'];
+  const lowerSchema = new Map(schemaNames.map((n) => [n.toLowerCase(), n]));
+  for (const name of candidateNames) {
+    const match = lowerSchema.get(name);
+    if (match) return { geometryColumn: match, crsText: null };
+  }
+  return { geometryColumn: 'geometry', crsText: null };
+}
+
+export interface StreamGeoParquetExportOptions {
+  blobStore?: GeoParquetBlobStore;
+  blobPath?: string;
+  rowGroupSize?: number;
+  createdBy?: string;
+}
+
+export interface StreamGeoParquetExportResult {
+  totalFeatureCount: number;
+  validFeatureCount: number;
+  invalidCount: number;
+  rowGroupCount: number;
+  bytesWritten: number;
+  bbox: [number, number, number, number] | null;
+  blobPath: string | null;
+  blobUrl: string | null;
+  buffer?: Buffer;
+}
+
+/**
+ * Stream GeoJSON features (Iterable or AsyncIterable) into a GeoParquet 1.1.0
+ * WKB file in bounded row groups, piping directly into Azure Blob Storage
+ * without holding the entire dataset in memory.
+ */
+export async function streamGeoParquetExport(
+  features: Iterable<GeoJSON.Feature> | AsyncIterable<GeoJSON.Feature>,
+  options: StreamGeoParquetExportOptions = {},
+): Promise<StreamGeoParquetExportResult> {
+  const rowGroupSize = Math.max(1, options.rowGroupSize ?? DEFAULT_GEOPARQUET_ROW_GROUP_SIZE);
+  const outputStream = new PassThrough();
+  const { writer, getBytesWritten } = createStreamingParquetWriter(outputStream);
+
+  const collectedChunks: Buffer[] = [];
+  let uploadPromise: Promise<{ blobPath: string; url: string; bytesWritten: number }> | null = null;
+
+  if (options.blobStore && options.blobPath) {
+    uploadPromise = options.blobStore.uploadStream(options.blobPath, outputStream, {
+      contentType: 'application/vnd.apache.parquet',
+    });
+  } else {
+    outputStream.on('data', (chunk: Buffer) => {
+      collectedChunks.push(chunk);
+    });
+  }
+
+  const schema = schemaFromColumnData({
+    columnData: [
+      { name: 'id', data: [''], type: 'STRING', nullable: true },
+      { name: 'geometry', data: [{ type: 'Point', coordinates: [18.4241, -33.9249] }], type: 'GEOMETRY', nullable: false },
+      { name: 'properties_json', data: ['{}'], type: 'STRING', nullable: true },
+    ],
+  });
+
+  const geometryTypes = new Set<string>();
+  const bboxAcc: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  const parquetWriter = new ParquetWriter({
+    writer,
+    schema,
+    createdBy: options.createdBy ?? 'capewise-geoparquet',
+  });
+
+  let batchIds: Array<string | null> = [];
+  let batchGeoms: GeoJSON.Geometry[] = [];
+  let batchProps: string[] = [];
+  let totalFeatureCount = 0;
+  let validFeatureCount = 0;
+  let invalidCount = 0;
+  let rowGroupCount = 0;
+
+  const flushRowGroup = async (): Promise<void> => {
+    if (batchGeoms.length === 0) return;
+    const columnData: ColumnSource[] = [
+      { name: 'id', data: batchIds, type: 'STRING', nullable: true },
+      { name: 'geometry', data: batchGeoms, type: 'GEOMETRY', nullable: false },
+      { name: 'properties_json', data: batchProps, type: 'STRING', nullable: true },
+    ];
+    await parquetWriter.write({ columnData, rowGroupSize: batchGeoms.length });
+    rowGroupCount += 1;
+    batchIds = [];
+    batchGeoms = [];
+    batchProps = [];
+  };
+
+  for await (const feature of features) {
+    totalFeatureCount += 1;
+    if (!feature || !feature.geometry || !hasAllValidWgs84Coords(feature.geometry)) {
+      invalidCount += 1;
+      continue;
+    }
+    const topo = SpatialComputationService.validateGeometry(feature.geometry);
+    if (!topo.isValid) {
+      invalidCount += 1;
+      continue;
+    }
+
+    geometryTypes.add(feature.geometry.type);
+    updateBboxFromGeometry(feature.geometry, bboxAcc);
+    const cleanedProps = sanitizeProperties(feature.properties as Record<string, unknown> | null);
+
+    batchIds.push(feature.id != null ? String(feature.id) : null);
+    batchGeoms.push(feature.geometry);
+    batchProps.push(JSON.stringify(cleanedProps));
+    validFeatureCount += 1;
+
+    if (batchGeoms.length >= rowGroupSize) {
+      await flushRowGroup();
+    }
+  }
+
+  await flushRowGroup();
+
+  if (validFeatureCount === 0) {
+    outputStream.end();
+    if (uploadPromise) {
+      await uploadPromise.catch(() => {});
+    }
+    throw new GisUploadValidationError(
+      'INVALID_GEOMETRY',
+      'No valid EPSG:4326 geometries available to export to GeoParquet.',
+    );
+  }
+
+  const finalBbox: [number, number, number, number] = [
+    bboxAcc[0],
+    bboxAcc[1],
+    bboxAcc[2],
+    bboxAcc[3],
+  ];
+
+  // Attach GeoParquet 1.1.0 footer metadata before finalizing the Parquet footer
+  parquetWriter.kvMetadata = [
+    {
+      key: 'geo',
+      value: JSON.stringify({
+        version: '1.1.0',
+        primary_column: 'geometry',
+        columns: {
+          geometry: {
+            encoding: 'WKB',
+            geometry_types: Array.from(geometryTypes),
+            bbox: finalBbox,
+          },
+        },
+      }),
+    },
+  ];
+
+  await parquetWriter.finish();
+
+  let blobUrl: string | null = null;
+  let bytesWritten = getBytesWritten();
+  if (uploadPromise) {
+    const uploaded = await uploadPromise;
+    blobUrl = uploaded.url;
+    bytesWritten = uploaded.bytesWritten;
+  } else if (!outputStream.writableEnded) {
+    await once(outputStream, 'end');
+  }
+
+  return {
+    totalFeatureCount,
+    validFeatureCount,
+    invalidCount,
+    rowGroupCount,
+    bytesWritten,
+    bbox: finalBbox,
+    blobPath: options.blobPath ?? null,
+    blobUrl,
+    ...(uploadPromise ? {} : { buffer: Buffer.concat(collectedChunks) }),
+  };
+}
+
+export interface StreamGeoParquetUploadOptions {
+  fileName: string;
+  blobStore?: GeoParquetBlobStore;
+  blobPath?: string;
+  rowGroupBatchSize?: number;
+  previewLimit?: number;
+}
+
+export interface GeoParquetStreamUploadResult {
+  fileName: string;
+  format: 'geoparquet';
+  crs: GisCrsInfo;
+  totalFeatureCount: number;
+  validFeatureCount: number;
+  invalidCount: number;
+  invalidFeatures: GisInvalidFeature[];
+  rowGroupCount: number;
+  bbox: [number, number, number, number] | null;
+  headers: string[];
+  suggestedMapping: ColumnMapping;
+  previewRows: Array<Record<string, string | number | boolean | null>>;
+  validationSummary: GisValidationSummary;
+  blobPath: string | null;
+  blobUrl: string | null;
+  bytesStreamed: number;
+}
+
+/**
+ * Stream-ingest a GeoParquet file row-group by row-group without loading all
+ * features into memory. Supports datasets well above MAX_GIS_FEATURES (10,000)
+ * while enforcing EPSG:4326 validation, Null Island [0,0] rejection, topology
+ * checks, and chunked streaming into Azure Blob Storage.
+ */
+export async function streamGeoParquetUpload(
+  input: GeoParquetInputSource,
+  options: StreamGeoParquetUploadOptions,
+): Promise<GeoParquetStreamUploadResult> {
+  const asyncBuffer = await toAsyncBuffer(input);
+  if (asyncBuffer.byteLength === 0) {
+    throw new GisUploadValidationError('EMPTY_FILE', 'Uploaded GeoParquet file is empty.');
+  }
+
+  let metadata: Awaited<ReturnType<typeof parquetMetadataAsync>>;
+  try {
+    metadata = await parquetMetadataAsync(asyncBuffer);
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : 'Invalid Parquet header/footer';
+    throw new GisUploadValidationError(
+      'INVALID_GEOPARQUET',
+      `Failed to read GeoParquet metadata: ${detail}`,
+    );
+  }
+
+  const schemaNames = metadata.schema.map((s) => s.name).filter(Boolean);
+  const { geometryColumn, crsText } = resolveGeoParquetMetadata(
+    metadata.key_value_metadata,
+    schemaNames,
+  );
+  const { crs, transform } = detectAndCreateCrsTransformer(crsText);
+  const previewLimit = Math.max(0, options.previewLimit ?? 10);
+
+  let totalFeatureCount = 0;
+  let validFeatureCount = 0;
+  let invalidCount = 0;
+  let missingErfNumber = 0;
+  let missingMunicipality = 0;
+  let missingZoning = 0;
+  let schemaValid = 0;
+
+  const invalidFeatures: GisInvalidFeature[] = [];
+  const previewRows: Array<Record<string, string | number | boolean | null>> = [];
+  const headerSet = new Set<string>();
+  const bboxAcc: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+
+  // Generator that yields validated EPSG:4326 features one row group at a time
+  async function* validatedFeatureStream(): AsyncGenerator<GeoJSON.Feature> {
+    let rowOffset = 0;
+    for (const rowGroup of metadata.row_groups) {
+      const groupRowsCount = Number(rowGroup.num_rows);
+      if (groupRowsCount <= 0) continue;
+
+      const rows = await parquetReadObjects({
+        file: asyncBuffer,
+        metadata,
+        rowStart: rowOffset,
+        rowEnd: rowOffset + groupRowsCount,
+      });
+      rowOffset += groupRowsCount;
+
+      for (const row of rows) {
+        totalFeatureCount += 1;
+        const featureIndex = totalFeatureCount;
+        const rawGeom = extractGeometryFromParquetRow(row as Record<string, unknown>, geometryColumn);
+
+        if (!rawGeom) {
+          invalidCount += 1;
+          if (invalidFeatures.length < 50) {
+            invalidFeatures.push({ index: featureIndex, reason: 'Missing feature geometry.' });
+          }
+          continue;
+        }
+
+        let normalizedGeom: GeoJSON.Geometry;
+        try {
+          normalizedGeom = crs.reprojected ? transformGeometryCoords(rawGeom, transform) : rawGeom;
+        } catch (err: unknown) {
+          invalidCount += 1;
+          const detail = err instanceof Error ? err.message : 'Projection error';
+          if (invalidFeatures.length < 50) {
+            invalidFeatures.push({ index: featureIndex, reason: `CRS reprojection failed: ${detail}` });
+          }
+          continue;
+        }
+
+        if (!hasAllValidWgs84Coords(normalizedGeom)) {
+          invalidCount += 1;
+          if (invalidFeatures.length < 50) {
+            invalidFeatures.push({
+              index: featureIndex,
+              reason: 'Coordinate out of WGS84 range or Null Island [0,0] rejected.',
+            });
+          }
+          continue;
+        }
+
+        const topo = SpatialComputationService.validateGeometry(normalizedGeom);
+        if (!topo.isValid) {
+          invalidCount += 1;
+          if (invalidFeatures.length < 50) {
+            invalidFeatures.push({
+              index: featureIndex,
+              reason: topo.errorReason || 'Invalid geometry topology (self-intersecting or malformed).',
+            });
+          }
+          continue;
+        }
+
+        // Extract properties (supporting either flat columns or properties_json)
+        const rawProps: Record<string, unknown> = {};
+        const rowRec = row as Record<string, unknown>;
+        if (typeof rowRec.properties_json === 'string') {
+          try {
+            const parsed = JSON.parse(rowRec.properties_json) as Record<string, unknown>;
+            if (parsed && typeof parsed === 'object') {
+              Object.assign(rawProps, parsed);
+            }
+          } catch {
+            // Keep flat columns fallback
+          }
+        }
+        for (const [k, v] of Object.entries(rowRec)) {
+          if (k === geometryColumn || k === 'properties_json') continue;
+          if (v !== undefined) rawProps[k] = v;
+        }
+
+        const properties = sanitizeProperties(rawProps);
+        if (headerSet.size < MAX_FIELDS_PER_FEATURE) {
+          for (const k of Object.keys(properties)) {
+            headerSet.add(k);
+          }
+        }
+
+        let hasAllSchemaFields = true;
+        if (!properties.erfNumber && !properties.ERF_NMBR && !properties.PRTY_NMBR && !properties.erf_number) {
+          missingErfNumber += 1;
+          hasAllSchemaFields = false;
+        }
+        if (!properties.municipality && !properties.MUNICIPALITY && !properties.suburb && !properties.OFC_SBRB_NAME) {
+          missingMunicipality += 1;
+          hasAllSchemaFields = false;
+        }
+        if (!properties.zoning && !properties.ZONING && !properties.zoningCode) {
+          missingZoning += 1;
+          hasAllSchemaFields = false;
+        }
+        if (hasAllSchemaFields) {
+          schemaValid += 1;
+        }
+
+        validFeatureCount += 1;
+        updateBboxFromGeometry(normalizedGeom, bboxAcc);
+
+        if (previewRows.length < previewLimit) {
+          previewRows.push({
+            ...properties,
+            __geometryType: normalizedGeom.type,
+          });
+        }
+
+        const featureId = rowRec.id != null ? String(rowRec.id) : `gpq-${featureIndex}`;
+        yield {
+          type: 'Feature',
+          id: featureId,
+          geometry: normalizedGeom,
+          properties,
+        };
+      }
+    }
+  }
+
+  let blobUrl: string | null = null;
+  let bytesStreamed = 0;
+
+  if (options.blobStore && options.blobPath) {
+    const exported = await streamGeoParquetExport(validatedFeatureStream(), {
+      blobStore: options.blobStore,
+      blobPath: options.blobPath,
+      rowGroupSize: options.rowGroupBatchSize ?? DEFAULT_GEOPARQUET_ROW_GROUP_SIZE,
+    });
+    blobUrl = exported.blobUrl;
+    bytesStreamed = exported.bytesWritten;
+  } else {
+    for await (const _feature of validatedFeatureStream()) {
+      // Consumed in bounded row-group streaming fashion
+    }
+    bytesStreamed = asyncBuffer.byteLength;
+  }
+
+  if (validFeatureCount === 0) {
+    const sampleReason = invalidFeatures[0]?.reason ?? 'No valid EPSG:4326 geometries found.';
+    throw new GisUploadValidationError(
+      'INVALID_GEOMETRY',
+      `All ${totalFeatureCount} GeoParquet feature(s) failed geometry validation. First error: ${sampleReason}`,
+      400,
+      { invalidCount, sampleErrors: invalidFeatures.slice(0, 5) },
+    );
+  }
+
+  const headers = Array.from(headerSet).slice(0, MAX_FIELDS_PER_FEATURE);
+  const suggestedMapping = autoDetectColumnMapping(headers);
+
+  return {
+    fileName: options.fileName,
+    format: 'geoparquet',
+    crs,
+    totalFeatureCount,
+    validFeatureCount,
+    invalidCount,
+    invalidFeatures,
+    rowGroupCount: metadata.row_groups.length,
+    bbox: Number.isFinite(bboxAcc[0]) ? bboxAcc : null,
+    headers,
+    suggestedMapping,
+    previewRows,
+    validationSummary: {
+      total: totalFeatureCount,
+      valid: schemaValid,
+      invalidCount,
+      missingErfNumber,
+      missingMunicipality,
+      missingZoning,
+      errors: invalidFeatures.slice(0, 20).map((e) => `Feature #${e.index}: ${e.reason}`),
+    },
+    blobPath: options.blobPath ?? null,
+    blobUrl,
+    bytesStreamed,
+  };
+}
+
+/**
+ * Query a viewport-bounded spatial slice from a GeoParquet file or Azure Blob
+ * AsyncBuffer, streaming row groups and stopping early once `limit` features
+ * are collected.
+ */
+export async function queryGeoParquetSpatialSlice(
+  input: GeoParquetInputSource,
+  options: { bbox?: [number, number, number, number]; limit?: number } = {},
+): Promise<GeoJSON.FeatureCollection> {
+  const asyncBuffer = await toAsyncBuffer(input);
+  const limit = Math.max(1, options.limit ?? 500);
+  const metadata = await parquetMetadataAsync(asyncBuffer);
+  const schemaNames = metadata.schema.map((s) => s.name).filter(Boolean);
+  const { geometryColumn } = resolveGeoParquetMetadata(metadata.key_value_metadata, schemaNames);
+
+  const features: GeoJSON.Feature[] = [];
+  let rowOffset = 0;
+
+  for (const rowGroup of metadata.row_groups) {
+    if (features.length >= limit) break;
+    const groupRowsCount = Number(rowGroup.num_rows);
+    if (groupRowsCount <= 0) continue;
+
+    const rows = await parquetReadObjects({
+      file: asyncBuffer,
+      metadata,
+      rowStart: rowOffset,
+      rowEnd: rowOffset + groupRowsCount,
+    });
+    rowOffset += groupRowsCount;
+
+    for (const row of rows) {
+      if (features.length >= limit) break;
+      const rowRec = row as Record<string, unknown>;
+      const geom = extractGeometryFromParquetRow(rowRec, geometryColumn);
+      if (!geom || !hasAllValidWgs84Coords(geom)) continue;
+      if (options.bbox && !geometryIntersectsBbox(geom, options.bbox)) continue;
+
+      const rawProps: Record<string, unknown> = {};
+      if (typeof rowRec.properties_json === 'string') {
+        try {
+          const parsed = JSON.parse(rowRec.properties_json) as Record<string, unknown>;
+          if (parsed && typeof parsed === 'object') Object.assign(rawProps, parsed);
+        } catch {
+          // ignore malformed properties_json
+        }
+      }
+      for (const [k, v] of Object.entries(rowRec)) {
+        if (k === geometryColumn || k === 'properties_json') continue;
+        if (v !== undefined) rawProps[k] = v;
+      }
+
+      features.push({
+        type: 'Feature',
+        id: rowRec.id != null ? String(rowRec.id) : undefined,
+        geometry: geom,
+        properties: sanitizeProperties(rawProps),
+      });
+    }
+  }
+
+  return {
+    type: 'FeatureCollection',
+    features,
   };
 }

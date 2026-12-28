@@ -832,7 +832,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         return res.status(400).json({
           error: {
             code: 'MISSING_FILE',
-            message: 'No file uploaded. Attach a .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip) in the "file" field.',
+            message: 'No file uploaded. Attach a .geojson, .json, .kml, .kmz, .parquet/.geoparquet, or zipped Shapefile (.zip) in the "file" field.',
           },
         });
       }
@@ -994,7 +994,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         return res.status(400).json({
           error: {
             code: 'MISSING_FILE',
-            message: 'No file uploaded. Attach a .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip).',
+            message: 'No file uploaded. Attach a .geojson, .json, .kml, .kmz, .parquet/.geoparquet, or zipped Shapefile (.zip).',
           },
         });
       }

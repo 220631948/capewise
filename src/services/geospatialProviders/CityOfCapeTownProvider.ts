@@ -63,6 +63,61 @@ import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
 
+/**
+ * Exact-host allowlist for City of Cape Town ArcGIS Hub upstream endpoints,
+ * matching the server `/api/proxy` `allowedDomains` contract.
+ */
+export const ALLOWED_COCT_HUB_HOSTS: ReadonlySet<string> = new Set([
+  'services6.arcgis.com',
+  'esapqa.capetown.gov.za',
+  'citymaps.capetown.gov.za',
+  'opendata.arcgis.com',
+]);
+
+export const DEFAULT_HUB_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const DEFAULT_HUB_CACHE_MAX_ENTRIES = 100;
+
+/**
+ * Validates that a dynamic ArcGIS Hub service URL uses HTTPS, carries no
+ * embedded credentials or non-standard ports, and targets an allowlisted
+ * City of Cape Town / ArcGIS Hub hostname.
+ */
+export function isAllowedCoctHubUrl(rawUrl: string | undefined | null): boolean {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') {
+    return false;
+  }
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+  if (parsed.port && parsed.port !== '443') {
+    return false;
+  }
+  return ALLOWED_COCT_HUB_HOSTS.has(parsed.hostname.toLowerCase());
+}
+
+interface CachedHubDescriptor {
+  dataset: OpenDatasetItem;
+  layer: DiscoveredGeospatialLayer;
+  expiresAt: number;
+}
+
+export interface CityOfCapeTownProviderOptions {
+  cacheTtlMs?: number;
+  cacheMaxEntries?: number;
+  now?: () => number;
+  searchHub?: (query: string) => Promise<OpenDatasetItem[]>;
+  queryGeoJson?: typeof queryOpenDatasetGeoJson;
+}
+
 export class CityOfCapeTownProvider implements GeospatialDataProvider {
   readonly id = 'cct-arcgis-provider';
   readonly name = 'City of Cape Town Open Data';
@@ -73,9 +128,68 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
     'City of Cape Town — Open Data Portal (Spatial Planning & Environment)';
 
   private curatedLayers: DiscoveredGeospatialLayer[] = [];
+  private dynamicHubCache = new Map<string, CachedHubDescriptor>();
+  private readonly cacheTtlMs: number;
+  private readonly cacheMaxEntries: number;
+  private readonly now: () => number;
+  private readonly searchHub: (query: string) => Promise<OpenDatasetItem[]>;
+  private readonly queryGeoJson: typeof queryOpenDatasetGeoJson;
 
-  constructor() {
+  constructor(options: CityOfCapeTownProviderOptions = {}) {
+    this.cacheTtlMs = Math.max(1, options.cacheTtlMs ?? DEFAULT_HUB_CACHE_TTL_MS);
+    this.cacheMaxEntries = Math.max(1, options.cacheMaxEntries ?? DEFAULT_HUB_CACHE_MAX_ENTRIES);
+    this.now = options.now ?? (() => Date.now());
+    this.searchHub = options.searchHub ?? searchLiveArcGisHub;
+    this.queryGeoJson = options.queryGeoJson ?? queryOpenDatasetGeoJson;
     this.initializeCuratedCatalog();
+  }
+
+  private evictExpiredCacheEntries(currentTime: number): void {
+    for (const [id, entry] of this.dynamicHubCache.entries()) {
+      if (entry.expiresAt <= currentTime) {
+        this.dynamicHubCache.delete(id);
+      }
+    }
+  }
+
+  private cacheDynamicHubDescriptor(dataset: OpenDatasetItem, layer: DiscoveredGeospatialLayer): void {
+    const currentTime = this.now();
+    this.evictExpiredCacheEntries(currentTime);
+
+    // Refresh insertion order if already present
+    if (this.dynamicHubCache.has(dataset.id)) {
+      this.dynamicHubCache.delete(dataset.id);
+    }
+
+    while (this.dynamicHubCache.size >= this.cacheMaxEntries) {
+      const oldestKey = this.dynamicHubCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.dynamicHubCache.delete(oldestKey);
+    }
+
+    this.dynamicHubCache.set(dataset.id, {
+      dataset,
+      layer,
+      expiresAt: currentTime + this.cacheTtlMs,
+    });
+  }
+
+  private getCachedHubDescriptor(layerId: string): CachedHubDescriptor | null {
+    const entry = this.dynamicHubCache.get(layerId);
+    if (!entry) return null;
+    if (entry.expiresAt <= this.now()) {
+      this.dynamicHubCache.delete(layerId);
+      return null;
+    }
+    return entry;
+  }
+
+  /**
+   * Returns current number of non-expired dynamic Hub entries in the cache.
+   */
+  public getDynamicCacheSize(): number {
+    this.evictExpiredCacheEntries(this.now());
+    return this.dynamicHubCache.size;
   }
 
   private initializeCuratedCatalog(): void {
@@ -165,13 +279,27 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
     // 1. Filter local curated layers
     const matchedCurated = filterDiscoveredLayers(this.curatedLayers, query, category);
 
-    // 2. If user provided a specific search query with > 2 characters, search remote ArcGIS Hub
+    // 2. If user provided a specific search query with >= 3 characters, search remote ArcGIS Hub
     if (cleanQuery.length >= 3) {
       try {
-        const liveHits = await searchLiveArcGisHub(cleanQuery);
-        const discoveredLive = liveHits
-          .filter(hit => !this.curatedLayers.some(c => c.id === hit.id))
-          .map(hit => this.mapOpenDatasetToDiscoveredLayer(hit));
+        const liveHits = await this.searchHub(cleanQuery);
+        const discoveredLive: DiscoveredGeospatialLayer[] = [];
+
+        for (const hit of liveHits) {
+          if (this.curatedLayers.some(c => c.id === hit.id)) {
+            continue;
+          }
+          if (!isAllowedCoctHubUrl(hit.serviceUrl)) {
+            console.warn(
+              `[CityOfCapeTownProvider] Rejected non-allowlisted ArcGIS Hub URL for layer ${hit.id}: ${hit.serviceUrl}`
+            );
+            continue;
+          }
+
+          const discovered = this.mapOpenDatasetToDiscoveredLayer(hit);
+          this.cacheDynamicHubDescriptor(hit, discovered);
+          discoveredLive.push(discovered);
+        }
 
         return [...matchedCurated, ...discoveredLive];
       } catch (err) {
@@ -184,7 +312,13 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
   }
 
   async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    return findLayerMetadata(this.curatedLayers, layerId);
+    const curatedMeta = findLayerMetadata(this.curatedLayers, layerId);
+    if (curatedMeta) {
+      return curatedMeta;
+    }
+
+    const cached = this.getCachedHubDescriptor(layerId);
+    return cached ? cached.layer.metadata : null;
   }
 
   async fetchGeoJson(
@@ -195,13 +329,19 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       whereClause?: string;
     }
   ): Promise<FeatureCollection> {
-    // ⚡ O(1) Map lookup instead of O(N) array search
-    const item = getOpenDatasetById(layerId);
+    // ⚡ O(1) Map lookup in curated catalog first, then bounded dynamic Hub cache
+    const item = getOpenDatasetById(layerId) ?? this.getCachedHubDescriptor(layerId)?.dataset;
     if (!item) {
       throw new Error(`Layer ${layerId} not found in City of Cape Town catalog`);
     }
 
-    const payload = await queryOpenDatasetGeoJson(item, {
+    if (!isAllowedCoctHubUrl(item.serviceUrl)) {
+      throw new Error(
+        `Layer ${layerId} rejected: upstream serviceUrl is not on the City of Cape Town proxy allowlist`
+      );
+    }
+
+    const payload = await this.queryGeoJson(item, {
       bbox: options?.bbox,
       limit: options?.limit || 100,
       where: options?.whereClause || '1=1'

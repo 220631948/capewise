@@ -530,6 +530,8 @@ import {
 } from "@/hooks/useMunicipalityFilter";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
 import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
+import { evaluateMapLibreRenderGuard } from "@/components/map/geospatialRenderGuards";
+import type { GeospatialRenderType } from "@/types/geospatialProvider";
 
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
@@ -1115,19 +1117,51 @@ export const MapPage = () => {
     return () => window.removeEventListener('capewise:open-valuation-appeal', handler as EventListener);
   }, []);
 
-  const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<Array<ActiveInjectedLayer & { data: GeoJSON.FeatureCollection; geometryType: string }>>([]);
+  const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<Array<ActiveInjectedLayer & {
+    data?: GeoJSON.FeatureCollection;
+    geometryType: string;
+    renderType?: GeospatialRenderType;
+    tileUrlTemplate?: string;
+    pmtilesUrl?: string;
+    sourceLayer?: string;
+    geoparquetUrl?: string;
+    cogAssetUrl?: string;
+    stacCatalogUrl?: string;
+  }>>([]);
 
   // Handler for adding dynamic Open Data / Provider layers into MapLibre
   const handleAddDatasetToMap = useCallback((dataset: any, payload?: any) => {
-    if (!payload?.featureCollection?.features?.length) return;
+    const renderType: GeospatialRenderType = dataset.renderType || dataset.metadata?.renderType || 'vector_geojson';
+    const featureCollection = payload?.featureCollection;
+    const guardDecision = evaluateMapLibreRenderGuard({
+      id: dataset.id,
+      renderType,
+      data: featureCollection,
+      tileUrlTemplate: dataset.tileUrlTemplate,
+      pmtilesUrl: dataset.pmtilesUrl,
+      sourceLayer: dataset.sourceLayer,
+      serviceUrl: dataset.serviceUrl,
+      geoparquetUrl: dataset.geoparquetUrl,
+      cogAssetUrl: dataset.cogAssetUrl,
+      stacCatalogUrl: dataset.stacCatalogUrl,
+    });
+    if (guardDecision.kind === 'guarded') return;
+
     setInjectedOpenDataLayers(prev => {
       const filtered = prev.filter(l => l.id !== dataset.id);
       return [...filtered, {
         id: dataset.id,
         title: dataset.title,
         color: dataset.color || '#0e98d9',
-        geometryType: dataset.geometryType || 'polygon',
-        data: payload.featureCollection,
+        geometryType: dataset.geometryType || dataset.geometryKind || 'polygon',
+        renderType,
+        data: featureCollection,
+        tileUrlTemplate: dataset.tileUrlTemplate,
+        pmtilesUrl: dataset.pmtilesUrl,
+        sourceLayer: dataset.sourceLayer,
+        geoparquetUrl: dataset.geoparquetUrl,
+        cogAssetUrl: dataset.cogAssetUrl,
+        stacCatalogUrl: dataset.stacCatalogUrl,
         provenance: (dataset.provenance || 'live_external_layer') as any,
         attribution: dataset.attribution || dataset.metadata?.attribution || 'City of Cape Town Open Data',
         license: dataset.license || dataset.metadata?.license || 'City of Cape Town Open Data Policy',
@@ -1135,11 +1169,13 @@ export const MapPage = () => {
         visible: true
       }];
     });
-    try {
-      const bbox = turf.bbox(payload.featureCollection);
-      mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 50, maxZoom: 16 });
-    } catch {
-      // Bounds fit fallback
+    if (featureCollection?.features?.length) {
+      try {
+        const bbox = turf.bbox(featureCollection);
+        mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 50, maxZoom: 16 });
+      } catch {
+        // Bounds fit fallback
+      }
     }
   }, []);
 
@@ -6954,47 +6990,102 @@ export const MapPage = () => {
               );
               })}
 
-              {/* === Injected City of Cape Town / Western Cape Open Data Portal Layers === */}
-              {injectedOpenDataLayers.map(layer => (
-                <Source
-                  key={`injected-opendata-${layer.id}`}
-                  id={`injected-opendata-${layer.id}`}
-                  type="geojson"
-                  data={layer.data as any}
-                >
-                  <Layer
-                    id={`injected-opendata-fill-${layer.id}`}
-                    type="fill"
-                    filter={["==", "$type", "Polygon"]}
-                    paint={{
-                      "fill-color": layer.color,
-                      "fill-opacity": layer.opacity ?? 0.35,
-                    }}
-                  />
-                  <Layer
-                    id={`injected-opendata-line-${layer.id}`}
-                    type="line"
-                    filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-                    paint={{
-                      "line-color": layer.color,
-                      "line-width": 2,
-                      "line-opacity": Math.min(1, (layer.opacity ?? 0.35) * 2),
-                    }}
-                  />
-                  <Layer
-                    id={`injected-opendata-circle-${layer.id}`}
-                    type="circle"
-                    filter={["==", "$type", "Point"]}
-                    paint={{
-                      "circle-radius": 6,
-                      "circle-color": layer.color,
-                      "circle-stroke-width": 2,
-                      "circle-stroke-color": "#ffffff",
-                      "circle-opacity": layer.opacity ? Math.min(1, layer.opacity + 0.2) : 0.9,
-                    }}
-                  />
-                </Source>
-              ))}
+              {/* === Injected City of Cape Town / Western Cape / Cloud-Native Open Data Portal Layers === */}
+              {injectedOpenDataLayers.map(layer => {
+                const decision = evaluateMapLibreRenderGuard(layer);
+                if (decision.kind === 'guarded') {
+                  return null;
+                }
+                if (decision.kind === 'raster') {
+                  return (
+                    <Source
+                      key={`injected-opendata-${layer.id}`}
+                      id={`injected-opendata-${layer.id}`}
+                      type="raster"
+                      tiles={decision.tiles}
+                      tileSize={256}
+                    >
+                      <Layer
+                        id={`injected-opendata-raster-${layer.id}`}
+                        type="raster"
+                        paint={{
+                          "raster-opacity": layer.opacity ?? 0.75,
+                        }}
+                      />
+                    </Source>
+                  );
+                }
+                if (decision.kind === 'vector') {
+                  return (
+                    <Source
+                      key={`injected-opendata-${layer.id}`}
+                      id={`injected-opendata-${layer.id}`}
+                      type="vector"
+                      {...(decision.url ? { url: decision.url } : { tiles: decision.tiles })}
+                    >
+                      <Layer
+                        id={`injected-opendata-vector-fill-${layer.id}`}
+                        type="fill"
+                        source-layer={decision.sourceLayer}
+                        paint={{
+                          "fill-color": layer.color,
+                          "fill-opacity": layer.opacity ?? 0.35,
+                        }}
+                      />
+                      <Layer
+                        id={`injected-opendata-vector-line-${layer.id}`}
+                        type="line"
+                        source-layer={decision.sourceLayer}
+                        paint={{
+                          "line-color": layer.color,
+                          "line-width": 1.5,
+                          "line-opacity": Math.min(1, (layer.opacity ?? 0.35) * 2),
+                        }}
+                      />
+                    </Source>
+                  );
+                }
+                return (
+                  <Source
+                    key={`injected-opendata-${layer.id}`}
+                    id={`injected-opendata-${layer.id}`}
+                    type="geojson"
+                    data={decision.data as any}
+                  >
+                    <Layer
+                      id={`injected-opendata-fill-${layer.id}`}
+                      type="fill"
+                      filter={["==", "$type", "Polygon"]}
+                      paint={{
+                        "fill-color": layer.color,
+                        "fill-opacity": layer.opacity ?? 0.35,
+                      }}
+                    />
+                    <Layer
+                      id={`injected-opendata-line-${layer.id}`}
+                      type="line"
+                      filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
+                      paint={{
+                        "line-color": layer.color,
+                        "line-width": 2,
+                        "line-opacity": Math.min(1, (layer.opacity ?? 0.35) * 2),
+                      }}
+                    />
+                    <Layer
+                      id={`injected-opendata-circle-${layer.id}`}
+                      type="circle"
+                      filter={["==", "$type", "Point"]}
+                      paint={{
+                        "circle-radius": 6,
+                        "circle-color": layer.color,
+                        "circle-stroke-width": 2,
+                        "circle-stroke-color": "#ffffff",
+                        "circle-opacity": layer.opacity ? Math.min(1, layer.opacity + 0.2) : 0.9,
+                      }}
+                    />
+                  </Source>
+                );
+              })}
 
               <Source id="map-annotations" type="geojson" data={{
                 type: 'FeatureCollection',
