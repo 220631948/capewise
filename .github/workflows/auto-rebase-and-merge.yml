@@ -86,6 +86,14 @@
 #     added default-branch checkout and fail-closed sensitive-path
 #     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
 #     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
+#   - 2026-12-27: replaced bulk GraphQL `gh pr list --limit 100`
+#     (which hit HTTP 502 with `mergeStateStatus` at 95+ open PRs)
+#     with paginated REST enumeration (`pulls?state=open&base=master&per_page=100`)
+#     plus transient 502/503/504 retries, cheap REST pre-filtering,
+#     lazy single-PR `gh pr view` with retry and per-PR error isolation,
+#     oldest-first (`auto-merge`-prioritized) ordering, bounded per-run
+#     branch-update cap (default 25), and `cancel-in-progress: false`
+#     for `pr-branch-sync-sweep`.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -130,7 +138,7 @@ concurrency:
       github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '' && format('{0}-pr-{1}', github.workflow, github.event.inputs.pr_number) || 'pr-branch-sync-sweep')
     }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '') }}
 
 jobs:
   update-pr-branches:
@@ -192,8 +200,139 @@ jobs:
           HAS_APP_TOKEN: ${{ steps.app_token.outputs.token != '' }}
           REPO: ${{ github.repository }}
           TARGET_PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          MAX_BRANCH_UPDATES: "25"
         run: |
           set -euo pipefail
+
+          MAX_BRANCH_UPDATES="${MAX_BRANCH_UPDATES:-25}"
+          if [[ ! "$MAX_BRANCH_UPDATES" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid MAX_BRANCH_UPDATES: must be a positive integer."
+            exit 1
+          fi
+
+          is_transient_http_error() {
+            local msg="$1"
+            printf '%s\n' "$msg" | grep -qiE '(HTTP (502|503|504)|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)'
+          }
+
+          fetch_open_prs_rest() {
+            local attempt=1
+            local max_attempts=4
+            local backoff=2
+            local err_file
+            err_file=$(mktemp)
+            local output=""
+            local merged=""
+            local exit_code=0
+
+            while [[ $attempt -le $max_attempts ]]; do
+              exit_code=0
+              output=$(gh api --paginate "repos/$REPO/pulls?state=open&base=master&per_page=100" 2>"$err_file") || exit_code=$?
+              if [[ $exit_code -eq 0 ]]; then
+                merged=$(printf '%s\n' "$output" | jq -e -s 'add // []' 2>>"$err_file") || exit_code=$?
+              fi
+
+              if [[ $exit_code -eq 0 ]]; then
+                rm -f "$err_file"
+                printf '%s\n' "$merged"
+                return 0
+              fi
+
+              local err_msg
+              err_msg=$(cat "$err_file")
+              if [[ $attempt -lt $max_attempts ]] && is_transient_http_error "$err_msg"; then
+                echo "::warning::REST PR list attempt $attempt/$max_attempts failed with transient HTTP error; retrying in ${backoff}s: $err_msg" >&2
+                sleep "$backoff"
+                backoff=$((backoff * 2))
+                attempt=$((attempt + 1))
+              else
+                echo "::error::Failed to list open PRs via REST (attempt $attempt/$max_attempts, exit $exit_code): $err_msg" >&2
+                rm -f "$err_file"
+                return "$exit_code"
+              fi
+            done
+
+            rm -f "$err_file"
+            return 1
+          }
+
+          fetch_single_pr_full() {
+            local pr_num="$1"
+            local attempt=1
+            local max_attempts=4
+            local backoff=2
+            local err_file
+            err_file=$(mktemp)
+            local output=""
+            local exit_code=0
+
+            while [[ $attempt -le $max_attempts ]]; do
+              exit_code=0
+              output=$(gh pr view "$pr_num" \
+                --repo "$REPO" \
+                --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest 2>"$err_file") || exit_code=$?
+              if [[ $exit_code -eq 0 ]] && printf '%s\n' "$output" | jq -e 'type == "object"' > /dev/null 2>>"$err_file"; then
+                rm -f "$err_file"
+                printf '%s\n' "$output"
+                return 0
+              fi
+
+              local err_msg
+              err_msg=$(cat "$err_file")
+              if [[ $attempt -lt $max_attempts ]] && is_transient_http_error "$err_msg"; then
+                echo "::warning::PR #$pr_num: gh pr view attempt $attempt/$max_attempts failed with transient HTTP error; retrying in ${backoff}s: $err_msg" >&2
+                sleep "$backoff"
+                backoff=$((backoff * 2))
+                attempt=$((attempt + 1))
+              else
+                echo "::error::PR #$pr_num: failed to fetch PR details (attempt $attempt/$max_attempts, exit $exit_code): $err_msg" >&2
+                rm -f "$err_file"
+                return "${exit_code:-1}"
+              fi
+            done
+
+            rm -f "$err_file"
+            return 1
+          }
+
+          fetch_pr_status() {
+            local pr_num="$1"
+            local attempt=1
+            local max_attempts=3
+            local backoff=1
+            local err_file
+            err_file=$(mktemp)
+            local output=""
+            local exit_code=0
+
+            while [[ $attempt -le $max_attempts ]]; do
+              exit_code=0
+              output=$(gh pr view "$pr_num" \
+                --repo "$REPO" \
+                --json mergeable,mergeStateStatus,autoMergeRequest 2>"$err_file") || exit_code=$?
+              if [[ $exit_code -eq 0 ]] && printf '%s\n' "$output" | jq -e 'type == "object"' > /dev/null 2>>"$err_file"; then
+                rm -f "$err_file"
+                printf '%s\n' "$output"
+                return 0
+              fi
+
+              local err_msg
+              err_msg=$(cat "$err_file")
+              if [[ $attempt -lt $max_attempts ]]; then
+                echo "::warning::PR #$pr_num: gh pr view status attempt $attempt/$max_attempts failed (exit ${exit_code:-1}); retrying in ${backoff}s: $err_msg" >&2
+                sleep "$backoff"
+                backoff=$((backoff * 2))
+                attempt=$((attempt + 1))
+              else
+                echo "::warning::PR #$pr_num: gh pr view status failed after $max_attempts attempts (exit ${exit_code:-1}): $err_msg" >&2
+                rm -f "$err_file"
+                return "${exit_code:-1}"
+              fi
+            done
+
+            rm -f "$err_file"
+            return 1
+          }
 
           disable_auto_merge() {
             local pr_num="$1"
@@ -232,17 +371,37 @@ jobs:
               echo "::error::Invalid pr_number input: must be a positive integer."
               exit 1
             fi
-            SINGLE_PR=$(gh pr view "$TARGET_PR_NUMBER" \
-              --repo "$REPO" \
-              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
-            PRS_JSON=$(printf '%s\n' "$SINGLE_PR" | jq -c '[.]')
+            SINGLE_PR=$(fetch_single_pr_full "$TARGET_PR_NUMBER")
+            PRS_JSON=$(printf '%s\n' "$SINGLE_PR" | jq -c '[. + {
+              restAutoMerge: (.autoMergeRequest != null),
+              hasStatus: true
+            }]')
           else
-            PRS_JSON=$(gh pr list \
-              --repo "$REPO" \
-              --state open \
-              --base master \
-              --limit 100 \
-              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
+            REST_PRS=$(fetch_open_prs_rest)
+            PRS_JSON=$(printf '%s\n' "$REST_PRS" | jq -c '
+              map({
+                number: .number,
+                state: ((.state // "") | ascii_upcase),
+                isDraft: (.draft // false),
+                isCrossRepository: (
+                  (.head.repo == null) or
+                  (((.head.repo.full_name // "") | ascii_downcase) != ((.base.repo.full_name // "") | ascii_downcase))
+                ),
+                labels: [(.labels // [])[] | {name: .name}],
+                headRefName: (.head.ref // ""),
+                baseRefName: (.base.ref // ""),
+                headRefOid: (.head.sha // ""),
+                restAutoMerge: (.auto_merge != null),
+                hasStatus: false,
+                mergeable: null,
+                mergeStateStatus: null,
+                autoMergeRequest: null
+              })
+              | sort_by([
+                  (if any(.labels[]?; .name == "auto-merge") then 0 else 1 end),
+                  .number
+                ])
+            ')
           fi
 
           UPDATED_COUNT=0
@@ -250,6 +409,7 @@ jobs:
           AUTOMERGE_DISARMED_COUNT=0
           AUTOMERGE_ARMED_ELIGIBLE_COUNT=0
           MISSING_TOKEN_SKIP_COUNT=0
+          CAP_SKIP_COUNT=0
           SKIPPED_COUNT=0
           ERROR_COUNT=0
 
@@ -263,9 +423,8 @@ jobs:
             HEAD_SHA=$(printf '%s\n' "$pr" | jq -r '.headRefOid')
             IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
             IS_CROSS_REPO=$(printf '%s\n' "$pr" | jq -r '.isCrossRepository')
-            MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable // "UNKNOWN"')
-            MERGE_STATE=$(printf '%s\n' "$pr" | jq -r '.mergeStateStatus // "UNKNOWN"')
-            HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+            REST_HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r '.restAutoMerge')
+            HAS_STATUS=$(printf '%s\n' "$pr" | jq -r '.hasStatus')
 
             # Sanitize branch name before embedding in Markdown table
             SAFE_HEAD_REF=$(printf '%s' "$HEAD_REF" | tr -d '`\r\n|' | cut -c1-80)
@@ -274,6 +433,55 @@ jobs:
               echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | Skipped (state=$PR_STATE, base=$BASE_REF) | Skipped |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
+            fi
+
+            # Pre-classify cheap branch-update skips from REST metadata before calling gh pr view.
+            CHEAP_SKIP_REASON=""
+            IS_CAP_SKIP="false"
+            if [[ "$IS_DRAFT" != "false" ]]; then
+              CHEAP_SKIP_REASON="Skipped (draft)"
+            elif printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "no-autoupdate")' > /dev/null; then
+              CHEAP_SKIP_REASON="Skipped (do-not-merge / no-autoupdate)"
+            elif [[ "$IS_CROSS_REPO" != "false" ]]; then
+              CHEAP_SKIP_REASON="Skipped (fork PR)"
+            elif [[ $UPDATED_COUNT -ge $MAX_BRANCH_UPDATES ]]; then
+              CHEAP_SKIP_REASON="Skipped (per-run update cap: $MAX_BRANCH_UPDATES)"
+              IS_CAP_SKIP="true"
+            fi
+
+            # If branch update is skipped by cheap metadata and REST reports no native auto-merge,
+            # skip per-PR gh pr view completely to stay fast and well within API rate limits.
+            if [[ -n "$CHEAP_SKIP_REASON" && "$REST_HAS_AUTOMERGE" != "true" && "$HAS_STATUS" != "true" ]]; then
+              echo "PR #$PR_NUM: $CHEAP_SKIP_REASON (skipping per-PR status lookup)."
+              echo "| #$PR_NUM | \`$SAFE_HEAD_REF\` | $CHEAP_SKIP_REASON | Off |" >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$IS_CAP_SKIP" == "true" ]]; then
+                CAP_SKIP_COUNT=$((CAP_SKIP_COUNT + 1))
+              fi
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            # Lazily fetch single-PR mergeability and autoMergeRequest status.
+            STATUS_FETCH_FAILED="false"
+            if [[ "$HAS_STATUS" == "true" ]]; then
+              MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable // "UNKNOWN"')
+              MERGE_STATE=$(printf '%s\n' "$pr" | jq -r '.mergeStateStatus // "UNKNOWN"')
+              HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+            else
+              STATUS_EXIT=0
+              PR_STATUS_JSON=$(fetch_pr_status "$PR_NUM") || STATUS_EXIT=$?
+              if [[ $STATUS_EXIT -eq 0 ]]; then
+                MERGEABLE=$(printf '%s\n' "$PR_STATUS_JSON" | jq -r '.mergeable // "UNKNOWN"')
+                MERGE_STATE=$(printf '%s\n' "$PR_STATUS_JSON" | jq -r '.mergeStateStatus // "UNKNOWN"')
+                HAS_AUTOMERGE=$(printf '%s\n' "$PR_STATUS_JSON" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+              else
+                STATUS_FETCH_FAILED="true"
+                MERGEABLE="UNKNOWN"
+                MERGE_STATE="UNKNOWN"
+                # Fail closed: preserve REST auto_merge signal so ineligible auto-merge is still disarmed.
+                HAS_AUTOMERGE="$REST_HAS_AUTOMERGE"
+                ERROR_COUNT=$((ERROR_COUNT + 1))
+              fi
             fi
 
             # 1. Fail-closed auto-merge disarm check (never arms auto-merge here)
@@ -324,18 +532,16 @@ jobs:
 
             # 2. Branch update check (clean, non-conflicting PRs targeting master)
             UPDATE_STATUS=""
-            if [[ "$IS_DRAFT" != "false" ]]; then
-              echo "PR #$PR_NUM: skipping branch update for draft PR."
-              UPDATE_STATUS="Skipped (draft)"
+            if [[ -n "$CHEAP_SKIP_REASON" ]]; then
+              echo "PR #$PR_NUM: $CHEAP_SKIP_REASON."
+              UPDATE_STATUS="$CHEAP_SKIP_REASON"
+              if [[ "$IS_CAP_SKIP" == "true" ]]; then
+                CAP_SKIP_COUNT=$((CAP_SKIP_COUNT + 1))
+              fi
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
-            elif printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "no-autoupdate")' > /dev/null; then
-              echo "PR #$PR_NUM: skipping branch update due to opt-out label (do-not-merge / no-autoupdate)."
-              UPDATE_STATUS="Skipped (do-not-merge / no-autoupdate)"
-              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
-            elif [[ "$IS_CROSS_REPO" != "false" ]]; then
-              echo "PR #$PR_NUM: skipping branch update for cross-repository fork PR."
-              UPDATE_STATUS="Skipped (fork PR)"
-              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+            elif [[ "$STATUS_FETCH_FAILED" == "true" ]]; then
+              echo "PR #$PR_NUM: skipping branch update due to status fetch failure."
+              UPDATE_STATUS="Status fetch failed (see logs)"
             elif [[ "$MERGEABLE" == "CONFLICTING" || "$MERGE_STATE" == "DIRTY" ]]; then
               echo "::warning::PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping branch update."
               UPDATE_STATUS="Skipped (merge conflict / dirty)"
@@ -384,12 +590,13 @@ jobs:
           {
             echo ""
             echo "### Summary"
-            echo "- Branches updated: $UPDATED_COUNT"
+            echo "- Branches updated: $UPDATED_COUNT (cap: $MAX_BRANCH_UPDATES)"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Ineligible auto-merge disarmed: $AUTOMERGE_DISARMED_COUNT"
             echo "- Eligible auto-merge preserved: $AUTOMERGE_ARMED_ELIGIBLE_COUNT"
             echo "- Branch update skipped (missing App token): $MISSING_TOKEN_SKIP_COUNT"
-            echo "- Branch update skipped (total: draft / fork / do-not-merge / no-autoupdate / conflict / missing App token): $SKIPPED_COUNT"
+            echo "- Branch update skipped (per-run cap): $CAP_SKIP_COUNT"
+            echo "- Branch update skipped (total: draft / fork / do-not-merge / no-autoupdate / conflict / missing App token / per-run cap): $SKIPPED_COUNT"
             echo "- Per-PR errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
