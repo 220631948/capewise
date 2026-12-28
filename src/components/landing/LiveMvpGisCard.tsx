@@ -106,7 +106,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
-import { coctFY2025 } from "@/services/SpatialComputationService";
+import { classifyZoningToRatesCategory, computeCoctRates } from "@/services/SpatialComputationService";
 import { LandingMiniMap } from "./LandingMiniMap";
 import { buildParcelFocusHandoff } from "@/lib/mapNavigationState";
 
@@ -202,19 +202,21 @@ export const LiveMvpGisCard: React.FC = () => {
       .catch(() => setHotspotsData(null));
   }, [current.suburb]);
 
-  const valuationMatrix = useMemo(() => {
-    return coctFY2025(current.valuationZar, current.zoningCode);
+  const ratesResult = useMemo(() => {
+    return computeCoctRates({
+      marketValueZar: current.valuationZar,
+      category: classifyZoningToRatesCategory(current.zoningCode),
+      includeFixedUtilities: true,
+    });
   }, [current.valuationZar, current.zoningCode]);
 
-  const taxableValuation = valuationMatrix.taxableValueZar;
-  const monthlyRates = valuationMatrix.monthlyPropertyRatesZar;
-  const annualRates = Math.round(monthlyRates * 12);
-  const monthlyWaterBase = valuationMatrix.monthlyWaterBaseZar;
-  const monthlyRefuse = valuationMatrix.monthlyRefuseBaseZar;
-  const totalMonthlyOverhead = valuationMatrix.totalMonthlyUtilityEstimateZar;
-  const rateFactor = valuationMatrix.isCommercial
-    ? valuationMatrix.band.commercialRateFactor
-    : valuationMatrix.band.residentialRateFactor;
+  const taxableValuation = ratesResult.rateableValueZar;
+  const monthlyRates = ratesResult.monthlyRatesZar;
+  const annualRates = ratesResult.annualRatesZar;
+  const monthlyWaterBase = ratesResult.utilities.waterFixedInclVatZar ?? 0;
+  const monthlyRefuse = ratesResult.utilities.refuseInclVatZar ?? 0;
+  const totalMonthlyOverhead = ratesResult.totalMonthlyInclVatZar;
+  const rateFactor = ratesResult.rateFactor;
 
   // Live SHA-256 on fixture change: hash deterministic payload (address|erf|valuation|coords|zoning|timestamp seed)
   useEffect(() => {
@@ -445,7 +447,7 @@ export const LiveMvpGisCard: React.FC = () => {
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                   <span>Rebate Applied:</span>
-                  <span className="font-mono text-state-success font-semibold">-R {valuationMatrix.exemptValueZar.toLocaleString()}</span>
+                  <span className="font-mono text-state-success font-semibold">-R {ratesResult.exemptValueZar.toLocaleString()}</span>
                 </div>
               </div>
 

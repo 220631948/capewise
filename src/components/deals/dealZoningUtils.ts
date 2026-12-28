@@ -47,7 +47,7 @@
  */
 
 import { DataConfidenceTier } from '@/types/confidence';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import type { DealPriority, DealRecord, ZoningEnvelopeSnapshot } from '@/types/domain';
 import { COCT_DMS_ZONING_OPTIONS, getZoningDetails } from '@/utils/zoningLookup';
 
@@ -176,8 +176,11 @@ export function enrichDealWithStructuredZoning(deal: DealRecord): EnrichedDealRe
     ? getStructuredMetrics(structuredCode, deal.evidenceDossier?.zoningEnvelope?.floorFactor)
     : { floorFactor: 0, capRate: 8.2 };
 
-  const coct = SpatialComputationService.computeValuationMatrix(deal.value || 0, zoning, '2025');
-  const monthlyRatesZar = coct.monthlyPropertyRatesZar;
+  const coct = computeCoctRates({
+    marketValueZar: Math.max(0, Number.isFinite(deal.value) ? deal.value : 0),
+    category: classifyZoningToRatesCategory(zoning),
+  });
+  const monthlyRatesZar = coct.monthlyRatesZar;
   const estimatedGrossAnnualRent = Math.round((deal.value || 0) * (metrics.capRate / 100));
   const netAnnualYield =
     (deal.value || 0) > 0

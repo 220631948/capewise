@@ -42,7 +42,7 @@ import {
 } from 'lucide-react';
 import { HeroCopy } from '../HeroCopy';
 import { HERO_INSPECT_POINTS } from '../heroInspectPoints';
-import type { ValuationMatrixResult } from '@/types/spatial';
+import type { ComputeCoctRatesResult } from '@/services/SpatialComputationService';
 import type { CinematicCameraPose } from './cinematicTypes';
 
 export interface SceneOverlaysProps {
@@ -145,14 +145,21 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   // Advisory Gardens Erf 1029 rate calculation. PERF-landing (2026-10-15):
   // SpatialComputationService (and its @turf/* graph) loads async so the
   // 371 kB turf vendor chunk never blocks the landing LCP. Canonical
-  // delegation preserved — the figure still comes from coctFY2025().
-  const [gardensRate, setGardensRate] = React.useState<ValuationMatrixResult | null>(null);
+  // delegation preserved — the figure comes from computeCoctRates().
+  const [gardensRate, setGardensRate] = React.useState<ComputeCoctRatesResult | null>(null);
   React.useEffect(() => {
     let cancelled = false;
-    void import('@/services/SpatialComputationService').then(({ coctFY2025: coctFY2025Impl }) => {
-      if (cancelled) return;
-      setGardensRate(coctFY2025Impl(4850000, 'GR1'));
-    });
+    void import('@/services/SpatialComputationService').then(
+      ({ computeCoctRates, classifyZoningToRatesCategory }) => {
+        if (cancelled) return;
+        setGardensRate(
+          computeCoctRates({
+            marketValueZar: 4850000,
+            category: classifyZoningToRatesCategory('GR1'),
+          })
+        );
+      }
+    );
     return () => {
       cancelled = true;
     };
@@ -409,7 +416,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             <p className="mt-2 text-sm leading-relaxed text-surface-200">
               The camera settles over Erf 1029 (Gardens), establishing a real 500m geodesic buffer
               to screen transport nodes, civic amenities, and municipal property rates under the
-              statutory CoCT FY2025 tariff formula.
+              statutory CoCT FY2026/27 post-SAPOA tariff formula.
             </p>
 
             <div className="mt-4 rounded-2xl border border-surface-50/10 bg-surface-900/80 p-4">
@@ -426,13 +433,13 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               <div className="flex items-center justify-between pt-2.5">
                 <span className="text-xs text-surface-300">Modeled Monthly Rates</span>
                 <span className="font-mono text-sm font-bold text-state-success">
-                  R {gardensRate.monthlyPropertyRatesZar.toFixed(2)}/mo
+                  R {gardensRate.monthlyRatesZar.toFixed(2)}/mo
                 </span>
               </div>
             </div>
 
             <p className="mt-3 text-[11px] italic text-surface-400">
-              Figures model CoCT FY2025 residential band tariffs. Verify against the formal City
+              Figures model CoCT FY2026/27 post-SAPOA residential tariffs. Verify against the formal City
               Valuation Roll.
             </p>
           </motion.div>

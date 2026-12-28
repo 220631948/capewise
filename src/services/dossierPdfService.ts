@@ -565,7 +565,7 @@ export async function buildDossierPdfFromPayload(
   });
 
   const promMonthly = payload.municipalRates.promulgatedModel.monthlyRatesZar;
-  page1.drawText('MODEL A: PROMULGATED SLIDING TARIFF', {
+  page1.drawText('MODEL A: LEGACY PROMULGATED SLIDING TARIFF', {
     x: 44,
     y: currentY - 12,
     size: 6.5,
@@ -583,7 +583,7 @@ export async function buildDossierPdfFromPayload(
 
   page1.drawText(
     payload.municipalRates.promulgatedModel.rateFactor
-      ? `Factor: ${payload.municipalRates.promulgatedModel.rateFactor} (coctFY2025)`
+      ? `Factor: ${payload.municipalRates.promulgatedModel.rateFactor} (Legacy FY2025)`
       : 'Unvalued parcel',
     {
       x: 44,
@@ -594,7 +594,7 @@ export async function buildDossierPdfFromPayload(
     }
   );
 
-  // Card 2: Interim Uniform Rate
+  // Card 2: Active Post-SAPOA FY2026/27 Uniform Rate
   const card2X = 36 + cardWidth + 12;
   page1.drawRectangle({
     x: card2X,
@@ -607,7 +607,7 @@ export async function buildDossierPdfFromPayload(
   });
 
   const interimMonthly = payload.municipalRates.interimUniformModel.monthlyRatesZar;
-  page1.drawText('MODEL B: CITY AMENDED 2026/27 RATES', {
+  page1.drawText('MODEL B: ACTIVE POST-SAPOA FY2026/27 RATES', {
     x: card2X + 8,
     y: currentY - 12,
     size: 6.5,

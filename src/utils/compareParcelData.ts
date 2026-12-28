@@ -49,7 +49,7 @@ import {
   getDmsZoningRules,
   type DmsZoneRules,
 } from '@/services/permitwise/dms2015RulesMatrix';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 
 export interface CompareProvenanceSummary {
   sourceId?: string;
@@ -399,10 +399,11 @@ export function buildCompareCsv(
 
     const valuationZar = normalized?.valuationZar ?? null;
     const rates =
-      valuationZar !== null
-        ? SpatialComputationService.calculateValuation({
-            valuation: valuationZar,
-            zoningCode: normalized?.zoningCode ?? zoning ?? undefined,
+      valuationZar !== null && Number.isFinite(valuationZar) && valuationZar >= 0
+        ? computeCoctRates({
+            marketValueZar: valuationZar,
+            category: classifyZoningToRatesCategory(normalized?.zoningCode ?? zoning ?? 'SR1'),
+            includeFixedUtilities: true,
           })
         : null;
 
@@ -422,8 +423,8 @@ export function buildCompareCsv(
       normalized?.center ? normalized.center.lat.toFixed(6) : '',
       normalized?.areaSqm ?? '',
       valuationZar ?? '',
-      rates ? Math.round(rates.monthlyPropertyRatesZar) : '',
-      rates ? Math.round(rates.totalMonthlyUtilityEstimateZar) : '',
+      rates ? Math.round(rates.monthlyRatesZar) : '',
+      rates ? Math.round(rates.totalMonthlyInclVatZar) : '',
       zoning ?? '',
       normalized?.zoningCategory ?? '',
       permittedUses,

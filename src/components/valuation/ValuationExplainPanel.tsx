@@ -64,7 +64,12 @@ import { Info, Calculator, TrendingUp, ShieldCheck, ShieldAlert, Shield, Copy, C
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 import { calculatePropertyValuation } from '@/services/valuationService';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import {
+  COCT_POST_SAPOA_2026_27_FACTORS,
+  classifyZoningToRatesCategory,
+  computeCoctRates,
+} from '@/services/SpatialComputationService';
+import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import type { ComparableSale } from '@/types/valuation';
 
 interface ValuationExplainPanelProps {
@@ -158,11 +163,20 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
     return calculatePropertyValuation(areaSqm ?? undefined, zoning, municipality, resolvedComparableSales, landValue, undefined);
   }, [areaSqm, zoningRaw, parcel, resolvedComparableSales, municipalValuation]);
 
-  const coctMatrix = useMemo(() => {
+  const ratesCategory = useMemo(
+    () => classifyZoningToRatesCategory(zoningRaw),
+    [zoningRaw]
+  );
+
+  const coctRates = useMemo(() => {
     const val = municipalValuation ?? avmResult.estimatedValue ?? 0;
-    const targetYear = parcel?.valuationYear ? String(parcel.valuationYear) : '2025';
-    return SpatialComputationService.computeValuationMatrix(val, zoningRaw, targetYear);
-  }, [municipalValuation, avmResult.estimatedValue, zoningRaw, parcel]);
+    const safeVal = Number.isFinite(val) && val > 0 ? val : 0;
+    return computeCoctRates({
+      marketValueZar: safeVal,
+      category: ratesCategory,
+      includeFixedUtilities: true,
+    });
+  }, [municipalValuation, avmResult.estimatedValue, ratesCategory]);
 
   const medianPricePerSqm: number | null = useMemo(() => {
     const valid = resolvedComparableSales.filter(s => s.price > 0 && s.areaSqm > 0).map(s => s.price / s.areaSqm).sort((a, b) => a - b);
@@ -189,7 +203,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
   }, [avmResult.confidenceScore, avmResult.confidenceCategory]);
 
   const handleCopyFormula = async () => {
-    const text = 'monthlyPropertyRatesZar = (taxableValuation * rateFactor) / 12  where taxableValuation = max(0, valuationZar - exemptValueZar)';
+    const text = 'monthlyRatesZar = round((rateableValueZar * rateFactor) / 12)  where rateableValueZar = max(0, marketValueZar - exemptValueZar)  [FY2026/27 Post-SAPOA Uniform, 0% VAT]';
     try {
       await navigator.clipboard.writeText(text);
       setCopiedFormula(true);
@@ -210,7 +224,9 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
 
   const acres = areaSqm ? (areaSqm / 4046.86).toFixed(3) : null;
   const zoningUpper = zoningRaw.toUpperCase();
-  const isCommercial = coctMatrix.isCommercial;
+  const isCommercial = coctRates.category !== 'residential';
+  const utilitiesVerified =
+    ANNEXURE6_FIXED_UTILITIES_VERIFIED && coctRates.utilitiesStatus === 'VERIFIED';
 
   return (
     <div className={cn('flex flex-col gap-4', className)} role="region" aria-label="Valuation explainability dossier">
@@ -223,7 +239,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           </h3>
           <p className="mt-1 max-w-[560px] text-xs leading-relaxed text-surface-500">
             Two engines, one dossier. AVM models market value from comparables; CoCT engine computes statutory municipal rates per{' '}
-            <span className="font-semibold">the CoCT GV2025 statutory sliding-tier bands</span>. All inputs shown verbatim.
+            <span className="font-semibold">the FY2026/27 post-SAPOA uniform statutory schedule</span>. All inputs shown verbatim.
           </p>
         </div>
         {isDemo && (
@@ -325,60 +341,81 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
         <div className="flex items-center justify-between gap-2">
           <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-fg-secondary">
             <Banknote className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden />
-            CoCT Statutory Rates — FY{coctMatrix.band.id.slice(0, 4)} · {coctMatrix.band.tier}
+            CoCT Statutory Rates — FY2026/27 Post-SAPOA Uniform
           </h4>
           <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-bold', isCommercial ? 'border-zoning-commercial/30 bg-zoning-commercial/10 text-zoning-commercial' : 'border-zoning-residential/30 bg-zoning-residential/10 text-zoning-residential')}>
-            {isCommercial ? 'Business rate' : 'Residential rate'}
+            {coctRates.category === 'industrial' ? 'Industrial rate' : isCommercial ? 'Business rate' : 'Residential rate'}
           </span>
         </div>
 
         {/* Canonical formula — copyable */}
         <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-primary-500/20 bg-primary-500/5 px-3 py-2.5 dark:bg-primary-500/10">
           <code className="font-mono text-xs font-semibold leading-relaxed text-primary-800 dark:text-primary-200">
-            monthlyPropertyRatesZar = (taxableValuation × rateFactor) / 12
+            monthlyRatesZar = round((rateableValueZar × rateFactor) / 12)
           </code>
           <button type="button" onClick={handleCopyFormula} aria-label="Copy CoCT formula" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary-500/20 bg-elevated text-primary-700 hover:bg-surface-100 dark:text-primary-300">
             {copiedFormula ? <Check className="h-3.5 w-3.5 text-state-success" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
           </button>
         </div>
         <p className="mt-1.5 text-[11px] font-mono leading-relaxed text-surface-500">
-          where <span className="font-semibold text-fg-secondary">taxableValuation = max(0, valuationZar − exemptValueZar)</span>
-          {' '}and <span className="font-semibold text-fg-secondary">exemptValueZar = R300,000</span> for residential (R0 for commercial), then{' '}
-          <span className="font-semibold text-fg-secondary">band rebate {coctMatrix.band.rebatePercent}%</span> applied as{' '}
-          <span className="font-mono">monthly × (1 − rebate/100)</span>.
+          where <span className="font-semibold text-fg-secondary">rateableValueZar = max(0, marketValueZar − exemptValueZar)</span>
+          {' '}and <span className="font-semibold text-fg-secondary">exemptValueZar = R{COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar.toLocaleString()}</span> for residential properties up to R{COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar.toLocaleString()} (R0 above cap or for commercial/industrial), with <span className="font-semibold text-fg-secondary">0% VAT</span> and no differential value-band rebate.
         </p>
 
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <CoctInput label="Valuation (ZAR)" value={`R ${coctMatrix.valuationZar.toLocaleString()}`} hint="input roll / AVM fallback" />
-          <CoctInput label="Exempt (ZAR)" value={`R ${coctMatrix.exemptValueZar.toLocaleString()}`} hint={isCommercial ? 'R0 — commercial' : 'R300,000 — residential'} />
-          <CoctInput label="Taxable (ZAR)" value={`R ${coctMatrix.taxableValueZar.toLocaleString()}`} hint="max(0, val − exempt)" />
-          <CoctInput label="Rate factor" value={String(isCommercial ? coctMatrix.band.commercialRateFactor : coctMatrix.band.residentialRateFactor)} hint={zoningUpper} mono />
-          <CoctInput label="Band rebate" value={`${coctMatrix.band.rebatePercent}%`} hint={coctMatrix.band.name} />
-          <CoctInput label="Monthly rates" value={`R ${coctMatrix.monthlyPropertyRatesZar.toLocaleString()} / mo`} strong hint={`(${coctMatrix.taxableValueZar.toLocaleString()} × ${isCommercial ? coctMatrix.band.commercialRateFactor : coctMatrix.band.residentialRateFactor}) / 12 × ${100 - coctMatrix.band.rebatePercent}%`} />
+          <CoctInput label="Valuation (ZAR)" value={`R ${coctRates.marketValueZar.toLocaleString()}`} hint="input roll / AVM fallback" />
+          <CoctInput
+            label="Exempt (ZAR)"
+            value={`R ${coctRates.exemptValueZar.toLocaleString()}`}
+            hint={
+              isCommercial
+                ? 'R0 — commercial / industrial'
+                : coctRates.rebateCapExceeded
+                  ? `R0 — exceeds R${COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar.toLocaleString()} cap`
+                  : `R${COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar.toLocaleString()} — residential`
+            }
+          />
+          <CoctInput label="Rateable (ZAR)" value={`R ${coctRates.rateableValueZar.toLocaleString()}`} hint="max(0, val − exempt)" />
+          <CoctInput label="Rate factor" value={coctRates.rateFactor.toFixed(6)} hint={`${zoningUpper} · FY2026/27`} mono />
+          <CoctInput label="Annual rates" value={`R ${coctRates.annualRatesZar.toLocaleString()} / yr`} hint="0% VAT (zero-rated)" />
+          <CoctInput label="Monthly rates" value={`R ${coctRates.monthlyRatesZar.toLocaleString()} / mo`} strong hint={`(${coctRates.rateableValueZar.toLocaleString()} × ${coctRates.rateFactor.toFixed(6)}) / 12`} />
         </div>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
-          <TariffTile label="Water base" value={`R ${coctMatrix.monthlyWaterBaseZar}`} />
-          <TariffTile label="Electricity base" value={`R ${coctMatrix.monthlyElectricityBaseZar}`} />
-          <TariffTile label="Refuse base" value={`R ${coctMatrix.monthlyRefuseBaseZar}`} />
+          <TariffTile
+            label="Water fixed"
+            value={utilitiesVerified && coctRates.utilities.waterFixedInclVatZar !== null ? `R ${coctRates.utilities.waterFixedInclVatZar}` : 'Pending Annexure 6'}
+          />
+          <TariffTile
+            label="Sanitation fixed"
+            value={utilitiesVerified && coctRates.utilities.sanitationFixedInclVatZar !== null ? `R ${coctRates.utilities.sanitationFixedInclVatZar}` : 'Pending Annexure 6'}
+          />
+          <TariffTile
+            label="Refuse fixed"
+            value={utilitiesVerified && coctRates.utilities.refuseInclVatZar !== null ? `R ${coctRates.utilities.refuseInclVatZar}` : 'Pending Annexure 6'}
+          />
         </div>
         <div className="mt-3 flex items-center justify-between rounded-lg border border-border-default bg-muted px-3 py-2.5">
-          <span className="text-xs font-bold uppercase tracking-widest text-fg-secondary">Total monthly utility estimate</span>
-          <span className="font-mono text-sm font-bold text-fg-primary">R {coctMatrix.totalMonthlyUtilityEstimateZar.toLocaleString()} / mo</span>
+          <span className="text-xs font-bold uppercase tracking-widest text-fg-secondary">
+            {utilitiesVerified ? 'Total monthly estimate (incl. VAT)' : 'Monthly property rates (utilities pending PDF)'}
+          </span>
+          <span className="font-mono text-sm font-bold text-fg-primary">R {coctRates.totalMonthlyInclVatZar.toLocaleString()} / mo</span>
         </div>
 
         <details className="mt-3 rounded-lg border border-border-default bg-elevated">
           <summary className="cursor-pointer list-none px-3 py-2 text-xs font-semibold text-fg-secondary hover:text-fg-primary">
-            Band provenance & fiscal year
+            Statutory provenance &amp; superseded archival context
           </summary>
-          <div className="border-t border-border-default px-3 py-2.5">
+          <div className="border-t border-border-default px-3 py-2.5 space-y-1.5">
             <p className="text-xs leading-relaxed text-fg-secondary">
-              <span className="font-semibold text-fg-secondary">{coctMatrix.band.name}</span> — {coctMatrix.band.description}
+              <span className="font-semibold text-fg-secondary">Active FY2026/27 Post-SAPOA Uniform Schedule</span> — effective 1 July 2026 to 30 June 2027 following the Western Cape High Court judgment in SAPOA v City of Cape Town (30 April 2026).
             </p>
-            <p className="mt-1 font-mono text-[11px] text-surface-500">
-              FY{coctMatrix.band.id.slice(0, 4)} · min R{coctMatrix.band.minValZar.toLocaleString()} · max {coctMatrix.band.maxValZar === Infinity ? '∞' : `R${coctMatrix.band.maxValZar.toLocaleString()}`} · residential {coctMatrix.band.residentialRateFactor} · commercial {coctMatrix.band.commercialRateFactor}
+            <p className="font-mono text-[11px] text-surface-500">
+              FY2026/27 · residential {COCT_POST_SAPOA_2026_27_FACTORS.residential.toFixed(6)} (R{COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar.toLocaleString()} exemption up to R{COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar.toLocaleString()}) · commercial/industrial {COCT_POST_SAPOA_2026_27_FACTORS.commercial.toFixed(6)} · 0% VAT
             </p>
-            <p className="mt-1 text-[11px] text-surface-500">Source: <span className="font-mono">SpatialComputationService.COCT_TEMPORAL_VALUATION_BANDS[{coctMatrix.band.id.slice(0, 4)}]</span> · FY cycle July 1.</p>
+            <p className="text-[11px] text-surface-500">
+              Superseded archival context: pre-SAPOA FY2025 sliding-tier bands and property-value-linked fixed utility surcharges were invalidated by court order and are no longer used for active billing estimates.
+            </p>
           </div>
         </details>
       </section>

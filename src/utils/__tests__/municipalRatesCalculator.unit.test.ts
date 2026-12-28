@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025, computeCoctRates } from '@/services/SpatialComputationService';
 import {
   SAPOA_JUDICIAL_NOTICE,
   UNVALUED_PARCEL_EXPLANATORY_NOTE,
@@ -59,14 +59,13 @@ describe('municipalRatesCalculator', () => {
     assert.strictEqual(result.promulgatedModel.rateFactor, expectedPromulgated.band.residentialRateFactor);
     assert.ok(result.promulgatedModel.description.includes(expectedPromulgated.band.tier));
 
-    const expectedInterimTaxable = Math.max(0, valuationZar - expectedPromulgated.exemptValueZar);
-    const expectedInterimMonthly = (expectedInterimTaxable * 0.00654) / 12;
-    assert.strictEqual(result.interimUniformModel.rateFactor, 0.00654);
-    assert.strictEqual(result.interimUniformModel.monthlyRatesZar, expectedInterimMonthly);
-    assert.strictEqual(result.interimUniformModel.annualRatesZar, expectedInterimMonthly * 12);
+    const expectedPostSapoa = computeCoctRates({ marketValueZar: valuationZar, category: 'residential' });
+    assert.strictEqual(result.interimUniformModel.rateFactor, expectedPostSapoa.rateFactor);
+    assert.strictEqual(result.interimUniformModel.monthlyRatesZar, expectedPostSapoa.monthlyRatesZar);
+    assert.strictEqual(result.interimUniformModel.annualRatesZar, expectedPostSapoa.annualRatesZar);
     assert.strictEqual(
       result.interimUniformModel.description,
-      'Post-Judgment Interim Uniform Rate (0.654% Residential Base)'
+      'Active Post-SAPOA FY2026/27 Uniform Rate (Residential)'
     );
   });
 
@@ -83,13 +82,13 @@ describe('municipalRatesCalculator', () => {
     assert.strictEqual(result.promulgatedModel.monthlyRatesZar, expectedPromulgated.monthlyPropertyRatesZar);
     assert.strictEqual(result.promulgatedModel.rateFactor, expectedPromulgated.band.commercialRateFactor);
 
-    const expectedInterimMonthly = (valuationZar * 0.01308) / 12;
-    assert.strictEqual(result.interimUniformModel.rateFactor, 0.01308);
-    assert.strictEqual(result.interimUniformModel.monthlyRatesZar, expectedInterimMonthly);
-    assert.strictEqual(result.interimUniformModel.annualRatesZar, expectedInterimMonthly * 12);
+    const expectedPostSapoa = computeCoctRates({ marketValueZar: valuationZar, category: 'commercial' });
+    assert.strictEqual(result.interimUniformModel.rateFactor, expectedPostSapoa.rateFactor);
+    assert.strictEqual(result.interimUniformModel.monthlyRatesZar, expectedPostSapoa.monthlyRatesZar);
+    assert.strictEqual(result.interimUniformModel.annualRatesZar, expectedPostSapoa.annualRatesZar);
     assert.strictEqual(
       result.interimUniformModel.description,
-      'Post-Judgment Interim Uniform Rate (1.308% Commercial Base)'
+      'Active Post-SAPOA FY2026/27 Uniform Rate (Commercial / Industrial)'
     );
   });
 

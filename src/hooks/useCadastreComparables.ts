@@ -71,7 +71,7 @@ import {
   CORE_CAPE_TOWN_SEED_FIXTURES,
   type OfflineParcelMetadata,
 } from '@/services/offlineCadastreService';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import {
   COCT_FEATURE_ENDPOINTS,
   queryFeatureServer,
@@ -605,17 +605,20 @@ export function scoreAndFilterComparables(
       else areaScore = 2;
     }
 
-    // C. Valuation sub-score (Max 25) via SpatialComputationService.coctFY2025
+    // C. Valuation sub-score (Max 25) via canonical computeCoctRates
     let candidateValuation: number | null = null;
     if (typeof cand.valuationZar === 'number' && cand.valuationZar > 0) {
       candidateValuation = cand.valuationZar;
       try {
-        const valMatrix = SpatialComputationService.coctFY2025(cand.valuationZar, candZoning);
-        if (valMatrix && typeof valMatrix.valuationZar === 'number' && valMatrix.valuationZar > 0) {
-          candidateValuation = valMatrix.valuationZar;
+        const ratesRes = computeCoctRates({
+          marketValueZar: cand.valuationZar,
+          category: classifyZoningToRatesCategory(candZoning),
+        });
+        if (ratesRes && typeof ratesRes.marketValueZar === 'number' && ratesRes.marketValueZar > 0) {
+          candidateValuation = ratesRes.marketValueZar;
         }
       } catch {
-        // Keep validated cadastre roll valuation if matrix computation throws
+        // Keep validated cadastre roll valuation if rates computation throws
       }
     }
 

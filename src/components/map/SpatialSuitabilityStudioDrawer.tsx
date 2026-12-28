@@ -85,7 +85,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { SuitabilityDossierService } from '@/services/suitabilityDossierService';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import { DEFAULT_HOUSING_WEIGHTS } from '@/services/planning/HousingSuitabilityService';
 import type { HousingSuitabilityWeights, HousingSuitabilityScore } from '@/types/planning';
 import type { DossierGenerationResponse, CryptographicVerificationCertificate } from '@/types/dossier';
@@ -458,10 +458,10 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-fg-secondary">Est. Rates</span>
                     <span className="font-bold text-state-success dark:text-state-success">
-                      R {SpatialComputationService.coctFY2025(
-                        activeParcel.valuationZar || 4200000,
-                        activeParcel.zoningCode || 'GB1',
-                      ).monthlyPropertyRatesZar.toLocaleString()}/mo
+                      R {computeCoctRates({
+                        marketValueZar: activeParcel.valuationZar || 4200000,
+                        category: classifyZoningToRatesCategory(activeParcel.zoningCode || 'GB1'),
+                      }).monthlyRatesZar.toLocaleString()}/mo
                     </span>
                   </div>
                 </div>

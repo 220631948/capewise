@@ -71,7 +71,7 @@ import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
 } from '../services/ZoningEnvelopeMassingService.ts';
-import { SpatialComputationService } from '../services/SpatialComputationService.ts';
+import { classifyZoningToRatesCategory, computeCoctRates } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
 
@@ -453,28 +453,40 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         fiscalYear: z
           .string()
           .optional()
-          .default('2025')
-          .describe("Municipal fiscal year ('2024', '2025', '2026')"),
+          .default('2026_27_POST_SAPOA')
+          .describe("Municipal fiscal year ('2026_27_POST_SAPOA')"),
       },
     },
-    async ({ marketValueZar, zoningCode = 'SR1', propertyType, pensionerRebate = false, fiscalYear = '2025' }) => {
+    async ({ marketValueZar, zoningCode = 'SR1', propertyType, pensionerRebate = false, fiscalYear = '2026_27_POST_SAPOA' }) => {
       if (!Number.isFinite(marketValueZar) || marketValueZar < 0) {
         throw new McpError(ErrorCode.InvalidParams, `Invalid marketValueZar: must be a non-negative finite number.`);
       }
 
-      const effectiveZoning =
-        propertyType === 'commercial' ? 'GB1' : propertyType === 'residential' ? 'SR1' : zoningCode;
-      const rates = SpatialComputationService.computeValuationMatrix(marketValueZar, effectiveZoning, fiscalYear);
+      const category =
+        propertyType === 'commercial'
+          ? 'commercial'
+          : propertyType === 'residential'
+            ? 'residential'
+            : classifyZoningToRatesCategory(zoningCode);
+      const isCommercial = category !== 'residential';
+      const rates = computeCoctRates({
+        marketValueZar,
+        category,
+        includeFixedUtilities: true,
+      });
 
-      let finalMonthlyRates = rates.monthlyPropertyRatesZar;
+      let finalMonthlyRates = rates.monthlyRatesZar;
       let pensionerRebateZar = 0;
-      if (pensionerRebate && !rates.isCommercial) {
+      if (pensionerRebate && !isCommercial) {
         pensionerRebateZar = Number((finalMonthlyRates * 0.5).toFixed(2));
         finalMonthlyRates = Math.max(0, finalMonthlyRates - pensionerRebateZar);
       }
 
+      const monthlyWaterBaseZar = rates.utilities.waterFixedInclVatZar ?? 0;
+      const monthlyElectricityBaseZar = 0;
+      const monthlyRefuseBaseZar = rates.utilities.refuseInclVatZar ?? 0;
       const totalEstimate =
-        finalMonthlyRates + rates.monthlyWaterBaseZar + rates.monthlyElectricityBaseZar + rates.monthlyRefuseBaseZar;
+        finalMonthlyRates + (rates.totalFixedUtilitiesInclVatZar ?? 0);
 
       return {
         content: [
@@ -484,25 +496,24 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
               {
                 success: true,
                 rates: {
-                  valuationZar: rates.valuationZar,
-                  taxableValueZar: rates.taxableValueZar,
+                  valuationZar: rates.marketValueZar,
+                  taxableValueZar: rates.rateableValueZar,
                   exemptValueZar: rates.exemptValueZar,
                   monthlyPropertyRatesZar: Number(finalMonthlyRates.toFixed(2)),
                   pensionerRebateApplied: pensionerRebate,
                   pensionerRebateZar,
-                  monthlyWaterBaseZar: rates.monthlyWaterBaseZar,
-                  monthlyElectricityBaseZar: rates.monthlyElectricityBaseZar,
-                  monthlyRefuseBaseZar: rates.monthlyRefuseBaseZar,
+                  monthlyWaterBaseZar,
+                  monthlyElectricityBaseZar,
+                  monthlyRefuseBaseZar,
+                  utilitiesStatus: rates.utilitiesStatus,
                   totalMonthlyUtilityEstimateZar: Number(totalEstimate.toFixed(2)),
-                  isCommercial: rates.isCommercial,
-                  rateFactorApplied: rates.isCommercial
-                    ? rates.band.commercialRateFactor
-                    : rates.band.residentialRateFactor,
-                  valuationBand: rates.band.name,
-                  valuationTier: rates.band.tier,
+                  isCommercial,
+                  rateFactorApplied: rates.rateFactor,
+                  valuationBand: 'FY2026/27 Post-SAPOA Uniform',
+                  valuationTier: isCommercial ? 'Business & Commercial' : 'Residential',
                   fiscalYear,
                   statutoryDisclaimer:
-                    'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
+                    'City of Cape Town statutory rates advisory notice: Figures are computed using the FY2026/27 post-SAPOA uniform property rates schedule (0% VAT). Fixed water, sanitation, and refuse availability charges remain excluded until primary Annexure 6 meter tariffs are verified.',
                 },
                 actor: actorLabel,
               },

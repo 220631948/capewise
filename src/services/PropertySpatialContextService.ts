@@ -58,7 +58,7 @@
 
 import type { DataLifecycleState } from '@/services/DataGovernor';
 import { GeospatialProviderRegistry } from '@/services/geospatialProviders/GeospatialProviderRegistry';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import type { OpenMeteoWeatherObservation } from '@/services/geospatialProviders/OpenMeteoWeatherProvider';
 import type { PropertyFireRiskSummary } from '@/services/geospatialProviders/FirmsFireProvider';
 import type { PropertySeismicRiskSummary } from '@/services/geospatialProviders/UsgsSeismicProvider';
@@ -154,8 +154,11 @@ export class PropertySpatialContextService {
     const zoning = params.zoningCode || 'SR1';
     const valuation = params.marketValuationZar || 2500000;
 
-    // 1. Statutory municipal calculations via canonical coctFY2025()
-    const ratesResult = coctFY2025(valuation, zoning);
+    // 1. Statutory municipal calculations via canonical computeCoctRates()
+    const ratesResult = computeCoctRates({
+      marketValueZar: Number.isFinite(valuation) && valuation > 0 ? valuation : 0,
+      category: classifyZoningToRatesCategory(zoning),
+    });
 
     // 2. Parallel fetch across external providers with fail-soft guarantees
     const weatherProvider = this.registry.getWeatherProvider();
@@ -331,11 +334,15 @@ export class PropertySpatialContextService {
       },
       statutoryPlanning: {
         zoningCode: zoning,
-        zoningDescription: ratesResult.band?.name || 'Single Residential / General',
+        zoningDescription: ratesResult.category === 'industrial'
+          ? 'Industrial'
+          : ratesResult.category === 'commercial'
+            ? 'Business & Commercial'
+            : 'Single Residential / General',
         municipalValuationZar: valuation,
-        estimatedMonthlyRatesZar: ratesResult.monthlyPropertyRatesZar,
+        estimatedMonthlyRatesZar: ratesResult.monthlyRatesZar,
         applicableRebateZar: ratesResult.exemptValueZar,
-        statutoryRatesBand: ratesResult.band?.tier || ratesResult.band?.name || 'Standard Band'
+        statutoryRatesBand: 'FY2026/27 Post-SAPOA Uniform'
       },
       environmentalContext: {
         weather: weatherData,

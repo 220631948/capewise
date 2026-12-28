@@ -123,7 +123,7 @@ import {
   GripVertical,
 } from 'lucide-react';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
@@ -452,8 +452,13 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const rawData: CadastreParcelRecord[] = useMemo(() => {
     if (parcels && parcels.length > 0) return parcels;
     return CADASTRE_PARCELS_STORE.map(p => {
-      const monthlyRates = SpatialComputationService.coctFY2025(p.valuationZar, p.zoningCode).monthlyPropertyRatesZar;
-      const utilityEstimate = monthlyRates + 185 + 224;
+      const rates = computeCoctRates({
+        marketValueZar: Number.isFinite(p.valuationZar) && p.valuationZar > 0 ? p.valuationZar : 0,
+        category: classifyZoningToRatesCategory(p.zoningCode),
+        includeFixedUtilities: true,
+      });
+      const monthlyRates = rates.monthlyRatesZar;
+      const utilityEstimate = rates.totalMonthlyInclVatZar;
       const extentM2 = (p as unknown as { extentM2?: number }).extentM2 ?? (p as any).areaSqm ?? 0;
       return {
         id: p.id,

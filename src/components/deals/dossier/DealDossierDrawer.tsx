@@ -75,7 +75,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
 import { resolveDossierZoningInfo, UNVERIFIED_ZONING_CODE } from '../dealZoningUtils';
 
@@ -171,21 +171,25 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
     const structuredZoning =
       dossier?.zoningEnvelope?.zoningCode || deal.zoningCode || deal.zoning || UNVERIFIED_ZONING_CODE;
-    const matrix = coctFY2025(deal.value || 0, structuredZoning);
-    const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
+    const val = Number.isFinite(deal.value) && deal.value > 0 ? deal.value : 0;
+    const rates = computeCoctRates({
+      marketValueZar: val,
+      category: classifyZoningToRatesCategory(structuredZoning),
+      includeFixedUtilities: true,
+    });
 
     return {
-      valuationZar: deal.value || 0,
-      taxableValuationZar: matrix.taxableValueZar,
-      rebateDeductionZar: matrix.exemptValueZar,
-      rateFactor: factor,
-      monthlyRatesZar: matrix.monthlyPropertyRatesZar,
-      waterCharge: matrix.monthlyWaterBaseZar,
-      electricityCharge: matrix.monthlyElectricityBaseZar,
-      refuseCharge: matrix.monthlyRefuseBaseZar,
-      totalMonthlyOverhead: matrix.totalMonthlyUtilityEstimateZar,
-      formulaRef: `CoCT MPRA FY2025 (${matrix.band.tier})`,
-      fiscalYear: 'FY2025',
+      valuationZar: val,
+      taxableValuationZar: rates.rateableValueZar,
+      rebateDeductionZar: rates.exemptValueZar,
+      rateFactor: rates.rateFactor,
+      monthlyRatesZar: rates.monthlyRatesZar,
+      waterCharge: rates.utilities.waterFixedInclVatZar ?? 0,
+      electricityCharge: 0,
+      refuseCharge: rates.utilities.refuseInclVatZar ?? 0,
+      totalMonthlyOverhead: rates.totalMonthlyInclVatZar,
+      formulaRef: 'CoCT MPRA FY2026/27 Post-SAPOA Uniform',
+      fiscalYear: 'FY2026/27',
     };
   }, [dossier, deal]);
 

@@ -62,7 +62,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
 import {
   buildZoningEnvelopeFromCode,
@@ -283,26 +283,29 @@ const AddDealDialogInner: React.FC<
     return buildZoningEnvelopeFromCode(normalizedZoningCode);
   }, [normalizedZoningCode, initialData?.zoningEnvelope]);
 
-  // Real-time statutory CoCT rates calculation via canonical coctFY2025() using ONLY structured zoning
+  // Real-time statutory CoCT rates calculation via canonical computeCoctRates() using ONLY structured zoning
   const liveUnderwriting = React.useMemo(() => {
-    const numVal = parseFloat(value) || 0;
+    const rawVal = parseFloat(value);
+    const numVal = Number.isFinite(rawVal) && rawVal > 0 ? rawVal : 0;
     const structuredZoning = normalizedZoningCode || UNVERIFIED_ZONING_CODE;
-    const matrix = coctFY2025(numVal, structuredZoning);
-    const rateFactor = matrix.isCommercial 
-      ? matrix.band.commercialRateFactor 
-      : matrix.band.residentialRateFactor;
-    
+    const category = classifyZoningToRatesCategory(structuredZoning);
+    const rates = computeCoctRates({
+      marketValueZar: numVal,
+      category,
+      includeFixedUtilities: true,
+    });
+
     return {
-      matrix,
-      isCommercial: matrix.isCommercial,
-      rateFactor,
-      rebateDeduction: matrix.exemptValueZar,
-      taxableValuation: matrix.taxableValueZar,
-      baseRatesMonthly: matrix.monthlyPropertyRatesZar,
-      refuseCharge: matrix.monthlyRefuseBaseZar,
-      waterCharge: matrix.monthlyWaterBaseZar,
-      electricityCharge: matrix.monthlyElectricityBaseZar,
-      totalMonthlyUtilityEstimateZar: matrix.totalMonthlyUtilityEstimateZar,
+      rates,
+      isCommercial: category !== 'residential',
+      rateFactor: rates.rateFactor,
+      rebateDeduction: rates.exemptValueZar,
+      taxableValuation: rates.rateableValueZar,
+      baseRatesMonthly: rates.monthlyRatesZar,
+      refuseCharge: rates.utilities.refuseInclVatZar ?? 0,
+      waterCharge: rates.utilities.waterFixedInclVatZar ?? 0,
+      electricityCharge: 0,
+      totalMonthlyUtilityEstimateZar: rates.totalMonthlyInclVatZar,
     };
   }, [value, normalizedZoningCode]);
 
@@ -387,8 +390,8 @@ const AddDealDialogInner: React.FC<
       fixedElectricityServiceZar: liveUnderwriting.electricityCharge,
       fixedRefuseChargeZar: liveUnderwriting.refuseCharge,
       totalMonthlyMunicipalCostZar: liveUnderwriting.totalMonthlyUtilityEstimateZar,
-      formulaReference: `CoCT Municipal Property Rates Act (MPRA) FY2025 via coctFY2025() (${liveUnderwriting.matrix.band.tier})`,
-      fiscalYear: 'FY2025',
+      formulaReference: 'CoCT Municipal Property Rates Act (MPRA) FY2026/27 Post-SAPOA via computeCoctRates()',
+      fiscalYear: 'FY2026/27',
     };
 
     const coordinates = (initialData?.coordinates && isValidLngLat(initialData.coordinates))

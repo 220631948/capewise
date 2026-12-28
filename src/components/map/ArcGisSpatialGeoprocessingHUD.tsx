@@ -104,7 +104,7 @@ import turfBuffer from '@turf/buffer';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
@@ -385,10 +385,13 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     const totalValuation = active.reduce((sum, p) => sum + (p.valuationZar || 0), 0);
     const totalExtentM2 = active.reduce((sum, p) => sum + (p.extentM2 || Math.round(p.valuationZar / 2800) || 500), 0);
     
-    // CoCT Statutory Rates calculation via canonical coctFY2025()
+    // CoCT Statutory Rates calculation via canonical computeCoctRates()
     const totalMonthlyRates = active.reduce((sum, p) => {
-      const valRes = SpatialComputationService.coctFY2025(p.valuationZar || 0, p.zoningCode || 'Single Residential 1');
-      return sum + Math.round(valRes.monthlyPropertyRatesZar);
+      const valRes = computeCoctRates({
+        marketValueZar: Number.isFinite(p.valuationZar) && p.valuationZar > 0 ? p.valuationZar : 0,
+        category: classifyZoningToRatesCategory(p.zoningCode || 'Single Residential 1'),
+      });
+      return sum + Math.round(valRes.monthlyRatesZar);
     }, 0);
 
     // Zoning Scheme Distribution

@@ -62,7 +62,7 @@
 import type { Geometry, Feature, FeatureCollection, Position } from 'geojson';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { getDmsZoningRules, type DmsZoneRules } from '@/services/permitwise/dms2015RulesMatrix';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import { isValidWgs84Coord } from '@/types/spatial';
 import { NULL_ISLAND_EPSILON_EXACT, isNullIsland } from '@/utils/coordinateGuards';
 import { downloadBlob } from '@/utils/blobDownload';
@@ -400,15 +400,16 @@ export function normalizeParcelToDossierEntry(
   let totalMonthlyUtilityEstimateZar: number | null = null;
   let valuationBand: string | null = null;
 
-  if (valuationZar !== null && item.type !== 'area') {
-    const calc = SpatialComputationService.calculateValuation({
-      valuation: valuationZar,
-      zoningCode: zoningCode ?? rawZoning ?? 'SR1',
-      zoning: rawZoning ?? zoningCode ?? 'SR1',
+  if (valuationZar !== null && Number.isFinite(valuationZar) && valuationZar >= 0 && item.type !== 'area') {
+    const category = classifyZoningToRatesCategory(zoningCode ?? rawZoning ?? 'SR1');
+    const calc = computeCoctRates({
+      marketValueZar: valuationZar,
+      category,
+      includeFixedUtilities: true,
     });
-    monthlyRatesZar = Math.round(calc.monthlyPropertyRatesZar);
-    totalMonthlyUtilityEstimateZar = Math.round(calc.totalMonthlyUtilityEstimateZar);
-    valuationBand = calc.band?.name ?? null;
+    monthlyRatesZar = Math.round(calc.monthlyRatesZar);
+    totalMonthlyUtilityEstimateZar = Math.round(calc.totalMonthlyInclVatZar);
+    valuationBand = 'FY2026/27 Post-SAPOA Uniform';
   }
 
   const center = resolveValidCenter(src.center);

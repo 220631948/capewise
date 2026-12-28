@@ -63,8 +63,9 @@
 
 import type { LngLatTuple } from '@/types/domain';
 import {
-  COCT_FY2025_STANDARD_FACTORS,
-  SpatialComputationService,
+  COCT_POST_SAPOA_2026_27_FACTORS,
+  classifyZoningToRatesCategory,
+  computeCoctRates,
 } from '@/services/SpatialComputationService';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
 import type { DxfCoordinateMode } from '@/utils/geoExport';
@@ -572,7 +573,7 @@ export function exportCadastreJson(
     recordCount: records.length,
     spatialReference: 'EPSG:4326 (WGS84)',
     provenance: 'City of Cape Town General Valuation (GV2025) & WCG Surveyor-General',
-    rateFormula: `Monthly estimate = round((taxable value * applicable band factor / 12) * (1 - band rebate / 100)). Residential taxable value excludes R300,000; commercial taxable value does not. FY2025 standard factors: residential ${COCT_FY2025_STANDARD_FACTORS.residential}, commercial ${COCT_FY2025_STANDARD_FACTORS.commercial}. Tariff applicability remains unverified.`,
+    rateFormula: `Monthly estimate = round((rateable value * applicable FY2026/27 post-SAPOA factor) / 12). Residential rateable value excludes R${COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar.toLocaleString()} up to R${COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar.toLocaleString()}; commercial/industrial excludes R0. Standard factors: residential ${COCT_POST_SAPOA_2026_27_FACTORS.residential}, commercial/industrial ${COCT_POST_SAPOA_2026_27_FACTORS.commercial} (0% VAT). Fixed utilities excluded pending Annexure 6 verification.`,
     datum: 'WGS84 / EPSG:4326',
     tenantId: opts?.tenantId ?? null,
     selection: opts?.selectedIds ? `${opts.selectedIds.size} selected` : undefined,
@@ -737,12 +738,24 @@ function decodePngDataUrl(dataUrl: string | null | undefined): Uint8Array | null
 }
 
 function coctRateFor(parcel: CadastreExportRecord): { monthlyRates: number; isCommercial: boolean; taxable: number; rateFactor: number; utilityEstimate: number } {
-  // P0 TRUST thin wrapper — single source SpatialComputationService.coctFY2025 (FY2025).
-  // No hardcoded rate factors or tariff constants here.
+  // Single-source FY2026/27 post-SAPOA rates via computeCoctRates().
+  // No hardcoded rate factors or unverified value-linked utility charges here.
   const zoning = String(parcel.zoningCode ?? parcel.zoningDescription ?? 'SR1');
-  const matrix = SpatialComputationService.coctFY2025(parcel.valuationZar ?? 0, zoning);
-  const rateFactor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
-  return { monthlyRates: matrix.monthlyPropertyRatesZar, isCommercial: matrix.isCommercial, taxable: matrix.taxableValueZar, rateFactor, utilityEstimate: matrix.totalMonthlyUtilityEstimateZar };
+  const category = classifyZoningToRatesCategory(zoning);
+  const rawVal = Number(parcel.valuationZar ?? 0);
+  const marketValueZar = Number.isFinite(rawVal) && rawVal > 0 ? rawVal : 0;
+  const rates = computeCoctRates({
+    marketValueZar,
+    category,
+    includeFixedUtilities: true,
+  });
+  return {
+    monthlyRates: rates.monthlyRatesZar,
+    isCommercial: category !== 'residential',
+    taxable: rates.rateableValueZar,
+    rateFactor: rates.rateFactor,
+    utilityEstimate: rates.totalMonthlyInclVatZar,
+  };
 }
 
 export async function buildCadastreGisPdfBytes(
@@ -899,7 +912,7 @@ export async function buildCadastreGisPdfBytes(
   drawText('FY2025 MODEL RATE ESTIMATE', margin, cursorY, 7, slate, fontBold);
   cursorY -= 10;
   drawText(
-    `Residential taxable = max(0, value - R300 000); commercial taxable = value. Monthly base = taxable * band factor / 12; apply band rebate and round. Standard factors: ${COCT_FY2025_STANDARD_FACTORS.residential} residential / ${COCT_FY2025_STANDARD_FACTORS.commercial} commercial. Estimates require tariff verification.`,
+    `FY2026/27 post-SAPOA uniform rates: Residential rateable = max(0, value - R${COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar.toLocaleString()}) up to R${COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar.toLocaleString()} (R0 above cap); commercial/industrial rateable = value. Monthly = round((rateable * factor) / 12). Factors: ${COCT_POST_SAPOA_2026_27_FACTORS.residential} residential / ${COCT_POST_SAPOA_2026_27_FACTORS.commercial} commercial (0% VAT).`,
     margin,
     cursorY,
     5.5,

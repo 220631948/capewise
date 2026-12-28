@@ -284,11 +284,11 @@ test('P0-R7: resolvePlanningTenant rejects header identity, requires Bearer toke
 // ---------------------------------------------------------------------------
 // R8: PermitWise dossier seal recomputes CoCT rates server-side
 // ---------------------------------------------------------------------------
-test('P0-R8: dossier route recomputes rates via coctFY2025()', () => {
+test('P0-R8: dossier route recomputes rates via computeCoctRates()', () => {
   assertContains(
     'P0-R8 server-side rate recomputation',
     serverContent,
-    'const serverRates = coctFY2025(declaredValuation, declaredZoning);'
+    'const serverRates = computeCoctRates({'
   );
   assertContains(
     'P0-R8 rate mismatch rejection',
