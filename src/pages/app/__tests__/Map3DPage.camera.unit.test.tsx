@@ -22,7 +22,7 @@
  *   Node test runner unit suite registered in package.json under `test:unit`.
  *
  * KEY ELEMENTS:
- *   - MAP_STUB_LOADER: Node ESM loader intercepting CSS and react-map-gl/maplibre
+ *   - registerHooks: synchronous Node ESM hooks intercepting CSS and react-map-gl/maplibre
  *   - withDom: jsdom + WebGL2 stub + createRoot + act harness
  *
  * DEPENDENCIES:
@@ -31,7 +31,7 @@
  * ============================================================
  */
 
-import { register } from 'node:module';
+import { registerHooks } from 'node:module';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
@@ -49,70 +49,71 @@ interface MapSpyState {
 const SPY_KEY = '__MAP3D_CAMERA_TEST_SPY__';
 const MOCK_MAP_URL = new URL('./__mock_react_map_gl__.mjs', import.meta.url).href;
 
-const MAP_STUB_LOADER =
-  'data:text/javascript,' +
-  encodeURIComponent(`
-    const MOCK_URL = ${JSON.stringify(MOCK_MAP_URL)};
-    export async function resolve(specifier, context, nextResolve) {
-      if (specifier === 'react-map-gl/maplibre') {
-        return { url: MOCK_URL, shortCircuit: true };
-      }
-      return nextResolve(specifier, context);
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === 'react-map-gl/maplibre') {
+      return { url: MOCK_MAP_URL, shortCircuit: true };
     }
-    export async function load(url, context, nextLoad) {
-      if (url.endsWith('.css')) {
-        return { format: 'module', shortCircuit: true, source: 'export default {};' };
-      }
-      if (url === MOCK_URL) {
-        return {
-          format: 'module',
-          shortCircuit: true,
-          source: \`
-            import React, { forwardRef, useImperativeHandle } from 'react';
-            const getSpy = () => globalThis['${SPY_KEY}'];
-            const MockMap = forwardRef(function MockMap(props, ref) {
-              const spy = getSpy();
-              if (spy) {
-                spy.mapProps = props;
-              }
-              useImperativeHandle(ref, () => ({
-                flyTo: (opts) => {
-                  const s = getSpy();
-                  if (s) {
-                    s.flyToCalls.push(opts);
-                    if (typeof opts?.zoom === 'number') s.zoom = opts.zoom;
-                    if (typeof opts?.bearing === 'number') s.bearing = opts.bearing;
-                  }
-                },
-                easeTo: (opts) => {
-                  const s = getSpy();
-                  if (s) {
-                    s.easeToCalls.push(opts);
-                    if (typeof opts?.zoom === 'number') s.zoom = opts.zoom;
-                    if (typeof opts?.bearing === 'number') s.bearing = opts.bearing;
-                  }
-                },
-                getZoom: () => getSpy()?.zoom ?? 14.5,
-                getBearing: () => getSpy()?.bearing ?? 0,
-              }));
-              return React.createElement('div', { 'data-testid': 'mock-maplibre-map' }, props.children);
-            });
-            export function AttributionControl(props) {
-              const spy = getSpy();
-              if (spy) {
-                spy.attributionProps = props;
-              }
-              return React.createElement('div', { 'data-testid': 'mock-attribution-control' });
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url.endsWith('.css')) {
+      return { format: 'module', shortCircuit: true, source: 'export default {};' };
+    }
+    if (url === MOCK_MAP_URL) {
+      return {
+        format: 'module',
+        shortCircuit: true,
+        source: `
+          import React, { forwardRef, useImperativeHandle } from 'react';
+          const getSpy = () => globalThis['${SPY_KEY}'];
+          const MockMap = forwardRef(function MockMap(props, ref) {
+            const spy = getSpy();
+            if (spy) {
+              spy.mapProps = props;
             }
-            export default MockMap;
-          \`,
-        };
-      }
-      return nextLoad(url, context);
+            useImperativeHandle(ref, () => ({
+              flyTo: (opts) => {
+                const s = getSpy();
+                if (s) {
+                  s.flyToCalls.push(opts);
+                  if (typeof opts?.zoom === 'number') s.zoom = opts.zoom;
+                  if (typeof opts?.bearing === 'number') s.bearing = opts.bearing;
+                }
+              },
+              easeTo: (opts) => {
+                const s = getSpy();
+                if (s) {
+                  s.easeToCalls.push(opts);
+                  if (typeof opts?.zoom === 'number') s.zoom = opts.zoom;
+                  if (typeof opts?.bearing === 'number') s.bearing = opts.bearing;
+                }
+              },
+              getZoom: () => getSpy()?.zoom ?? 14.5,
+              getBearing: () => getSpy()?.bearing ?? 0,
+            }));
+            return React.createElement('div', { 'data-testid': 'mock-maplibre-map' }, props.children);
+          });
+          export function AttributionControl(props) {
+            const spy = getSpy();
+            if (spy) {
+              spy.attributionProps = props;
+            }
+            return React.createElement('div', { 'data-testid': 'mock-attribution-control' });
+          }
+          export function Source(props) {
+            return React.createElement('div', { 'data-testid': 'mock-source', 'data-source-id': props.id }, props.children);
+          }
+          export function Layer(props) {
+            return React.createElement('div', { 'data-testid': 'mock-layer', 'data-layer-id': props.id });
+          }
+          export default MockMap;
+        `,
+      };
     }
-  `);
-
-register(MAP_STUB_LOADER);
+    return nextLoad(url, context);
+  },
+});
 
 interface DomHarness {
   container: HTMLElement;
@@ -219,13 +220,19 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 }
 
 async function renderMap3DPage(mount: DomHarness['mount']) {
-  const [{ Map3DPage, CAPE_TOWN_VIEWPOINTS }, { ProfileContext }, { WorkspaceContext }, { AuthContext }] =
-    await Promise.all([
-      import('../Map3DPage'),
-      import('@/contexts/useProfile'),
-      import('@/contexts/WorkspaceContext'),
-      import('@/contexts/AuthContext'),
-    ]);
+  const [
+    { Map3DPage, CAPE_TOWN_VIEWPOINTS },
+    { ProfileContext },
+    { WorkspaceContext },
+    { AuthContext },
+    { MemoryRouter },
+  ] = await Promise.all([
+    import('../Map3DPage'),
+    import('@/contexts/useProfile'),
+    import('@/contexts/WorkspaceContext'),
+    import('@/contexts/AuthContext'),
+    import('react-router'),
+  ]);
 
   const authValue = {
     user: null,
@@ -269,15 +276,19 @@ async function renderMap3DPage(mount: DomHarness['mount']) {
 
   await mount(
     React.createElement(
-      AuthContext.Provider,
-      { value: authValue },
+      MemoryRouter,
+      { initialEntries: ['/app/map3d'] },
       React.createElement(
-        WorkspaceContext.Provider,
-        { value: workspaceValue },
+        AuthContext.Provider,
+        { value: authValue },
         React.createElement(
-          ProfileContext.Provider,
-          { value: profileValue },
-          React.createElement(Map3DPage)
+          WorkspaceContext.Provider,
+          { value: workspaceValue },
+          React.createElement(
+            ProfileContext.Provider,
+            { value: profileValue },
+            React.createElement(Map3DPage)
+          )
         )
       )
     )

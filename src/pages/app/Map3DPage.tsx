@@ -92,6 +92,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
+import { resolveMapCanvasBackgroundColor } from './map/mapThemeSync';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
 import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOverlay';
@@ -131,6 +132,7 @@ export interface Viewpoint {
 export interface Map3DStyleOptions {
   mapMode: 'HYBRID' | 'SATELLITE';
   showBuildings: boolean;
+  isDarkTheme?: boolean;
 }
 
 export interface Map3DParcelState {
@@ -232,7 +234,11 @@ export const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
  * AWS Terrarium DEM tiles (`aws-terrarium`) and OpenFreeMap 3D building
  * extrusions (`openfreemap-buildings`) alongside Esri imagery/labels.
  */
-export function buildMap3DStyle({ mapMode, showBuildings }: Map3DStyleOptions) {
+export function buildMap3DStyle({
+  mapMode,
+  showBuildings,
+  isDarkTheme = true,
+}: Map3DStyleOptions) {
   return {
     version: 8 as const,
     sources: {
@@ -267,6 +273,13 @@ export function buildMap3DStyle({ mapMode, showBuildings }: Map3DStyleOptions) {
       },
     },
     layers: [
+      {
+        id: 'background',
+        type: 'background' as const,
+        paint: {
+          'background-color': resolveMapCanvasBackgroundColor(isDarkTheme),
+        },
+      },
       {
         id: 'esri-satellite-layer',
         type: 'raster' as const,
@@ -529,7 +542,8 @@ export const Map3DPage: React.FC<Map3DPageProps> = ({
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [webglAvailable] = useState(() => isWebGL2Available());
-  const { isMapFullscreen, setIsMapFullscreen } = useTheme();
+  const { isMapFullscreen, setIsMapFullscreen, resolvedTheme } = useTheme();
+  const isDarkTheme = resolvedTheme === 'dark';
   const { isMotionReduced } = useMotionPreference();
   const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
 
@@ -730,8 +744,8 @@ export const Map3DPage: React.FC<Map3DPageProps> = ({
   }, [location.state, searchErfParam, resolveParcelFn, flyCameraToCoordinates]);
 
   const mapStyle = useMemo(
-    () => buildMap3DStyle({ mapMode, showBuildings }),
-    [mapMode, showBuildings],
+    () => buildMap3DStyle({ mapMode, showBuildings, isDarkTheme }),
+    [mapMode, showBuildings, isDarkTheme],
   );
 
   const terrainSpecification = useMemo(
