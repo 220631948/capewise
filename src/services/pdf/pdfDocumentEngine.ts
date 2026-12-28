@@ -33,6 +33,7 @@
  *
  * DEPENDENCIES:
  *   - pdf-lib (type-only: PDFDocument, PDFFont, PDFImage, PDFPage, RGB)
+ *   - @/services/pdf/pdfTextLayout (sanitizePdfText, truncateText, wrapTextLines)
  *
  * DATA FLOW:
  *   Input:
@@ -45,6 +46,8 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Created to replace manual Y-cursor arithmetic and fixed-height
  *     cards in `dossierPdfService.ts` and consolidate WinAnsi sanitization.
+ *   - 2026-12-28: Delegated sanitizePdfText, truncateTextToWidth, and
+ *     wrapTextToWidth to the shared implementation in src/services/pdf/pdfTextLayout.ts.
  *
  * AI AGENT NOTES:
  *   - Never add a runtime `import ... from 'pdf-lib'` in this file; keep all
@@ -55,6 +58,12 @@
  */
 
 import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB } from 'pdf-lib';
+import {
+  sanitizePdfText as sanitizeSharedPdfText,
+  truncateText,
+  wrapTextLines,
+  type SanitizePdfTextOptions as SharedSanitizePdfTextOptions,
+} from '@/services/pdf/pdfTextLayout';
 
 export const A4_PAGE_WIDTH = 595.28;
 export const A4_PAGE_HEIGHT = 841.89;
@@ -68,6 +77,12 @@ export interface SanitizePdfTextOptions {
   preserveNewlines?: boolean;
 }
 
+const ENGINE_SANITIZE_OPTIONS: SharedSanitizePdfTextOptions = {
+  checkmarkReplacement: 'OK',
+  stripZeroWidthAndSurrogates: true,
+  mapLeftArrowAndBallotX: true,
+};
+
 /**
  * Consolidated WinAnsi sanitizer for pdf-lib StandardFonts (Helvetica / Times / Courier).
  * Normalizes common planning, mathematical, typographic, and whitespace characters
@@ -78,43 +93,11 @@ export function sanitizePdfText(
   value: string,
   options?: SanitizePdfTextOptions
 ): string {
-  if (!value) return '';
-
-  const normalized = String(value)
-    .replace(/\r\n?/g, '\n')
-    .replace(/\u2265/g, '>=')
-    .replace(/\u2264/g, '<=')
-    .replace(/\u2192/g, '->')
-    .replace(/\u2190/g, '<-')
-    .replace(/[\u2212\u2013\u2014]/g, '-')
-    .replace(/\u2026/g, '...')
-    .replace(/\u2022/g, '*')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201c\u201d]/g, '"')
-    .replace(/[\u202f\u00a0]/g, ' ')
-    .replace(/[\u2713\u2714]/g, 'OK')
-    .replace(/[\u2717\u2718]/g, 'X')
-    .replace(/(?:\u00ad|\u200b|\u200c|\u200d|\ufeff|\ufe0e|\ufe0f)/g, '')
-    // Strip surrogate pairs (emoji and astral-plane symbols)
-    .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, ' ');
-
-  if (options?.preserveNewlines) {
-    return normalized
-      .split('\n')
-      .map((line) =>
-        line
-          .replace(/[^\x20-\x7e\u00a1-\u00ff]/g, ' ')
-          .replace(/[ \t]+/g, ' ')
-          .trim()
-      )
-      .join('\n')
-      .trim();
-  }
-
-  return normalized
-    .replace(/[^\x20-\x7e\u00a1-\u00ff]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const sanitizeOptions: SharedSanitizePdfTextOptions =
+    options?.preserveNewlines !== undefined
+      ? { ...ENGINE_SANITIZE_OPTIONS, preserveNewlines: options.preserveNewlines }
+      : ENGINE_SANITIZE_OPTIONS;
+  return sanitizeSharedPdfText(value, sanitizeOptions);
 }
 
 /**
@@ -127,50 +110,10 @@ export function truncateTextToWidth(
   fontSize: number,
   maxWidth: number
 ): string {
-  const clean = sanitizePdfText(text);
-  if (!clean || maxWidth <= 0) return '';
-  if (font.widthOfTextAtSize(clean, fontSize) <= maxWidth) {
-    return clean;
-  }
-  const ellipsis = '...';
-  if (font.widthOfTextAtSize(ellipsis, fontSize) > maxWidth) {
-    return '';
-  }
-  let end = clean.length;
-  while (end > 1) {
-    const candidate = `${clean.slice(0, end).trimEnd()}${ellipsis}`;
-    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-      return candidate;
-    }
-    end -= 1;
-  }
-  return ellipsis;
-}
-
-/**
- * Splits a single overlong token (e.g. a URL or unbroken code) into chunks that
- * each fit within `maxWidth`.
- */
-function splitOversizedWord(
-  word: string,
-  font: PDFFont,
-  fontSize: number,
-  maxWidth: number
-): string[] {
-  if (font.widthOfTextAtSize(word, fontSize) <= maxWidth) {
-    return [word];
-  }
-  const parts: string[] = [];
-  let remaining = word;
-  while (remaining.length > 0) {
-    let sliceLen = remaining.length;
-    while (sliceLen > 1 && font.widthOfTextAtSize(remaining.slice(0, sliceLen), fontSize) > maxWidth) {
-      sliceLen -= 1;
-    }
-    parts.push(remaining.slice(0, sliceLen));
-    remaining = remaining.slice(sliceLen);
-  }
-  return parts;
+  return truncateText(text, font, fontSize, maxWidth, {
+    minWidth: 0,
+    sanitizeOptions: ENGINE_SANITIZE_OPTIONS,
+  });
 }
 
 /**
@@ -184,64 +127,12 @@ export function wrapTextToWidth(
   maxWidth: number,
   maxLines?: number
 ): string[] {
-  const clean = sanitizePdfText(text, { preserveNewlines: true });
-  if (!clean || maxWidth <= 0) return [];
-
-  const paragraphs = clean.split('\n');
-  const lines: string[] = [];
-
-  for (const para of paragraphs) {
-    if (!para) {
-      lines.push('');
-      if (maxLines && lines.length >= maxLines) break;
-      continue;
-    }
-
-    const rawWords = para.split(' ');
-    const words: string[] = [];
-    for (const w of rawWords) {
-      if (font.widthOfTextAtSize(w, fontSize) > maxWidth) {
-        words.push(...splitOversizedWord(w, font, fontSize, maxWidth));
-      } else {
-        words.push(w);
-      }
-    }
-
-    let current = '';
-    for (let i = 0; i < words.length; i += 1) {
-      const word = words[i];
-      const candidate = current ? `${current} ${word}` : word;
-      if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-        current = candidate;
-      } else {
-        if (current) {
-          lines.push(current);
-          if (maxLines && lines.length >= maxLines) {
-            // Re-attach remaining text onto the final line and truncate with ellipsis
-            const remainder = [lines.pop()!, word, ...words.slice(i + 1)].join(' ');
-            lines.push(truncateTextToWidth(remainder, font, fontSize, maxWidth));
-            return lines;
-          }
-        }
-        current = word;
-      }
-    }
-
-    if (current) {
-      lines.push(current);
-      if (maxLines && lines.length >= maxLines) {
-        break;
-      }
-    }
-  }
-
-  if (maxLines && lines.length > maxLines) {
-    const kept = lines.slice(0, maxLines);
-    kept[maxLines - 1] = truncateTextToWidth(kept[maxLines - 1], font, fontSize, maxWidth);
-    return kept;
-  }
-
-  return lines;
+  return wrapTextLines(text, font, fontSize, maxWidth, maxLines, {
+    minWidth: 0,
+    preserveNewlines: true,
+    overflowStrategy: 'truncate-remainder',
+    sanitizeOptions: ENGINE_SANITIZE_OPTIONS,
+  });
 }
 
 export interface PdfDrawRecord {

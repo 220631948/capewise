@@ -42,6 +42,8 @@
  *   - 2026-12-27: Extracted reusable A4 layout primitives from dossierPdfService.ts
  *     and added wrapped tables, status pills, pagination cursor, and diagonal
  *     advisory watermark support for shared pdf-lib report pipelines.
+ *   - 2026-12-28: Delegated wrapPdfTextByWidth to wrapTextLines in pdfTextLayout.ts
+ *     with minWidth: 24 and emptyFallback: [''].
  *
  * AI AGENT NOTES:
  *   - Never add a static runtime import of 'pdf-lib' here; keep all pdf-lib
@@ -211,44 +213,10 @@ export function wrapPdfTextByWidth(
   fontSize: number,
   maxWidth: number
 ): string[] {
-  const safeWidth = Math.max(24, maxWidth);
-  const sanitized = sanitizePdfText(rawText);
-  const paragraphs = sanitized.split(/\r?\n/);
-  const lines: string[] = [];
-
-  for (const para of paragraphs) {
-    const trimmed = para.trim();
-    if (!trimmed) {
-      lines.push('');
-      continue;
-    }
-    const words = trimmed.split(/\s+/);
-    let current = '';
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (font.widthOfTextAtSize(candidate, fontSize) <= safeWidth) {
-        current = candidate;
-      } else if (!current) {
-        // Hard-break single long token
-        let slice = '';
-        for (const ch of word) {
-          if (font.widthOfTextAtSize(slice + ch, fontSize) <= safeWidth || slice.length === 0) {
-            slice += ch;
-          } else {
-            lines.push(slice);
-            slice = ch;
-          }
-        }
-        current = slice;
-      } else {
-        lines.push(current);
-        current = word;
-      }
-    }
-    if (current) lines.push(current);
-  }
-
-  return lines.length > 0 ? lines : [''];
+  return wrapTextLines(rawText, font, fontSize, maxWidth, undefined, {
+    minWidth: 24,
+    emptyFallback: [''],
+  });
 }
 
 export interface PdfLayoutCursor {
