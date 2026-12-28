@@ -303,4 +303,39 @@ describe('useMapSessionBinding (Slice 1, Stage 1 commit 9)', () => {
       assert.strictEqual(serialized2D.get('erf'), '1029');
     });
   });
+
+  it('guards debounced viewport sync with syncViewMode: false so stale is3D cannot re-write view=3d', () => {
+    const afterClickInteractiveMap = applyMapStateToSearchParams(
+      new URLSearchParams('erf=1029&tab=overview'),
+      {
+        lat: -33.9249,
+        lng: 18.4241,
+        zoom: 14,
+        activeLayers: ['erf_boundaries'],
+        baseMap: 'hybrid',
+        is3D: true,
+      },
+      { syncViewMode: false }
+    );
+    assert.strictEqual(afterClickInteractiveMap.get('view'), null, 'stale is3D must not re-write view=3d');
+    assert.strictEqual(afterClickInteractiveMap.get('erf'), '1029');
+    assert.strictEqual(afterClickInteractiveMap.get('tab'), 'overview');
+    assert.strictEqual(afterClickInteractiveMap.get('base'), 'hybrid');
+
+    const preserved3D = applyMapStateToSearchParams(
+      new URLSearchParams('view=3d&viewpoint=table-mountain&erf=1029'),
+      {
+        lat: -33.9573,
+        lng: 18.4241,
+        zoom: 13.5,
+        activeLayers: ['erf_boundaries'],
+        baseMap: 'hybrid',
+        is3D: false,
+      },
+      { syncViewMode: false }
+    );
+    assert.strictEqual(preserved3D.get('view'), '3d', 'syncViewMode: false must preserve existing view=3d');
+    assert.strictEqual(preserved3D.get('viewpoint'), 'table-mountain');
+    assert.strictEqual(preserved3D.get('erf'), '1029');
+  });
 });

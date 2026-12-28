@@ -36,6 +36,9 @@
  *     metadata consumed by App.tsx
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added query-aware activeMatch rules and isManifestRouteActive
+ *     helper so /app/map (Interactive Map) and /app/map3d (3D Explorer) highlight
+ *     accurately against the unified /app/map?view=3d canvas.
  *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
  *     and /app/heritage) from navGroup 'spatial' to 'lab' with explicit 'Preview'
  *     badges while keeping both routes mounted, reachable, and searchable.
@@ -114,6 +117,15 @@ export type NavGroupKey =
   | 'tenantadmin'
   | 'superadmin';
 
+export interface RouteActiveMatchRule {
+  /** Absolute pathname to match (e.g. '/app/map'). */
+  pathname: string;
+  /** Query parameters that must match (case-insensitive value comparison). */
+  requireQuery?: Readonly<Record<string, string>>;
+  /** Query parameters that must not match (case-insensitive value comparison). */
+  excludeQuery?: Readonly<Record<string, string>>;
+}
+
 export interface AppRouteManifestEntry extends AppRouteTableEntry {
   /** Path relative to /app (e.g. 'map', 'planning/wizard', 'projects/:projectId'). */
   path: string;
@@ -151,6 +163,8 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
   badge?: string;
   /** Redirect destination when disposition === 'redirect'. */
   redirectTo?: string;
+  /** Optional query-aware active matching rule(s) for sidebar navigation highlighting. */
+  activeMatch?: RouteActiveMatchRule | readonly RouteActiveMatchRule[];
 }
 
 export const SOLAR_PREVIEW_STORAGE_KEY = 'capewise_solar_preview';
@@ -238,6 +252,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     showInSidebar: true,
     searchable: true,
     keywords: ['map', '2d', 'gis', 'cadastre', 'parcels', 'erf', 'layers', 'explorer'],
+    activeMatch: { pathname: '/app/map', excludeQuery: { view: '3d' } },
   },
   {
     path: 'map3d',
@@ -253,6 +268,10 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     showInSidebar: true,
     searchable: true,
     keywords: ['3d', 'map3d', 'explorer', 'terrain', 'elevation', 'satellite', 'table mountain'],
+    activeMatch: [
+      { pathname: '/app/map3d' },
+      { pathname: '/app/map', requireQuery: { view: '3d' } },
+    ],
   },
 
   // =========================================================================
@@ -1040,6 +1059,52 @@ function isPreviewRouteEnabled(
     return access.solarPreviewEnabled ?? isSolarPreviewEnabled();
   }
   return false;
+}
+
+function matchesActiveRule(
+  rule: RouteActiveMatchRule,
+  pathname: string,
+  params: URLSearchParams,
+): boolean {
+  if (pathname !== rule.pathname) {
+    return false;
+  }
+  if (rule.requireQuery) {
+    for (const [key, expected] of Object.entries(rule.requireQuery)) {
+      const actual = params.get(key)?.trim().toLowerCase() ?? null;
+      if (actual !== expected.trim().toLowerCase()) {
+        return false;
+      }
+    }
+  }
+  if (rule.excludeQuery) {
+    for (const [key, excluded] of Object.entries(rule.excludeQuery)) {
+      const actual = params.get(key)?.trim().toLowerCase() ?? null;
+      if (actual === excluded.trim().toLowerCase()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Evaluates whether a manifest route entry should appear active for the given
+ * router pathname and search string. Uses declarative `activeMatch` rules when
+ * configured (e.g. distinguishing `/app/map` vs `/app/map?view=3d`), falling
+ * back to exact pathname matching against `entry.fullPath`.
+ */
+export function isManifestRouteActive(
+  entry: Pick<AppRouteManifestEntry, 'fullPath' | 'activeMatch'>,
+  pathname: string,
+  search: string = '',
+): boolean {
+  if (!entry.activeMatch) {
+    return pathname === entry.fullPath;
+  }
+  const params = new URLSearchParams(search);
+  const rules = Array.isArray(entry.activeMatch) ? entry.activeMatch : [entry.activeMatch];
+  return rules.some((rule) => matchesActiveRule(rule, pathname, params));
 }
 
 /**

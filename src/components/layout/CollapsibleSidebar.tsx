@@ -35,6 +35,9 @@
  *     Navigation links; browseMode toggle; context-based rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Switched main sidebar active matching to query-aware
+ *     isManifestRouteActive(item, location.pathname, location.search) and
+ *     explicit aria-current on Link so 3D Explorer highlights on /app/map?view=3d.
  *   - 2026-12-25: Rendered optional route manifest badge chips (e.g. 'Preview' for Lab pre-screeners) on expanded sidebar items.
  *   - 2026-12-21: Aligned sidebar brand header on primary-600 MapPin icon and CapeWise GIS label to match AppLayout; removed animate-spin-slow from Admin Suite Globe icon.
  *   - 2026-12-21: Locked sidebar items (and /app/profile in bottomNavItems) now
@@ -86,6 +89,7 @@ import {
   BOTTOM_UTILITY_NAV_ITEMS,
   NAV_GROUP_DEFINITIONS,
   getSidebarGroups,
+  isManifestRouteActive,
 } from '@/config/routeManifest';
 import { TenantSwitcher } from './TenantSwitcher';
 import { SignOutButton } from '../auth/SignOutButton';
@@ -284,7 +288,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   >
                     {group.items.map((item) => {
                       const isLocked = !user && item.guard !== 'public';
-                      const isActive = location.pathname === item.fullPath;
+                      const isActive = isManifestRouteActive(item, location.pathname, location.search);
 
                       return (
                         <React.Fragment key={item.fullPath}>
@@ -320,9 +324,10 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                               <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" aria-hidden="true" />
                             </button>
                           ) : (
-                            <NavLink
+                            <Link
                               key={item.fullPath}
                               to={item.canonicalTarget}
+                              aria-current={isActive ? 'page' : undefined}
                               onClick={() => onNavigate?.()}
                               className={cn(
                                 "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
@@ -361,7 +366,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                   {item.badge}
                                 </span>
                               )}
-                            </NavLink>
+                            </Link>
                           )}
                         </React.Fragment>
                       );

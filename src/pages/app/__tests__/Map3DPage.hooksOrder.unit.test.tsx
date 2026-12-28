@@ -218,6 +218,15 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
         const barrier = container.querySelector('#superadmin-map3d-restriction');
         assert.ok(barrier, 'SuperAdmin barrier screen should render initially');
 
+        // Verify return link routes to /app/admin-dashboard instead of /app/map (no barrier loop)
+        const adminDashboardLink = container.querySelector('a[href="/app/admin-dashboard"]');
+        assert.ok(adminDashboardLink, 'SuperAdmin barrier must link directly to /app/admin-dashboard');
+        assert.strictEqual(
+          container.querySelector('a[href="/app/map"]'),
+          null,
+          'SuperAdmin barrier must not link to /app/map'
+        );
+
         const switchBtn = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Switch to General Browse Mode')
         );

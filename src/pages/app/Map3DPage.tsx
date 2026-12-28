@@ -39,6 +39,8 @@
  *   Output: SuperAdmin barrier screen or <Navigate> into /app/map?view=3d
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced SuperAdmin barrier link from /app/map (which caused a
+ *     second barrier screen loop) with a direct link to /app/admin-dashboard.
  *   - 2026-12-27: Consolidated standalone 3D Explorer into unified 3D mode on
  *     MapPage.tsx; removed duplicate MapLibre GL instance and maplibre-gl CSS.
  * ============================================================
@@ -124,11 +126,11 @@ export const Map3DPage: React.FC = () => {
                   Switch to General Browse Mode
                 </button>
                 <Link
-                  to="/app/map"
+                  to="/app/admin-dashboard"
                   className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 bg-surface-100 hover:bg-surface-200 text-surface-900 border border-surface-200 dark:border-surface-300 text-xs font-semibold rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  Return to 2D Map
+                  Return to Admin Dashboard
                 </Link>
                 <button
                   type="button"

@@ -51,6 +51,7 @@ import {
   APP_ROUTE_MANIFEST_BY_PATH,
   BOTTOM_UTILITY_NAV_ITEMS,
   getSidebarGroups,
+  isManifestRouteActive,
   searchManifestRoutes,
 } from '../routeManifest';
 
@@ -337,5 +338,41 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       [...manifestPaths].sort(),
       'route_inventory.json /app/* routes must match APP_ROUTE_MANIFEST exactly',
     );
+  });
+
+  it('evaluates query-aware active matching for Interactive Map vs 3D Explorer', () => {
+    const mapEntry = APP_ROUTE_MANIFEST_BY_PATH['map'];
+    const map3dEntry = APP_ROUTE_MANIFEST_BY_PATH['map3d'];
+    const dashboardEntry = APP_ROUTE_MANIFEST_BY_PATH['dashboard'];
+
+    assert.ok(mapEntry && map3dEntry && dashboardEntry);
+    assert.strictEqual(mapEntry.navGroup, 'spatial');
+    assert.strictEqual(mapEntry.showInSidebar, true);
+    assert.strictEqual(mapEntry.iconName, 'Map');
+    assert.strictEqual(map3dEntry.navGroup, 'spatial');
+    assert.strictEqual(map3dEntry.showInSidebar, true);
+    assert.strictEqual(map3dEntry.iconName, 'Globe');
+
+    // 2D map URL highlights Interactive Map only
+    assert.strictEqual(isManifestRouteActive(mapEntry, '/app/map', ''), true);
+    assert.strictEqual(isManifestRouteActive(map3dEntry, '/app/map', ''), false);
+    assert.strictEqual(isManifestRouteActive(mapEntry, '/app/map', '?lat=-33.92&z=14'), true);
+    assert.strictEqual(isManifestRouteActive(map3dEntry, '/app/map', '?lat=-33.92&z=14'), false);
+    assert.strictEqual(isManifestRouteActive(mapEntry, '/app/map', '?view=2d'), true);
+    assert.strictEqual(isManifestRouteActive(map3dEntry, '/app/map', '?view=2d'), false);
+
+    // 3D map URL highlights 3D Explorer only (case-insensitive view=3d)
+    assert.strictEqual(isManifestRouteActive(mapEntry, '/app/map', '?view=3d&base=hybrid'), false);
+    assert.strictEqual(isManifestRouteActive(map3dEntry, '/app/map', '?view=3d&base=hybrid'), true);
+    assert.strictEqual(isManifestRouteActive(mapEntry, '/app/map', '?view=3D'), false);
+    assert.strictEqual(isManifestRouteActive(map3dEntry, '/app/map', '?view=3D'), true);
+
+    // Direct /app/map3d (e.g. SuperAdmin barrier) highlights 3D Explorer only
+    assert.strictEqual(isManifestRouteActive(mapEntry, '/app/map3d', ''), false);
+    assert.strictEqual(isManifestRouteActive(map3dEntry, '/app/map3d', ''), true);
+
+    // Non-query-aware routes fall back to exact pathname match
+    assert.strictEqual(isManifestRouteActive(dashboardEntry, '/app/dashboard', '?view=3d'), true);
+    assert.strictEqual(isManifestRouteActive(dashboardEntry, '/app/map', ''), false);
   });
 });

@@ -1589,6 +1589,34 @@ export const MapPage = () => {
   // Synchronize URL search params (?erf, ?tab, ?importLayer, ?view, ?viewpoint) with MapPage state
   const lastUrl3DViewRef = useRef<string | null>(initialIs3D ? '3d' : null);
   const lastUrlViewpointRef = useRef<string | null>(initialViewpoint?.id ?? null);
+  const sync3DUrlParamImmediately = useCallback(
+    (nextIs3D: boolean, viewpointId?: string | null) => {
+      lastUrl3DViewRef.current = nextIs3D ? '3d' : null;
+      if (viewpointId !== undefined) {
+        lastUrlViewpointRef.current = viewpointId;
+      } else if (!nextIs3D) {
+        lastUrlViewpointRef.current = null;
+      }
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (nextIs3D) {
+            next.set('view', '3d');
+            if (viewpointId) {
+              next.set('viewpoint', viewpointId);
+            }
+          } else {
+            next.delete('view');
+            next.delete('viewpoint');
+          }
+          return next.toString() === prev.toString() ? prev : next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
+
   useEffect(() => {
     const erfParam = searchParams.get('erf');
     const tabParam = searchParams.get('tab');
@@ -1618,7 +1646,25 @@ export const MapPage = () => {
         bearing: vs.bearing || 30,
       }));
     } else if (viewParam !== '3d') {
+      const was3D = lastUrl3DViewRef.current === '3d';
       lastUrl3DViewRef.current = viewParam;
+      if (was3D) {
+        setIs3DMap(false);
+        setActiveViewpoint(null);
+        if (mapRef.current) {
+          mapRef.current.flyTo({
+            pitch: 0,
+            bearing: 0,
+            duration: isMotionReduced ? 0 : 1200,
+            essential: true,
+          });
+        }
+        setViewState((vs) => ({
+          ...vs,
+          pitch: 0,
+          bearing: 0,
+        }));
+      }
     }
 
     const matchedViewpoint = findCapeTownViewpoint(viewpointParam);
@@ -1807,7 +1853,9 @@ export const MapPage = () => {
   }, [selectedErf, drawerOpen, rightDrawerTab, setSearchParams]);
 
   // Debounce-sync camera, active layers, and basemap to URL query params (`lat`, `lng`, `z`, `layers`, `base`)
-  // while preserving `erf`, `tab`, `location`, and any other params.
+  // while preserving `erf`, `tab`, `location`, `view`, `viewpoint`, and any other params.
+  // `view`/`viewpoint` are synchronized immediately by mode handlers so stale debounced snapshots
+  // cannot snap the URL back to `view=3d` after clicking Interactive Map.
   const urlSyncSnapshot = useMemo(
     () => ({
       lat: Number(viewState.latitude.toFixed(5)),
@@ -1815,9 +1863,8 @@ export const MapPage = () => {
       zoom: Number(viewState.zoom.toFixed(2)),
       activeLayers,
       baseMap: baseMap as string,
-      is3D: is3DMap,
     }),
-    [viewState.latitude, viewState.longitude, viewState.zoom, activeLayers, baseMap, is3DMap]
+    [viewState.latitude, viewState.longitude, viewState.zoom, activeLayers, baseMap]
   );
   const debouncedUrlSyncSnapshot = useDebouncedValue(urlSyncSnapshot, 500);
   const hasSkippedInitialUrlSyncRef = useRef(false);
@@ -1830,7 +1877,9 @@ export const MapPage = () => {
     }
     setSearchParams(
       (prev) => {
-        const next = applyMapStateToSearchParams(prev, debouncedUrlSyncSnapshot);
+        const next = applyMapStateToSearchParams(prev, debouncedUrlSyncSnapshot, {
+          syncViewMode: false,
+        });
         return next.toString() === prev.toString() ? prev : next;
       },
       { replace: true }
@@ -2380,35 +2429,40 @@ export const MapPage = () => {
     });
   }, [spatialSelection.selectedFeatures]);
 
-  // Animated camera transition for 2D vs 3D map views
+  // Animated camera transition for 2D vs 3D map views with immediate URL synchronization
+  const handleSet3DMap = useCallback((next: boolean) => {
+    setIs3DMap(next);
+    if (mapRef.current) {
+      if (next) {
+        mapRef.current.flyTo({
+          pitch: 55,
+          bearing: 30,
+          duration: isMotionReduced ? 0 : 1500,
+          essential: true,
+        });
+      } else {
+        mapRef.current.flyTo({
+          pitch: 0,
+          bearing: 0,
+          duration: isMotionReduced ? 0 : 1200,
+          essential: true,
+        });
+      }
+    }
+    setViewState((vs) => ({
+      ...vs,
+      pitch: next ? 55 : 0,
+      bearing: next ? 30 : 0,
+    }));
+    if (!next) {
+      setActiveViewpoint(null);
+    }
+    sync3DUrlParamImmediately(next);
+  }, [isMotionReduced, setIs3DMap, setViewState, sync3DUrlParamImmediately]);
+
   const handleToggle3D = useCallback(() => {
-    setIs3DMap(prev => {
-      const next = !prev;
-      if (mapRef.current) {
-        if (next) {
-          mapRef.current.flyTo({
-            pitch: 55,
-            bearing: 30,
-            duration: isMotionReduced ? 0 : 1500,
-            essential: true
-          });
-          setViewState(vs => ({ ...vs, pitch: 55, bearing: 30 }));
-        } else {
-          mapRef.current.flyTo({
-            pitch: 0,
-            bearing: 0,
-            duration: isMotionReduced ? 0 : 1200,
-            essential: true
-          });
-          setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
-        }
-      }
-      if (!next) {
-        setActiveViewpoint(null);
-      }
-      return next;
-    });
-  }, [isMotionReduced, setIs3DMap, setViewState]);
+    handleSet3DMap(!is3DMap);
+  }, [handleSet3DMap, is3DMap]);
 
   const handleSelectViewpoint = useCallback((vp: Viewpoint) => {
     setIs3DMap(true);
@@ -2431,7 +2485,8 @@ export const MapPage = () => {
       pitch: vp.tilt,
       bearing: vp.heading,
     }));
-  }, [isMotionReduced, setIs3DMap, setViewState]);
+    sync3DUrlParamImmediately(true, vp.id);
+  }, [isMotionReduced, setIs3DMap, setViewState, sync3DUrlParamImmediately]);
 
   const handleResetNorth = useCallback(() => {
     if (mapRef.current) {
@@ -3592,8 +3647,10 @@ export const MapPage = () => {
     }
     if (typedHandoff.viewMode === '3d') {
       setIs3DMap(true);
+      sync3DUrlParamImmediately(true);
     } else if (typedHandoff.viewMode === '2d') {
       setIs3DMap(false);
+      sync3DUrlParamImmediately(false);
     }
     if (typedHandoff.drawerTab) {
       setRightDrawerTab(typedHandoff.drawerTab as RightDetailDrawerTab);
@@ -3846,7 +3903,7 @@ export const MapPage = () => {
       }
     }
     return () => { cancelled = true; };
-  }, [location.state, isMotionReduced, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSelectedErf, setShowBuffer, setViewState, toast]);
+  }, [location.state, isMotionReduced, savedMaps, drawings, isLoadingDrawings, restoreSavedMap, setActiveLayers, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSelectedErf, setShowBuffer, setViewState, sync3DUrlParamImmediately, toast]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
@@ -5457,7 +5514,7 @@ export const MapPage = () => {
                 baseMap={baseMap}
                 setBaseMap={setBaseMap}
                 is3DMap={is3DMap}
-                setIs3DMap={setIs3DMap}
+                setIs3DMap={handleSet3DMap}
                 mapTheme={mapTheme}
                 setMapTheme={setMapTheme}
                 showHillshade={showHillshade}

@@ -38,6 +38,9 @@
  *   activeLayers, setActiveLayersRaw, urlOverrides }.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added ApplyMapStateOptions ({ syncViewMode?: boolean }) to
+ *     applyMapStateToSearchParams so debounced viewport URL syncs preserve
+ *     the live view/viewpoint query params without snapping back to view=3d.
  *   - 2026-12-21: Added shareable URL query hydration (lat, lng, z, layers,
  *     base) with coordinate/Null-Island validation, legacy layer migration,
  *     and 5-layer Lean Core Default cap.
@@ -101,6 +104,16 @@ export interface SerializableMapUrlState {
   activeLayers: string[];
   baseMap?: string;
   is3D?: boolean;
+}
+
+export interface ApplyMapStateOptions {
+  /**
+   * When false, preserves existing `view` and `viewpoint` query parameters
+   * instead of mutating them from `state.is3D`. Used by debounced viewport sync
+   * so stale `is3DMap` snapshots cannot re-write `view=3d` after navigating back
+   * to `/app/map`.
+   */
+  syncViewMode?: boolean;
 }
 
 function parseFiniteNumber(raw: string | null): number | null {
@@ -181,7 +194,8 @@ export function parseMapUrlState(searchParams: URLSearchParams): ParsedMapUrlSta
  */
 export function applyMapStateToSearchParams(
   currentParams: URLSearchParams,
-  state: SerializableMapUrlState
+  state: SerializableMapUrlState,
+  options?: ApplyMapStateOptions
 ): URLSearchParams {
   const next = new URLSearchParams(currentParams);
 
@@ -219,11 +233,13 @@ export function applyMapStateToSearchParams(
     next.set('base', normalizedBase);
   }
 
-  if (state.is3D === true) {
-    next.set('view', '3d');
-  } else if (state.is3D === false) {
-    next.delete('view');
-    next.delete('viewpoint');
+  if (options?.syncViewMode !== false) {
+    if (state.is3D === true) {
+      next.set('view', '3d');
+    } else if (state.is3D === false) {
+      next.delete('view');
+      next.delete('viewpoint');
+    }
   }
 
   return next;

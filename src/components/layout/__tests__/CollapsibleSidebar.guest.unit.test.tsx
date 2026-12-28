@@ -289,4 +289,38 @@ describe('CollapsibleSidebar guest sign-in prompts', () => {
     assert.equal(from?.pathname, '/app/map');
     assert.equal(from?.search, '?layer=zoning');
   });
+
+  it('highlights 3D Explorer and not Interactive Map on /app/map?view=3d&base=hybrid', async () => {
+    const container = await renderSidebar({
+      initialPath: '/app/map?view=3d&base=hybrid',
+    });
+
+    const links = Array.from(container.querySelectorAll('a'));
+    const interactiveMapLink = links.find((a) => a.getAttribute('title') === 'Interactive Map');
+    const explorer3DLink = links.find((a) => a.getAttribute('title') === '3D Explorer');
+
+    assert.ok(interactiveMapLink, 'expected Interactive Map link');
+    assert.ok(explorer3DLink, 'expected 3D Explorer link');
+    assert.equal(explorer3DLink.getAttribute('aria-current'), 'page', '3D Explorer must be active on ?view=3d');
+    assert.ok(explorer3DLink.className.includes('border-primary-500'), '3D Explorer must have active border styling');
+    assert.equal(interactiveMapLink.getAttribute('aria-current'), null, 'Interactive Map must not be active on ?view=3d');
+    assert.equal(interactiveMapLink.className.includes('border-primary-500'), false, 'Interactive Map must not have active border styling on ?view=3d');
+  });
+
+  it('highlights Interactive Map and not 3D Explorer on /app/map without view=3d', async () => {
+    const container = await renderSidebar({
+      initialPath: '/app/map?lat=-33.92&z=14',
+    });
+
+    const links = Array.from(container.querySelectorAll('a'));
+    const interactiveMapLink = links.find((a) => a.getAttribute('title') === 'Interactive Map');
+    const explorer3DLink = links.find((a) => a.getAttribute('title') === '3D Explorer');
+
+    assert.ok(interactiveMapLink, 'expected Interactive Map link');
+    assert.ok(explorer3DLink, 'expected 3D Explorer link');
+    assert.equal(interactiveMapLink.getAttribute('aria-current'), 'page', 'Interactive Map must be active on 2D /app/map');
+    assert.ok(interactiveMapLink.className.includes('border-primary-500'), 'Interactive Map must have active border styling');
+    assert.equal(explorer3DLink.getAttribute('aria-current'), null, '3D Explorer must not be active on 2D /app/map');
+    assert.equal(explorer3DLink.className.includes('border-primary-500'), false, '3D Explorer must not have active border styling on 2D /app/map');
+  });
 });
