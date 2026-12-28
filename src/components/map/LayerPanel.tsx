@@ -66,6 +66,7 @@
  *   - 2026-10-26: Normalized sticky header border and background tokens to surface-200/dark:surface-100 to eliminate dark-mode white inversion.
  *   - 2026-12-05: Cadastral symbology slice — per-layer palette button opens SymbologyPanel in a dialog; configs live in the shared layerSymbologyStore so ActiveVectorLayer receives them; entry gated by layerDataRights (fail closed).
  *   - 2026-12-24: Replaced JSON.parse(JSON.stringify(layerData)) deep clone and linear override scan in handleExportLayer with single-pass Map-indexed shallow cloning via prepareLayerExportGeoJSON.
+ *   - 2026-12-27: Replaced color-only 8px amber data-rights dot on the symbology trigger with a shape-coded warning StatusBadge icon indicator.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -73,7 +74,6 @@
  */
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router";
-import { STATUS_ICON_MAP } from "./statusIconMap";
 import {
   Search,
   X,
@@ -99,6 +99,7 @@ import {
   Palette
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { IconButton } from "@/components/ui/IconButton";
 import { Switch } from "@/components/ui/Switch";
 import { Slider } from "@/components/ui/Slider";
@@ -262,18 +263,14 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         )}
       >
         <Palette className="h-4 w-4" aria-hidden="true" />
-        {layerRights !== 'approved' && (() => {
-          const WarningIcon = STATUS_ICON_MAP.warning.icon;
-          return (
-            <>
-              <WarningIcon
-                aria-hidden="true"
-                className={cn("absolute top-1 right-1 h-3 w-3 shrink-0", STATUS_ICON_MAP.warning.colorClass)}
-              />
-              <span className="sr-only">Data rights not cleared</span>
-            </>
-          );
-        })()}
+        {layerRights !== 'approved' && (
+          <StatusBadge
+            state="warning"
+            appearance="icon"
+            size="sm"
+            className="absolute top-1 right-1"
+          />
+        )}
       </button>
     </div>
   );

@@ -153,6 +153,21 @@ test('Repo-wide static check: all production src/**/*.tsx files pass no-undersiz
   );
 });
 
+test('MapPage proximity alert uses InlineAlert with 24x24px dismiss target', () => {
+  const mapPageSrc = readSource('src/pages/app/MapPage.tsx');
+  const dismissIdx = mapPageSrc.indexOf('dismissLabel="Dismiss alert"');
+  assert.ok(dismissIdx !== -1, 'Expected InlineAlert with dismissLabel="Dismiss alert" in src/pages/app/MapPage.tsx');
+  const mapAlertSnippet = mapPageSrc.slice(Math.max(0, dismissIdx - 600), Math.min(mapPageSrc.length, dismissIdx + 120));
+  assert.match(mapAlertSnippet, /<InlineAlert\b/, 'Expected shared <InlineAlert> for proximity alert in MapPage.tsx');
+
+  const inlineAlertSrc = readSource('src/components/ui/InlineAlert.tsx');
+  const dismissBtnIdx = inlineAlertSrc.indexOf('aria-label={dismissLabel}');
+  assert.ok(dismissBtnIdx !== -1, 'Expected dismiss button with aria-label={dismissLabel} in InlineAlert.tsx');
+  const dismissBtnSnippet = inlineAlertSrc.slice(dismissBtnIdx, Math.min(inlineAlertSrc.length, dismissBtnIdx + 300));
+  assert.match(dismissBtnSnippet, /min-h-6/, 'Expected min-h-6 on InlineAlert dismiss button');
+  assert.match(dismissBtnSnippet, /min-w-6/, 'Expected min-w-6 on InlineAlert dismiss button');
+});
+
 test('Migrated compact icon buttons, parcel marker pills, and checkboxes use 24px primitives', () => {
   const municipalitySrc = readSource('src/components/map/MunicipalitySelector.tsx');
   assert.match(
