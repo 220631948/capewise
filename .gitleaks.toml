@@ -41,6 +41,11 @@ regexes = [
     # src/contexts/CompareContext.tsx — storage key constant, not a credential
     # (generic-api-key rule). Intentional fixture value.
     '''capewise_compare_items_v1''',
+    # src/agent-core/tools/__tests__/envTools.unit.test.ts — synthetic test
+    # fixture assigning a fake GOOGLE_MAPS_PLATFORM_KEY value in commit 1169b78a
+    # (replaced with 'TEST-SOLAR-KEY' in HEAD). Scoped strictly to this exact
+    # literal so gitleaks history scans of PR #1417 pass without excluding the file.
+    '''secret-solar-key-123''',
 ]
 
 paths = [

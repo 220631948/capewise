@@ -128,7 +128,7 @@ describe('env_airquality live execution & honest evidence', () => {
 describe('env_solar live execution & honest evidence', () => {
   it('calls Google Solar API with AbortSignal and emits Tier-1 evidence only on verified solarPotential', async () => {
     const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-    process.env.GOOGLE_MAPS_PLATFORM_KEY = 'secret-solar-key-123';
+    process.env.GOOGLE_MAPS_PLATFORM_KEY = 'TEST-SOLAR-KEY';
     let seenSignal: unknown;
 
     const mockFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
@@ -160,7 +160,7 @@ describe('env_solar live execution & honest evidence', () => {
       assert.equal(res.evidence.length, 1);
       assert.equal(res.evidence[0].tier, 1);
       assert.ok(seenSignal instanceof AbortSignal, 'solar fetch must pass an AbortSignal');
-      assert.ok(!JSON.stringify(res).includes('secret-solar-key-123'), 'must never leak GOOGLE_MAPS_PLATFORM_KEY');
+      assert.ok(!JSON.stringify(res).includes('TEST-SOLAR-KEY'), 'must never leak GOOGLE_MAPS_PLATFORM_KEY');
     } finally {
       if (prevKey === undefined) delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
       else process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
@@ -186,7 +186,7 @@ describe('env_solar live execution & honest evidence', () => {
       assert.equal((resNoKey.content[0] as { type: 'json'; data: any }).data.status, 'unavailable');
       assert.deepEqual(resNoKey.evidence, []);
 
-      process.env.GOOGLE_MAPS_PLATFORM_KEY = 'secret-solar-key-123';
+      process.env.GOOGLE_MAPS_PLATFORM_KEY = 'TEST-SOLAR-KEY';
       const toolError = createEnvSolarTool({
         fetch: (async () => ({ ok: false, status: 500, json: async () => ({}) })) as unknown as typeof fetch,
       });
