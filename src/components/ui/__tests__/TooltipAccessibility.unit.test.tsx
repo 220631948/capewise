@@ -30,6 +30,7 @@ async function withDom(
   const globalsToPatch: Array<[string, unknown]> = [
     ['window', dom.window],
     ['document', dom.window.document],
+    ['EventTarget', dom.window.EventTarget],
     ['Event', dom.window.Event],
     ['CustomEvent', dom.window.CustomEvent],
     ['KeyboardEvent', dom.window.KeyboardEvent],
@@ -231,14 +232,24 @@ describe('Radix Tooltip keyboard and Escape compliance', () => {
   });
 
   it('map/StreetViewCard renders no nested buttons and activates preview with focus-reveal button', async () => {
-    await withDom(async ({ container, mount }) => {
+    await withDom(async ({ dom, container, mount }) => {
       const { StreetViewCard } = await import('@/components/map/StreetViewCard');
+      const { clearMapsMediaTokenCache } = await import('@/utils/mapsMediaAuth');
+      clearMapsMediaTokenCache();
       const origFetch = globalThis.fetch;
-      globalThis.fetch = (async () =>
-        ({
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/api/maps/media-token')) {
+          return {
+            ok: true,
+            json: async () => ({ token: 'test-media-token', expiresInSeconds: 300 }),
+          } as unknown as Response;
+        }
+        return {
           ok: true,
           json: async () => ({ available: true }),
-        }) as unknown as Response) as typeof fetch;
+        } as unknown as Response;
+      }) as typeof fetch;
 
       try {
         await mount(
@@ -266,15 +277,16 @@ describe('Radix Tooltip keyboard and Escape compliance', () => {
           'Expand Street View button must use reveal-on-hover-or-focus'
         );
 
-        // Activating the button opens the lightbox modal
+        // Activating the button opens the lightbox modal (portaled to document.body by Radix Dialog)
         await act(async () => {
           expandBtn.click();
         });
         assert.ok(
-          container.textContent?.includes('Ground-Level Visual Reference'),
+          dom.window.document.body.textContent?.includes('Ground-Level Visual Reference'),
           'Activating Expand Street View preview must open the lightbox'
         );
       } finally {
+        clearMapsMediaTokenCache();
         globalThis.fetch = origFetch;
       }
     });

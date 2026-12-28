@@ -63,6 +63,10 @@
  *     `selectShardFiles`) for 4-leg parallel CI execution, keeping `ISOLATED_TIMING_TESTS`
  *     isolated on shard 1 only, and documented 12 pre-existing failing unwired suites on
  *     master in `EXCLUDED_TESTS` for dedicated follow-up remediation.
+ *   - 2026-12-28: Promoted scripts/fetchWithAuthRetry.test.ts out of
+ *     ENV_EXCLUDED_TESTS (3 -> 2) and promoted DestructiveActionContext,
+ *     TooltipAccessibility, Map3DPage.camera, and FilterPanel out of
+ *     QUARANTINED_TESTS (13 -> 9).
  *   - 2026-12-26: Split `EXCLUDED_TESTS` into `ENV_EXCLUDED_TESTS` (3) and
  *     `QUARANTINED_TESTS` (13), returned both separately from `discoverTestFiles()`,
  *     added `$GITHUB_STEP_SUMMARY` quarantine banner emission on unsharded and
@@ -123,10 +127,6 @@ export const ENV_EXCLUDED_TESTS = new Map([
     'scripts/field/test_survey_pipeline.test.ts',
     'Integration test requiring Python GDAL (osgeo module) to generate GeoPackages; unavailable on standard GitHub Actions ubuntu-latest runners.',
   ],
-  [
-    'scripts/fetchWithAuthRetry.test.ts',
-    'Requires Node --experimental-test-module-mocks and currently fails under tsx ESM loader because mock.module(\'@/lib/firebase\') is not intercepted.',
-  ],
 ]);
 
 /**
@@ -149,10 +149,6 @@ export const QUARANTINED_TESTS = new Map([
     'Pre-existing failure on master (src/layouts/AppRouteShell.tsx no longer renders <TooltipProvider>); tracked for dedicated tooltip-provider remediation rather than weakening assertions.',
   ],
   [
-    'src/components/map/__tests__/FilterPanel.unit.test.tsx',
-    'Pre-existing failure on master (activeCount badge and parcel-type click assertions drifted from FilterPanel.tsx while unwired from CI); tracked for dedicated remediation.',
-  ],
-  [
     'src/components/map/drawer/__tests__/drawerLazyImportDiscipline.test.ts',
     'Pre-existing failure on master (src/pages/app/ParcelDetailPage.tsx statically imports @/services/dossierPdfService); tracked for dedicated lazy-import remediation rather than weakening perf assertions.',
   ],
@@ -161,24 +157,12 @@ export const QUARANTINED_TESTS = new Map([
     'Pre-existing failure on master (ui barrel export type mismatch and TasksPage no longer renders ReorderControls); tracked for dedicated accessibility remediation.',
   ],
   [
-    'src/components/ui/__tests__/TooltipAccessibility.unit.test.tsx',
-    'Pre-existing failure on master (Radix aria-hidden.ts throws ERR_INVALID_THIS EventTarget in Node 24 JSDOM when opening StreetViewCard dialog); tracked for dedicated JSDOM harness remediation.',
-  ],
-  [
-    'src/contexts/__tests__/DestructiveActionContext.unit.test.tsx',
-    'Pre-existing failure on master (Radix toast aria-hidden.ts throws ERR_INVALID_THIS EventTarget in Node 24 JSDOM); tracked for dedicated JSDOM harness remediation.',
-  ],
-  [
     'src/hooks/__tests__/mapFilterEngine.unit.test.ts',
     'Pre-existing failure on master (URL search-param round-trip returns [] instead of [Commercial, Industrial]); tracked for dedicated filter-engine remediation.',
   ],
   [
     'src/pages/app/__tests__/ErrorRecoveryContracts.unit.test.tsx',
-    'Pre-existing failure on master (BillingPlansTab renders empty state on invoice error and ImportPage requires AuthProvider via useProjects); tracked for dedicated error-recovery remediation.',
-  ],
-  [
-    'src/pages/app/__tests__/Map3DPage.camera.unit.test.tsx',
-    'Pre-existing failure on master (Map3DPage renders react-router Link without Router context in unit harness); tracked for dedicated test-harness remediation.',
+    'Pre-existing failure on master (BillingPlansTab renders empty state on invoice error and ImportPage polling assertions drifted from StallTracker refactor); tracked for dedicated error-recovery remediation.',
   ],
   [
     'src/pages/app/__tests__/MapPageFocusErfGuard.unit.test.ts',

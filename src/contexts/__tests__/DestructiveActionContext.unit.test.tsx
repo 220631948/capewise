@@ -32,6 +32,7 @@
  *   Output: Verified DOM visibility, toast stack, ConfirmDialog state, and commit calls
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Bind and restore globalThis.EventTarget in withHarness for Node 24 JSDOM/Radix compatibility.
  *   - 2026-12-24: Initial unit test suite for DestructiveActionContext.
  * ============================================================
  */
@@ -84,6 +85,7 @@ async function withHarness(
     HTMLElement: g.HTMLElement,
     Element: g.Element,
     Node: g.Node,
+    EventTarget: g.EventTarget,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
@@ -102,6 +104,7 @@ async function withHarness(
   g.HTMLElement = dom.window.HTMLElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
+  g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
@@ -245,6 +248,7 @@ async function withHarness(
     g.HTMLElement = prev.HTMLElement;
     g.Element = prev.Element;
     g.Node = prev.Node;
+    g.EventTarget = prev.EventTarget;
     g.Event = prev.Event;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;

@@ -16,16 +16,14 @@
  *   - Assert a successful retry refreshes the shared ID-token cache
  *
  * ARCHITECTURE ROLE:
- *   Runs under Node's built-in runner WITH the module-mock flag:
- *   `node --experimental-test-module-mocks --import tsx --test scripts/fetchWithAuthRetry.test.ts`
- *   The flag is required because node:test gates mock.module behind it; without it
- *   the file dies with "mock.module is not a function" before a single case runs.
- *   There is no npm wrapper today, so the invocation above is canonical.
+ *   Runs under standard `tsx --test scripts/fetchWithAuthRetry.test.ts` (and
+ *   `npm run test:discover`) without experimental Node module-mock flags,
+ *   injecting a fake `resolveToken` into `fetchWithAuthRetry`.
  *   Complements scripts/auth-guard.test.ts, which covers the server-side
  *   claims-first resolver this helper exists to satisfy.
  *
  * KEY ELEMENTS:
- *   - mock.module('@/lib/firebase') fake: getIdToken records its forceRefresh flag
+ *   - fakeResolveToken: records its forceRefresh flag and returns fake tokens
  *   - globalThis.fetch fake: records Authorization headers and replays a queued
  *     Response list, so each attempt gets its own response object
  *   - loadFreshRetry(): imports apiConfig with a unique query string, giving every
@@ -37,13 +35,13 @@
  *   - src/utils/apiConfig.ts (fetchWithAuthRetry) through the '@/' tsconfig alias
  *
  * DATA FLOW:
- *   Input: queued Response objects plus a fake auth.currentUser.getIdToken
+ *   Input: queued Response objects plus an injected fake resolveToken function
  *   Output: TAP assertions; non-zero exit on any violated retry invariant
  *
  * CHANGE NOTES:
- *   - mock.module must be called before any apiConfig call path runs: the fake is
- *     consumed by apiConfig's DYNAMIC import of '@/lib/firebase', which executes at
- *     call time, so ESM import hoisting is safe but registration is not optional.
+ *   - 2026-12-28: Switched from node:test mock.module('@/lib/firebase') to the
+ *     optional resolveToken DI parameter on fetchWithAuthRetry so the suite
+ *     runs cleanly under standard tsx --test and exits ENV_EXCLUDED_TESTS.
  *   - The per-case query-string import is load-bearing, not defensive noise.
  *     fetchWithAuthRetry writes a force-refreshed token back into the module-level
  *     idTokenCache, so a shared instance would carry the previous case's credential
@@ -56,30 +54,19 @@
  *     permanently-unauthenticated caller from turning every request into a pair.
  * ============================================================
  */
-import { test, mock } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// --- Fakes: Firebase auth ------------------------------------------------
-// Registered before any apiConfig call path exists; apiConfig imports this module
-// dynamically inside its functions, so a static import order cannot break it.
+// --- Fakes: ID-token resolver --------------------------------------------
 type TokenCall = { forceRefresh: boolean };
 let tokenCalls: TokenCall[] = [];
 let cachedToken = 'token-cached';
 let forcedToken = 'token-forced';
 
-mock.module('@/lib/firebase', {
-  exports: {
-    db: {},
-    auth: {
-      currentUser: {
-        getIdToken: async (forceRefresh = false) => {
-          tokenCalls.push({ forceRefresh });
-          return forceRefresh ? forcedToken : cachedToken;
-        },
-      },
-    },
-  },
-});
+async function fakeResolveToken(forceRefresh = false): Promise<string | null> {
+  tokenCalls.push({ forceRefresh });
+  return forceRefresh ? forcedToken : cachedToken;
+}
 
 // --- Fakes: fetch ---------------------------------------------------------
 type FetchCall = { input: unknown; authorization: string | null; hasHeader: boolean };
@@ -143,7 +130,7 @@ test('ADM-002: first attempt sends the cached ID token as a Bearer header', asyn
   queueResponses(ok());
   const { fetchWithAuthRetry } = await loadFreshRetry();
 
-  const res = await fetchWithAuthRetry(ENDPOINT);
+  const res = await fetchWithAuthRetry(ENDPOINT, { resolveToken: fakeResolveToken });
 
   assert.equal(res.status, 200);
   assert.equal(fetchCalls.length, 1, 'no retry on success');
@@ -158,7 +145,7 @@ test('ADM-002: a 403 triggers exactly one force-refresh and exactly one retry', 
   queueResponses(status(403), ok());
   const { fetchWithAuthRetry } = await loadFreshRetry();
 
-  const res = await fetchWithAuthRetry(ENDPOINT);
+  const res = await fetchWithAuthRetry(ENDPOINT, { resolveToken: fakeResolveToken });
 
   assert.equal(res.status, 200, 'the retried response is the one returned');
   assert.equal(fetchCalls.length, 2, 'exactly two attempts, not a loop');
@@ -177,7 +164,7 @@ test('ADM-002: a 401 is handled identically to a 403', async () => {
   queueResponses(status(401), ok());
   const { fetchWithAuthRetry } = await loadFreshRetry();
 
-  const res = await fetchWithAuthRetry(ENDPOINT);
+  const res = await fetchWithAuthRetry(ENDPOINT, { resolveToken: fakeResolveToken });
 
   assert.equal(res.status, 200);
   assert.equal(fetchCalls.length, 2);
@@ -190,7 +177,7 @@ test('ADM-002: a 500 is not retried and is surfaced unchanged', async () => {
   queueResponses(status(500));
   const { fetchWithAuthRetry } = await loadFreshRetry();
 
-  const res = await fetchWithAuthRetry(ENDPOINT);
+  const res = await fetchWithAuthRetry(ENDPOINT, { resolveToken: fakeResolveToken });
 
   assert.equal(res.status, 500);
   assert.equal(fetchCalls.length, 1, 'a 5xx must not consume a token refresh');
@@ -204,7 +191,7 @@ test('ADM-002: a forced token identical to the cached one does not retry', async
   const { fetchWithAuthRetry } = await loadFreshRetry();
 
   try {
-    const res = await fetchWithAuthRetry(ENDPOINT);
+    const res = await fetchWithAuthRetry(ENDPOINT, { resolveToken: fakeResolveToken });
 
     assert.equal(res.status, 403, 'a genuine authorization failure still surfaces');
     assert.equal(fetchCalls.length, 1);
@@ -219,7 +206,10 @@ test('ADM-002: the forceRefresh option suppresses the header on the first attemp
   queueResponses(ok());
   const { fetchWithAuthRetry } = await loadFreshRetry();
 
-  const res = await fetchWithAuthRetry(ENDPOINT, { forceRefresh: true });
+  const res = await fetchWithAuthRetry(ENDPOINT, {
+    forceRefresh: true,
+    resolveToken: fakeResolveToken,
+  });
 
   assert.equal(res.status, 200);
   assert.equal(fetchCalls.length, 1);
@@ -238,7 +228,7 @@ test('ADM-002: a successful retry refreshes the shared ID-token cache', async ()
   queueResponses(status(403), ok());
   const { fetchWithAuthRetry } = await loadFreshRetry();
 
-  await fetchWithAuthRetry(ENDPOINT);
+  await fetchWithAuthRetry(ENDPOINT, { resolveToken: fakeResolveToken });
   assert.equal(fetchCalls.length, 2);
   assert.equal(forcedRefreshCount(), 1);
 
@@ -246,7 +236,10 @@ test('ADM-002: a successful retry refreshes the shared ID-token cache', async ()
   // call replays the stale token inside its 5-minute TTL and pays another 403.
   resetFakes();
   queueResponses(ok());
-  await fetchWithAuthRetry('/api/admin/sync-user-roles', { method: 'POST' });
+  await fetchWithAuthRetry('/api/admin/sync-user-roles', {
+    method: 'POST',
+    resolveToken: fakeResolveToken,
+  });
 
   assert.equal(fetchCalls.length, 1, 'no second recovery needed');
   assert.equal(fetchCalls[0].authorization, `Bearer ${forcedToken}`);

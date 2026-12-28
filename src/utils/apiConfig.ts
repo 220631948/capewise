@@ -3,6 +3,9 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-12-28: Added optional resolveToken DI option to fetchWithAuthRetry so
+ *     scripts/fetchWithAuthRetry.test.ts runs under standard tsx --test without
+ *     --experimental-test-module-mocks, while preserving production defaults.
  *   - 2026-12-21: installApiFetchInterceptor now wraps window.fetch even when apiBase is empty
  *     (same-origin deployments) so /api/* requests always attach the Firebase Bearer token, while
  *     preserving any caller-supplied Authorization header (such as a refreshed token from fetchWithAuthRetry).
@@ -116,12 +119,14 @@ function setCachedIdToken(token: string): void {
   idTokenCacheTs = Date.now();
 }
 
-async function getCachedIdToken(): Promise<string | null> {
+async function getCachedIdToken(
+  resolveToken: (forceRefresh?: boolean) => Promise<string | null> = resolveApiIdToken,
+): Promise<string | null> {
   const now = Date.now();
   if (idTokenCache && now - idTokenCacheTs < ID_TOKEN_CACHE_TTL_MS) {
     return idTokenCache;
   }
-  const token = await resolveApiIdToken();
+  const token = await resolveToken(false);
   idTokenCache = token;
   idTokenCacheTs = now;
   return token;
@@ -148,23 +153,26 @@ async function getCachedIdToken(): Promise<string | null> {
  */
 export async function fetchWithAuthRetry(
   input: string,
-  init?: RequestInit & { forceRefresh?: boolean },
+  init?: RequestInit & {
+    forceRefresh?: boolean;
+    resolveToken?: (forceRefresh?: boolean) => Promise<string | null>;
+  },
 ): Promise<Response> {
-  const { forceRefresh, ...requestInit } = init ?? {};
+  const { forceRefresh, resolveToken = resolveApiIdToken, ...requestInit } = init ?? {};
   const buildHeaders = (token: string | null): Headers => {
     const headers = new Headers(requestInit.headers);
     if (token) headers.set('Authorization', `Bearer ${token}`);
     return headers;
   };
 
-  const firstToken = forceRefresh ? null : await getCachedIdToken();
+  const firstToken = forceRefresh ? null : await getCachedIdToken(resolveToken);
   let response = await fetch(input, { ...requestInit, headers: buildHeaders(firstToken) });
 
   // A 401/403 is the only signal we treat as a stale-claim candidate. Anything
   // else (5xx, offline, malformed body) is a real failure and must not be masked
   // by a token refresh that cannot help it.
   if (response.status === 401 || response.status === 403) {
-    const freshToken = await resolveApiIdToken(true);
+    const freshToken = await resolveToken(true);
     if (freshToken && freshToken !== firstToken) {
       // The forced token is now the credential we hold; write it back into the
       // shared cache. Without this the next ordinary getCachedIdToken() replays

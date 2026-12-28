@@ -35,6 +35,7 @@
  *   Output: DOM assertions on role="alert", Retry/Resume buttons, toasts, and fetch calls
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wrapped ImportPage in stub AuthContext.Provider in subtests 9 and 10.
  *   - 2026-12-24: Initial unit test suite for all six workspace error recovery surfaces.
  *
  * AI AGENT NOTES:
@@ -766,12 +767,32 @@ describe('Workspace error recovery contracts', () => {
       globalThis.fetch = prevFetch;
     };
 
+    const { AuthContext } = await import('@/contexts/AuthContext');
+    const stubAuthValue = {
+      user: null,
+      claims: null,
+      loading: false,
+      isAuthReady: true,
+      googleAccessToken: null,
+      signInWithGoogle: async () => ({} as never),
+      signUpWithEmail: async () => {},
+      signInWithEmail: async () => {},
+      logout: async () => {},
+      isSuperAdmin: () => false,
+      hasPermission: () => false,
+      role: 'guest',
+      refreshCustomClaims: async () => {},
+      logPermissionDeniedError: () => {},
+    };
+
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/import']}>
-          <ConnectionHealthProvider>
-            <ImportPage pollIntervalMs={5} maxPollAttempts={1} />
-          </ConnectionHealthProvider>
+          <AuthContext.Provider value={stubAuthValue}>
+            <ConnectionHealthProvider>
+              <ImportPage pollIntervalMs={5} maxPollAttempts={1} />
+            </ConnectionHealthProvider>
+          </AuthContext.Provider>
         </MemoryRouter>,
       );
     });
@@ -891,12 +912,32 @@ describe('Workspace error recovery contracts', () => {
       globalThis.fetch = prevFetch;
     };
 
+    const { AuthContext } = await import('@/contexts/AuthContext');
+    const stubAuthValue = {
+      user: null,
+      claims: null,
+      loading: false,
+      isAuthReady: true,
+      googleAccessToken: null,
+      signInWithGoogle: async () => ({} as never),
+      signUpWithEmail: async () => {},
+      signInWithEmail: async () => {},
+      logout: async () => {},
+      isSuperAdmin: () => false,
+      hasPermission: () => false,
+      role: 'guest',
+      refreshCustomClaims: async () => {},
+      logPermissionDeniedError: () => {},
+    };
+
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/import']}>
-          <ConnectionHealthProvider>
-            <ImportPage pollIntervalMs={5} maxPollAttempts={3} />
-          </ConnectionHealthProvider>
+          <AuthContext.Provider value={stubAuthValue}>
+            <ConnectionHealthProvider>
+              <ImportPage pollIntervalMs={5} maxPollAttempts={3} />
+            </ConnectionHealthProvider>
+          </AuthContext.Provider>
         </MemoryRouter>,
       );
     });

@@ -12,7 +12,7 @@
  *   - Assert discovery output is deterministic and lexicographically sorted
  *   - Assert every environment-excluded and quarantined test carries a non-empty
  *     documented reason and exists on disk
- *   - Lock `ENV_EXCLUDED_TESTS` to the 3 environment-blocked suites
+ *   - Lock `ENV_EXCLUDED_TESTS` to the 2 environment-blocked suites
  *   - Enforce `QUARANTINED_TESTS.size <= MAX_QUARANTINED_TESTS` ratchet ceiling
  *     and disjoint keys between `ENV_EXCLUDED_TESTS` and `QUARANTINED_TESTS`
  *   - Assert all tests in existing CI/route suites are covered by discovery
@@ -35,6 +35,9 @@
  *   - 2026-12-24: Created alongside run-discovered-tests.mjs.
  *   - 2026-12-25: Added unit tests for `--shard=<index>/<total>` parsing and
  *     deterministic shard partitioning (`parseShardArg`, `selectShardFiles`).
+ *   - 2026-12-28: Decremented `MAX_QUARANTINED_TESTS` from 13 to 9 after
+ *     promoting 4 suites and removed `scripts/fetchWithAuthRetry.test.ts` from
+ *     `EXPECTED_ENV_EXCLUDED_FILES` (3 -> 2).
  *   - 2026-12-26: Locked `ENV_EXCLUDED_TESTS`, added `QUARANTINED_TESTS` ratchet
  *     cap (`MAX_QUARANTINED_TESTS = 13`), disjointness + disk-existence assertions,
  *     `$GITHUB_STEP_SUMMARY` banner tests, and unit tests for
@@ -71,7 +74,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
  * promoted back into blocking CI, remove it from `QUARANTINED_TESTS` and
  * decrement `MAX_QUARANTINED_TESTS` in the same PR.
  */
-const MAX_QUARANTINED_TESTS = 13;
+const MAX_QUARANTINED_TESTS = 9;
 
 /**
  * Locked set of environment-blocked suites that cannot run on stateless GitHub
@@ -79,7 +82,6 @@ const MAX_QUARANTINED_TESTS = 13;
  */
 const EXPECTED_ENV_EXCLUDED_FILES = [
   'scripts/e2e/stripe-checkout-roundtrip.test.ts',
-  'scripts/fetchWithAuthRetry.test.ts',
   'scripts/field/test_survey_pipeline.test.ts',
 ].sort();
 
@@ -146,7 +148,7 @@ test('every environment-excluded and quarantined test has a documented reason an
   }
 });
 
-test('ENV_EXCLUDED_TESTS is locked to the 3 environment-blocked suites', () => {
+test('ENV_EXCLUDED_TESTS is locked to the 2 environment-blocked suites', () => {
   assert.equal(
     ENV_EXCLUDED_TESTS.size,
     EXPECTED_ENV_EXCLUDED_FILES.length,
@@ -438,8 +440,8 @@ test('writeStepSummary writes quarantine banner on unsharded runs and shard 1 on
     );
 
     const unshardedContent = readFileSync(unshardedPath, 'utf8');
-    assert.match(unshardedContent, /Quarantined failing suites \(13\)/);
-    assert.match(unshardedContent, /Environment-excluded suites \(3\)/);
+    assert.match(unshardedContent, /Quarantined failing suites \(9\)/);
+    assert.match(unshardedContent, /Environment-excluded suites \(2\)/);
     for (const file of QUARANTINED_TESTS.keys()) {
       assert.ok(
         unshardedContent.includes(file),

@@ -27,6 +27,7 @@
  *   Output: Verified createWatchlist payload and URL query state
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added after() hook calling terminate(db) and deleteApp() to close Firestore streams cleanly.
  *   - 2026-12-27: Added regression tests for default watchlistsHook/mapFiltersHook
  *     production render path, zoning category chip + areaMin/areaMax watchlist
  *     serialization, deduplication, invalid URL param sanitization, and
@@ -35,7 +36,7 @@
  * ============================================================
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import type { WatchlistFilters, useWatchlists } from '@/hooks/useWatchlists';
@@ -129,6 +130,14 @@ async function withDom(fn: (doc: Document, win: JSDOM['window']) => Promise<void
 }
 
 describe('FilterPanel watchlist saving and useMapFilters URL sync', () => {
+  after(async () => {
+    const { deleteApp, getApps } = await import('firebase/app');
+    const { terminate } = await import('firebase/firestore');
+    const { db } = await import('@/lib/firebase');
+    await terminate(db).catch(() => {});
+    await Promise.all(getApps().map((app) => deleteApp(app).catch(() => {})));
+  });
+
   it('saves multi-location, multi-propertyType, allotmentArea, zoning, and price filters with alertsEnabled: true', async () => {
     await withDom(async (doc, win) => {
       const ReactMod = await import('react');
