@@ -68,13 +68,31 @@
  */
 
 import crypto from 'node:crypto';
-import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
+import {
+  PLAN_CATALOG,
+  calculateVatBreakdownZar,
+  isPaidPlanTier,
+  type PaidPlanTier,
+} from '../billing/planCatalog.js';
+import {
+  buildInvoiceNumber,
+  buildTransactionDocId,
+  normalizeTransactionRecord,
+} from '../billing/TransactionLedger.js';
+import type { PaymentTransactionRecord } from '../billing/types.js';
 import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
   validateCheckoutNotifyUrl,
   validateCheckoutRedirectUrl,
 } from '../../server/http/checkoutUrls.ts';
+
+/**
+ * Default TTL for an exclusive webhook processing lease (45 seconds):
+ * longer than normal PDF generation + upload latency, and shorter than
+ * standard payment gateway retry backoff intervals (60s+).
+ */
+export const DEFAULT_PROCESSING_LEASE_TTL_MS = 45_000;
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -115,17 +133,66 @@ export interface WebhookPayload {
   uid?: string;
   sg26?: string;
   sealId?: string;
+  shortCode?: string;
+  tenantId?: string;
+  gatewayId?: string;
+  leaseToken?: string;
+  recordLedger?: boolean;
+  now?: Date;
   metadata?: Record<string, any>;
 }
 
 export interface WebhookProcessResult {
   success: boolean;
   alreadyProcessed: boolean;
+  inProgress?: boolean;
+  retryAfterSeconds?: number;
   message?: string;
   entitlementToken?: string;
   orderId?: string;
   sealId?: string;
+  shortCode?: string;
+  invoiceNumber?: string;
+  transaction?: PaymentTransactionRecord;
 }
+
+export interface ClaimWebhookLeaseParams {
+  pspReference: string;
+  sessionId?: string;
+  amountZar?: number;
+  buyerEmail?: string;
+  uid?: string;
+  sg26?: string;
+  erfNumber?: string;
+  suburb?: string;
+  profile?: DossierProfile;
+  leaseTtlMs?: number;
+  now?: Date;
+}
+
+export type ClaimWebhookLeaseResult =
+  | {
+      outcome: 'CLAIMED';
+      leaseToken: string;
+      leaseExpiresAt: string;
+      reclaimed: boolean;
+    }
+  | {
+      outcome: 'ALREADY_PAID';
+      entitlementToken?: string;
+      sealId?: string;
+      shortCode?: string;
+      orderId: string;
+    }
+  | {
+      outcome: 'IN_PROGRESS';
+      leaseExpiresAt: string;
+      retryAfterSeconds: number;
+    }
+  | {
+      outcome: 'INVALID_REFERENCE';
+      message: 'MISSING_PAYMENT_REFERENCE';
+    };
 
 export interface FulfillConciergeParams {
   adminUserId: string;
@@ -868,6 +935,10 @@ export class PaymentGatewayService {
     this.secretKey = deps.secretKey;
   }
 
+  public getProviderName(): string | undefined {
+    return this.provider?.name;
+  }
+
   /**
    * Determine ZAR pricing based on profile and upgrade state.
    */
@@ -1075,7 +1146,124 @@ export class PaymentGatewayService {
   }
 
   /**
-   * Atomically process incoming PSP webhook with Firestore idempotency guarantee.
+   * Phase 1 of two-phase webhook fulfillment: atomically claim an exclusive
+   * bounded-TTL processing lease on commercial_transactions/{pspReference}
+   * before enriching parcel data, generating a sealed PDF, or uploading blobs.
+   */
+  async claimWebhookProcessingLease(params: ClaimWebhookLeaseParams): Promise<ClaimWebhookLeaseResult> {
+    const pspReference = String(params.pspReference || '').trim();
+    if (!pspReference) {
+      return { outcome: 'INVALID_REFERENCE', message: 'MISSING_PAYMENT_REFERENCE' };
+    }
+
+    const now = params.now ?? new Date();
+    const nowMs = now.getTime();
+    const leaseTtlMs =
+      typeof params.leaseTtlMs === 'number' && params.leaseTtlMs > 0
+        ? params.leaseTtlMs
+        : DEFAULT_PROCESSING_LEASE_TTL_MS;
+    const txRef = this.db.collection('commercial_transactions').doc(pspReference);
+
+    return this.db.runTransaction(async (transaction: any) => {
+      const existingDoc = await transaction.get(txRef);
+      let reclaimed = false;
+      let previousAttempts = 0;
+
+      if (existingDoc.exists) {
+        const data = existingDoc.data() || {};
+        previousAttempts = typeof data.attemptCount === 'number' ? data.attemptCount : 0;
+
+        if (data.status === 'PAID') {
+          return {
+            outcome: 'ALREADY_PAID' as const,
+            entitlementToken: data.entitlementToken,
+            sealId: data.sealId,
+            shortCode: data.shortCode,
+            orderId: data.orderId || data.pspReference || pspReference,
+          };
+        }
+
+        if (data.status === 'PROCESSING') {
+          const existingExpiresMs =
+            typeof data.leaseExpiresAt === 'string' ? Date.parse(data.leaseExpiresAt) : NaN;
+          if (Number.isFinite(existingExpiresMs) && existingExpiresMs > nowMs) {
+            const retryAfterSeconds = Math.max(1, Math.ceil((existingExpiresMs - nowMs) / 1000));
+            return {
+              outcome: 'IN_PROGRESS' as const,
+              leaseExpiresAt: data.leaseExpiresAt,
+              retryAfterSeconds,
+            };
+          }
+          reclaimed = true;
+        }
+      }
+
+      const leaseToken = crypto.randomBytes(16).toString('hex');
+      const leaseAcquiredAt = now.toISOString();
+      const leaseExpiresAt = new Date(nowMs + leaseTtlMs).toISOString();
+
+      await transaction.set(txRef, {
+        pspReference,
+        sessionId: params.sessionId || pspReference,
+        amountZar: params.amountZar ?? 0,
+        buyerEmail: params.buyerEmail || '',
+        uid: params.uid || null,
+        sg26: params.sg26 || null,
+        erfNumber: params.erfNumber || '',
+        suburb: params.suburb || '',
+        profile: params.profile || 'TIER_1_FACTUAL',
+        status: 'PROCESSING',
+        leaseToken,
+        leaseAcquiredAt,
+        leaseExpiresAt,
+        attemptCount: previousAttempts + 1,
+      });
+
+      return {
+        outcome: 'CLAIMED' as const,
+        leaseToken,
+        leaseExpiresAt,
+        reclaimed,
+      };
+    });
+  }
+
+  /**
+   * Best-effort release of a processing lease when fulfillment throws an error
+   * before Phase 2 settlement, allowing immediate retry without waiting for TTL expiry.
+   */
+  async releaseWebhookProcessingLease(pspReference: string, leaseToken: string): Promise<boolean> {
+    const trimmedRef = String(pspReference || '').trim();
+    const trimmedToken = String(leaseToken || '').trim();
+    if (!trimmedRef || !trimmedToken) {
+      return false;
+    }
+
+    const txRef = this.db.collection('commercial_transactions').doc(trimmedRef);
+    return this.db.runTransaction(async (transaction: any) => {
+      const existingDoc = await transaction.get(txRef);
+      if (!existingDoc.exists) {
+        return false;
+      }
+      const data = existingDoc.data() || {};
+      if (data.status !== 'PROCESSING' || data.leaseToken !== trimmedToken) {
+        return false;
+      }
+
+      await transaction.set(txRef, {
+        ...data,
+        status: 'RELEASED',
+        leaseExpiresAt: new Date(0).toISOString(),
+        releasedAt: new Date().toISOString(),
+      });
+      return true;
+    });
+  }
+
+  /**
+   * Phase 2 / Atomic settlement: commit commercial_transactions/{pspReference}
+   * and the canonical VAT-ready receipt in /transactions/tx_{pspReference}
+   * together inside a single Firestore transaction.
    */
   async processWebhookPayment(payload: WebhookPayload): Promise<WebhookProcessResult> {
     if (payload.status !== 'COMPLETE') {
@@ -1085,27 +1273,86 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
-    const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
+
+    const pspReference = String(payload.pspReference || '').trim();
+    if (!pspReference) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'MISSING_PAYMENT_REFERENCE',
+      };
+    }
+
+    const now = payload.now ?? new Date();
+    const nowMs = now.getTime();
+    const nowIso = now.toISOString();
+    const txRef = this.db.collection('commercial_transactions').doc(pspReference);
+    const ledgerDocId = buildTransactionDocId(pspReference);
+    const ledgerRef = this.db.collection('transactions').doc(ledgerDocId);
 
     return this.db.runTransaction(async (transaction: any) => {
-      const existingDoc = await transaction.get(txRef);
+      // Firestore requires all reads before any writes in a transaction.
+      const [existingDoc, existingLedgerDoc] = await Promise.all([
+        transaction.get(txRef),
+        transaction.get(ledgerRef),
+      ]);
+
       if (existingDoc.exists) {
-        const data = existingDoc.data();
-        if (data.status === 'PAID' || data.status === 'PROCESSING') {
+        const data = existingDoc.data() || {};
+        if (data.status === 'PAID') {
+          const existingLedger = existingLedgerDoc.exists
+            ? (existingLedgerDoc.data() as PaymentTransactionRecord)
+            : undefined;
           return {
             success: true,
             alreadyProcessed: true,
             message: 'Transaction already processed',
             entitlementToken: data.entitlementToken,
-            orderId: data.orderId || data.pspReference,
+            orderId: data.orderId || data.pspReference || pspReference,
             sealId: data.sealId,
+            shortCode: data.shortCode,
+            invoiceNumber: existingLedger?.invoiceNumber || data.invoiceNumber,
+            transaction: existingLedger,
           };
+        }
+
+        if (data.status === 'PROCESSING') {
+          const isLeaseHolder = Boolean(payload.leaseToken && data.leaseToken === payload.leaseToken);
+          if (!isLeaseHolder) {
+            const existingExpiresMs =
+              typeof data.leaseExpiresAt === 'string' ? Date.parse(data.leaseExpiresAt) : NaN;
+            const leaseStillActive = Number.isFinite(existingExpiresMs)
+              ? existingExpiresMs > nowMs
+              : true;
+            if (leaseStillActive) {
+              const retryAfterSeconds = Number.isFinite(existingExpiresMs)
+                ? Math.max(1, Math.ceil((existingExpiresMs - nowMs) / 1000))
+                : Math.ceil(DEFAULT_PROCESSING_LEASE_TTL_MS / 1000);
+              return {
+                success: false,
+                alreadyProcessed: false,
+                inProgress: true,
+                retryAfterSeconds,
+                message: 'TRANSACTION_IN_PROGRESS',
+              };
+            }
+            if (payload.leaseToken) {
+              return {
+                success: false,
+                alreadyProcessed: false,
+                inProgress: true,
+                retryAfterSeconds: 5,
+                message: 'LEASE_LOST',
+              };
+            }
+          }
         }
       }
 
-      const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
+      const resolvedSealId =
+        payload.sealId || crypto.createHash('sha256').update(pspReference).digest('hex');
       const entitlementToken = this.issueEntitlementToken({
-        sealId: dummySealId,
+        sealId: resolvedSealId,
         buyerEmail: payload.buyerEmail,
         uid: payload.uid,
         sg26: payload.sg26,
@@ -1113,31 +1360,82 @@ export class PaymentGatewayService {
         durationHours: 24,
       });
 
+      const resolvedGatewayId =
+        (payload.gatewayId && payload.gatewayId.trim()) || this.provider?.name || 'payfast';
+      const resolvedTenantId =
+        (payload.tenantId && payload.tenantId.trim()) ||
+        (payload.uid ? `tenant_${payload.uid}` : 'public');
+      const vat = calculateVatBreakdownZar(payload.amountZar);
+      const invoiceNumber = buildInvoiceNumber(pspReference, now);
+      const profileLabel =
+        payload.profile === 'TIER_2_FEASIBILITY'
+          ? 'Feasibility Dossier'
+          : 'Factual Property Snapshot';
+      const erfSummary = payload.erfNumber
+        ? `Erf ${payload.erfNumber}${payload.suburb ? `, ${payload.suburb}` : ''}`
+        : payload.suburb || 'Cape Town Parcel';
+
+      const txRecord: PaymentTransactionRecord = existingLedgerDoc.exists
+        ? (existingLedgerDoc.data() as PaymentTransactionRecord)
+        : normalizeTransactionRecord(
+            {
+              id: ledgerDocId,
+              gatewayPaymentId: pspReference,
+              tenantId: resolvedTenantId,
+              amountZar: vat.grossZar,
+              subtotalZar: vat.subtotalZar,
+              vatZar: vat.vatZar,
+              currency: 'ZAR',
+              status: 'succeeded',
+              gatewayId: resolvedGatewayId,
+              invoiceNumber,
+              description: `CapeWise ${profileLabel} (${erfSummary})`,
+              buyerEmail: payload.buyerEmail,
+              erfNumber: payload.erfNumber,
+              suburb: payload.suburb,
+              profile: payload.profile,
+              sealId: resolvedSealId,
+              createdAt: nowIso,
+            },
+            now
+          );
+
       const orderData = {
-        pspReference: payload.pspReference,
-        sessionId: payload.sessionId,
-        amountZar: payload.amountZar,
+        pspReference,
+        sessionId: payload.sessionId || pspReference,
+        amountZar: vat.grossZar,
         buyerEmail: payload.buyerEmail,
         uid: payload.uid || null,
+        tenantId: resolvedTenantId,
         sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
         suburb: payload.suburb,
         profile: payload.profile,
         status: 'PAID',
         entitlementToken,
-        sealId: dummySealId,
-        paidAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+        sealId: resolvedSealId,
+        ...(payload.shortCode ? { shortCode: payload.shortCode } : {}),
+        gatewayId: resolvedGatewayId,
+        invoiceNumber: txRecord.invoiceNumber,
+        paidAt: nowIso,
+        expiresAt: new Date(nowMs + 24 * 3600 * 1000).toISOString(),
       };
 
+      const shouldRecordLedger = payload.recordLedger !== false;
       await transaction.set(txRef, orderData);
+      if (shouldRecordLedger && !existingLedgerDoc.exists) {
+        await transaction.set(ledgerRef, txRecord);
+      }
 
       return {
         success: true,
         alreadyProcessed: false,
         entitlementToken,
-        orderId: payload.pspReference,
-        sealId: dummySealId,
+        orderId: pspReference,
+        sealId: resolvedSealId,
+        shortCode: payload.shortCode,
+        invoiceNumber: shouldRecordLedger ? txRecord.invoiceNumber : undefined,
+        transaction: shouldRecordLedger ? txRecord : undefined,
       };
     });
   }

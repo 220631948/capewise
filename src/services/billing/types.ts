@@ -83,12 +83,19 @@ export interface SubscriptionRecord {
   requiresManualReconciliation?: boolean;
 }
 
+export const VALID_TRANSACTION_STATUSES = ['succeeded', 'failed', 'pending'] as const;
+export type TransactionStatus = (typeof VALID_TRANSACTION_STATUSES)[number];
+
+export function isTransactionStatus(val: unknown): val is TransactionStatus {
+  return typeof val === 'string' && (VALID_TRANSACTION_STATUSES as readonly string[]).includes(val);
+}
+
 export interface PaymentTransactionRecord {
   id: string;
   gatewayPaymentId: string;
   tenantId: string;
   amountZar: number;
-  status: 'succeeded' | 'failed' | 'pending';
+  status: TransactionStatus;
   gatewayId: PaymentGatewayId;
   createdAt: string;
   planId?: PlanTier;
@@ -97,4 +104,9 @@ export interface PaymentTransactionRecord {
   vatZar?: number;
   subtotalZar?: number;
   currency?: 'ZAR';
+  buyerEmail?: string;
+  erfNumber?: string;
+  suburb?: string;
+  profile?: string;
+  sealId?: string;
 }

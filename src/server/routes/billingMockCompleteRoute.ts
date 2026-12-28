@@ -151,6 +151,7 @@ export function createMockPaymentCompleteHandler(
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         profile: profile as DossierProfile,
+        recordLedger: false,
       });
 
       return res.json({
