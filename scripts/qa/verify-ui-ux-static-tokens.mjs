@@ -29,6 +29,10 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added @font-face variable weight range checks (Inter 100 900,
+ *     Space Grotesk 300 700, JetBrains Mono 400 800), fail-closed sub-10px
+ *     arbitrary text-[...px] gate, >=10px arbitrary text-[Npx] ledger class
+ *     (promoted to failure under --strict), and --css-path CLI flag for tests.
  *   - 2026-12-27: Added --border-control (min 3.0:1) and --fg-placeholder (min 4.5:1)
  *     contrast checks across :root, .dark, and .public-editorial.
  *   - 2026-12-27: Added WCAG 2.2 SC 1.4.3 semantic role contrast pairs across
@@ -72,7 +76,7 @@ function getArgValue(flag) {
 
 const STRICT = process.argv.includes('--strict');
 const SRC_DIR = path.resolve(getArgValue('--src-dir') || 'src');
-const CSS_PATH = path.resolve('src/index.css');
+const CSS_PATH = path.resolve(getArgValue('--css-path') || 'src/index.css');
 
 console.log('--- CapeWise UI/UX, Responsiveness & Contrast Token Verification ---');
 if (STRICT) console.log('Mode: --strict (ledger classes are failures)\n');
@@ -277,6 +281,44 @@ for (const [label, fg, bg, min, backdrop] of pairs) {
   console.log(`  ${pass ? '✔ PASS' : '✖ FAIL'} ${label}: ${Number.isFinite(ratio) ? ratio.toFixed(2) : 'NaN'}:1 (min ${min}:1)`);
 }
 
+const REQUIRED_FONT_WEIGHT_RANGES = [
+  { family: 'Inter', min: 100, max: 900 },
+  { family: 'Space Grotesk', min: 300, max: 700 },
+  { family: 'JetBrains Mono', min: 400, max: 800 },
+];
+
+function parseFontFaces(cssText) {
+  const faces = new Map();
+  for (const m of cssText.matchAll(/@font-face\s*\{([\s\S]*?)\}/g)) {
+    const block = m[1];
+    const familyMatch = block.match(/font-family\s*:\s*['"]?([^'";]+)['"]?\s*;/i);
+    const weightMatch = block.match(/font-weight\s*:\s*(\d+)(?:\s+(\d+))?\s*;/i);
+    if (!familyMatch) continue;
+    const family = familyMatch[1].trim();
+    const min = weightMatch ? Number(weightMatch[1]) : NaN;
+    const max = weightMatch ? Number(weightMatch[2] ?? weightMatch[1]) : NaN;
+    faces.set(family, { min, max, declared: weightMatch ? `${min} ${max}` : 'missing' });
+  }
+  return faces;
+}
+
+const fontFaces = parseFontFaces(css);
+console.log('\n1b. Variable @font-face weight ranges (native OpenType fvar axes):');
+let fontWeightFails = 0;
+for (const req of REQUIRED_FONT_WEIGHT_RANGES) {
+  const face = fontFaces.get(req.family);
+  const pass =
+    Boolean(face) &&
+    Number.isFinite(face.min) &&
+    Number.isFinite(face.max) &&
+    face.min <= req.min &&
+    face.max >= req.max;
+  if (!pass) fontWeightFails++;
+  console.log(
+    `  ${pass ? '✔ PASS' : '✖ FAIL'} @font-face "${req.family}": declared ${face ? face.declared : 'missing'} (expected ${req.min} ${req.max})`
+  );
+}
+
 // ------------------------------------------------------------------ scan ---
 // Whole-line comments and block comments only. `//` inside a URL string once
 // swallowed the rest of the line and hid real violations.
@@ -310,6 +352,7 @@ const DARK_DOUBLE_INVERTED_BG_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*bg-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
 const DARK_DOUBLE_INVERTED_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200)(?:\/\d{1,3})?\b/g;
+const ARBITRARY_TEXT_PX_RE = /(?<![a-zA-Z0-9_-])text-\[(\d+(?:\.\d+)?)px\]/g;
 const findings = {
   forbiddenPalette: [],
   rawChromaticPalette: [],
@@ -323,8 +366,10 @@ const findings = {
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
   samePolaritySurfacePairing: [],
+  sub10pxText: [],
   surface950: [],
   whiteBlack: [],
+  arbitraryTextPx: [],
 };
 const exemptions = [];
 
@@ -698,6 +743,14 @@ for (const filePath of files) {
   for (const m of content.matchAll(DARK_DOUBLE_INVERTED_TEXT_RE)) {
     findings.darkDoubleInvertedText.push(`${rel}: ${m[0]}`);
   }
+  for (const m of content.matchAll(ARBITRARY_TEXT_PX_RE)) {
+    const px = parseFloat(m[1]);
+    if (px < 10) {
+      findings.sub10pxText.push(`${rel}: ${m[0]}`);
+    } else {
+      findings.arbitraryTextPx.push(`${rel}: ${m[0]}`);
+    }
+  }
 
   scanAst(rel, raw, filePath);
 }
@@ -731,8 +784,10 @@ gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrin
 gatesFailed += report('Dark-mode double-inverted surface background (use bg-canvas / bg-elevated / bg-muted instead of dark:bg-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
+gatesFailed += report('Sub-10px arbitrary text utility (use text-caption [10px] or semantic @theme scale)', findings.sub10pxText, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
+gatesFailed += report('Arbitrary pixel text utility >=10px (migrate incrementally to @theme --text-* tokens)', findings.arbitraryTextPx, { fail: false, show: 5 });
 
 if (exemptions.length > 0) {
   console.log(`  ℹ Exempted files: ${exemptions.length}`);
@@ -741,15 +796,16 @@ if (exemptions.length > 0) {
 
 console.log('\n--- Summary ---');
 console.log(`Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} passing, ${contrastFails} failing)`);
+console.log(`Font weight ranges: ${REQUIRED_FONT_WEIGHT_RANGES.length} (${REQUIRED_FONT_WEIGHT_RANGES.length - fontWeightFails} passing, ${fontWeightFails} failing)`);
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
-    ` | Ledger: surface-950 ${findings.surface950.length} file(s), white/black ${findings.whiteBlack.length}`
+    ` | Ledger: surface-950 ${findings.surface950.length} file(s), white/black ${findings.whiteBlack.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
 );
 
-if (contrastFails === 0 && gatesFailed === 0) {
+if (contrastFails === 0 && fontWeightFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
   process.exit(0);
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${gatesFailed} contract class(es).`);
+console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${gatesFailed} contract class(es).`);
 process.exit(1);
