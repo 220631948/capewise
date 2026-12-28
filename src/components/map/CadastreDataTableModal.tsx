@@ -838,7 +838,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               type="button"
               onClick={() => setIsExportDialogOpen(true)}
               aria-describedby={`${modalIdPrefix}-header-export-desc`}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] shadow-lg shadow-primary-600/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 transition-[color,background-color,border-color,opacity,transform] shadow-elevation-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Export
               <span className="hidden sm:inline font-mono font-normal text-primary-100">· {sortedData.length}/{selectedFull.length > 0 ? `${selectedFull.length} sel` : `${rawData.length}`}</span>
@@ -853,7 +853,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             <div className="relative">
               <button type="button" onClick={()=>setShowColumnMenu(v=>!v)} aria-label="Toggle column visibility" aria-expanded={showColumnMenu} className="inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Columns3 className="h-4 w-4" aria-hidden /></button>
               {showColumnMenu && (
-                <div className="absolute right-0 top-11 z-[var(--z-dock,40)] w-72 rounded-2xl border border-surface-700 bg-surface-900 p-3 shadow-2xl">
+                <div className="absolute right-0 top-11 z-[var(--z-dock,40)] w-72 rounded-2xl border border-surface-700 bg-surface-900 p-3 shadow-elevation-3">
                   <p className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-400">Columns — drag to reorder (grip), toggle visibility</p>
                   <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                     <SortableContext items={columnOrder} strategy={verticalListSortingStrategy}>
@@ -911,7 +911,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               </div>
               <div className="hidden lg:flex items-center gap-1 bg-surface-900 p-1 rounded-xl border border-surface-800 text-xs shrink-0">
                 {[{id:'ALL',label:'All'},{id:'RESIDENTIAL',label:'Residential (SR/GR)'},{id:'BUSINESS',label:'Business (GB/MU)'},{id:'OPEN_SPACE',label:'Open Space'},{id:'UTILITY',label:'Utility'}].map(cat=>(
-                  <button key={cat.id} type="button" onClick={()=>setSelectedZoningCategory(cat.id)} className={cn('min-h-[44px] px-2.5 py-1 rounded-lg font-medium transition-[color,background-color,border-color,opacity,transform] text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedZoningCategory===cat.id? 'bg-primary-600 text-white font-bold shadow-xs':'text-surface-400 hover:text-surface-200')}>{cat.label}</button>
+                  <button key={cat.id} type="button" onClick={()=>setSelectedZoningCategory(cat.id)} className={cn('min-h-[44px] px-2.5 py-1 rounded-lg font-medium transition-[color,background-color,border-color,opacity,transform] text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedZoningCategory===cat.id? 'bg-primary-600 text-white font-bold shadow-elevation-1':'text-surface-400 hover:text-surface-200')}>{cat.label}</button>
                 ))}
               </div>
             </div>
@@ -948,7 +948,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               <span className="text-surface-300 text-[11px] font-mono hidden md:inline">Combined valuation: R {selectedFiltered.reduce((acc,c)=>acc+c.valuationZar,0).toLocaleString()} · Combined extent: {(selectedFiltered.reduce((acc,c)=>acc+c.extentM2,0)/10000).toFixed(2)} Ha · Rates R {selectedFiltered.reduce((acc,c)=>acc+(c.monthlyRatesZar||0),0).toLocaleString()}/mo</span>
             </div>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={handleExportSelectedCsv} className="min-h-[44px] px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden /> Export Filtered/Selected ({exportTargets.length})</button>
+              <button type="button" onClick={handleExportSelectedCsv} className="min-h-[44px] px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-elevation-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden /> Export Filtered/Selected ({exportTargets.length})</button>
               {selectedFiltered.length >= 1 && (
                 <button
                   type="button"
@@ -975,7 +975,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
           <div className="min-w-[1200px] p-2">
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <Table disableWrapper caption="Cadastral parcel attributes" className="w-full text-left border-collapse text-xs">
-                <thead ref={tableHeaderRef} className="sticky top-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
+                <thead ref={tableHeaderRef} className="sticky top-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-elevation-1">
                   <tr>
                     <TableHead ref={selectColRef} className="h-auto py-3 px-2 w-8 text-center sticky left-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-inherit border-r border-surface-800">
                       <button type="button" onClick={handleToggleSelectAll} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
@@ -1094,7 +1094,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               type="button"
               onClick={() => setIsExportDialogOpen(true)}
               aria-describedby={`${modalIdPrefix}-footer-export-desc`}
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-primary-600/20 hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring sm:self-auto"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold text-white shadow-elevation-2 hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring sm:self-auto"
             >
               <Download className="h-4 w-4" aria-hidden /> Export — Choose scope & format
               <span className="hidden font-mono text-[11px] font-normal text-primary-100 sm:inline">· {selectedFull.length > 0 ? `${selectedFull.length} selected` : `${sortedData.length} filtered`}</span>

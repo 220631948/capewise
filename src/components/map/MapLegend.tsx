@@ -390,7 +390,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     <div
       data-overlay-id="map-legend"
       className={cn(
-        "bg-elevated/85 backdrop-blur-md border border-border-default/70 rounded-xl shadow-xl transition-[width,max-height] duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
+        "bg-elevated/85 backdrop-blur-md border border-border-default/70 rounded-xl shadow-elevation-3 transition-[width,max-height] duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
         isOpen ? "w-[270px] max-h-[420px]" : "w-[130px] max-h-[44px]",
         className
       )}
@@ -444,7 +444,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'active'
-                  ? "bg-elevated text-primary-600 dark:text-primary-400 font-bold shadow-xs"
+                  ? "bg-elevated text-primary-600 dark:text-primary-400 font-bold shadow-elevation-1"
                   : "text-fg-secondary hover:text-fg-primary"
               )}
             >
@@ -455,7 +455,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'reference'
-                  ? "bg-elevated text-primary-600 dark:text-primary-400 shadow-xs"
+                  ? "bg-elevated text-primary-600 dark:text-primary-400 shadow-elevation-1"
                   : "text-fg-secondary hover:text-fg-primary"
               )}
             >

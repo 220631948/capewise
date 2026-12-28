@@ -424,7 +424,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
   return (
     <>
-      <div data-overlay-id="feature-popup" className="flex flex-col w-[310px] sm:w-[360px] max-h-[80vh] sm:max-h-[540px] overflow-hidden -m-px rounded-2xl bg-elevated/90 backdrop-blur-md text-fg-primary shadow-2xl border border-border-default/70 pointer-events-auto">
+      <div data-overlay-id="feature-popup" className="flex flex-col w-[310px] sm:w-[360px] max-h-[80vh] sm:max-h-[540px] overflow-hidden -m-px rounded-2xl bg-elevated/90 backdrop-blur-md text-fg-primary shadow-elevation-3 border border-border-default/70 pointer-events-auto">
         {/* Header */}
         <div className="bg-muted/80 border-b border-border-default/70 p-3.5 flex items-start justify-between shrink-0">
           <div>
@@ -446,7 +446,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
         <div className="flex-1 overflow-y-auto p-3.5 space-y-3 custom-scrollbar text-xs">
           {/* Property Summary Section */}
           {!isDrawingAnnotation && (
-            <div className="bg-muted/70 border border-border-default/80 rounded-xl p-3 space-y-2.5 shadow-sm">
+            <div className="bg-muted/70 border border-border-default/80 rounded-xl p-3 space-y-2.5 shadow-elevation-1">
               <div className="flex items-center justify-between border-b border-border-default/70 pb-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
@@ -625,7 +625,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
           {/* Property Photos & Cadastral Fallback Imagery Section */}
           {!isDrawingAnnotation && (
-            <div className="bg-elevated border border-border-default rounded-xl p-2.5 space-y-2 shadow-sm">
+            <div className="bg-elevated border border-border-default rounded-xl p-2.5 space-y-2 shadow-elevation-1">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
                   <ImageIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
@@ -746,7 +746,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         e.stopPropagation();
                         setCarouselIndex((prev) => (prev === 0 ? streetViewSlides.length - 1 : prev - 1));
                       }}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-elevation-2 transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       title="Previous Property Photo"
                       aria-label="Previous image"
                     >
@@ -760,7 +760,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         e.stopPropagation();
                         setCarouselIndex((prev) => (prev === streetViewSlides.length - 1 ? 0 : prev + 1));
                       }}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-elevation-2 transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       title="Next Property Photo"
                       aria-label="Next image"
                     >
@@ -861,7 +861,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
           {trendData && (
             <div
               data-testid="popup-valuation-trend"
-              className="bg-elevated border border-border-default rounded-xl p-2.5 shadow-sm"
+              className="bg-elevated border border-border-default rounded-xl p-2.5 shadow-elevation-1"
             >
               <div className="flex items-center justify-between gap-2 mb-1">
                 <span className="text-[10px] text-state-success uppercase font-bold tracking-wider flex items-center gap-1.5 leading-none">
@@ -910,7 +910,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     lngLat: popupInfo.lngLat,
                   });
                 }}
-                className="w-full min-h-[44px] bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/40 font-semibold text-xs py-2 px-3 rounded-xl shadow-sm transition-[color,background-color,border-color,opacity,transform] flex items-center justify-center gap-1.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/40 font-semibold text-xs py-2 px-3 rounded-xl shadow-elevation-1 transition-[color,background-color,border-color,opacity,transform] flex items-center justify-center gap-1.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Search className="w-3.5 h-3.5" />
                 Find Similar Parcels ({zoningDetails?.code || zoningRaw || 'Zoning'})
@@ -920,7 +920,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
             {onOpenDrawer && (
               <button
                 onClick={onOpenDrawer}
-                className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs py-2 px-3 rounded-xl shadow-md transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs py-2 px-3 rounded-xl shadow-elevation-2 transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Building2 className="w-3.5 h-3.5" />
                 Open Full Property Intelligence Drawer
@@ -986,7 +986,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 ? `Cadastral Aerial Context for ERF ${erfNo}`
                 : `Parcel Imagery for ERF ${erfNo}`
           }
-          className="bg-elevated border-border-default rounded-2xl overflow-hidden shadow-2xl flex flex-col p-0 gap-0 text-fg-primary"
+          className="bg-elevated border-border-default rounded-2xl overflow-hidden shadow-elevation-3 flex flex-col p-0 gap-0 text-fg-primary"
         >
             {/* Modal Header */}
             <div className="bg-elevated border-b border-border-default p-3.5 sm:p-4 flex items-center justify-between shrink-0">
@@ -1046,7 +1046,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     </div>
                   )}
                   {/* Orientation HUD Badge */}
-                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
+                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-elevation-2 tabular-nums">
                     <Compass className="w-3.5 h-3.5 text-primary-400" />
                     POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
                   </div>
@@ -1059,7 +1059,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     className="w-full h-full object-cover"
                     onError={() => setImageryMode('unavailable')}
                   />
-                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg">
+                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-elevation-2">
                     <MapIcon className="w-3.5 h-3.5 text-primary-400" />
                     Cadastral Aerial Context
                   </div>
@@ -1098,7 +1098,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                           onClick={() => setSvHeading(dir.heading)}
                           className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                             svHeading === dir.heading
-                              ? 'bg-primary-600 text-white shadow-md'
+                              ? 'bg-primary-600 text-white shadow-elevation-2'
                               : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/60'
                           }`}
                         >
@@ -1122,7 +1122,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                           onClick={() => setSvPitch(p.pitch)}
                           className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                             svPitch === p.pitch
-                              ? 'bg-primary-600 text-white shadow-md'
+                              ? 'bg-primary-600 text-white shadow-elevation-2'
                               : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/60'
                           }`}
                         >
@@ -1146,7 +1146,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-elevation-2 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   Google Maps <ExternalLink className="w-3.5 h-3.5" />
                 </a>

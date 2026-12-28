@@ -383,7 +383,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportScope === 'drawings'
-                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-elevation-1'
                     : 'border-surface-200 hover:border-state-success',
                 )}
               >
@@ -403,7 +403,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportScope === 'selected-parcel'
-                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-elevation-1'
                     : 'border-surface-200 hover:border-state-success',
                 )}
               >
@@ -431,7 +431,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   exportScope === 'active-layers'
-                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-elevation-1'
                     : 'border-surface-200 hover:border-state-success',
                 )}
               >

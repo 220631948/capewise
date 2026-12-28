@@ -217,7 +217,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
       aria-live="polite"
       className={cn(
         "flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed border",
-        activeVariant === 'warning' ? "bg-state-warning-bg border-state-warning-border dark:border-state-warning/30 text-state-warning shadow-sm" :
+        activeVariant === 'warning' ? "bg-state-warning-bg border-state-warning-border dark:border-state-warning/30 text-state-warning shadow-elevation-1" :
         activeVariant === 'error' ? "bg-state-error-bg border-state-error-border dark:border-state-error/30 text-state-error" :
         activeVariant === 'success' ? "bg-state-success-bg border-state-success-border dark:border-state-success/30 text-state-success" :
         "bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-500/30 text-primary-900 dark:text-primary-200",

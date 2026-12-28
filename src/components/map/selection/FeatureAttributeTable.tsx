@@ -243,7 +243,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
       data-testid="feature-attribute-table"
       aria-label="Feature attribute table"
       className={cn(
-        'pointer-events-auto flex h-[52vh] min-h-[280px] flex-col overflow-hidden rounded-xl border border-border-default/80 bg-elevated/97 shadow-2xl backdrop-blur-md',
+        'pointer-events-auto flex h-[52vh] min-h-[280px] flex-col overflow-hidden rounded-xl border border-border-default/80 bg-elevated/97 shadow-elevation-3 backdrop-blur-md',
         className
       )}
     >

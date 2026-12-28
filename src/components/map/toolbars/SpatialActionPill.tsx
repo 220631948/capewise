@@ -193,7 +193,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
       role="toolbar"
       aria-label="Spatial Action Bar"
       className={cn(
-        'relative inline-flex items-center gap-1 rounded-xl border border-border-default/70 bg-elevated/85 p-1.5 shadow-xl backdrop-blur-md transition-colors duration-200',
+        'relative inline-flex items-center gap-1 rounded-xl border border-border-default/70 bg-elevated/85 p-1.5 shadow-elevation-3 backdrop-blur-md transition-colors duration-200',
         className
       )}
     >
@@ -244,7 +244,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.96 }}
               transition={{ duration: 0.15 }}
-              className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[190px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
+              className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[190px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-elevation-3 backdrop-blur-md"
             >
               <button
                 type="button"
@@ -448,7 +448,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 4, scale: 0.96 }}
                 transition={{ duration: 0.15 }}
-                className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[180px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
+                className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[180px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-elevation-3 backdrop-blur-md"
               >
                 <button
                   type="button"

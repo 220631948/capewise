@@ -125,7 +125,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
           type="button"
           onClick={handleValidateCustomFeed}
           disabled={isValidatingCustomFeed || !customFeedUrl.trim()}
-          className="min-h-[40px] px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50 transition-colors"
+          className="min-h-[40px] px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-elevation-2 disabled:opacity-50 transition-colors"
         >
           {isValidatingCustomFeed ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
           Validate & Parse Feed

@@ -53,7 +53,7 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
   
   if (source.isPublic && !isPending) {
     return (
-      <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-success/15 text-state-success border-state-success/30 shadow-sm", className)} title="Authoritative Public Source">
+      <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-success/15 text-state-success border-state-success/30 shadow-elevation-1", className)} title="Authoritative Public Source">
         {showIcon && <Shield className="h-3 w-3" />}
         Public Auth
       </span>
@@ -131,7 +131,7 @@ export const ProvenanceBadge: React.FC<ProvenanceBadgeProps> = ({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 text-caption uppercase font-bold font-mono tracking-wider px-2 py-0.5 rounded border shadow-xs transition-colors",
+        "inline-flex items-center gap-1 text-caption uppercase font-bold font-mono tracking-wider px-2 py-0.5 rounded border shadow-elevation-1 transition-colors",
         config.bg,
         className
       )}

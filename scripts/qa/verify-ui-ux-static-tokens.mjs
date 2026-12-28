@@ -29,6 +29,10 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Expanded hard-fail raw shadow-* check from the 8 Radix overlay
+ *     primitives to all non-test files in src/components/ui/ and src/components/map/,
+ *     and added a tracked authenticated-app raw shadow ledger (fail: false, promoted
+ *     to FAIL under --strict) while leaving public editorial/landing routes outside.
  *   - 2026-12-27: Added fail-closed checks rejecting unbacked tailwindcss-animate
  *     classes (animate-in, animate-out, animate-fade-in, fade-in/out, zoom-in/out,
  *     slide-in-from-*, slide-out-to-*, shake-in-*) across src/ and raw shadow-*
@@ -368,8 +372,6 @@ const DARK_DOUBLE_INVERTED_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200)(?:\/\d{1,3})?\b/g;
 const UNBACKED_ANIMATION_RE =
   /(?<![a-zA-Z0-9_-])(?:animate-in|animate-out|animate-fade-in|fade-in(?:-\d+)?|fade-out(?:-\d+)?|zoom-in(?:-\d+)?|zoom-out(?:-\d+)?|slide-in-from-[a-z0-9[\]%/-]+|slide-out-to-[a-z0-9[\]%/-]+|shake-in-\d+)\b/g;
-const RADIX_OVERLAY_PRIMITIVE_RE =
-  /(?:^|\/)components\/ui\/(?:Dialog|AlertDialog|Drawer|Sheet|DropdownMenu|Tooltip|select|Toast)\.tsx$/;
 const RAW_OVERLAY_SHADOW_RE =
   /(?<![a-zA-Z0-9_-])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/g;
 const Z_CUSTOM_PROP_RE = /--z-[a-z0-9-]+/g;
@@ -391,6 +393,7 @@ const findings = {
   samePolaritySurfacePairing: [],
   unbackedAnimation: [],
   rawOverlayShadow: [],
+  rawAuthenticatedShadow: [],
   undefinedZToken: [],
   rawNumericZIndex: [],
   sub10pxText: [],
@@ -799,10 +802,17 @@ for (const filePath of files) {
   for (const m of content.matchAll(UNBACKED_ANIMATION_RE)) {
     findings.unbackedAnimation.push(`${rel}: ${m[0]}`);
   }
-  const normalizedRel = rel.replace(/\\/g, '/');
-  if (RADIX_OVERLAY_PRIMITIVE_RE.test(normalizedRel)) {
+  const relFromSrc = srcRel.replace(/\\/g, '/');
+  const isUiOrMapFile =
+    !isTestFile(srcRel) &&
+    (relFromSrc.startsWith('components/ui/') || relFromSrc.startsWith('components/map/'));
+  if (isUiOrMapFile) {
     for (const m of content.matchAll(RAW_OVERLAY_SHADOW_RE)) {
       findings.rawOverlayShadow.push(`${rel}: ${m[0]}`);
+    }
+  } else if (isAuthenticatedAppFile) {
+    for (const m of content.matchAll(RAW_OVERLAY_SHADOW_RE)) {
+      findings.rawAuthenticatedShadow.push(`${rel}: ${m[0]}`);
     }
   }
   for (const m of content.matchAll(Z_CUSTOM_PROP_RE)) {
@@ -810,7 +820,6 @@ for (const filePath of files) {
       findings.undefinedZToken.push(`${rel}: ${m[0]}`);
     }
   }
-  const relFromSrc = path.relative(SRC_DIR, filePath).replace(/\\/g, '/');
   if (relFromSrc.startsWith('components/map/') || relFromSrc.startsWith('pages/app/')) {
     for (const m of content.matchAll(RAW_NUMERIC_Z_RE)) {
       findings.rawNumericZIndex.push(`${rel}: ${m[0]}`);
@@ -858,13 +867,14 @@ gatesFailed += report('Dark-mode double-inverted surface background (use bg-canv
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
-gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
+gatesFailed += report('Raw shadow-* utility in src/components/ui/ or src/components/map/ (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });
 gatesFailed += report('Raw numeric z-* utility in map/app surfaces (use semantic z-canvas..z-toast tokens)', findings.rawNumericZIndex, { show: 50 });
 gatesFailed += report('Sub-10px arbitrary text utility (use text-caption [10px] or semantic @theme scale)', findings.sub10pxText, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: true, show: 50 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: true, show: 50 });
 gatesFailed += report('white/black opacity overlay utility (authenticated app)', findings.whiteBlackOpacity, { fail: false, show: 50 });
+gatesFailed += report('Raw shadow-* utility in authenticated app files outside ui/map (migrate incrementally to shadow-elevation-1/2/3)', findings.rawAuthenticatedShadow, { fail: false, show: 5 });
 gatesFailed += report('Arbitrary pixel text utility >=10px (migrate incrementally to @theme --text-* tokens)', findings.arbitraryTextPx, { fail: false, show: 5 });
 
 if (exemptions.length > 0) {
@@ -878,7 +888,7 @@ console.log(`Font weight ranges: ${REQUIRED_FONT_WEIGHT_RANGES.length} (${REQUIR
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
-    ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
+    ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}, raw auth shadows ${findings.rawAuthenticatedShadow.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
 );
 
 if (contrastFails === 0 && fontWeightFails === 0 && gatesFailed === 0) {

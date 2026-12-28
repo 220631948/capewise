@@ -98,7 +98,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.95 }}
             transition={{ duration: 0.15 }}
-            className="rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md max-w-xs"
+            className="rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-elevation-3 backdrop-blur-md max-w-xs"
           >
             <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-2 font-display">
               Active layer symbology
@@ -126,7 +126,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
       </AnimatePresence>
 
       {/* Telemetry Strip */}
-      <div className="flex items-center gap-2 rounded-xl border border-border-default/70 bg-elevated/85 px-3 py-1.5 shadow-xl backdrop-blur-md text-xs font-mono tabular-nums text-fg-secondary">
+      <div className="flex items-center gap-2 rounded-xl border border-border-default/70 bg-elevated/85 px-3 py-1.5 shadow-elevation-3 backdrop-blur-md text-xs font-mono tabular-nums text-fg-secondary">
         <div className="flex items-center gap-1.5" title="Spatial Reference System">
           <Globe className="w-3.5 h-3.5 text-primary-500" />
           <span className="font-bold text-fg-primary" title="WGS84 Geographic Coordinate System">EPSG:4326</span>

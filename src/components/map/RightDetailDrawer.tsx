@@ -774,7 +774,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   setCommercialInitialProfile('TIER_1_FACTUAL');
                   setIsCommercialModalOpen(true);
                 }}
-                className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-elevation-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
                 <FileStack className="h-3.5 w-3.5 shrink-0" />
@@ -792,7 +792,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     <MoreVertical className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-60 bg-elevated border border-border-default/80 shadow-xl">
+                <DropdownMenuContent align="end" className="w-60 bg-elevated border border-border-default/80 shadow-elevation-3">
                   <DropdownMenuItem onClick={() => setIsAddDealOpen(true)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
                     <span>+ Add Acquisition Deal</span>
@@ -873,7 +873,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           ) : isDrawing ? (
             /* Mode 3: Custom Drawing & Geometry Measurement */
             <div className="flex flex-col gap-4 flex-1">
-              <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-4 shadow-xs">
+              <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-4 shadow-elevation-1">
                 <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400 mb-2">
                   <Layers className="w-5 h-5" />
                   <h3 className="text-sm font-bold uppercase tracking-wider font-mono">User Drawing</h3>
@@ -1190,7 +1190,7 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
       .join('|');
     return (
       <DrawerErrorBoundary resetKey={`multi:${multiSelectionKey}`}>
-        <div className={cn("h-full w-full bg-elevated/95 backdrop-blur-md border-l border-border-default/80 shadow-2xl flex flex-col overflow-hidden", props.className)}>
+        <div className={cn("h-full w-full bg-elevated/95 backdrop-blur-md border-l border-border-default/80 shadow-elevation-3 flex flex-col overflow-hidden", props.className)}>
           <div className="p-3 border-b border-border-default/80 flex items-center justify-between shrink-0 min-h-[44px]">
             <span className="text-xs font-bold uppercase tracking-wider font-display text-fg-primary tabular-nums">
               Portfolio Selection ({props.selectedParcels.length})

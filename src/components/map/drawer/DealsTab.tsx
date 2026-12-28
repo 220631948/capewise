@@ -290,7 +290,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* 2. CRM Acquisition Deals Sub-module */}
         <TabsContent value="crm" className="mt-0 space-y-4">
-          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
+          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-elevation-1">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" />
@@ -312,7 +312,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               type="button"
               size="sm"
               onClick={() => setIsAddDealOpen(true)}
-              className="w-full min-h-[44px] text-xs bg-primary-600 hover:bg-primary-700 text-surface-50 font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full min-h-[44px] text-xs bg-primary-600 hover:bg-primary-700 text-surface-50 font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-elevation-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Plus className="h-4 w-4" />
               <span>+ Add Acquisition Deal</span>
@@ -328,7 +328,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* 3. Site Assembly Studio Sub-module */}
         <TabsContent value="assembly" className="mt-0 space-y-4">
-          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
+          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-elevation-1">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
@@ -385,7 +385,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* 4. SARS Section 13quat UDZ Tax Studio Sub-module */}
         <TabsContent value="tax" className="mt-0 space-y-4">
-          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-2 shadow-xs">
+          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-2 shadow-elevation-1">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
@@ -445,7 +445,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* 5. Side-by-Side Comparison Sub-module */}
         <TabsContent value="compare" className="mt-0 space-y-4">
-          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 flex flex-col gap-3 shadow-xs">
+          <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 flex flex-col gap-3 shadow-elevation-1">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-fg-primary flex items-center gap-1.5 uppercase font-mono">
                 <Scale className="w-4 h-4 text-primary-500" />
@@ -505,7 +505,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <h4 id="side-by-side-property-audit-heading" className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
               Side-By-Side Property Audit
             </h4>
-            <div className="border border-border-default/80 rounded-xl overflow-hidden shadow-xs bg-elevated/80 backdrop-blur-xs">
+            <div className="border border-border-default/80 rounded-xl overflow-hidden shadow-elevation-1 bg-elevated/80 backdrop-blur-xs">
               <Table disableWrapper aria-labelledby="side-by-side-property-audit-heading" className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-muted/60 border-b border-border-default/80 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
@@ -596,7 +596,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <h4 className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
               Visual Variance Analysis
             </h4>
-            <div className="bg-elevated/80 backdrop-blur-xs border border-border-default/80 rounded-xl p-3 relative h-[220px] w-full shadow-xs">
+            <div className="bg-elevated/80 backdrop-blur-xs border border-border-default/80 rounded-xl p-3 relative h-[220px] w-full shadow-elevation-1">
               <AccessibleChartContainer
                 label="Visual variance analysis bar chart"
                 summary={`Compares ${currentKey} (R ${Math.round(currentVal / 1000).toLocaleString()}k valuation, ${Math.round(currentArea).toLocaleString()} m²) against ${compKey} (R ${Math.round(compVal / 1000).toLocaleString()}k valuation, ${Math.round(compArea).toLocaleString()} m²).`}

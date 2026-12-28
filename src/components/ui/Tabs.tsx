@@ -75,13 +75,13 @@ const tabsTriggerVariants = cva(
     variants: {
       variant: {
         default:
-          "rounded-lg px-3 py-2 text-sm font-semibold text-surface-600 hover:text-surface-900 data-[state=active]:bg-surface-50 data-[state=active]:text-surface-900 data-[state=active]:shadow-sm",
+          "rounded-lg px-3 py-2 text-sm font-semibold text-surface-600 hover:text-surface-900 data-[state=active]:bg-surface-50 data-[state=active]:text-surface-900 data-[state=active]:shadow-elevation-1",
         drawer:
-          "group flex-1 min-w-0 px-1 py-1.5 shrink-0 text-xs font-semibold rounded-lg flex-col gap-0.5 border border-transparent text-fg-secondary hover:text-fg-primary hover:bg-muted data-[state=active]:bg-primary-500/15 data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400 data-[state=active]:border-primary-500/30 data-[state=active]:shadow-2xs",
+          "group flex-1 min-w-0 px-1 py-1.5 shrink-0 text-xs font-semibold rounded-lg flex-col gap-0.5 border border-transparent text-fg-secondary hover:text-fg-primary hover:bg-muted data-[state=active]:bg-primary-500/15 data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400 data-[state=active]:border-primary-500/30 data-[state=active]:shadow-elevation-1",
         underline:
           "shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-3 py-2 text-sm font-medium text-surface-500 hover:text-fg-primary hover:border-border-default data-[state=active]:border-primary-600 data-[state=active]:text-primary-600 dark:data-[state=active]:border-primary-400 dark:data-[state=active]:text-primary-400",
         segmented:
-          "flex-1 shrink-0 gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-transparent text-fg-secondary hover:text-fg-primary hover:bg-muted/50 data-[state=active]:bg-elevated data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400 data-[state=active]:shadow-sm data-[state=active]:border-border-default/80",
+          "flex-1 shrink-0 gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border border-transparent text-fg-secondary hover:text-fg-primary hover:bg-muted/50 data-[state=active]:bg-elevated data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400 data-[state=active]:shadow-elevation-1 data-[state=active]:border-border-default/80",
       },
     },
     defaultVariants: {

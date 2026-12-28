@@ -137,7 +137,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
       <DialogContent
         size="md"
         hideCloseButton
-        className="bg-surface-50 rounded-xl shadow-xl p-0 gap-0 overflow-hidden border-surface-200"
+        className="bg-surface-50 rounded-xl shadow-elevation-3 p-0 gap-0 overflow-hidden border-surface-200"
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
           <DialogTitle id="save-bookmark-dialog-title" className="text-lg font-semibold text-surface-900 flex items-center gap-2">

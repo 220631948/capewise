@@ -83,7 +83,7 @@ export const MunicipalitySelector: React.FC = () => {
     <div className="relative w-full text-sm" ref={containerRef}>
       <div
         className={cn(
-          "flex items-center justify-between w-full bg-surface-50 border rounded-md hover:bg-surface-50 transition-colors shadow-sm",
+          "flex items-center justify-between w-full bg-surface-50 border rounded-md hover:bg-surface-50 transition-colors shadow-elevation-1",
           isOpen ? "border-state-error ring-2 ring-state-error" : "border-surface-200"
         )}
       >
@@ -124,7 +124,7 @@ export const MunicipalitySelector: React.FC = () => {
       </div>
 
       {isOpen && (
-        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden motion-enter-pop">
+        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-elevation-3 rounded-md overflow-hidden motion-enter-pop">
           <div className="flex items-center px-2 border-b border-surface-100 bg-surface-50 focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
             <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
             <label htmlFor="municipality-search-input" className="sr-only">Search municipality</label>

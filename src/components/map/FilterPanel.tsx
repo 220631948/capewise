@@ -336,7 +336,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col bg-elevated/85 backdrop-blur-md h-full w-full shadow-xl border-r border-border-default/70 overflow-hidden',
+        'flex flex-col bg-elevated/85 backdrop-blur-md h-full w-full shadow-elevation-3 border-r border-border-default/70 overflow-hidden',
         className,
       )}
     >
@@ -697,7 +697,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
         <div className="p-4 border-t border-border-default/70 bg-elevated/90 backdrop-blur-md shrink-0 space-y-2">
           {onZoomToFit && (
             <Button
-              className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-elevation-1 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={onZoomToFit}
             >
               <Maximize2 className="w-4 h-4" aria-hidden="true" />

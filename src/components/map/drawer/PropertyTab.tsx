@@ -146,7 +146,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       />
 
       {/* Primary Cadastral Details Card */}
-      <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-4 shadow-xs">
+      <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-4 shadow-elevation-1">
         <div className="space-y-1">
           <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Allotment Area</span>
           <p className="text-sm font-semibold text-fg-primary truncate" title={feature.allotmentArea || 'Cape Town Metro'}>

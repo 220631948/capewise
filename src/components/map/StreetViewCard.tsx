@@ -204,7 +204,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           >
              <span className="flex items-center justify-between w-full">
                 <span className="flex items-center gap-2">
-                   <span className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
+                   <span className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-elevation-1">
                       <MapPin className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
                    </span>
                    <span className="text-[10px] font-bold text-surface-100 uppercase tracking-wider">Property POV (Click to Expand)</span>
@@ -227,7 +227,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         size="4xl"
         hideCloseButton
         aria-label="Ground-Level Visual Reference"
-        className="bg-elevated border-border-default/70 rounded-2xl overflow-hidden shadow-2xl p-2.5 gap-0"
+        className="bg-elevated border-border-default/70 rounded-2xl overflow-hidden shadow-elevation-3 p-2.5 gap-0"
       >
         {/* Header */}
         <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-border-default/70 text-fg-primary">

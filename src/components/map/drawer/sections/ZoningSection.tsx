@@ -146,7 +146,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
   return (
     <div className={cn('flex flex-col gap-4 py-4', className)}>
       {/* ── Zoning classification header ── */}
-      <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
+      <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-elevation-1">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Scale className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />

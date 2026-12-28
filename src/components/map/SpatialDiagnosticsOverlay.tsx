@@ -404,7 +404,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           useOverlayRegistry.getState().requestHudExclusiveExpand('diagnostics-overlay');
         }}
         className={cn(
-          "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-default/70 text-xs font-semibold text-fg-secondary hover:text-state-success shadow-2xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+          "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-default/70 text-xs font-semibold text-fg-secondary hover:text-state-success shadow-elevation-3 cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
           className ? className : "absolute top-4 right-4 z-[var(--z-dock,40)]"
         )}
         title="Telemetry & GIS Performance Logs"
@@ -420,7 +420,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
   return (
     <div
       id="spatial-diagnostics-hud-panel"
-      className="absolute top-16 right-4 z-[var(--z-drawer,50)] w-80 max-h-[480px] flex flex-col rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-default/70 shadow-2xl p-4 overflow-hidden text-xs font-sans text-fg-secondary select-none motion-enter-fade pointer-events-auto"
+      className="absolute top-16 right-4 z-[var(--z-drawer,50)] w-80 max-h-[480px] flex flex-col rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-default/70 shadow-elevation-3 p-4 overflow-hidden text-xs font-sans text-fg-secondary select-none motion-enter-fade pointer-events-auto"
     >
       {/* Header */}
       <div className="flex items-center justify-between pb-2 shrink-0 border-b border-border-default/70">

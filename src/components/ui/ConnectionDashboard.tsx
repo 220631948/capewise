@@ -55,7 +55,7 @@ export const ConnectionDashboard: React.FC = () => {
    const { services, checkAllServices } = useConnectionHealth();
 
    return (
-      <div className="bg-elevated border border-border-default rounded-lg shadow-sm overflow-hidden mb-8">
+      <div className="bg-elevated border border-border-default rounded-lg shadow-elevation-1 overflow-hidden mb-8">
          <div className="bg-elevated border-b border-border-default p-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
                <Activity className="h-4 w-4 text-fg-secondary shrink-0" />

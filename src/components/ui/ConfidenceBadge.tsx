@@ -108,7 +108,7 @@ export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
       aria-label={`Confidence tier: ${normalizedTier}`}
       title={source ? `Provenance source: ${source} (${normalizedTier})` : `Confidence tier: ${normalizedTier}`}
       className={cn(
-        'inline-flex items-center justify-center rounded-full border font-bold uppercase tracking-wider shadow-xs transition-colors',
+        'inline-flex items-center justify-center rounded-full border font-bold uppercase tracking-wider shadow-elevation-1 transition-colors',
         config.styles,
         getSizeStyles(size),
         className

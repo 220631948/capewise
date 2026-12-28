@@ -608,11 +608,11 @@
 /* Crafted Map Components */
 #layers-toggle-btn {
   @apply transition-all duration-300;
-  box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--elevation-2);
 }
 
 #layers-toggle-btn:hover {
-  @apply scale-105 shadow-2xl shadow-primary-500/20 ring-4 ring-primary-500/10;
+  @apply scale-105 shadow-elevation-3 ring-4 ring-primary-500/10;
 }
 
 #map-canvas {
@@ -636,7 +636,7 @@
 }
 
 .maplibre-ctrl-group {
-  @apply !border-none !shadow-xl !rounded-xl !bg-surface-50/90 !backdrop-blur-md !overflow-hidden transition-all duration-300 ease-in-out origin-center;
+  @apply !border-none !shadow-elevation-2 !rounded-xl !bg-surface-50/90 !backdrop-blur-md !overflow-hidden transition-all duration-300 ease-in-out origin-center;
 }
 
 .maplibre-ctrl-group button {

@@ -140,7 +140,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
       <DialogContent
         size="sm"
         hideCloseButton
-        className="bg-surface-50 rounded-2xl shadow-2xl p-6 gap-0 text-surface-900 border-none overflow-hidden"
+        className="bg-surface-50 rounded-2xl shadow-elevation-3 p-6 gap-0 text-surface-900 border-none overflow-hidden"
       >
         <div className="flex items-start justify-between mb-1">
           <DialogTitle className="text-xl font-bold tracking-tight">Add Map Layer</DialogTitle>
@@ -190,7 +190,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </div>
             
             {!detectedService ? (
-              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
+              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-elevation-2 transition-colors text-surface-50">
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
@@ -243,7 +243,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                   icon={X}
                   label="Remove selected file"
                   onClick={() => setUploadFile(null)}
-                  className="absolute top-2 right-2 bg-muted rounded-full text-surface-400 hover:text-state-error shadow-sm border border-border-default"
+                  className="absolute top-2 right-2 bg-muted rounded-full text-surface-400 hover:text-state-error shadow-elevation-1 border border-border-default"
                 />
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-10 h-10 bg-primary-500/10 text-primary-500 rounded-lg flex items-center justify-center shrink-0">
@@ -293,7 +293,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               <Button 
                 onClick={handleUploadSubmit} 
                 disabled={!uploadFile || isImporting || !uploadName.trim() || !profile} 
-                className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50"
+                className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-elevation-2 transition-colors text-surface-50"
               >
                  {isImporting ? 'Validating & Uploading...' : 'Upload & Validate Layer'}
               </Button>

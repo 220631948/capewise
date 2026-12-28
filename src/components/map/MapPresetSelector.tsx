@@ -348,7 +348,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         }}
         className={cn(
           isBodyPortal ? 'fixed' : 'absolute',
-          'pointer-events-auto w-80 max-w-[calc(100%-1.5rem)] bg-elevated/95 backdrop-blur-md border border-border-default/70 rounded-xl shadow-2xl p-4 z-drawer text-fg-primary flex flex-col gap-3 font-sans'
+          'pointer-events-auto w-80 max-w-[calc(100%-1.5rem)] bg-elevated/95 backdrop-blur-md border border-border-default/70 rounded-xl shadow-elevation-3 p-4 z-drawer text-fg-primary flex flex-col gap-3 font-sans'
         )}
       >
             <div className="flex items-center justify-between border-b border-border-default/70 pb-2">
@@ -464,7 +464,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         variant="outline"
         size="sm"
         onClick={() => (isOpen ? closeMenu(true) : setIsOpen(true))}
-        className="flex items-center gap-2 min-h-[44px] px-3.5 bg-elevated/85 backdrop-blur-md border border-border-default/70 rounded-xl text-fg-primary hover:bg-muted shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="flex items-center gap-2 min-h-[44px] px-3.5 bg-elevated/85 backdrop-blur-md border border-border-default/70 rounded-xl text-fg-primary hover:bg-muted shadow-elevation-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         id="preset-selector-trigger"
         aria-haspopup="dialog"
         aria-expanded={isOpen}

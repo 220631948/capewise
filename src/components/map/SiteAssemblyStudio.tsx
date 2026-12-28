@@ -279,7 +279,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       <div className="p-4 border-b border-surface-200 bg-surface-100/70">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-primary-500 flex items-center justify-center text-surface-50 shadow-sm">
+            <div className="w-7 h-7 rounded-lg bg-primary-500 flex items-center justify-center text-surface-50 shadow-elevation-1">
               <Building2 className="w-4 h-4" />
             </div>
             <div>
@@ -486,7 +486,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 }}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
                   is3dEnvelopeActive
-                    ? 'bg-primary-500 text-surface-50 border-primary-600 shadow-sm'
+                    ? 'bg-primary-500 text-surface-50 border-primary-600 shadow-elevation-1'
                     : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
                 }`}
               >
@@ -497,7 +497,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               <button
                 onClick={handleRunAiEvaluation}
                 disabled={isAiLoading}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 shadow-sm transition-colors disabled:opacity-50"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 shadow-elevation-1 transition-colors disabled:opacity-50"
               >
                 {isAiLoading ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
@@ -696,7 +696,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           type="button"
           onClick={handleExportPdf}
           disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm disabled:opacity-50"
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-elevation-1 disabled:opacity-50"
         >
           {isExportingPdf ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

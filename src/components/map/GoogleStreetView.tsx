@@ -176,7 +176,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
     return (
       <div
         data-testid="imagery-cadastral"
-        className={`relative bg-muted rounded-xl overflow-hidden border border-border-default/70 shadow-md ${className || ''}`}
+        className={`relative bg-muted rounded-xl overflow-hidden border border-border-default/70 shadow-elevation-2 ${className || ''}`}
       >
         <img
           src={cadastralThumbUrl}
@@ -188,7 +188,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
           }}
           className="absolute inset-0 w-full h-full object-cover"
         />
-        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm flex items-center gap-1">
+        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-elevation-1 flex items-center gap-1">
           <MapIcon className="w-3 h-3 text-primary-400" aria-hidden="true" />
           Cadastral Aerial Context
         </div>
@@ -199,7 +199,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
   return (
     <div
       data-testid="imagery-streetview"
-      className={`relative bg-muted rounded-xl overflow-hidden border border-border-default/70 shadow-md ${className || ''}`}
+      className={`relative bg-muted rounded-xl overflow-hidden border border-border-default/70 shadow-elevation-2 ${className || ''}`}
     >
       {streetViewStaticUrl ? (
         <img
@@ -226,7 +226,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
         </div>
       )}
       {streetViewLoaded && (
-        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
+        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-elevation-1">
           Street View
         </div>
       )}

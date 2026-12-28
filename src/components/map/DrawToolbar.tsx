@@ -152,7 +152,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   if (isMinimized) {
     return (
       <div className={cn(
-        "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl p-1",
+        "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-elevation-3 p-1",
         className
       )}>
         <IconButton
@@ -175,7 +175,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   return (
     <>
     <div className={cn(
-      "flex flex-col gap-1.5 p-1.5 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl",
+      "flex flex-col gap-1.5 p-1.5 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-elevation-3",
       className
     )}>
       <div className="flex flex-col gap-1">
@@ -198,7 +198,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleBuffer}
             className={cn(
               showBuffer 
-                ? "bg-primary-600 text-surface-50 shadow-sm"                 : "text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30"
+                ? "bg-primary-600 text-surface-50 shadow-elevation-1"                 : "text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30"
             )}
           />
         )}
@@ -245,7 +245,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleGeoprocessing}
             className={cn(
               showGeoprocessing 
-                ? "bg-primary-600 text-surface-50 shadow-sm" 
+                ? "bg-primary-600 text-surface-50 shadow-elevation-1" 
                 : "text-primary-600 hover:bg-primary-50 border border-transparent hover:border-primary-200"
             )}
           />
@@ -375,7 +375,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
     </div>
 
     {activeMode !== 'select' && activeMode !== 'edit' && (
-      <div className="absolute right-full top-12 mr-4 p-3 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-xl">
+      <div className="absolute right-full top-12 mr-4 p-3 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-elevation-3">
         <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">How to use</p>
         <p className="text-xs text-surface-700 leading-relaxed">
           {activeMode === 'point' && "Click on the map to place a point. You can add multiple points."}
@@ -418,14 +418,14 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
           className={cn(
             "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             active 
-              ? "bg-primary-600 text-surface-100 shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
+              ? "bg-primary-600 text-surface-100 shadow-elevation-1 ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
               : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
             className
           )}
         >
           <Icon className={cn("h-5 w-5", active ? "stroke-[2.5]" : "stroke-[2]")} aria-hidden="true" />
           {active && (
-            <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 border-border-default rounded-full shadow-sm" />
+            <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 border-border-default rounded-full shadow-elevation-1" />
           )}
         </button>
       </TooltipTrigger>

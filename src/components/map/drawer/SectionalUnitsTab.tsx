@@ -209,7 +209,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     if (!scheme) return null;
     return (
       <section className="mb-4">
-        <div className="bg-elevated/90 backdrop-blur-sm border border-border-default/80 rounded-xl p-4 shadow-sm">
+        <div className="bg-elevated/90 backdrop-blur-sm border border-border-default/80 rounded-xl p-4 shadow-elevation-1">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-3">
             <div>
               <h2 className="text-sm font-bold text-fg-primary">
@@ -266,7 +266,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
 
   const freeTeaser = useCallback(() => {
     return (
-      <section className="rounded-xl border border-border-default/80 bg-elevated/80 p-6 text-center shadow-sm">
+      <section className="rounded-xl border border-border-default/80 bg-elevated/80 p-6 text-center shadow-elevation-1">
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-muted/60 mb-3 opacity-50 blur-sm">
           <UserCircle2 className="h-8 w-8 text-surface-400 dark:text-surface-500" aria-hidden="true" />
         </div>
@@ -290,7 +290,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
               }),
             );
           }}
-          className="min-h-[44px] w-full min-w-0 text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] w-full min-w-0 text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-elevation-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <span>Upgrade to Pro to view roster</span>
         </Button>
@@ -452,7 +452,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     if (!unit) return null;
     const rates = coctFY2025(Number(unit.valuationZar ?? 0), feature.zoning ?? 'SR1');
     return (
-      <section className="rounded-xl border border-border-default/80 bg-elevated/90 p-4 shadow-sm">
+      <section className="rounded-xl border border-border-default/80 bg-elevated/90 p-4 shadow-elevation-1">
         <div className="flex items-center justify-between mb-3">
           <button
             type="button"

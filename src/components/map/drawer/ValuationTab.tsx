@@ -206,7 +206,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   return (
     <div className={cn("space-y-4", className)}>
       {/* Statutory Valuation & Rates Summary Banner */}
-      <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:bg-primary-500/10 space-y-3 shadow-xs">
+      <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:bg-primary-500/10 space-y-3 shadow-elevation-1">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <p className="text-xs font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
             <Info className="h-4 w-4 shrink-0" aria-hidden /> Valuation & Statutory Rates
@@ -341,7 +341,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Historical Valuation Trend Chart */}
       {memoizedValuationTrends && memoizedValuationTrends.length > 0 && (
-        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-2 shadow-xs">
+        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-2 shadow-elevation-1">
           <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
             Valuation History & Trends
           </h4>
@@ -351,7 +351,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Transaction Timeline & Anomalies */}
       {memoizedTransactionHistory && memoizedTransactionHistory.length > 0 && (
-        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
+        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-elevation-1">
           <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
             Transaction History
           </h4>
@@ -366,7 +366,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Comparable Sales CMA Filter Toolbar & Live Cadastre Results */}
       <div
-        className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs"
+        className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-elevation-1"
         data-testid="cma-studio-card"
       >
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -589,7 +589,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* SARS Section 13quat UDZ Tax Depreciation Studio */}
       {udzEligibility && (
-        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
+        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-elevation-1">
           <div className="flex items-center gap-2">
             <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
             <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">

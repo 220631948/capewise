@@ -190,7 +190,7 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9 }}
             transition={{ duration: 0.15 }}
-            className="pointer-events-auto w-64 p-3.5 rounded-2xl bg-elevated/90 border border-border-default/70 backdrop-blur-md shadow-2xl text-fg-primary text-xs space-y-2.5"
+            className="pointer-events-auto w-64 p-3.5 rounded-2xl bg-elevated/90 border border-border-default/70 backdrop-blur-md shadow-elevation-3 text-fg-primary text-xs space-y-2.5"
           >
             {/* Header Tag */}
             <div className="flex items-center justify-between pb-1.5 border-b border-border-default/70">

@@ -107,7 +107,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
 
         <button
           onClick={() => setIsActive(true)}
-          className="w-full min-h-[44px] py-2.5 px-4 bg-primary-600 hover:bg-primary-500 text-surface-50 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="w-full min-h-[44px] py-2.5 px-4 bg-primary-600 hover:bg-primary-500 text-surface-50 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-elevation-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           aria-label="Check Street View Coverage"
         >
           <Camera className="w-4 h-4" />

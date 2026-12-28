@@ -132,7 +132,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
       role="region"
       aria-label="Parametric buffer controls"
       className={cn(
-        'flex w-[360px] max-w-[92vw] flex-col rounded-2xl border border-border-default/70 bg-elevated/90 shadow-2xl backdrop-blur-md text-fg-primary',
+        'flex w-[360px] max-w-[92vw] flex-col rounded-2xl border border-border-default/70 bg-elevated/90 shadow-elevation-3 backdrop-blur-md text-fg-primary',
         className
       )}
     >
@@ -299,7 +299,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             className={cn(
               'inline-flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               canGenerate
-                ? 'bg-primary-600 text-surface-50 hover:bg-primary-500 shadow-md cursor-pointer'
+                ? 'bg-primary-600 text-surface-50 hover:bg-primary-500 shadow-elevation-2 cursor-pointer'
                 : 'bg-muted text-surface-400 dark:text-surface-500 cursor-not-allowed'
             )}
           >

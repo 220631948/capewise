@@ -41,7 +41,7 @@ import * as React from "react";
 const Card = ({ className = "", ref, ...props }: React.ComponentProps<"div">) => (
   <div
     ref={ref}
-    className={`rounded-xl border border-surface-200 bg-surface-50 text-surface-900 shadow-sm transition-colors focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-0 ${className}`}
+    className={`rounded-xl border border-surface-200 bg-surface-50 text-surface-900 shadow-elevation-1 transition-colors focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-0 ${className}`}
     {...props}
   />
 );

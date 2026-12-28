@@ -226,7 +226,7 @@ export const ViewportHudBottomSheet: React.FC<ViewportHudBottomSheetProps> = ({
           onClick={() => setOpen(true)}
           aria-expanded={false}
           aria-controls={contentId}
-          className="sm:hidden flex min-h-[44px] w-full items-center justify-between gap-3 rounded-2xl border border-surface-200 dark:border-surface-300 bg-surface-50/95 dark:bg-surface-100/95 px-4 py-2.5 text-left text-surface-900 shadow-2xl backdrop-blur-md transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="sm:hidden flex min-h-[44px] w-full items-center justify-between gap-3 rounded-2xl border border-surface-200 dark:border-surface-300 bg-surface-50/95 dark:bg-surface-100/95 px-4 py-2.5 text-left text-surface-900 shadow-elevation-3 backdrop-blur-md transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <span className="flex min-w-0 items-center gap-2.5">
             {icon && <span className="shrink-0" aria-hidden="true">{icon}</span>}
@@ -250,7 +250,7 @@ export const ViewportHudBottomSheet: React.FC<ViewportHudBottomSheetProps> = ({
         <div
           role="region"
           aria-label={title}
-          className="sm:hidden flex items-center justify-between gap-2 rounded-t-2xl border border-b-0 border-surface-200 dark:border-surface-300 bg-surface-50/95 dark:bg-surface-100/95 px-4 py-2 text-surface-900 shadow-xl backdrop-blur-md"
+          className="sm:hidden flex items-center justify-between gap-2 rounded-t-2xl border border-b-0 border-surface-200 dark:border-surface-300 bg-surface-50/95 dark:bg-surface-100/95 px-4 py-2 text-surface-900 shadow-elevation-3 backdrop-blur-md"
         >
           <button
             type="button"
@@ -285,7 +285,7 @@ export const ViewportHudBottomSheet: React.FC<ViewportHudBottomSheetProps> = ({
         id={contentId}
         className={cn(
           isOpen
-            ? 'flex -mt-2 max-h-[62vh] flex-col gap-3 overflow-y-auto rounded-b-2xl border border-t-0 border-surface-200 dark:border-surface-300 bg-surface-50/95 dark:bg-surface-100/95 p-3 shadow-2xl backdrop-blur-md sm:mt-0 sm:max-h-none sm:overflow-visible sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none'
+            ? 'flex -mt-2 max-h-[62vh] flex-col gap-3 overflow-y-auto rounded-b-2xl border border-t-0 border-surface-200 dark:border-surface-300 bg-surface-50/95 dark:bg-surface-100/95 p-3 shadow-elevation-3 backdrop-blur-md sm:mt-0 sm:max-h-none sm:overflow-visible sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none'
             : 'hidden sm:flex sm:flex-col sm:gap-3',
           contentClassName,
         )}

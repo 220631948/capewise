@@ -237,7 +237,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
           onClick={() => setSelectedCategory(null)}
           className={cn(
             "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
-            !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
+            !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-elevation-2 scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
           )}
         >
           All ({places.length})
@@ -248,7 +248,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
             onClick={() => setSelectedCategory(key)}
             className={cn(
                "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
-               selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
+               selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-elevation-2 scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
             )}
           >
             <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-white" : cat.color)} />
@@ -259,7 +259,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
 
       <div className="grid gap-2">
         {filteredPlaces.slice(0, 15).map((place) => (
-          <div key={place.id} className="group bg-elevated/60 p-3 rounded-xl border border-border-default hover:border-primary-500/30 hover:shadow-sm transition-[color,background-color,border-color,opacity,transform] flex items-start gap-3">
+          <div key={place.id} className="group bg-elevated/60 p-3 rounded-xl border border-border-default hover:border-primary-500/30 hover:shadow-elevation-1 transition-[color,background-color,border-color,opacity,transform] flex items-start gap-3">
             <div className="p-2 rounded-lg bg-muted text-surface-400 group-hover:bg-primary-500/10 group-hover:text-primary-500 transition-colors">
                <MapPin className="w-4 h-4" />
             </div>

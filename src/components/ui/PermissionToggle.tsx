@@ -166,7 +166,7 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
             exit={{ opacity: 0, y: -10, scale: 0.95 }}
             transition={{ duration: 0.2 }}
             className={`
-              absolute z-50 left-12 top-1/2 -translate-y-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium shadow-lg border whitespace-nowrap
+              absolute z-50 left-12 top-1/2 -translate-y-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium shadow-elevation-2 border whitespace-nowrap
               ${toast.type === 'success' ? 'bg-state-success-bg text-state-success border-state-success-border' : 'bg-state-error-bg text-state-error border-state-error-border'}
             `}
           >

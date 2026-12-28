@@ -590,7 +590,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       data-testid="selection-workbench"
       aria-label="Selection workbench"
       className={cn(
-        'pointer-events-auto w-[min(24rem,calc(100vw-1rem))] rounded-xl border border-border-default/80 bg-elevated/95 p-3 shadow-xl backdrop-blur-md',
+        'pointer-events-auto w-[min(24rem,calc(100vw-1rem))] rounded-xl border border-border-default/80 bg-elevated/95 p-3 shadow-elevation-3 backdrop-blur-md',
         className
       )}
     >

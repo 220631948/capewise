@@ -293,7 +293,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   return (
     <div 
       className={cn(
-        "bg-elevated/85 border border-border-default/70 shadow-xl rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-[color,background-color,border-color,opacity,transform] duration-300 pointer-events-auto",
+        "bg-elevated/85 border border-border-default/70 shadow-elevation-3 rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-[color,background-color,border-color,opacity,transform] duration-300 pointer-events-auto",
         "relative",
         className
       )}
@@ -491,7 +491,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           )}
 
           {/* Compass / Center Overlay Badge on Map */}
-          <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-elevated/90 backdrop-blur px-2.5 py-1 rounded-full border border-border-default shadow-md">
+          <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-elevated/90 backdrop-blur px-2.5 py-1 rounded-full border border-border-default shadow-elevation-2">
             <span className="text-[11px] font-mono tabular-nums text-fg-secondary font-medium">
               COCT • {mainViewState.latitude.toFixed(4)}, {mainViewState.longitude.toFixed(4)}
             </span>

@@ -646,7 +646,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
               label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
               title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
               onClick={handleBatchToggleGroup}
-              className="rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs"
+              className="rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-elevation-1"
             />
           </div>
         </div>
@@ -790,7 +790,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
     return (
       <div
         className={cn(
-          "bg-surface-50 border-r border-surface-200 shadow-sm flex flex-col p-2",
+          "bg-surface-50 border-r border-surface-200 shadow-elevation-1 flex flex-col p-2",
           className,
         )}
       >
@@ -1120,7 +1120,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              aria-pressed={mapTheme === t.id}
                              className={cn(
                                 "min-h-6 flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
-                                mapTheme === t.id ? "bg-surface-800 text-surface-100 border-surface-800 shadow-sm" : "bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100"
+                                mapTheme === t.id ? "bg-surface-800 text-surface-100 border-surface-800 shadow-elevation-1" : "bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100"
                              )}
                           >
                              {t.label}

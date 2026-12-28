@@ -278,4 +278,62 @@ describe('Shared Radix overlay primitives and z-index hierarchy', () => {
       assert.doesNotMatch(src, /(?<![a-zA-Z0-9_-])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/, `${file} must not use raw shadow-* utilities`);
     }
   });
+
+  test('non-Radix UI primitives, map HUD shells, and global map controls use semantic elevation tokens without raw shadows', () => {
+    const stripComments = (source: string) =>
+      source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const rawShadowRe = /(?<![a-zA-Z0-9_-])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/;
+
+    const uiPrimitiveContracts: Array<{ file: string; elevations: string[] }> = [
+      { file: 'src/components/ui/Card.tsx', elevations: ['shadow-elevation-1'] },
+      { file: 'src/components/ui/ViewportHudShell.tsx', elevations: ['shadow-elevation-3'] },
+      { file: 'src/components/ui/DepthCard.tsx', elevations: ['shadow-elevation-3'] },
+      { file: 'src/components/ui/Button.tsx', elevations: ['shadow-elevation-1', 'shadow-elevation-2'] },
+      { file: 'src/components/ui/Tabs.tsx', elevations: ['shadow-elevation-1'] },
+      { file: 'src/components/ui/Textarea.tsx', elevations: ['shadow-elevation-1'] },
+      { file: 'src/components/ui/Switch.tsx', elevations: ['shadow-elevation-2'] },
+      { file: 'src/components/ui/PermissionToggle.tsx', elevations: ['shadow-elevation-2'] },
+      { file: 'src/components/ui/ConnectionDashboard.tsx', elevations: ['shadow-elevation-1'] },
+      { file: 'src/components/ui/DataStatusBanner.tsx', elevations: ['shadow-elevation-1'] },
+      { file: 'src/components/ui/SourceBadge.tsx', elevations: ['shadow-elevation-1'] },
+      { file: 'src/components/ui/ConfidenceBadge.tsx', elevations: ['shadow-elevation-1'] },
+    ];
+
+    const mapHudContracts: Array<{ file: string; elevations: string[] }> = [
+      { file: 'src/components/map/FeaturePopup.tsx', elevations: ['shadow-elevation-1', 'shadow-elevation-2', 'shadow-elevation-3'] },
+      { file: 'src/components/map/DockedHUDToolbar.tsx', elevations: ['shadow-elevation-1', 'shadow-elevation-3'] },
+      { file: 'src/components/map/DrawToolbar.tsx', elevations: ['shadow-elevation-1', 'shadow-elevation-3'] },
+      { file: 'src/components/map/SiteMeasurementHUD.tsx', elevations: ['shadow-elevation-1', 'shadow-elevation-2', 'shadow-elevation-3'] },
+      { file: 'src/components/map/controls/UnifiedMapControlStack.tsx', elevations: ['shadow-elevation-3'] },
+      { file: 'src/components/map/controls/MapStatusHUD.tsx', elevations: ['shadow-elevation-3'] },
+      { file: 'src/components/map/drawer/DrawerShell.tsx', elevations: ['shadow-elevation-3'] },
+      { file: 'src/components/map/toolbars/SpatialActionPill.tsx', elevations: ['shadow-elevation-3'] },
+    ];
+
+    for (const { file, elevations } of [...uiPrimitiveContracts, ...mapHudContracts]) {
+      const src = stripComments(fs.readFileSync(path.resolve(process.cwd(), file), 'utf8'));
+      for (const token of elevations) {
+        assert.ok(src.includes(token), `${file} must use ${token}`);
+      }
+      assert.doesNotMatch(src, rawShadowRe, `${file} must not use raw shadow-* utilities`);
+    }
+
+    // ViewportHudShell must stay free of GIS vendor imports so public bundles stay lean
+    const hudShellSrc = stripComments(
+      fs.readFileSync(path.resolve(process.cwd(), 'src/components/ui/ViewportHudShell.tsx'), 'utf8')
+    );
+    assert.doesNotMatch(hudShellSrc, /from\s+['"](?:maplibre-gl|@turf\/|react-map-gl)/, 'ViewportHudShell must not import MapLibre or Turf');
+
+    // Global map controls in src/index.css must use elevation tokens
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+    const layersBtnRule = css.match(/#layers-toggle-btn\s*\{[^}]*\}/)?.[0] ?? '';
+    const layersBtnHoverRule = css.match(/#layers-toggle-btn:hover\s*\{[^}]*\}/)?.[0] ?? '';
+    const maplibreCtrlRule = css.match(/\.maplibre-ctrl-group\s*\{[^}]*\}/)?.[0] ?? '';
+
+    assert.match(layersBtnRule, /box-shadow:\s*var\(--elevation-2\);/, '#layers-toggle-btn must use var(--elevation-2)');
+    assert.match(layersBtnHoverRule, /shadow-elevation-3/, '#layers-toggle-btn:hover must use shadow-elevation-3');
+    assert.doesNotMatch(layersBtnHoverRule, rawShadowRe, '#layers-toggle-btn:hover must not use raw shadow-*');
+    assert.match(maplibreCtrlRule, /!shadow-elevation-2/, '.maplibre-ctrl-group must use !shadow-elevation-2');
+    assert.doesNotMatch(maplibreCtrlRule, rawShadowRe, '.maplibre-ctrl-group must not use raw shadow-*');
+  });
 });

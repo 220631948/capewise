@@ -343,10 +343,20 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
-  test('rejects unbacked animate-in/slide-in/zoom-in classes and raw shadow-* utilities on Radix overlay primitives', () => {
+  test('rejects unbacked animate-in/slide-in/zoom-in classes and raw shadow-* utilities across ui/ and map/, and tracks other authenticated raw shadows in ledger', () => {
     withTempWorkspace((tmpDir) => {
-      const uiDir = path.join(tmpDir, 'src', 'components', 'ui');
-      fs.mkdirSync(uiDir, { recursive: true });
+      const srcDir = path.join(tmpDir, 'src');
+      const uiDir = path.join(srcDir, 'components', 'ui');
+      const uiTestDir = path.join(uiDir, '__tests__');
+      const mapDir = path.join(srcDir, 'components', 'map');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const layoutDir = path.join(srcDir, 'components', 'layout');
+      const landingDir = path.join(srcDir, 'components', 'landing');
+      fs.mkdirSync(uiTestDir, { recursive: true });
+      fs.mkdirSync(mapDir, { recursive: true });
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(layoutDir, { recursive: true });
+      fs.mkdirSync(landingDir, { recursive: true });
 
       fs.writeFileSync(
         path.join(uiDir, 'Dialog.tsx'),
@@ -358,11 +368,38 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
           ');',
         ].join('\n')
       );
+      fs.writeFileSync(
+        path.join(uiDir, 'Card.tsx'),
+        'export const BadCard = () => <div className="bg-elevated text-fg-primary shadow-sm">Card</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(mapDir, 'FeaturePopup.tsx'),
+        'export const BadPopup = () => <div className="bg-elevated text-fg-primary shadow-xl">Popup</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(uiTestDir, 'Card.unit.test.tsx'),
+        'export const testPattern = "shadow-sm";\n'
+      );
+      fs.writeFileSync(
+        path.join(appDir, 'DashboardPage.tsx'),
+        'export const AppCard = () => <div className="bg-elevated text-fg-primary shadow-md">Dashboard</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(layoutDir, 'AppShell.tsx'),
+        'export const AppShell = () => <div className="bg-elevated text-fg-primary shadow-lg">Shell</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(landingDir, 'HeroCard.tsx'),
+        'export const HeroCard = () => <div className="bg-surface-950 text-surface-50 shadow-2xl">Hero</div>;\n'
+      );
 
-      const failRes = runGate(path.join(tmpDir, 'src'));
-      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for unbacked animations and raw overlay shadows');
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for unbacked animations and raw ui/map shadows');
       assert.match(failRes.stdout, /Unbacked animation utility class .*:\s*3/);
-      assert.match(failRes.stdout, /Raw shadow-\* utility on Radix overlay primitive .*:\s*1/);
+      assert.match(failRes.stdout, /Raw shadow-\* utility in src\/components\/ui\/ or src\/components\/map\/ .*:\s*3/);
+      assert.match(failRes.stdout, /⚠ LEDGER Raw shadow-\* utility in authenticated app files outside ui\/map .*:\s*2/);
+      assert.doesNotMatch(failRes.stdout, /Card\.unit\.test\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /HeroCard\.tsx/);
 
       fs.writeFileSync(
         path.join(uiDir, 'Dialog.tsx'),
@@ -374,11 +411,24 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
           ');',
         ].join('\n')
       );
+      fs.writeFileSync(
+        path.join(uiDir, 'Card.tsx'),
+        'export const GoodCard = () => <div className="bg-elevated text-fg-primary shadow-elevation-1">Card</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(mapDir, 'FeaturePopup.tsx'),
+        'export const GoodPopup = () => <div className="bg-elevated text-fg-primary shadow-elevation-3">Popup</div>;\n'
+      );
 
-      const passRes = runGate(path.join(tmpDir, 'src'));
-      assert.strictEqual(passRes.status, 0, `Expected internal overlay motion and elevation tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected ui/map elevation tokens and non-ui/map ledger to pass in default mode, got:\n${passRes.stdout}\n${passRes.stderr}`);
       assert.match(passRes.stdout, /Unbacked animation utility class .*:\s*0/);
-      assert.match(passRes.stdout, /Raw shadow-\* utility on Radix overlay primitive .*:\s*0/);
+      assert.match(passRes.stdout, /Raw shadow-\* utility in src\/components\/ui\/ or src\/components\/map\/ .*:\s*0/);
+      assert.match(passRes.stdout, /⚠ LEDGER Raw shadow-\* utility in authenticated app files outside ui\/map .*:\s*2/);
+
+      const strictFail = runGate(srcDir, ['--strict']);
+      assert.notStrictEqual(strictFail.status, 0, 'Expected --strict to fail on remaining authenticated raw shadows');
+      assert.match(strictFail.stdout, /✖ FAIL \(--strict\) Raw shadow-\* utility in authenticated app files outside ui\/map .*:\s*2/);
     });
   });
 

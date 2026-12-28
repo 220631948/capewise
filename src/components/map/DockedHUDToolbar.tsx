@@ -195,7 +195,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
       className={cn(
         'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
         activePrimaryTool === 'select'
-          ? 'bg-primary-600 text-white shadow-sm font-semibold'
+          ? 'bg-primary-600 text-white shadow-elevation-1 font-semibold'
           : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
       )}
     >
@@ -220,7 +220,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
       className={cn(
         'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
         activePrimaryTool === 'draw' || isDrawingActive
-          ? 'bg-primary-600 text-white shadow-sm font-semibold'
+          ? 'bg-primary-600 text-white shadow-elevation-1 font-semibold'
           : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
       )}
     >
@@ -239,7 +239,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
     <nav
       aria-label="GIS Workstation Primary Tools"
       className={cn(
-        'flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl shadow-xl text-surface-900 select-none max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
+        'flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl shadow-elevation-3 text-surface-900 select-none max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
         className
       )}
     >
@@ -338,7 +338,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         className={cn(
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           activePrimaryTool === 'buffer' || showBuffer || isBufferActive
-            ? 'bg-primary-600 text-white shadow-sm font-semibold'
+            ? 'bg-primary-600 text-white shadow-elevation-1 font-semibold'
             : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
@@ -356,7 +356,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         className={cn(
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           activePrimaryTool === 'measure' || isMeasuring
-            ? 'bg-primary-600 text-white shadow-sm font-semibold'
+            ? 'bg-primary-600 text-white shadow-elevation-1 font-semibold'
             : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
@@ -444,7 +444,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           className={cn(
             'hidden sm:flex shrink-0 items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             is3dActive
-              ? 'bg-primary-600 text-white shadow-sm font-semibold'
+              ? 'bg-primary-600 text-white shadow-elevation-1 font-semibold'
               : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
           )}
         >
@@ -463,7 +463,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         className={cn(
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           showSpatialBuilder
-            ? 'bg-primary-600 text-surface-50 shadow-sm font-semibold'
+            ? 'bg-primary-600 text-surface-50 shadow-elevation-1 font-semibold'
             : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
@@ -480,7 +480,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         className={cn(
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           isLegendExpanded
-            ? 'bg-surface-200 text-surface-900 shadow-sm'
+            ? 'bg-surface-200 text-surface-900 shadow-elevation-1'
             : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >

@@ -75,7 +75,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
   const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`;
 
   return (
-    <div className={cn("w-full sm:w-80 bg-surface-50 border-l border-surface-200 shadow-xl flex flex-col h-full z-controls transition-transform relative", className)}>
+    <div className={cn("w-full sm:w-80 bg-surface-50 border-l border-surface-200 shadow-elevation-3 flex flex-col h-full z-controls transition-transform relative", className)}>
       <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0 bg-surface-50">
         <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize">
           <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-surface-400")} />
@@ -116,7 +116,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
 
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-surface-50/50">
           <TabsContent value="info" className="mt-0 space-y-4">
-              <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-sm">
+              <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-elevation-1">
                  <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider mb-2">Raw Metadata</h3>
                  <div className="space-y-1">
                  {Object.entries(props).map(([key, value]) => {
@@ -134,20 +134,20 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
 
           <TabsContent value="verify" className="mt-0 space-y-4">
               {isVerified ? (
-                 <div className="bg-state-success-bg text-state-success p-3 rounded-md border border-state-success-border shadow-sm text-sm">
+                 <div className="bg-state-success-bg text-state-success p-3 rounded-md border border-state-success-border shadow-elevation-1 text-sm">
                     <ShieldCheck className="h-5 w-5 mb-2 text-state-success" />
                     <strong>Location Verified</strong>
                     <p className="text-xs mt-1">This feature has been verified by analyst: {props.verifiedBy}</p>
                     <p className="text-xs mt-1 italic">"{props.verifiedReason}"</p>
                  </div>
               ) : (
-                 <div className="bg-state-warning-bg text-state-warning p-3 rounded-md border border-state-warning-border shadow-sm text-sm">
+                 <div className="bg-state-warning-bg text-state-warning p-3 rounded-md border border-state-warning-border shadow-elevation-1 text-sm">
                     <strong>Pending Verification</strong>
                     <p className="text-xs mt-1">This feature is derived from open data and is pending spatial verification.</p>
                  </div>
               )}
 
-              <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-sm space-y-2">
+              <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-elevation-1 space-y-2">
                  <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider">Trusted Comparison</h3>
                  
                  <a href={googleMapsUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-surface-50 px-2 py-1.5 rounded">
@@ -163,7 +163,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
                  </div>
               </div>
 
-              <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-sm flex flex-col gap-2">
+              <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-elevation-1 flex flex-col gap-2">
                  <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider mb-1">Analyst Actions</h3>
                  <p className="text-[10px] text-surface-600 mb-1">Select an action to augment or export this record.</p>
                  <Button onClick={onInitiateLocationCorrection} className="w-full text-xs justify-start" variant="primary">

@@ -223,7 +223,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             initial={{ opacity: 0, scale: 0.9, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 10 }}
-            className="flex items-center justify-between gap-3 bg-elevated/90 border border-border-default/70 rounded-xl px-4 py-1.5 shadow-2xl backdrop-blur-md text-fg-primary whitespace-nowrap min-h-[44px]"
+            className="flex items-center justify-between gap-3 bg-elevated/90 border border-border-default/70 rounded-xl px-4 py-1.5 shadow-elevation-3 backdrop-blur-md text-fg-primary whitespace-nowrap min-h-[44px]"
           >
             <div className="flex items-center gap-2.5">
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary-500"></span>
@@ -268,7 +268,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="w-[92vw] sm:w-[540px] max-w-lg bg-elevated/90 border border-border-default/70 rounded-2xl p-4 sm:p-5 shadow-2xl backdrop-blur-md text-fg-primary flex flex-col gap-3.5"
+            className="w-[92vw] sm:w-[540px] max-w-lg bg-elevated/90 border border-border-default/70 rounded-2xl p-4 sm:p-5 shadow-elevation-3 backdrop-blur-md text-fg-primary flex flex-col gap-3.5"
           >
             {/* Header / Mode & Controls */}
             <div className="flex items-center justify-between border-b border-border-default/70 pb-3 gap-2">
@@ -341,7 +341,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                           onClick={() => onModeChange?.(m)}
                           className={cn(
                             "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            mode === m ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-fg-secondary hover:text-fg-primary"
+                            mode === m ? "bg-primary-600 text-surface-50 font-bold shadow-elevation-1" : "text-fg-secondary hover:text-fg-primary"
                           )}
                         >
                           {m === 'all' ? 'All Data' : m === 'transactions' ? 'Transactions' : 'Satellite GIS'}
@@ -360,7 +360,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                           onClick={() => onFilterStrategyChange?.(s)}
                           className={cn(
                             "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            filterStrategy === s ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-fg-secondary hover:text-fg-primary"
+                            filterStrategy === s ? "bg-primary-600 text-surface-50 font-bold shadow-elevation-1" : "text-fg-secondary hover:text-fg-primary"
                           )}
                         >
                           {s === 'exact' ? 'Exact Year' : s === 'cumulative' ? 'Up to Year' : '5-Yr Window'}
@@ -455,7 +455,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <button
                   onClick={() => setIsPlaying(!isPlaying)}
                   className={cn(
-                    "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-elevation-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isPlaying
                       ? "bg-state-warning-solid text-state-warning-on-solid border border-state-warning-border font-bold"
                       : "bg-primary-600 text-surface-50 hover:bg-primary-500"
@@ -494,7 +494,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                       className={cn(
                         "min-h-[44px] min-w-[32px] px-1.5 flex items-center justify-center rounded-lg text-xs tabular-nums font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         playbackSpeed === speed
-                          ? "bg-muted text-primary-600 dark:text-primary-400 font-bold shadow-2xs"
+                          ? "bg-muted text-primary-600 dark:text-primary-400 font-bold shadow-elevation-1"
                           : "text-surface-500 hover:text-fg-primary"
                       )}
                       aria-label={`Set playback speed to ${speed}x`}

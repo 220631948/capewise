@@ -386,7 +386,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       <DialogContent
         size="6xl"
         hideCloseButton
-        className="max-h-[92vh] flex flex-col bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 rounded-2xl shadow-2xl overflow-hidden p-0 gap-0"
+        className="max-h-[92vh] flex flex-col bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 rounded-2xl shadow-elevation-3 overflow-hidden p-0 gap-0"
       >
         <Tabs
           value={activeTab}
@@ -473,7 +473,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                   type="button"
                   onClick={() => executeLiveSearch(searchQuery)}
                   disabled={isSearchingLive}
-                  className="min-h-[44px] px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50"
+                  className="min-h-[44px] px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-elevation-2 disabled:opacity-50"
                 >
                   {isSearchingLive ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                   Query ArcGIS REST
@@ -491,7 +491,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                     className={cn(
                       'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       selectedCategory === cat.id
-                        ? 'bg-surface-800 text-white border border-primary-500/40 shadow-sm font-semibold'
+                        ? 'bg-surface-800 text-white border border-primary-500/40 shadow-elevation-1 font-semibold'
                         : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/40 border border-transparent'
                     )}
                   >
@@ -639,7 +639,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         type="button"
                         onClick={() => handleAddToMap(inspectingDataset)}
                         disabled={activeActionId === inspectingDataset.id}
-                        className="min-h-[44px] px-3 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md"
+                        className="min-h-[44px] px-3 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-elevation-2"
                       >
                         <Layers className="w-4 h-4" />
                         Add to Map

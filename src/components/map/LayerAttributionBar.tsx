@@ -143,7 +143,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
       role="region"
       aria-label="Active Map Layer Provenance and Statutory Attributions"
     >
-      <div className="bg-elevated/95 backdrop-blur-md border border-border-default rounded-lg shadow-xl overflow-hidden max-w-xl text-xs text-fg-primary">
+      <div className="bg-elevated/95 backdrop-blur-md border border-border-default rounded-lg shadow-elevation-3 overflow-hidden max-w-xl text-xs text-fg-primary">
         {/* Compact Header Bar */}
         <div className="flex items-center justify-between px-3 py-1.5 gap-2 border-b border-border-default">
           <div className="flex items-center gap-2 min-w-0">

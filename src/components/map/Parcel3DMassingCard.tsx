@@ -174,7 +174,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             </p>
           </div>
           <div className="flex flex-col items-end shrink-0">
-            <span className="px-2.5 py-1 rounded-lg bg-surface-900 text-primary-400 font-mono text-sm font-bold shadow-xs">
+            <span className="px-2.5 py-1 rounded-lg bg-surface-900 text-primary-400 font-mono text-sm font-bold shadow-elevation-1">
               {baseZoneParams.code}
             </span>
           </div>
@@ -193,7 +193,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               className={cn(
                 'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                 effectiveApplySetbacks
-                  ? 'bg-state-success-solid text-state-success-on-solid border-state-success-border shadow-xs'
+                  ? 'bg-state-success-solid text-state-success-on-solid border-state-success-border shadow-elevation-1'
                   : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
               )}
             >
@@ -206,7 +206,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 className={cn(
                   'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                   is3dEnvelopeActive
-                    ? 'bg-primary-600 text-surface-50 border-primary-600 shadow-xs'
+                    ? 'bg-primary-600 text-surface-50 border-primary-600 shadow-elevation-1'
                     : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
                 )}
               >
@@ -227,7 +227,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'wallPlate'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
+                ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-elevation-1'
                 : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
             )}
           >
@@ -239,7 +239,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'roof'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
+                ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-elevation-1'
                 : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
             )}
           >
@@ -251,7 +251,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       {/* 4 Core Statutory Bulk Metrics Grid */}
       <div className="grid grid-cols-2 gap-3">
         {/* Metric 1: Building Height */}
-        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
+        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-elevation-1">
           <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Permissible Height</span>
             <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
@@ -271,7 +271,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         </div>
 
         {/* Metric 2: Floor Factor & GFA */}
-        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
+        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-elevation-1">
           <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Floor Factor (FAR)</span>
             <Maximize2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
@@ -287,7 +287,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         </div>
 
         {/* Metric 3: Site Coverage */}
-        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
+        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-elevation-1">
           <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Max Site Coverage</span>
             <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" />
@@ -303,7 +303,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         </div>
 
         {/* Metric 4: Parcel Extent */}
-        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
+        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-elevation-1">
           <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Erf Area</span>
             <Layers className="h-4 w-4 text-primary-600 dark:text-primary-400" />
@@ -333,7 +333,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       )}
 
       {/* Statutory Setbacks & Building Lines Panel */}
-      <div className="p-4 bg-surface-50 border border-surface-200 rounded-xl space-y-3 shadow-2xs">
+      <div className="p-4 bg-surface-50 border border-surface-200 rounded-xl space-y-3 shadow-elevation-1">
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700 flex items-center gap-1.5">
             <Ruler className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" />
@@ -443,7 +443,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       </div>
 
       {/* Primary & Consent Uses Summary */}
-      <div className="p-4 bg-surface-50 border border-surface-200 rounded-xl space-y-2.5 shadow-2xs">
+      <div className="p-4 bg-surface-50 border border-surface-200 rounded-xl space-y-2.5 shadow-elevation-1">
         <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700">
           Permitted Land Uses
         </h4>

@@ -122,7 +122,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
   return (
     <div
       className={cn(
-        'relative w-full min-w-0 bg-elevated/95 backdrop-blur-md border-l border-border-default/80 shadow-2xl flex flex-col h-full outline-none overflow-hidden',
+        'relative w-full min-w-0 bg-elevated/95 backdrop-blur-md border-l border-border-default/80 shadow-elevation-3 flex flex-col h-full outline-none overflow-hidden',
         className,
       )}
     >

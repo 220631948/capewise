@@ -533,7 +533,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     <div 
       data-overlay-id="geoprocessing-hud"
       className={cn(
-        "fixed z-tool-strip transition-[width] duration-300 shadow-2xl backdrop-blur-md border border-border-default/70 bg-elevated/90 text-fg-primary flex flex-col font-sans",
+        "fixed z-tool-strip transition-[width] duration-300 shadow-elevation-3 backdrop-blur-md border border-border-default/70 bg-elevated/90 text-fg-primary flex flex-col font-sans",
         isMinimized 
           ? "bottom-6 left-6 w-80 rounded-2xl p-4" 
           : "bottom-6 left-6 md:left-24 w-[92vw] sm:w-[520px] max-h-[85vh] rounded-2xl overflow-hidden"
@@ -631,7 +631,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                         className={cn(
                           "min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center",
                           bufferRadiusMeters === preset
-                            ? "bg-primary-600 text-surface-50 border-primary-400 shadow-md shadow-primary-600/30"
+                            ? "bg-primary-600 text-surface-50 border-primary-400 shadow-elevation-2"
                             : "bg-muted text-fg-secondary border-border-default hover:bg-muted"
                         )}
                       >
@@ -906,7 +906,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             <Button
               onClick={handleCreateDealFromSelection}
               disabled={aggregateMetrics.count === 0}
-              className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs h-11 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs h-11 px-4 rounded-xl shadow-elevation-2 w-full sm:w-auto cursor-pointer border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Briefcase className="w-3.5 h-3.5 mr-1.5" />
               + Create Deal ({aggregateMetrics.count})

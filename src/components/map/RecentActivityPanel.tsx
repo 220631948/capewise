@@ -125,7 +125,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         onClick={() => setIsOpen(true)}
         style={style}
         className={cn(
-          "flex min-h-[44px] min-w-[44px] items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-50 dark:hover:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 text-xs font-semibold text-surface-600 hover:text-surface-900 shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
+          "flex min-h-[44px] min-w-[44px] items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-50 dark:hover:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 text-xs font-semibold text-surface-600 hover:text-surface-900 shadow-elevation-3 cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
           className ? className : "absolute bottom-1 left-44 z-[var(--z-dock,40)]"
         )}
         title="View Recent Map Interaction History"
@@ -142,7 +142,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       style={style}
       className={cn(
         // max-w cap: fixed w-80 panel must not overflow 320px viewports.
-        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md motion-enter-fade pointer-events-auto",
+        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-elevation-3 p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md motion-enter-fade pointer-events-auto",
         className ? className : "absolute bottom-10 left-44 z-[var(--z-drawer,50)]"
       )}
     >

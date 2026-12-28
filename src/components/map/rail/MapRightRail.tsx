@@ -151,7 +151,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
         'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)]',
         'w-full md:w-80 flex flex-col',
         'bg-elevated/95 backdrop-blur-md border border-border-default/80',
-        'md:rounded-2xl shadow-2xl overflow-hidden pointer-events-auto'
+        'md:rounded-2xl shadow-elevation-3 overflow-hidden pointer-events-auto'
       )}
     >
       {/* Drag handle (mobile only) */}
@@ -182,7 +182,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
             className={cn(
               'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none',
               activeTab === 'agent'
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-2xs'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-elevation-1'
                 : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/80 border border-transparent'
             )}
           >
@@ -200,7 +200,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
             className={cn(
               'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none',
               activeTab === 'chat'
-                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-2xs'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-elevation-1'
                 : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/80 border border-transparent'
             )}
           >

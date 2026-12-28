@@ -134,12 +134,12 @@ const Button = ({
     const baseStyles = "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]";
     
     const variants = {
-      primary: "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md transition-colors",
+      primary: "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-elevation-2 transition-colors",
       secondary: "bg-muted text-fg-primary hover:bg-muted/80 border border-border-control transition-colors",
       ghost: "text-fg-secondary hover:bg-muted hover:text-fg-primary transition-colors",
       outline: "border border-border-control bg-transparent hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors",
-      default: "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md",
-      destructive: "bg-state-error text-fg-on-primary hover:bg-state-error/90 shadow-sm",
+      default: "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-elevation-2",
+      destructive: "bg-state-error text-fg-on-primary hover:bg-state-error/90 shadow-elevation-1",
       link: "text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline",
     };
     

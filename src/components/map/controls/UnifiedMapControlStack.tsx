@@ -320,7 +320,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.15 }}
             data-overlay-id="basemap-flyout"
-            className="absolute top-0 right-full mr-3 z-drawer w-72 max-h-[min(520px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md"
+            className="absolute top-0 right-full mr-3 z-drawer w-72 max-h-[min(520px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-elevation-3 backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
               <span className="text-[11px] font-bold tracking-normal text-fg-primary font-display">
@@ -483,7 +483,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             data-overlay-id="viewpoints-3d-flyout"
             role="region"
             aria-label="3D Viewpoint Presets"
-            className="absolute top-0 right-full mr-3 z-drawer w-64 max-h-[min(420px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
+            className="absolute top-0 right-full mr-3 z-drawer w-64 max-h-[min(420px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-elevation-3 backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
               <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
@@ -582,7 +582,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               data-overlay-id="quota-monitor-flyout"
-              className="absolute bottom-0 right-full mr-3 z-drawer w-48 rounded-xl border border-border-default/70 bg-elevated/85 p-2.5 backdrop-blur-md shadow-xl overflow-hidden"
+              className="absolute bottom-0 right-full mr-3 z-drawer w-48 rounded-xl border border-border-default/70 bg-elevated/85 p-2.5 backdrop-blur-md shadow-elevation-3 overflow-hidden"
             >
               <div className="flex items-center justify-between text-[11px] text-surface-500 font-mono tabular-nums mb-1.5">
                 <span className="flex items-center gap-1 font-semibold text-fg-secondary">
@@ -616,7 +616,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       </div>
 
       {/* Primary Vertical Control Stack */}
-      <div className="relative z-controls flex flex-col items-center rounded-xl border border-border-default/70 bg-elevated/85 p-1 shadow-xl backdrop-blur-md">
+      <div className="relative z-controls flex flex-col items-center rounded-xl border border-border-default/70 bg-elevated/85 p-1 shadow-elevation-3 backdrop-blur-md">
         {/* Basemap / Overlays Menu Trigger */}
         <button
           type="button"

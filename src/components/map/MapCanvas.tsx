@@ -172,7 +172,7 @@ export const MapCanvasInlineControls: React.FC<{
   );
   const isTilted = Math.abs(bearing) > 0.5 || pitch > 0.5;
   return (
-    <div className="flex flex-col gap-1.5 rounded-2xl bg-elevated/95 border border-border-default shadow-xl backdrop-blur-md p-1.5">
+    <div className="flex flex-col gap-1.5 rounded-2xl bg-elevated/95 border border-border-default shadow-elevation-3 backdrop-blur-md p-1.5">
       <div className="flex flex-col gap-1">
         <button
           onClick={() => handleZoom(1)}
@@ -370,7 +370,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-default bg-elevated/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-default bg-elevated/95 px-4 py-2 shadow-elevation-3 backdrop-blur-md max-w-[calc(100vw-2rem)]"
         >
           <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
           <span className="text-xs font-medium text-fg-secondary">
@@ -391,7 +391,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
       {activeError && !isAnyLoading && (
         <div
           role="alert"
-          className="pointer-events-auto absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-elevated px-3.5 py-2.5 shadow-xl"
+          className="pointer-events-auto absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-elevated px-3.5 py-2.5 shadow-elevation-3"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-state-error/10">
             <AlertTriangle className="h-4 w-4 text-state-error" />
@@ -428,7 +428,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-default bg-elevated/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-default bg-elevated/95 px-4 py-2 shadow-elevation-3 backdrop-blur-md max-w-[calc(100vw-2rem)]"
         >
           <span className="text-xs font-medium text-fg-secondary">
             Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
@@ -440,7 +440,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
       {isEmpty && (
         <div
           data-overlay-id="map-empty-state"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-border-default/90 bg-elevated/95 px-4 py-2 shadow-lg backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-border-default/90 bg-elevated/95 px-4 py-2 shadow-elevation-2 backdrop-blur-md max-w-[calc(100vw-2rem)]"
         >
           <Layers className="h-4 w-4 text-primary-500 shrink-0" />
           <span className="text-xs font-medium text-fg-secondary">

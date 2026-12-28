@@ -157,7 +157,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
   return (
     <div className={cn(
       // max-w cap: fixed 320px card must not overflow 320px viewports.
-      "bg-elevated/90 backdrop-blur-md border border-border-default/70 text-fg-primary rounded-2xl shadow-2xl p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-[color,background-color,border-color,opacity,transform] motion-enter-down pointer-events-auto",
+      "bg-elevated/90 backdrop-blur-md border border-border-default/70 text-fg-primary rounded-2xl shadow-elevation-3 p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-[color,background-color,border-color,opacity,transform] motion-enter-down pointer-events-auto",
       className
     )}>
       {/* HUD Header */}
@@ -196,7 +196,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'line'
-              ? "bg-primary-600 text-surface-50 shadow-md font-bold"
+              ? "bg-primary-600 text-surface-50 shadow-elevation-2 font-bold"
               : "text-fg-secondary hover:text-fg-primary hover:bg-muted/60"
           )}
           title="Draw Line Distance"
@@ -211,7 +211,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'polygon'
-              ? "bg-primary-600 text-surface-50 shadow-md font-bold"
+              ? "bg-primary-600 text-surface-50 shadow-elevation-2 font-bold"
               : "text-fg-secondary hover:text-fg-primary hover:bg-muted/60"
           )}
           title="Draw Freeform Site Polygon"
@@ -226,7 +226,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'square'
-              ? "bg-primary-600 text-surface-50 shadow-md font-bold"
+              ? "bg-primary-600 text-surface-50 shadow-elevation-2 font-bold"
               : "text-fg-secondary hover:text-fg-primary hover:bg-muted/60"
           )}
           title="Draw Rectangular Site Boundary"
@@ -247,7 +247,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
             className={cn(
               "min-h-[44px] px-3 flex items-center justify-center rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
               unitSystem === 'metric'
-                ? "bg-muted text-fg-primary font-bold shadow-2xs"
+                ? "bg-muted text-fg-primary font-bold shadow-elevation-1"
                 : "text-fg-secondary hover:text-fg-primary"
             )}
           >
@@ -260,7 +260,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
             className={cn(
               "min-h-[44px] px-3 flex items-center justify-center rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
               unitSystem === 'imperial'
-                ? "bg-muted text-fg-primary font-bold shadow-2xs"
+                ? "bg-muted text-fg-primary font-bold shadow-elevation-1"
                 : "text-fg-secondary hover:text-fg-primary"
             )}
           >
