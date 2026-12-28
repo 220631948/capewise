@@ -15,12 +15,15 @@
  *   - Fail closed on upstream unavailability — NEVER fall back to synthetic demo fixtures.
  *
  * ARCHITECTURE ROLE:
- *   Server-side domain service consumed by GET /api/commercial/lookup/erf and
- *   commercial fulfillment workflows in server.ts.
+ *   Server-side domain service consumed by GET /api/commercial/lookup/erf,
+ *   GET /api/commercial/lookup/address, and commercial fulfillment workflows in server.ts.
  *
  * KEY ELEMENTS:
  *   - lookupLiveCoctErf
+ *   - searchLiveCoctAddresses
+ *   - parseCoctAddressQuery
  *   - LiveCoctParcelRecord
+ *   - LiveCoctAddressMatch
  *   - CoctErfLookupResult
  *
  * DEPENDENCIES:
@@ -309,4 +312,200 @@ export async function lookupLiveCoctErf(
       source: 'coct-property-featureserver',
     },
   };
+}
+
+export interface LiveCoctAddressMatch {
+  sg26Code: string;
+  erfNumber: string;
+  suburb: string;
+  address: string;
+  zoning: string;
+  extentM2: number | null;
+  coordinates: [number, number] | null; // [lng, lat] EPSG:4326
+  source: 'coct-property-featureserver';
+}
+
+export interface ParsedCoctAddressQuery {
+  streetNumber: string | null;
+  streetName: string;
+  suburb: string | null;
+}
+
+const MAX_ADDRESS_RESULTS = 8;
+const STREET_TYPE_SUFFIX_RE =
+  /^(.+?)\s+(?:ROAD|RD|STREET|STR|ST|AVENUE|AVE|DRIVE|DR|LANE|LN|CLOSE|CL|CRESCENT|CRES|WAY|PLACE|PL|TERRACE|TCE|COURT|CT|BOULEVARD|BLVD|CIRCLE|CIR|WALK|MEWS|SQUARE|SQ)\.?$/i;
+
+function sanitizeLikeFragment(raw: string): string {
+  return raw
+    .replace(/[%_;]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Parses a free-text Cape Town street address query into optional street number,
+ * normalized street name (without trailing street type suffix), and optional suburb.
+ */
+export function parseCoctAddressQuery(
+  rawQuery: string,
+  rawSuburb?: string
+): ParsedCoctAddressQuery {
+  const cleaned = String(rawQuery || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const commaIndex = cleaned.indexOf(',');
+  const rawStreetPart = (commaIndex >= 0 ? cleaned.slice(0, commaIndex) : cleaned).trim();
+  const inlineSuburb = commaIndex >= 0 ? cleaned.slice(commaIndex + 1).trim() : '';
+
+  const explicitSuburb = String(rawSuburb || '').trim();
+  const resolvedSuburb = sanitizeLikeFragment(explicitSuburb || inlineSuburb).toUpperCase();
+
+  let streetNumber: string | null = null;
+  let streetCandidate = rawStreetPart;
+
+  const numberMatch = rawStreetPart.match(/^(\d{1,6})(?:[A-Z])?\s+(.+)$/i);
+  if (numberMatch) {
+    streetNumber = numberMatch[1];
+    streetCandidate = numberMatch[2].trim();
+  } else if (/^\d{1,6}[A-Z]?$/i.test(rawStreetPart)) {
+    const digitsOnly = rawStreetPart.match(/^(\d{1,6})/);
+    streetNumber = digitsOnly ? digitsOnly[1] : null;
+    streetCandidate = '';
+  }
+
+  let normalizedStreet = sanitizeLikeFragment(streetCandidate);
+  const suffixMatch = normalizedStreet.match(STREET_TYPE_SUFFIX_RE);
+  if (suffixMatch && suffixMatch[1].trim().length >= 2) {
+    normalizedStreet = suffixMatch[1].trim();
+  }
+
+  return {
+    streetNumber,
+    streetName: normalizedStreet.toUpperCase(),
+    suburb: resolvedSuburb.length >= 2 ? resolvedSuburb : null,
+  };
+}
+
+/**
+ * Searches live City of Cape Town ArcGIS Property FeatureServer by street address
+ * (street number, street name, and optional suburb) and returns up to 8 parcel matches.
+ * Never falls back to synthetic demo fixtures.
+ */
+export async function searchLiveCoctAddresses(
+  rawQuery: string,
+  rawSuburb?: string,
+  options?: CoctLookupOptions
+): Promise<LiveCoctAddressMatch[]> {
+  const trimmed = String(rawQuery || '').trim();
+  if (trimmed.length < 3 || trimmed.length > 120) {
+    return [];
+  }
+
+  const parsed = parseCoctAddressQuery(trimmed, rawSuburb);
+  if (parsed.streetName.length < 2) {
+    return [];
+  }
+
+  const fetchFn = options?.fetchFn ?? globalThis.fetch;
+  const timeoutMs = options?.timeoutMs ?? 10000;
+
+  const whereClauses: string[] = [
+    `UPPER(STR_NAME) LIKE '%${escapeSqlLiteral(parsed.streetName)}%'`,
+  ];
+
+  if (parsed.streetNumber && /^\d{1,6}$/.test(parsed.streetNumber)) {
+    whereClauses.unshift(`ADR_NO = ${parsed.streetNumber}`);
+  }
+
+  if (parsed.suburb) {
+    const escapedSuburb = escapeSqlLiteral(parsed.suburb);
+    whereClauses.push(
+      `(UPPER(OFC_SBRB_NAME) LIKE '%${escapedSuburb}%' OR UPPER(ALT_NAME) LIKE '%${escapedSuburb}%')`
+    );
+  }
+
+  const queryParams = new URLSearchParams({
+    f: 'geojson',
+    where: whereClauses.join(' AND '),
+    outFields:
+      'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area',
+    returnGeometry: 'true',
+    outSR: '4326',
+    resultRecordCount: '20',
+  });
+
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${queryParams.toString()}`;
+
+  let response: Response;
+  try {
+    response = await fetchFn(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'network error';
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre service unreachable: ${message}`
+    );
+  }
+
+  if (!response.ok) {
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre service returned HTTP ${response.status}`
+    );
+  }
+
+  let data: {
+    error?: { message?: string };
+    features?: Array<{ properties?: Record<string, unknown>; geometry?: unknown }>;
+  };
+  try {
+    data = (await response.json()) as typeof data;
+  } catch {
+    throw new CoctCadastreUnavailableError('City of Cape Town cadastre service returned invalid JSON');
+  }
+
+  if (data?.error) {
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre query error: ${data.error.message || 'upstream error'}`
+    );
+  }
+
+  const features = Array.isArray(data?.features) ? data.features : [];
+  const seenKeys = new Set<string>();
+  const matches: LiveCoctAddressMatch[] = [];
+
+  for (const feature of features) {
+    if (matches.length >= MAX_ADDRESS_RESULTS) break;
+    const props = feature?.properties || {};
+    const erfNumber = String(props.PRTY_NMBR || '').trim();
+    if (!erfNumber) continue;
+
+    const suburb = normalizeSuburb(props) || 'Cape Town';
+    const address = buildAddress(props);
+    if (!address) continue;
+
+    const dedupeKey = `${erfNumber.toUpperCase()}::${suburb.toUpperCase()}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()'] ?? props.AREA_SQM);
+    const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+    const sg26Code = String(
+      props.SG26_CODE || props.SL_LAND_PRCL_KEY || props.OBJECTID || ''
+    ).trim();
+
+    matches.push({
+      sg26Code,
+      erfNumber,
+      suburb,
+      address,
+      zoning: String(props.ZONING || '').trim(),
+      extentM2,
+      coordinates: extractCentroidFromGeometry(feature?.geometry),
+      source: 'coct-property-featureserver',
+    });
+  }
+
+  return matches;
 }

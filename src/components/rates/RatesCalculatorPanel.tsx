@@ -34,6 +34,8 @@
  *   Output: 0ms post-SAPOA rates schedule, statutory rebates/VAT disclosures
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added CoctAddressAutocompleteInput to the editorial live lookup card so
+ *     guests can search by Cape Town street address and immediately trigger handleErfLookup.
  *   - 2026-11-11: Created for Slice 1A post-SAPOA CoCT FY2026/27 rates launch.
  *
  * AI AGENT NOTES:
@@ -78,6 +80,7 @@ import {
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
 import { formatZar } from '@/utils/formatters';
+import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
   VALID_RATES_METER_SIZES_MM,
   buildRatesCalculatorPath,
@@ -925,7 +928,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-primary-400">
-                  Start with a Cape Town Erf (Optional)
+                  Start with a Cape Town Street Address or Erf (Optional)
                 </p>
                 <p className={`text-xs ${subtleTextClass}`}>
                   Look up live City of Cape Town parcel zoning and suburb context to infer rating
@@ -933,6 +936,18 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </p>
               </div>
             </div>
+
+            <CoctAddressAutocompleteInput
+              id="rates-street-address-input"
+              label="Search by Cape Town street address"
+              variant="editorial"
+              suburbHint={suburbInput}
+              onSelectMatch={(match) => {
+                setErfInput(match.erfNumber);
+                setSuburbInput(match.suburb);
+                void handleErfLookup(match.erfNumber, match.suburb);
+              }}
+            />
 
             <form
               onSubmit={(e: React.SyntheticEvent) => {
