@@ -761,7 +761,12 @@ export class StripePaymentProvider implements IPaymentProvider {
       return false;
     }
 
-    const payload = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
+    const payload =
+      typeof rawBody === 'string'
+        ? rawBody
+        : Buffer.isBuffer(rawBody)
+          ? rawBody.toString('utf8')
+          : JSON.stringify(rawBody);
     const signedPayload = `${timestamp}.${payload}`;
     const expectedSignature = crypto
       .createHmac('sha256', this.config.webhookSecret)
