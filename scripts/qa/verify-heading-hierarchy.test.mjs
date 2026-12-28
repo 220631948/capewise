@@ -918,7 +918,7 @@ test('InlineAlert narrows title to string and supports titleAs heading tags and 
 });
 
 test('Migrated SectionHeading pages (Map3DPage, ComparePage, TenantSettingsPage, VerifyReportPage) have valid outlines', () => {
-  // Map3DPage: SuperAdmin barrier (wrapped in HeadingSection level={1}) and normal explorer view
+  // Map3DPage: SuperAdmin barrier (wrapped in HeadingSection level={1}); non-SuperAdmin redirects to /app/map?view=3d
   {
     const relPath = 'src/pages/app/Map3DPage.tsx';
     const ast = parseTsx(readSource(relPath), relPath);
@@ -928,16 +928,6 @@ test('Migrated SectionHeading pages (Map3DPage, ComparePage, TenantSettingsPage,
     const barrierHeadings = extractHeadingsFromNode(barrierNode, 1);
     const barrierErrors = validateHeadingSequence(barrierHeadings, `${relPath} (SuperAdmin barrier)`);
     assert.deepStrictEqual(barrierErrors, [], barrierErrors.join('\n'));
-
-    const viewportNode = findJsxElementByAttr(
-      ast,
-      'className',
-      'map3d-viewport flex h-full w-full relative bg-surface-50 dark:bg-surface-100 text-surface-900 font-sans'
-    );
-    assert.ok(viewportNode, 'Map3DPage.tsx must contain .map3d-viewport main branch');
-    const viewportHeadings = extractHeadingsFromNode(viewportNode, 1);
-    const viewportErrors = validateHeadingSequence(viewportHeadings, `${relPath} (3D viewport)`);
-    assert.deepStrictEqual(viewportErrors, [], viewportErrors.join('\n'));
   }
 
   // ComparePage, TenantSettingsPage, and VerifyReportPage single-return outlines
