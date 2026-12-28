@@ -1157,21 +1157,21 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           </div>
 
           {/* Frosted Glass Foreground CTA Card */}
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-surface-900/60 backdrop-blur-md">
-            <div className="w-9 h-9 rounded-full bg-primary-500/20 border border-primary-500/30 flex items-center justify-center mb-2">
-              <Lock className="w-4 h-4 text-primary-400" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-elevated/90 backdrop-blur-md">
+            <div className="w-9 h-9 rounded-full bg-primary-500/15 border border-primary-500/30 flex items-center justify-center mb-2">
+              <Lock className="w-4 h-4 text-primary-600 dark:text-primary-400" />
             </div>
-            <h4 className="text-xs font-bold text-white mb-1">
+            <h4 className="text-xs font-bold text-fg-primary mb-1">
               Unlock Full Land Use & Consent Matrix
             </h4>
-            <p className="text-[11px] text-surface-300 max-w-xs mb-3">
+            <p className="text-[11px] text-fg-secondary max-w-xs mb-3">
               Sign in to unlock full statutory additional and consent use matrix with departure delta evaluation.
             </p>
             <Button
               size="sm"
               variant="default"
               onClick={() => navigate('/signin')}
-              className="text-xs font-semibold min-h-[44px] px-5 bg-primary-500 hover:bg-primary-600 text-white cursor-pointer"
+              className="text-xs font-semibold min-h-[44px] px-5 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary cursor-pointer"
             >
               Sign in to unlock full matrix
             </Button>

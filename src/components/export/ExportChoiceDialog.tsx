@@ -152,8 +152,11 @@ function ScopeRadio({
       <span
         className={cn(
           'mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
-          checked ? 'border-primary-600 bg-primary-600 text-white' : 'border-surface-500 bg-surface-50',
-          option.disabled && 'border-surface-300 bg-surface-100',
+          option.disabled
+            ? 'border-border-default bg-muted text-fg-muted'
+            : checked
+              ? 'border-primary-fill bg-primary-fill text-fg-on-primary'
+              : 'border-border-control bg-canvas',
         )}
         aria-hidden
       >

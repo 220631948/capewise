@@ -694,14 +694,14 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         onError={() => setImageryMode('unavailable')}
                       />
                     </button>
-                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-surface-100 truncate">
+                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-overlay-scrim/95 via-overlay-scrim/70 to-transparent p-2.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-overlay-fg truncate">
                         Cadastral Aerial Context
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowStreetViewModal(true)}
-                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-overlay-scrim/85 border border-primary-400/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
                       >
                         <MapIcon className="w-3.5 h-3.5" />
                         Expand
@@ -768,8 +768,8 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     </button>
 
                     {/* Image Overlay Label & Fullscreen Hint */}
-                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-surface-100 truncate">
+                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-overlay-scrim/95 via-overlay-scrim/70 to-transparent p-2.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-overlay-fg truncate">
                         {activeSlide.title}
                       </span>
                       <button
@@ -779,7 +779,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                           setSvPitch(activeSlide.pitch);
                           setShowStreetViewModal(true);
                         }}
-                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-overlay-scrim/85 border border-primary-400/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
                       >
                         <Camera className="w-3.5 h-3.5" />
                         Expand
@@ -1025,7 +1025,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
             </div>
 
             {/* Imagery Display */}
-            <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
+            <div className="relative aspect-video w-full bg-overlay-scrim overflow-hidden flex items-center justify-center">
               {imageryMode === 'streetview' && coordsValid ? (
                 <>
                   {modalStreetViewUrl ? (
@@ -1038,16 +1038,16 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                       }}
                     />
                   ) : (
-                    <div className="flex flex-col items-center justify-center p-6 text-center text-surface-300">
-                      <Loader2 className="w-6 h-6 animate-spin text-primary-400 mb-2" aria-hidden="true" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-surface-300">
+                    <div className="flex flex-col items-center justify-center p-6 text-center text-overlay-fg/80">
+                      <Loader2 className="w-6 h-6 animate-spin text-primary-300 mb-2" aria-hidden="true" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-overlay-fg/80">
                         Loading Street View...
                       </span>
                     </div>
                   )}
                   {/* Orientation HUD Badge */}
-                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
-                    <Compass className="w-3.5 h-3.5 text-primary-400" />
+                  <div className="absolute top-3 left-3 bg-overlay-scrim/85 border border-overlay-fg/20 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
+                    <Compass className="w-3.5 h-3.5 text-primary-300" />
                     POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
                   </div>
                 </>
@@ -1059,18 +1059,18 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     className="w-full h-full object-cover"
                     onError={() => setImageryMode('unavailable')}
                   />
-                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg">
-                    <MapIcon className="w-3.5 h-3.5 text-primary-400" />
+                  <div className="absolute top-3 left-3 bg-overlay-scrim/85 border border-overlay-fg/20 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg">
+                    <MapIcon className="w-3.5 h-3.5 text-primary-300" />
                     Cadastral Aerial Context
                   </div>
                 </>
               ) : (
-                <div className="flex flex-col items-center justify-center p-6 text-center text-surface-300">
-                  <Camera className="w-8 h-8 text-surface-400 mb-2" aria-hidden="true" />
-                  <span className="text-sm font-bold uppercase tracking-wider text-surface-100">
+                <div className="flex flex-col items-center justify-center p-6 text-center text-overlay-fg/80">
+                  <Camera className="w-8 h-8 text-overlay-fg/60 mb-2" aria-hidden="true" />
+                  <span className="text-sm font-bold uppercase tracking-wider text-overlay-fg">
                     Imagery Unavailable
                   </span>
-                  <span className="text-xs text-surface-400 mt-1">
+                  <span className="text-xs text-overlay-fg/75 mt-1">
                     {coordsValid
                       ? 'No Street View panorama or cadastral thumbnail could be loaded for this parcel.'
                       : 'Parcel coordinates are invalid.'}

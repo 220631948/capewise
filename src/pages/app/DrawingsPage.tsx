@@ -192,7 +192,7 @@ export const DrawingsPage = ({
           </h1>
           <p className="text-surface-600">Manage your custom spatial shapes, boundaries, and annotations.</p>
         </div>
-        <Button onClick={() => navigate('/app/map')} className="bg-surface-900 border-surface-900 text-white hover:bg-surface-800 h-10 px-6 font-semibold">
+        <Button onClick={() => navigate('/app/map')} className="bg-primary-fill border-primary-fill text-fg-on-primary hover:bg-primary-fill-hover h-10 px-6 font-semibold">
            <MapIcon className="h-4 w-4 mr-2" /> Open Map Workspace
         </Button>
       </div>

@@ -1117,7 +1117,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             {/* TRACK R7 copy-only: seed figures are static DEMO illustrations, not live municipal records. Live parcel comps live on parcel dossiers. */}
             <div className="mt-3 flex flex-col gap-2 rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning sm:flex-row sm:items-center sm:justify-between">
               <span><strong>DEMO — static seed illustrations.</strong> Regional figures below are curated static seeds for layout and chart preview, not live Deeds or GV2025 records.</span>
-              <a href="/app/parcel/wcgp-1029" className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-surface-900 px-4 py-2 text-xs font-bold text-white hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">View live parcel comps</a>
+              <a href="/app/parcel/wcgp-1029" className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-primary-fill px-4 py-2 text-xs font-bold text-fg-on-primary hover:bg-primary-fill-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">View live parcel comps</a>
             </div>
           </div>
           
@@ -1612,29 +1612,29 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </div>
 
           {/* Report Display Box */}
-          <div className="bg-surface-900/95 text-surface-100 rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-status border border-surface-800">
+          <div className="bg-elevated text-fg-primary rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-status border border-border-default">
             {isGenerating ? (
-              <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-300">
-                <Loader2 className="h-8 w-8 animate-spin text-primary-400" />
+              <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-600 dark:text-primary-400">
+                <Loader2 className="h-8 w-8 animate-spin text-primary-600 dark:text-primary-400" />
                 <p className="text-xs tracking-widest uppercase animate-pulse">Consulting Gemini Property Analytics Brain...</p>
               </div>
             ) : aiReport ? (
-              <div className="prose prose-invert max-w-none text-surface-200">
-                <div className="font-sans whitespace-pre-wrap leading-relaxed text-sm p-2 bg-surface-900/40 rounded-lg max-h-[480px] overflow-y-auto">
+              <div className="prose dark:prose-invert max-w-none text-fg-primary">
+                <div className="font-sans whitespace-pre-wrap leading-relaxed text-sm p-2 bg-muted/50 rounded-lg max-h-[480px] overflow-y-auto">
                   {aiReport}
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-32 gap-2 text-surface-500">
-                <Info className="h-5 w-5 text-primary-500 opacity-60" />
+              <div className="flex flex-col items-center justify-center h-32 gap-2 text-fg-muted">
+                <Info className="h-5 w-5 text-primary-600 dark:text-primary-400 opacity-75" />
                 <p className="font-sans text-center max-w-sm">No report loaded. Click <strong>"Generate AI Market Report"</strong> to trigger real-time Cape Town property insights using the server-side Gemini API.</p>
               </div>
             )}
           </div>
           
           {/* Note disclosure */}
-          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-400 relative z-status font-sans">
-            <Info className="h-3.5 w-3.5 text-primary-400 shrink-0" />
+          <div className="flex items-center gap-2 mt-4 text-[10px] text-fg-secondary relative z-status font-sans">
+            <Info className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
             <span>AI Analyst insights are synthesized using combined deeds registers, general valuations (GV2022 dataset), and spatial indicators. Verification remains the client's agency.</span>
           </div>
         </div>
@@ -1677,13 +1677,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               {/* API Access Indicator */}
-              <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
-                <div className="flex items-center gap-2 text-primary-300">
+              <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary rounded-xl p-5 shadow-sm border border-primary-200 dark:border-primary-800 space-y-3">
+                <div className="flex items-center gap-2 text-primary-700 dark:text-primary-300">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M12 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM8 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Integration Guide</span>
                 </div>
-                <h3 className="text-xs font-bold text-primary-100 font-sans font-sans">Zero-Configuration Sandboxing</h3>
-                <p className="text-[11px] text-primary-200 leading-relaxed font-sans font-sans">
+                <h3 className="text-xs font-bold text-fg-primary font-sans">Zero-Configuration Sandboxing</h3>
+                <p className="text-[11px] text-fg-secondary leading-relaxed font-sans">
                   To connect your real enterprise Google Cloud BigQuery datasets, configure the {''} <b>GOOGLE_APPLICATION_CREDENTIALS</b> json path or <b>BIGQUERY_PROJECT_ID</b> in your environment variables. 
                 </p>
                 <p className="text-[11px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border font-sans mt-2">
@@ -1694,13 +1694,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
             {/* Right Panel - Live Query Console */}
             <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
+              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-primary-500 animate-pulse" />
-                    <span className="text-[11px] font-bold text-primary-400 font-mono tracking-widest uppercase">BigQuery GIS SQL Console</span>
+                    <span className="text-[11px] font-bold text-primary-600 dark:text-primary-400 font-mono tracking-widest uppercase">BigQuery GIS SQL Console</span>
                   </div>
-                  <span className="text-[10px] font-mono border border-surface-800 text-primary-300 px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                  <span className="text-[10px] font-mono border border-border-default text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded uppercase font-bold bg-muted">
                     PROTOTYPE SANDBOX
                   </span>
                 </div>
@@ -1711,16 +1711,16 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     aria-label="Allowlisted BigQuery SQL template preview (read-only)"
                     value={activeSqlTemplate.sql}
                     readOnly
-                    className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
+                    className="w-full min-h-[160px] p-4 bg-muted text-fg-primary font-mono text-xs rounded-lg border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
                     spellCheck="false"
                   />
-                  <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-400 bg-surface-900/80 px-2 py-0.5 rounded border border-surface-800">
+                  <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-muted bg-elevated/90 px-2 py-0.5 rounded border border-border-default">
                     READ-ONLY TEMPLATE
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 text-xs text-surface-300 font-sans">
-                  <label htmlFor="bq-row-limit" className="font-mono text-[11px] text-primary-300">
+                <div className="flex items-center justify-between gap-4 text-xs text-fg-secondary font-sans">
+                  <label htmlFor="bq-row-limit" className="font-mono text-[11px] text-primary-700 dark:text-primary-300">
                     @limit (1–100 rows)
                   </label>
                   <input
@@ -1738,7 +1738,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }
                     }}
                     aria-label="BigQuery result row limit"
-                    className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                    className="w-24 px-2.5 py-1.5 bg-canvas text-fg-primary font-mono text-xs rounded-md border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50"
                   />
                 </div>
 
@@ -1975,21 +1975,21 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <Button
                     onClick={() => runTerminalSimulation(pythonTemplate)}
                     loading={isTerminalRunning}
-                    className="w-full bg-surface-900 hover:bg-surface-900 text-white font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1.5 shadow duration-200"
+                    className="w-full bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1.5 shadow duration-200"
                   >
-                    {!isTerminalRunning && <Play className="w-3 h-3 fill-white" />} Trigger Sandbox Dry-Run
+                    {!isTerminalRunning && <Play className="w-3 h-3 fill-current" />} Trigger Sandbox Dry-Run
                   </Button>
                 </div>
               </div>
 
               {/* API Access Indicator */}
-              <div className="bg-linear-to-br from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-lg border border-primary-950 space-y-3">
-                <div className="flex items-center gap-2 text-primary-300">
+              <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary rounded-xl p-5 shadow-sm border border-primary-200 dark:border-primary-800 space-y-3">
+                <div className="flex items-center gap-2 text-primary-700 dark:text-primary-300">
                   <Activity className="h-4 w-4" />
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Local Architecture Notice</span>
                 </div>
-                <h3 className="text-xs font-bold text-primary-100 font-sans text-left">Empower Offline Spatial GIS</h3>
-                <p className="text-[11px] text-primary-200/90 leading-relaxed font-sans text-left">
+                <h3 className="text-xs font-bold text-fg-primary font-sans text-left">Empower Offline Spatial GIS</h3>
+                <p className="text-[11px] text-fg-secondary leading-relaxed font-sans text-left">
                   Raw topological analytics are best computed using open-source packages in Jupyter Notebooks. Doing so secures intellectual mapping assets, protects confidential parcel layouts, and saves major Google Maps Platform or Gemini API key quota charges.
                 </p>
                 <div className="text-[10px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border mt-1 font-sans text-left">
@@ -2000,15 +2000,15 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
             {/* Right Panel - Live Code Console & Unix Terminal */}
             <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
-                <div className="flex items-center justify-between border-b border-surface-900 pb-3">
+              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between border-b border-border-subtle pb-3">
                   <div className="flex gap-2">
                     <button
                       onClick={() => setPythonSubTab('code')}
                       className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
                         pythonSubTab === 'code'
-                          ? "bg-primary-600 text-white"
-                          : "text-surface-400 hover:text-surface-200 hover:bg-surface-900"
+                          ? "bg-primary-fill text-fg-on-primary"
+                          : "text-fg-secondary hover:text-fg-primary hover:bg-muted"
                       }`}
                     >
                       Generated Python Script
@@ -2017,48 +2017,48 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       onClick={() => setPythonSubTab('terminal')}
                       className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
                         pythonSubTab === 'terminal'
-                          ? "bg-primary-600 text-white"
-                          : "text-surface-400 hover:text-surface-200 hover:bg-surface-900"
+                          ? "bg-primary-fill text-fg-on-primary"
+                          : "text-fg-secondary hover:text-fg-primary hover:bg-muted"
                       }`}
                     >
                       <Terminal className="w-3.5 h-3.5" /> Unix CLI Console
                     </button>
                   </div>
-                  <span className="text-[10px] font-mono border border-surface-800 text-state-success px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                  <span className="text-[10px] font-mono border border-border-default text-state-success px-2 py-0.5 rounded uppercase font-bold bg-muted">
                     Offline Compliant (Pip)
                   </span>
                 </div>
 
                 {pythonSubTab === 'code' ? (
                   <div className="relative">
-                    <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-500 bg-surface-900/80 px-2.5 py-1 rounded border border-surface-800">
+                    <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-muted bg-elevated/90 px-2.5 py-1 rounded border border-border-default">
                       python3
                     </div>
-                    <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-surface-900/80 text-state-success font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
+                    <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-muted text-fg-primary font-mono text-[11px] rounded-lg border border-border-default leading-relaxed text-left whitespace-pre">
                       <code>{getGeneratedPythonCode(pythonTemplate, bufferRadius, zoningCode, priceLimit)}</code>
                     </pre>
                   </div>
                 ) : (
-                  <div className="bg-surface-900 rounded-lg border border-surface-800 p-4 min-h-[340px] max-h-[480px] overflow-y-auto text-left font-mono text-xs text-surface-300 space-y-1 leading-relaxed shadow-inner">
-                    <div className="flex items-center gap-1.5 border-b border-surface-800 pb-2 mb-3 text-surface-500">
+                  <div className="bg-muted rounded-lg border border-border-default p-4 min-h-[340px] max-h-[480px] overflow-y-auto text-left font-mono text-xs text-fg-secondary space-y-1 leading-relaxed shadow-inner">
+                    <div className="flex items-center gap-1.5 border-b border-border-subtle pb-2 mb-3 text-fg-muted">
                       <Terminal className="h-4 w-4" />
                       <span className="text-[10px]">LOCAL ENGINE SIMULATOR - UNIX SHELL</span>
                     </div>
                     {terminalLogs.length === 0 ? (
-                      <div className="text-surface-500 italic py-16 text-center">
+                      <div className="text-fg-muted italic py-16 text-center">
                         <span className="block mb-2 text-lg">💡 Unix Terminal is Idle.</span>
                         Select <strong>"Trigger Sandbox Dry-Run"</strong> to simulate the execution of this python script in real-time.
                       </div>
                     ) : (
                       <div className="space-y-1">
                         {terminalLogs.map((log, idx) => {
-                          let color = "text-surface-300";
+                          let color = "text-fg-secondary";
                           if (log.startsWith("[SUCCESS]")) color = "text-state-success font-bold";
-                          if (log.startsWith("[INFO]")) color = "text-primary-400";
+                          if (log.startsWith("[INFO]")) color = "text-primary-600 dark:text-primary-400";
                           if (log.startsWith("[STATUS]")) color = "text-state-warning animate-pulse";
                           if (log.startsWith("[WARNING]")) color = "text-state-warning";
                           if (log.startsWith("$")) color = "text-state-success font-semibold";
-                          if (log.startsWith("=")) color = "text-primary-300";
+                          if (log.startsWith("=")) color = "text-primary-700 dark:text-primary-300";
                           return (
                             <div key={`log-line-${idx}`} className={color}>
                               {log}
@@ -2066,7 +2066,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           );
                         })}
                         {isTerminalRunning && (
-                          <div className="flex items-center gap-2 text-primary-400 mt-2 font-bold animate-pulse text-[11px]">
+                          <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400 mt-2 font-bold animate-pulse text-[11px]">
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             <span>executing python compiler hooks...</span>
                           </div>

@@ -674,7 +674,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                    <Button
                      type="submit"
                      disabled={isSaving || preferredLayers.length > CRITICAL_LAYER_COUNT}
-                     className="bg-surface-900 text-white hover:bg-surface-800"
+                     className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
                    >
                       {isSaving ? 'Saving...' : 'Save Preferences'}
                    </Button>

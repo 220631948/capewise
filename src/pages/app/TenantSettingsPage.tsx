@@ -977,18 +977,18 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
           {/* Quick Metrics Widget - persistent underneath tab navigation */}
           {tenant && (
-            <div className="bg-linear-to-tr from-surface-900 to-primary-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
-              <div className="flex items-center gap-2 text-primary-400">
+            <div className="bg-elevated text-fg-primary rounded-2xl shadow-sm p-5 border border-border-default space-y-4">
+              <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400">
                 <CreditCard className="w-4 h-4" />
                 <span className="text-[10px] font-bold uppercase tracking-wider">Workspace Seats</span>
               </div>
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <div className="flex justify-between text-[10px] font-mono opacity-80">
+                  <div className="flex justify-between text-[10px] font-mono text-fg-secondary">
                     <span>Active Seats</span>
                     <span>{tenant.currentUsers || 1} / {tenant.maxUsers || 50}</span>
                   </div>
-                  <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
+                  <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                     <div 
                       className="h-full bg-state-success transition-all duration-500" 
                       style={{ width: `${((tenant.currentUsers || 1) / (tenant.maxUsers || 50)) * 100}%` }} 
