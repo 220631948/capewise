@@ -2,37 +2,33 @@
  * ============================================================
  * FILE: src/components/ai/__tests__/MarketChatAndGisAgent.unit.test.tsx
  * PURPOSE:
- *   Unit tests for sibling AI panels:
- *   - MarketChatPanel: verifies active streams are aborted on clear or close
+ *   Unit tests for MarketChatPanel:
+ *   - Verifies active streams are aborted on clear or close
  *     and stale chunks never leak into conversation state.
- *   - GisAgentPanel: verifies non-OK HTTP responses surface recovery guidance
- *     in an InlineAlert and polling duration is strictly bounded.
  *
  * RESPONSIBILITIES:
- *   - Mount MarketChatPanel and GisAgentPanel in JSDOM.
- *   - Stub geminiService.streamMarketChat and globalThis.fetch cleanly.
+ *   - Mount MarketChatPanel in JSDOM.
+ *   - Stub geminiService.streamMarketChat cleanly.
  *
  * ARCHITECTURE ROLE:
- *   Unit test suite verifying stream lifecycle parity across MarketChatPanel
- *   and GisAgentPanel.
+ *   Unit test suite verifying stream lifecycle cancellation in MarketChatPanel.
  *
  * KEY ELEMENTS:
  *   - withDom JSDOM mount helper
  *   - MarketChatPanel abort/clear/close tests
- *   - GisAgentPanel HTTP error & bounded polling tests
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, react, react-dom/client, jsdom
  *   - @/components/ai/MarketChatPanel
- *   - @/components/ai/GisAgentPanel
  *   - @/services/geminiService
  *
  * DATA FLOW:
- *   Input: Simulated user input, clear/close clicks, HTTP failures, and timers.
- *   Output: AbortSignal state and DOM error/message assertions.
+ *   Input: Simulated user input and clear/close clicks.
+ *   Output: AbortSignal state and DOM message assertions.
  *
  * CHANGE NOTES:
- *   - 2026-12-25: Initial creation for MarketChatPanel and GisAgentPanel.
+ *   - 2026-12-28: Removed dead GisAgentPanel tests after deleting the orphaned component.
+ *   - 2026-12-25: Initial creation for MarketChatPanel.
  * ============================================================
  */
 
@@ -41,7 +37,6 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { MarketChatPanel } from '@/components/ai/MarketChatPanel';
-import { GisAgentPanel } from '@/components/ai/GisAgentPanel';
 import { geminiService } from '@/services/geminiService';
 
 async function withDom(
@@ -254,103 +249,6 @@ describe('MarketChatPanel stream cancellation', () => {
       });
     } finally {
       geminiService.streamMarketChat = originalStream;
-    }
-  });
-});
-
-describe('GisAgentPanel error surfacing and bounded polling', () => {
-  it('surfaces non-OK HTTP responses in an InlineAlert instead of swallowing them', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ error: 'Upstream spatial worker unavailable' }), {
-        status: 503,
-        statusText: 'Service Unavailable',
-        headers: { 'Content-Type': 'application/json' },
-      })) as typeof fetch;
-
-    try {
-      await withDom(async ({ dom, container, mount }) => {
-        await mount(React.createElement(GisAgentPanel, { onClose: () => {} }));
-
-        const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
-        assert.ok(textarea);
-
-        await act(async () => {
-          setReactInputValue(textarea, 'Analyze flood risk near Cape Town Station', dom);
-        });
-
-        const executeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Execute')
-        );
-        assert.ok(executeBtn);
-
-        await act(async () => {
-          executeBtn.click();
-          await new Promise((r) => setTimeout(r, 20));
-        });
-
-        assert.ok(
-          container.textContent?.includes('Failed to start GIS agent (503)'),
-          'HTTP status error must be surfaced to the user'
-        );
-        assert.ok(
-          container.textContent?.includes('Upstream spatial worker unavailable'),
-          'Server error detail must be displayed'
-        );
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
-
-  it('caps polling duration and transitions timed-out reports to error', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ reportId: 'report-timeout-1' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })) as typeof fetch;
-
-    try {
-      await withDom(async ({ dom, container, mount }) => {
-        await mount(
-          React.createElement(GisAgentPanel, {
-            onClose: () => {},
-            pollIntervalMs: 20,
-            maxPollDurationMs: 10,
-          })
-        );
-
-        const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
-        await act(async () => {
-          setReactInputValue(textarea, 'Buffer 500m around CBD', dom);
-        });
-
-        const executeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Execute')
-        );
-        assert.ok(executeBtn);
-
-        await act(async () => {
-          executeBtn.click();
-          await new Promise((r) => setTimeout(r, 10));
-        });
-
-        await act(async () => {
-          await new Promise((r) => setTimeout(r, 60));
-        });
-
-        assert.ok(
-          container.textContent?.includes('ERROR'),
-          'Timed-out report must transition to error state'
-        );
-        assert.ok(
-          container.textContent?.includes('Analysis timed out'),
-          'Timeout guidance message must be shown'
-        );
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
     }
   });
 });

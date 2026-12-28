@@ -8,7 +8,7 @@
  *   the deferred-chunk inventory is readable in one place.
  *
  * RESPONSIBILITIES:
- *   - One lazy() boundary per deferred map surface (49 components)
+ *   - One lazy() boundary per deferred map surface (41 components)
  *   - deferredMapChrome: the four PERF-005 chrome overlays, exported as the
  *     observable seam for src/pages/app/__tests__/MapPageEagerImports.test.tsx
  *
@@ -18,7 +18,7 @@
  *   MapPage is unchanged.
  *
  * KEY ELEMENTS:
- *   - 49 export const <Name> = lazy(() => import(...))
+ *   - 41 export const <Name> = lazy(() => import(...))
  *   - deferredMapChrome { MapLegend, ParcelHoverTooltip, SpatialDiagnosticsOverlay, MapRightRail }
  *
  * DEPENDENCIES:
@@ -29,6 +29,7 @@
  *   Input: none  Output: React.LazyExoticComponent per surface
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed 13 unused exports (4 orphaned component wrappers, 7 redundant wrappers, and 2 RadiusResultsPanel stubs).
  *   - 2026-12-26: Added lazy exports for RailBookmarksPanel and RailProjectsPanel.
  *   - 2026-11-16: Moved out of MapPage.tsx unchanged; each render site keeps its
  *     own local <Suspense> boundary (suspending to the root boundary in App.tsx
@@ -43,16 +44,9 @@
 import { lazy } from "react";
 
 export const WorkspacePanelLayout = lazy(() => import("@/components/layout/WorkspacePanelLayout").then(m => ({ default: m.WorkspacePanelLayout })));
-export const DockedHUDToolbar = lazy(() =>
-  import("@/components/map/DockedHUDToolbar").then((m) => ({ default: m.DockedHUDToolbar }))
-);
-export const LayerPanel = lazy(() =>
-  import("@/components/map/LayerPanel").then((m) => ({ default: m.LayerPanel }))
-);
 export const ViewportStatusBar = lazy(() =>
   import("@/components/map/ViewportStatusBar").then((m) => ({ default: m.ViewportStatusBar }))
 );
-export const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 export const MapCanvasControls = lazy(() => import("@/components/map/MapCanvas").then(m => ({ default: m.MapCanvasControls })));
 export const MapCanvasStatusOverlay = lazy(() => import("@/components/map/MapCanvas").then(m => ({ default: m.MapCanvasStatusOverlay })));
 export const AgentScratchpadLayers = lazy(() => import("@/components/map/AgentScratchpadLayers").then(m => ({ default: m.AgentScratchpadLayers })));
@@ -61,7 +55,6 @@ export const RightDetailDrawer = lazy(() => import("@/components/map/RightDetail
 export const AddBookmarkDialog = lazy(() => import("@/components/map/AddBookmarkDialog").then(m => ({ default: m.AddBookmarkDialog })));
 export const AddDealDialog = lazy(() => import("@/components/deals/AddDealDialog").then(m => ({ default: m.AddDealDialog })));
 export const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog").then(m => ({ default: m.SaveMapDialog })));
-export const GisAgentPanel = lazy(() => import("@/components/ai/GisAgentPanel").then(m => ({ default: m.GisAgentPanel })));
 export const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => ({ default: m.OsintDrawer })));
 export const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
 export const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
@@ -72,8 +65,6 @@ export const CadastreDataTableModal = lazy(() => import("@/components/map/Cadast
 export const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
 export const SpatialSuitabilityStudioDrawer = lazy(() => import("@/components/map/SpatialSuitabilityStudioDrawer").then(m => ({ default: m.SpatialSuitabilityStudioDrawer })));
 export const ValuationAppealStudioDrawer = lazy(() => import("@/components/valuation/ValuationAppealStudioDrawer").then(m => ({ default: m.ValuationAppealStudioDrawer })));
-export const DrawingStyleEditor = lazy(() => import("@/components/map/DrawingStyleEditor").then(m => ({ default: m.DrawingStyleEditor })));
-export const AnnotationEditor = lazy(() => import("@/components/annotations/AnnotationEditor").then(m => ({ default: m.AnnotationEditor })));
 export const FilterPanel = lazy(() => import("@/components/map/FilterPanel").then(m => ({ default: m.FilterPanel })));
 export const RecentActivityPanel = lazy(() => import("@/components/map/RecentActivityPanel").then(m => ({ default: m.RecentActivityPanel })));
 export const CollaborationPanel = lazy(() => import("@/components/map/CollaborationPanel").then(m => ({ default: m.CollaborationPanel })));
@@ -84,18 +75,13 @@ export const ProjectPulseLayer = lazy(() => import("@/components/map/ProjectPuls
 export const SuburbScanLayer = lazy(() => import("@/components/map/SuburbScanLayer").then(m => ({ default: m.SuburbScanLayer })));
 export const SuburbChoroplethLayer = lazy(() => import("@/components/suburb/SuburbChoroplethLayer").then(m => ({ default: m.SuburbChoroplethLayer })));
 export const SelectionHighlightLayers = lazy(() => import("@/components/map/selection/SelectionHighlightLayers").then(m => ({ default: m.SelectionHighlightLayers })));
-export const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 export const ParametricBufferLayers = lazy(() => import("@/components/map/buffer/ParametricBufferLayers").then(m => ({ default: m.ParametricBufferLayers })));
-export const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
 export const TimeSeriesSliderHUD = lazy(() => import("@/components/map/TimeSeriesSliderHUD").then(m => ({ default: m.TimeSeriesSliderHUD })));
 // Interaction-gated workstation surfaces. Each renders only behind a default-false flag, so
 // keeping them static put ~63 KB of source into the eagerly-parsed MapPage chunk. Every render
 // site below is wrapped in its own <Suspense fallback={null}> — without a local boundary these
 // would suspend to the root boundary in App.tsx and blank the whole map while loading.
-export const DrawToolbar = lazy(() => import("@/components/map/DrawToolbar").then(m => ({ default: m.DrawToolbar })));
 export const SourceManager = lazy(() => import("@/components/map/SourceManager").then(m => ({ default: m.SourceManager })));
-export const AnnotationCard = lazy(() => import("@/components/annotations/AnnotationCard").then(m => ({ default: m.AnnotationCard })));
-export const CoreMapViewer = lazy(() => import("@/components/map/CoreMapViewer").then(m => ({ default: m.CoreMapViewer })));
 // PERF-005 WP-2: map chrome that is not required to paint the map itself. These four are
 // still rendered on the first pass, so React starts fetching each chunk at mount — the win
 // is that they leave the eagerly-parsed MapPage chunk and are fetched in parallel, not that
@@ -117,22 +103,6 @@ export const RailBookmarksPanel = lazy(() =>
 export const RailProjectsPanel = lazy(() =>
   import("@/components/map/rail/RailProjectsPanel").then((m) => ({ default: m.RailProjectsPanel }))
 );
-
-/**
- * RadiusResultsPanel — legacy buffer results panel.
- * Dormant: only rendered when localStorage 'capewise:legacy-radius' === '1'.
- * Stub preserved so MapPage.tsx can keep the import path.
- */
-import React from 'react';
-export interface RadiusResultsPanelProps {
-  radius: number;
-  center: [number, number];
-  results: unknown;
-  isLoading: boolean;
-  onRadiusChange?: (newRadius: number) => void;
-  onClose?: () => void;
-}
-export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = () => null;
 
 /**
  * The deferred-chrome registry: the four map overlays that are no longer eagerly parsed

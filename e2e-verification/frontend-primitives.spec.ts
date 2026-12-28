@@ -101,35 +101,3 @@ test('guest map exposes narrow discovery without authenticated fixtures', async 
   await expect(page.getByRole('button', { name: 'Open discovery panel', exact: true })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
-
-for (const width of [320, 1440]) {
-  test(`mode menus escape clipping and preserve callbacks at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 568 });
-    await page.goto(`${fixture}?toolbar=1`);
-    const select = page.getByRole('button', { name: /Select and inspect parcels/ });
-    await select.click();
-    const single = page.getByRole('menuitem', { name: 'Single Parcel', exact: true });
-    await expect(single).toBeVisible();
-    expect(await single.evaluate(element => {
-      const r = element.getBoundingClientRect();
-      return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-    })).toBe(true);
-    await page.getByRole('menuitem', { name: 'Box Rectangle', exact: true }).click();
-    await expect(page.locator('output')).toHaveText('box:select');
-    await expect(page.getByRole('menu')).toHaveCount(0);
-    await expect(select).toBeFocused();
-    const draw = page.getByRole('button', { name: 'Draw and annotate boundary', exact: true });
-    await draw.press('Enter');
-    await expect(page.getByRole('menuitem', { name: 'Point Marker', exact: true })).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('menu')).toHaveCount(0);
-    await expect(draw).toBeFocused();
-    await draw.press('Enter');
-    const lineMode = page.getByRole('menuitem', { name: 'Line / Distance', exact: true });
-    await page.keyboard.press('ArrowDown');
-    await expect(lineMode).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('output')).toHaveText('box:draw_line_string');
-    await expect(draw).toBeFocused();
-  });
-}

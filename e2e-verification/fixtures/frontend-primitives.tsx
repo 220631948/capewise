@@ -25,8 +25,6 @@ import { ConfirmDialog } from '../../src/components/ui/ConfirmDialog';
 import { Toast, ToastProvider, ToastViewport, ToastTitle, ToastDescription, ToastClose } from '../../src/components/ui/Toast';
 import { ExportChoiceDialog } from '../../src/components/export/ExportChoiceDialog';
 import { WorkspacePanelLayout } from '../../src/components/layout/WorkspacePanelLayout';
-import { DockedHUDToolbar } from '../../src/components/map/DockedHUDToolbar';
-import type { SelectionMode } from '../../src/hooks/useSpatialSelection';
 import '../../src/index.css';
 
 const params = new URLSearchParams(location.search);
@@ -37,17 +35,6 @@ function FrontendFixture() {
   const [exportOpen, setExportOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(false);
   const [result, setResult] = useState('No synthetic action');
-  const [selectionMode, setSelectionMode] = useState<SelectionMode>('single');
-  const [drawMode, setDrawMode] = useState('select');
-
-  if (params.has('toolbar')) {
-    return <main className="p-4"><h1>Synthetic toolbar fixture</h1>
-      <div className="relative h-60 w-full overflow-hidden bg-surface-100">
-        <DockedHUDToolbar selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} drawMode={drawMode} onDrawModeChange={setDrawMode} />
-      </div>
-      <output aria-live="polite">{selectionMode}:{drawMode}</output>
-    </main>;
-  }
 
   if (params.has('layout')) {
     return <div className="h-dvh">

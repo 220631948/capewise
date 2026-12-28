@@ -40,11 +40,11 @@ Prior to remediation, the Map Workstation docked HUD toolbar (`DockedHUDToolbar.
 
 | Defect ID | Severity | Category | Component | Affected Viewports | Status | Verified Evidence |
 |---|---|---|---|---|---|---|
-| **CW-DEF-001** | P1 (High) | Responsive Layout & Stacking | [`DockedHUDToolbar.tsx`](../../../../src/components/map/DockedHUDToolbar.tsx) | Mobile (320px – 390px) | **VERIFIED_FIXED** | Playwright `02-responsive.json` (360px & 390px: 0 overflow), screenshot `02-mobile-360.png` (gitignored evidence; not in the tracked tree) |
-| **CW-DEF-002** | P2 (Medium) | Accessibility & Hit-Targets | [`DockedHUDToolbar.tsx`](../../../../src/components/map/DockedHUDToolbar.tsx) | Mobile (<640px) | **VERIFIED_FIXED** | axe-core `03-axe.json` (0 violations), unified touch target `min-h-[44px]` |
-| **CW-DEF-003** | P2 (Medium) | Redundant Controls & Noise | [`DockedHUDToolbar.tsx`](../../../../src/components/map/DockedHUDToolbar.tsx) | Mobile (<640px) | **VERIFIED_FIXED** | Hidden `sm:flex`, permanently accessible via bottom-right `UnifiedMapControlStack` |
+| **CW-DEF-001** | P1 (High) | Responsive Layout & Stacking | `DockedHUDToolbar.tsx` (removed) | Mobile (320px – 390px) | **VERIFIED_FIXED** | Playwright `02-responsive.json` (360px & 390px: 0 overflow), screenshot `02-mobile-360.png` (gitignored evidence; not in the tracked tree) |
+| **CW-DEF-002** | P2 (Medium) | Accessibility & Hit-Targets | `DockedHUDToolbar.tsx` (removed) | Mobile (<640px) | **VERIFIED_FIXED** | axe-core `03-axe.json` (0 violations), unified touch target `min-h-[44px]` |
+| **CW-DEF-003** | P2 (Medium) | Redundant Controls & Noise | `DockedHUDToolbar.tsx` (removed) | Mobile (<640px) | **VERIFIED_FIXED** | Hidden `sm:flex`, permanently accessible via bottom-right `UnifiedMapControlStack` |
 | **CW-DEF-004** | P2 (Medium) | Test Harness Port Collision | [`e2e-verification/helpers/auth.ts`](../../../../e2e-verification/helpers/auth.ts) | All E2E runs | **VERIFIED_FIXED** | Real UI sign-in via Playwright, dynamic port fallback via `APP_MAP_BASE_URL` |
-| **CW-DEF-005** | P3 (Low) | Sub-320px Fold Margin Budget | [`DockedHUDToolbar.tsx`](../../../../src/components/map/DockedHUDToolbar.tsx) | Sub-320px (280px Fold outer) | **DEFERRED** | Documented edge case; 280px screen leaves 27px margin budget |
+| **CW-DEF-005** | P3 (Low) | Sub-320px Fold Margin Budget | `DockedHUDToolbar.tsx` (removed) | Sub-320px (280px Fold outer) | **DEFERRED** | Documented edge case; 280px screen leaves 27px margin budget |
 
 ---
 
@@ -70,7 +70,7 @@ Prior to remediation, the Map Workstation docked HUD toolbar (`DockedHUDToolbar.
 
 | File | Change Type | Purpose |
 |---|---|---|
-| [`src/components/map/DockedHUDToolbar.tsx`](../../../../src/components/map/DockedHUDToolbar.tsx) | Modified | Responsive padding/gap compression, embedded mobile chevrons, hidden mobile 3D toggle |
+| `src/components/map/DockedHUDToolbar.tsx` (removed) | Modified | Responsive padding/gap compression, embedded mobile chevrons, hidden mobile 3D toggle |
 | [`src/index.css`](../../../../src/index.css) | Modified | Repaired unclosed comment delimiter for dark-editorial pin, verified token scales |
 | [`e2e-verification/helpers/auth.ts`](../../../../e2e-verification/helpers/auth.ts) | Created | Robust Playwright UI sign-in helper with port fallback for test isolation |
 | [`e2e-verification/map-workstation-composition.spec.ts`](../../../../e2e-verification/map-workstation-composition.spec.ts) | Modified | Multi-layout DOM container detection and visual regression testing |

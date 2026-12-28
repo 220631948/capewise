@@ -3,8 +3,8 @@
  * FILE: src/pages/app/map/__tests__/scopedSelectorsAndContextMemo.unit.test.tsx
  * PURPOSE:
  *   Render-count and reference-stability regression tests verifying:
- *   - Scoped atomic selectors in useGisAgentShell, useBufferAnalysis, and
- *     DockedHUDToolbar skip re-renders on unrelated overlayRegistryStore updates.
+ *   - Scoped atomic selectors in useGisAgentShell and useBufferAnalysis
+ *     skip re-renders on unrelated overlayRegistryStore updates.
  *   - Scoped atomic selectors in AgentScratchpadLayers and UnifiedIntelligenceRail
  *     skip re-renders on unrelated agentScratchpadStore querySummary updates.
  *   - Memoized context values and callbacks in ImpersonationProvider, ThemeProvider,
@@ -37,7 +37,6 @@ import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useAppStore } from '@/store/appStore';
 import { useGisAgentShell } from '@/pages/app/map/useGisAgentShell';
 import { useBufferAnalysis } from '@/pages/app/map/useBufferAnalysis';
-import { DockedHUDToolbar } from '@/components/map/DockedHUDToolbar';
 import { AgentScratchpadLayers } from '@/components/map/AgentScratchpadLayers';
 import { UnifiedIntelligenceRail } from '@/components/agent/UnifiedIntelligenceRail';
 import { AuthContext } from '@/contexts/AuthContext';
@@ -224,50 +223,6 @@ describe('Scoped Zustand selectors — overlayRegistryStore', () => {
         renderCount - initialRenders,
         1,
         'subscribed showBuffer update must still re-render useBufferAnalysis'
-      );
-    });
-  });
-
-  it('DockedHUDToolbar triggers zero re-renders on unrelated overlay mutations', async () => {
-    await withDom(async ({ mount }) => {
-      let renderCount = 0;
-
-      await mount(
-        React.createElement(
-          Profiler,
-          {
-            id: 'DockedHUDToolbar',
-            onRender: () => {
-              renderCount += 1;
-            },
-          },
-          React.createElement(DockedHUDToolbar)
-        )
-      );
-
-      const initialRenders = renderCount;
-      assert.strictEqual(initialRenders, 1);
-
-      await act(async () => {
-        useOverlayRegistry.getState().setMiniMapOpen(true);
-        useOverlayRegistry.getState().setMobileSheetOpen(true);
-        useOverlayRegistry.getState().setActiveSearch('omni');
-        useOverlayRegistry.getState().setModalLocked(true);
-      });
-
-      assert.strictEqual(
-        renderCount - initialRenders,
-        0,
-        'unrelated overlayRegistryStore mutations must cause zero re-renders in DockedHUDToolbar'
-      );
-
-      await act(async () => {
-        useOverlayRegistry.getState().setLegendExpanded(true);
-      });
-      assert.strictEqual(
-        renderCount - initialRenders,
-        1,
-        'subscribed isLegendExpanded update must still re-render DockedHUDToolbar'
       );
     });
   });
