@@ -209,7 +209,12 @@ describe('verify-non-ui-reachability (non-UI + UI gate)', () => {
       writeFixtureFile(tmpDir, 'src/layouts/AppShell.tsx', 'export const AppShell = () => null;\n');
       writeFixtureFile(tmpDir, 'src/pages/HomePage.tsx', 'export const HomePage = () => null;\n');
       writeFixtureFile(tmpDir, 'src/components/ServerBadge.tsx', 'export const ServerBadge = () => null;\n');
-      // Test files inside UI directories must be ignored as candidates
+      // Test files and shared src/test/ helpers must be ignored as candidates
+      writeFixtureFile(
+        tmpDir,
+        'src/test/jsdomHarness.ts',
+        'export const withJsdom = () => {};\n',
+      );
       writeFixtureFile(
         tmpDir,
         'src/components/__tests__/ServerBadge.unit.test.tsx',

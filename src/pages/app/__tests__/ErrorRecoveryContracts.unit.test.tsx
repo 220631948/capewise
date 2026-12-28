@@ -35,6 +35,9 @@
  *   Output: DOM assertions on role="alert", Retry/Resume buttons, toasts, and fetch calls
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated `setupDom` to shared `createJsdomEnv` (`@/test`),
+ *     added `registerFirebaseTeardown()`, and wrapped `ImportPage` subtests
+ *     with `StubAuthProvider`.
  *   - 2026-12-24: Initial unit test suite for all six workspace error recovery surfaces.
  *
  * AI AGENT NOTES:
@@ -47,14 +50,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import React, { act } from 'react';
-import { JSDOM } from 'jsdom';
+import type { JSDOM } from 'jsdom';
 import { MemoryRouter } from 'react-router';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { useToast } from '@/components/ui/useToast';
+import { createJsdomEnv, registerFirebaseTeardown, StubAuthProvider } from '@/test';
 import type { useProjects } from '@/hooks/useProjects';
 import type { useBookmarks } from '@/hooks/useBookmarks';
 import type { useSavedMaps } from '@/hooks/useSavedMaps';
+
+registerFirebaseTeardown();
 
 interface DomEnv {
   dom: JSDOM;
@@ -63,91 +69,11 @@ interface DomEnv {
 }
 
 function setupDom(url = 'http://localhost/app/projects'): DomEnv {
-  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url });
-  const g = globalThis as Record<string, unknown>;
-  const prev = {
-    window: g.window,
-    document: g.document,
-    localStorage: g.localStorage,
-    HTMLElement: g.HTMLElement,
-    Element: g.Element,
-    HTMLInputElement: g.HTMLInputElement,
-    HTMLFormElement: g.HTMLFormElement,
-    HTMLButtonElement: g.HTMLButtonElement,
-    Node: g.Node,
-    EventTarget: g.EventTarget,
-    MutationObserver: g.MutationObserver,
-    Event: g.Event,
-    CustomEvent: g.CustomEvent,
-    MouseEvent: g.MouseEvent,
-    KeyboardEvent: g.KeyboardEvent,
-    File: g.File,
-    FileReader: g.FileReader,
-    getComputedStyle: g.getComputedStyle,
-    requestAnimationFrame: g.requestAnimationFrame,
-    cancelAnimationFrame: g.cancelAnimationFrame,
-    ResizeObserver: g.ResizeObserver,
-    IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
-  };
-
-  g.window = dom.window;
-  g.document = dom.window.document;
-  g.localStorage = dom.window.localStorage;
-  g.HTMLElement = dom.window.HTMLElement;
-  g.Element = dom.window.Element;
-  g.HTMLInputElement = dom.window.HTMLInputElement;
-  g.HTMLFormElement = dom.window.HTMLFormElement;
-  g.HTMLButtonElement = dom.window.HTMLButtonElement;
-  g.Node = dom.window.Node;
-  g.EventTarget = dom.window.EventTarget;
-  g.MutationObserver = dom.window.MutationObserver;
-  g.Event = dom.window.Event;
-  g.CustomEvent = dom.window.CustomEvent;
-  g.MouseEvent = dom.window.MouseEvent;
-  g.KeyboardEvent = dom.window.KeyboardEvent;
-  g.File = dom.window.File;
-  g.FileReader = dom.window.FileReader;
-  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-  g.requestAnimationFrame =
-    dom.window.requestAnimationFrame?.bind(dom.window) ?? ((cb: FrameRequestCallback) => setTimeout(cb, 0));
-  g.cancelAnimationFrame =
-    dom.window.cancelAnimationFrame?.bind(dom.window) ?? ((id: number) => clearTimeout(id));
-  g.ResizeObserver = class ResizeObserver {
-    observe() {}
-    unmount() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  g.IS_REACT_ACT_ENVIRONMENT = true;
-
+  const env = createJsdomEnv({ url, rootId: 'root' });
   return {
-    dom,
-    container: dom.window.document.getElementById('root')!,
-    cleanup: () => {
-      g.window = prev.window;
-      g.document = prev.document;
-      g.localStorage = prev.localStorage;
-      g.HTMLElement = prev.HTMLElement;
-      g.Element = prev.Element;
-      g.HTMLInputElement = prev.HTMLInputElement;
-      g.HTMLFormElement = prev.HTMLFormElement;
-      g.HTMLButtonElement = prev.HTMLButtonElement;
-      g.Node = prev.Node;
-      g.EventTarget = prev.EventTarget;
-      g.MutationObserver = prev.MutationObserver;
-      g.Event = prev.Event;
-      g.CustomEvent = prev.CustomEvent;
-      g.MouseEvent = prev.MouseEvent;
-      g.KeyboardEvent = prev.KeyboardEvent;
-      g.File = prev.File;
-      g.FileReader = prev.FileReader;
-      g.getComputedStyle = prev.getComputedStyle;
-      g.requestAnimationFrame = prev.requestAnimationFrame;
-      g.cancelAnimationFrame = prev.cancelAnimationFrame;
-      g.ResizeObserver = prev.ResizeObserver;
-      g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
-      dom.window.close();
-    },
+    dom: env.dom,
+    container: env.container,
+    cleanup: env.cleanup,
   };
 }
 
@@ -769,9 +695,11 @@ describe('Workspace error recovery contracts', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/import']}>
-          <ConnectionHealthProvider>
-            <ImportPage pollIntervalMs={5} maxPollAttempts={1} />
-          </ConnectionHealthProvider>
+          <StubAuthProvider>
+            <ConnectionHealthProvider>
+              <ImportPage pollIntervalMs={5} maxPollAttempts={1} />
+            </ConnectionHealthProvider>
+          </StubAuthProvider>
         </MemoryRouter>,
       );
     });
@@ -894,9 +822,11 @@ describe('Workspace error recovery contracts', () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/app/import']}>
-          <ConnectionHealthProvider>
-            <ImportPage pollIntervalMs={5} maxPollAttempts={3} />
-          </ConnectionHealthProvider>
+          <StubAuthProvider>
+            <ConnectionHealthProvider>
+              <ImportPage pollIntervalMs={5} maxPollAttempts={3} />
+            </ConnectionHealthProvider>
+          </StubAuthProvider>
         </MemoryRouter>,
       );
     });

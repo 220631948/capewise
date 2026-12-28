@@ -35,7 +35,9 @@ import { registerHooks } from 'node:module';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { JSDOM } from 'jsdom';
+import { registerFirebaseTeardown, TestProviders, withJsdom } from '@/test';
+
+registerFirebaseTeardown();
 
 interface MapSpyState {
   mapProps: Record<string, unknown> | null;
@@ -118,33 +120,7 @@ interface DomHarness {
 }
 
 async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: 'http://localhost/app/map3d',
-  });
-
   let reducedMotion = false;
-  Object.defineProperty(dom.window, 'WebGL2RenderingContext', {
-    configurable: true,
-    value: function WebGL2RenderingContext() {},
-  });
-  Object.defineProperty(dom.window.HTMLCanvasElement.prototype, 'getContext', {
-    configurable: true,
-    value: (type: string) => (type === 'webgl2' ? {} : null),
-  });
-  Object.defineProperty(dom.window, 'matchMedia', {
-    configurable: true,
-    value: (query: string) => ({
-      matches: query.includes('prefers-reduced-motion: reduce') ? reducedMotion : false,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    }),
-  });
-
   const spy: MapSpyState = {
     mapProps: null,
     attributionProps: null,
@@ -154,90 +130,57 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     bearing: 0,
   };
 
-  const g = globalThis as Record<string, unknown>;
-  const prev = {
-    window: g.window,
-    document: g.document,
-    localStorage: g.localStorage,
-    actEnv: g.IS_REACT_ACT_ENVIRONMENT,
-    getComputedStyle: g.getComputedStyle,
-    HTMLElement: g.HTMLElement,
-    Node: g.Node,
-    spy: g[SPY_KEY],
-  };
-
-  g.window = dom.window;
-  g.document = dom.window.document;
-  g.localStorage = dom.window.localStorage;
-  g.IS_REACT_ACT_ENVIRONMENT = true;
-  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-  g.HTMLElement = dom.window.HTMLElement;
-  g.Node = dom.window.Node;
-  g[SPY_KEY] = spy;
-
-  const { createRoot } = await import('react-dom/client');
-  const container = dom.window.document.getElementById('app')!;
-  const root = createRoot(container);
-
-  const h: DomHarness = {
-    container,
-    spy,
-    setReducedMotion: (matches: boolean) => {
-      reducedMotion = matches;
+  await withJsdom(
+    {
+      url: 'http://localhost/app/map3d',
+      setupWindow: (win) => {
+        Object.defineProperty(win, 'WebGL2RenderingContext', {
+          configurable: true,
+          value: function WebGL2RenderingContext() {},
+        });
+        Object.defineProperty(win.HTMLCanvasElement.prototype, 'getContext', {
+          configurable: true,
+          value: (type: string) => (type === 'webgl2' ? {} : null),
+        });
+        Object.defineProperty(win, 'matchMedia', {
+          configurable: true,
+          value: (query: string) => ({
+            matches: query.includes('prefers-reduced-motion: reduce') ? reducedMotion : false,
+            media: query,
+            onchange: null,
+            addListener: () => {},
+            removeListener: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+          }),
+        });
+      },
+      extraGlobals: {
+        [SPY_KEY]: spy,
+      },
     },
-    mount: async (element) => {
-      await act(async () => {
-        root.render(element);
+    async ({ container, mount, unmount }) => {
+      await fn({
+        container,
+        spy,
+        setReducedMotion: (matches: boolean) => {
+          reducedMotion = matches;
+        },
+        mount,
+        unmount,
       });
     },
-    unmount: async () => {
-      await act(async () => {
-        root.unmount();
-      });
-    },
-  };
-
-  try {
-    await fn(h);
-  } finally {
-    await h.unmount().catch(() => {});
-    g.window = prev.window;
-    g.document = prev.document;
-    g.localStorage = prev.localStorage;
-    g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
-    g.getComputedStyle = prev.getComputedStyle;
-    g.HTMLElement = prev.HTMLElement;
-    g.Node = prev.Node;
-    g[SPY_KEY] = prev.spy;
-    dom.window.close();
-  }
+  );
 }
 
 async function renderMap3DPage(mount: DomHarness['mount']) {
-  const [{ Map3DPage, CAPE_TOWN_VIEWPOINTS }, { ProfileContext }, { WorkspaceContext }, { AuthContext }] =
+  const [{ Map3DPage, CAPE_TOWN_VIEWPOINTS }, { ProfileContext }, { WorkspaceContext }] =
     await Promise.all([
       import('../Map3DPage'),
       import('@/contexts/useProfile'),
       import('@/contexts/WorkspaceContext'),
-      import('@/contexts/AuthContext'),
     ]);
-
-  const authValue = {
-    user: null,
-    claims: null,
-    loading: false,
-    isAuthReady: true,
-    googleAccessToken: null,
-    signInWithGoogle: async () => ({} as never),
-    signUpWithEmail: async () => {},
-    signInWithEmail: async () => {},
-    logout: async () => {},
-    isSuperAdmin: () => false,
-    hasPermission: () => false,
-    role: 'guest',
-    refreshCustomClaims: async () => {},
-    logPermissionDeniedError: () => {},
-  };
 
   const profileValue = {
     profile: null,
@@ -264,8 +207,8 @@ async function renderMap3DPage(mount: DomHarness['mount']) {
 
   await mount(
     React.createElement(
-      AuthContext.Provider,
-      { value: authValue },
+      TestProviders,
+      { router: { initialEntries: ['/app/map3d'] }, auth: true },
       React.createElement(
         WorkspaceContext.Provider,
         { value: workspaceValue },

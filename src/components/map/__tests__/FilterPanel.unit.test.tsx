@@ -27,6 +27,9 @@
  *   Output: Verified createWatchlist payload and URL query state
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated to shared JSDOM harness (`@/test/jsdomHarness`) and
+ *     added `registerFirebaseTeardown()` so Firestore/Auth listeners terminate
+ *     cleanly after the suite instead of hanging for 92.2s.
  *   - 2026-12-27: Added regression tests for default watchlistsHook/mapFiltersHook
  *     production render path, zoning category chip + areaMin/areaMax watchlist
  *     serialization, deduplication, invalid URL param sanitization, and
@@ -37,95 +40,16 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import type { JSDOM } from 'jsdom';
 import type { WatchlistFilters, useWatchlists } from '@/hooks/useWatchlists';
+import { registerFirebaseTeardown, withJsdom } from '@/test';
+
+registerFirebaseTeardown();
 
 async function withDom(fn: (doc: Document, win: JSDOM['window']) => Promise<void>): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: 'http://localhost/app/map',
+  await withJsdom({ url: 'http://localhost/app/map' }, async ({ document, window }) => {
+    await fn(document, window);
   });
-
-  const g = globalThis as Record<string, unknown>;
-  const prev = {
-    window: g.window,
-    document: g.document,
-    HTMLElement: g.HTMLElement,
-    HTMLInputElement: g.HTMLInputElement,
-    HTMLFormElement: g.HTMLFormElement,
-    NodeFilter: g.NodeFilter,
-    SVGElement: g.SVGElement,
-    Element: g.Element,
-    Node: g.Node,
-    EventTarget: g.EventTarget,
-    Event: g.Event,
-    CustomEvent: g.CustomEvent,
-    MouseEvent: g.MouseEvent,
-    KeyboardEvent: g.KeyboardEvent,
-    MutationObserver: g.MutationObserver,
-    localStorage: g.localStorage,
-    actEnv: g.IS_REACT_ACT_ENVIRONMENT,
-    getComputedStyle: g.getComputedStyle,
-    requestAnimationFrame: g.requestAnimationFrame,
-    cancelAnimationFrame: g.cancelAnimationFrame,
-    ResizeObserver: g.ResizeObserver,
-  };
-
-  g.window = dom.window;
-  g.document = dom.window.document;
-  g.HTMLElement = dom.window.HTMLElement;
-  g.HTMLInputElement = dom.window.HTMLInputElement;
-  g.HTMLFormElement = dom.window.HTMLFormElement;
-  g.NodeFilter = dom.window.NodeFilter;
-  g.SVGElement = dom.window.SVGElement;
-  g.Element = dom.window.Element;
-  g.Node = dom.window.Node;
-  g.EventTarget = dom.window.EventTarget;
-  g.Event = dom.window.Event;
-  g.CustomEvent = dom.window.CustomEvent;
-  g.MouseEvent = dom.window.MouseEvent;
-  g.KeyboardEvent = dom.window.KeyboardEvent;
-  g.MutationObserver = dom.window.MutationObserver;
-  g.localStorage = dom.window.localStorage;
-  g.IS_REACT_ACT_ENVIRONMENT = true;
-  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-  const raf = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
-  const caf = (id: number) => clearTimeout(id);
-  dom.window.requestAnimationFrame = raf;
-  dom.window.cancelAnimationFrame = caf;
-  g.requestAnimationFrame = raf;
-  g.cancelAnimationFrame = caf;
-  g.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-
-  try {
-    await fn(dom.window.document, dom.window);
-  } finally {
-    g.window = prev.window;
-    g.document = prev.document;
-    g.HTMLElement = prev.HTMLElement;
-    g.HTMLInputElement = prev.HTMLInputElement;
-    g.HTMLFormElement = prev.HTMLFormElement;
-    g.NodeFilter = prev.NodeFilter;
-    g.SVGElement = prev.SVGElement;
-    g.Element = prev.Element;
-    g.Node = prev.Node;
-    g.EventTarget = prev.EventTarget;
-    g.Event = prev.Event;
-    g.CustomEvent = prev.CustomEvent;
-    g.MouseEvent = prev.MouseEvent;
-    g.KeyboardEvent = prev.KeyboardEvent;
-    g.MutationObserver = prev.MutationObserver;
-    g.localStorage = prev.localStorage;
-    g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
-    g.getComputedStyle = prev.getComputedStyle;
-    g.requestAnimationFrame = prev.requestAnimationFrame;
-    g.cancelAnimationFrame = prev.cancelAnimationFrame;
-    g.ResizeObserver = prev.ResizeObserver;
-    dom.window.close();
-  }
 }
 
 describe('FilterPanel watchlist saving and useMapFilters URL sync', () => {
