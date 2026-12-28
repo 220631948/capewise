@@ -148,6 +148,12 @@ export function buildWatchlistMapUrl(filters: WatchlistFilters): string {
     });
   }
 
+  if (filters.areaMin != null && Number.isFinite(filters.areaMin) && filters.areaMin >= 0) {
+    params.set('areaMin', String(filters.areaMin));
+  }
+  if (filters.areaMax != null && Number.isFinite(filters.areaMax) && filters.areaMax >= 0) {
+    params.set('areaMax', String(filters.areaMax));
+  }
   if (filters.minPrice != null && !Number.isNaN(filters.minPrice)) {
     params.set('priceMin', String(filters.minPrice));
   }
