@@ -100,6 +100,8 @@ export interface ResizePresetMenuProps {
   align?: "start" | "center" | "end";
   /** Optional extra classes for the trigger button. */
   className?: string;
+  /** Optional tabIndex override for roving-focus containers (e.g., DataGrid headers). */
+  tabIndex?: number;
 }
 
 export const ResizePresetMenu: React.FC<ResizePresetMenuProps> = ({
@@ -118,6 +120,7 @@ export const ResizePresetMenu: React.FC<ResizePresetMenuProps> = ({
   variant = "ghost",
   align = "end",
   className,
+  tabIndex,
 }) => {
   const clamp = (next: number) => Math.max(min, Math.min(max, next));
   const stopPropagation = (event: React.PointerEvent | React.MouseEvent) => {
@@ -142,6 +145,7 @@ export const ResizePresetMenu: React.FC<ResizePresetMenuProps> = ({
           title={label}
           size="sm"
           variant={variant}
+          tabIndex={tabIndex}
           onPointerDown={stopPropagation}
           onClick={stopPropagation}
           iconClassName={density === "compact" ? "h-3.5 w-3.5" : undefined}
@@ -244,6 +248,8 @@ export interface AccessibleResizeHandleProps {
   children?: React.ReactNode;
   /** Optional ref forwarded to the underlying separator element. */
   ref?: React.Ref<HTMLButtonElement>;
+  /** Optional tabIndex override for roving-focus containers (defaults to 0). */
+  tabIndex?: number;
 }
 
 export const AccessibleResizeHandle = ({
@@ -265,6 +271,7 @@ export const AccessibleResizeHandle = ({
   className,
   children,
   ref,
+  tabIndex = 0,
 }: AccessibleResizeHandleProps) => {
     const dragStateRef = React.useRef<{
       pointerId: number;
@@ -389,7 +396,7 @@ export const AccessibleResizeHandle = ({
       <button
         ref={ref}
         role="separator"
-        tabIndex={0}
+        tabIndex={tabIndex}
         aria-orientation={orientation}
         aria-label={label}
         aria-valuenow={Math.round(value)}

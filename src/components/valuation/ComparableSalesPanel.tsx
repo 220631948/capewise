@@ -499,15 +499,14 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             )}
           </div>
         ) : (
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1" role="list" aria-label="Comparable parcels">
+          <ul className="space-y-2 max-h-72 overflow-y-auto pr-1 list-none p-0 m-0" aria-label="Comparable parcels">
             {comparables.map((comp) => (
-              <button
-                key={comp.id}
-                type="button"
-                role="listitem"
-                onClick={() => handleSelectComparable(comp)}
-                className="w-full p-3 rounded-lg bg-muted/70 border border-border-default flex flex-col gap-2 text-left text-xs hover:border-primary-500/50 hover:bg-muted/40 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
+              <li key={comp.id}>
+                <button
+                  type="button"
+                  onClick={() => handleSelectComparable(comp)}
+                  className="w-full p-3 rounded-lg bg-muted/70 border border-border-default flex flex-col gap-2 text-left text-xs hover:border-primary-500/50 hover:bg-muted/40 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
                 <div className="flex items-start justify-between gap-2 w-full">
                   <div className="space-y-0.5 min-w-0 flex-1">
                     <div className="font-semibold text-fg-primary flex items-center gap-1.5 flex-wrap">
@@ -564,9 +563,10 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                     {comp.source === 'coct_featureserver' ? 'CoCT FeatureServer' : 'CoCT Cadastre'}
                   </span>
                 </div>
-              </button>
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
     </div>

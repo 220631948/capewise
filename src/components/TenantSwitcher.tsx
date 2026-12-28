@@ -375,24 +375,28 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             labelled chip that doubles as the retry. Expanding the rail shows the
             full reason. */}
         {switchError && (
-          <button
-            type="button"
-            role="status"
-            onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
-            disabled={isSwitching !== null}
-            aria-label={`Workspace switch to ${switchError.tenantName} failed: ${switchError.message} Retry the switch.`}
-            title={`Switch to ${switchError.tenantName} failed: ${switchError.message} Click to retry.`}
-            className="w-6 h-6 rounded-md bg-state-error/10 border border-state-error/40 text-state-error flex items-center justify-center cursor-pointer hover:bg-state-error/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+          <>
+            <span role="status" aria-live="polite" className="sr-only">
+              {`Workspace switch to ${switchError.tenantName} failed: ${switchError.message}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
+              disabled={isSwitching !== null}
+              aria-label={`Workspace switch to ${switchError.tenantName} failed: ${switchError.message} Retry the switch.`}
+              title={`Switch to ${switchError.tenantName} failed: ${switchError.message} Click to retry.`}
+              className="w-6 h-6 rounded-md bg-state-error/10 border border-state-error/40 text-state-error flex items-center justify-center cursor-pointer hover:bg-state-error/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </>
         )}
       </div>
     );
   }
 
   return (
-    <div className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
+    <div className="relative w-full px-1">
       {/* ADM-003: a workspace switch that did not take effect must stay visible.
           A toast is transient and dismissible; this card states which partition is
           authoritative now and offers the retry, so the operator is never left
@@ -437,6 +441,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
+        onKeyDown={handleListboxKeyDown}
         disabled={isSwitching !== null}
         aria-describedby={switcherDescId}
         aria-haspopup="listbox"
@@ -485,7 +490,9 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
               exit={{ opacity: 0, y: 4, scale: 0.98 }}
               transition={{ duration: 0.12 }}
               role="listbox"
+              tabIndex={-1}
               aria-label="Available municipal workspaces"
+              onKeyDown={handleListboxKeyDown}
               className="absolute left-0 right-0 bottom-full mb-2 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.85)] z-50 overflow-hidden p-1 max-h-72 overflow-y-auto"
             >
               {/* Dynamic Categories */}

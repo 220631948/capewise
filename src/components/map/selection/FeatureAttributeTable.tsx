@@ -38,17 +38,30 @@
  *   Output: selection callbacks, CSV download
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated onto shared DataGrid primitive with aria-labelledby,
+ *     role="rowgroup", 1-based aria-rowindex/aria-colindex, roving tabIndex,
+ *     2D keyboard navigation, Shift+Arrow/Space selection, and virtualizer scroll sync.
  *   - 2026-11-13: Created for Phase 4 (Part C.5). CadastreDataTableModal
  *     stays the parcel workflow table; this one works for any vector layer.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/blobDownload';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
+import {
+  DataGrid,
+  DataGridCell,
+  DataGridColumnHeader,
+  DataGridRow,
+  DataGridRowGroup,
+  useDataGridContext,
+  type DataGridRangeSelectEvent,
+  type DataGridSelectionEvent,
+} from '@/components/ui/DataGrid';
 import type { SelectionAction } from '@/hooks/useSpatialSelection';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
 import { deriveFeatureId } from '@/utils/featureId';
@@ -86,23 +99,30 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
 
 const HeaderCell: React.FC<{
   column: AttributeColumn;
+  colIndex: number;
   width: number;
   sortField: string | null;
   sortDirection: SortDirection;
   onSort: (field: string) => void;
   onResize: (field: string, width: number) => void;
-}> = ({ column, width, sortField, sortDirection, onSort, onResize }) => {
+}> = ({ column, colIndex, width, sortField, sortDirection, onSort, onResize }) => {
   const isSorted = sortField === column.name;
+  const grid = useDataGridContext();
+  const isActive = grid.isCellActive(0, colIndex);
+  const controlTabIndex = isActive ? 0 : -1;
 
   return (
-    <div
-      role="columnheader"
+    <DataGridColumnHeader
+      colIndex={colIndex}
+      delegateFocus
       aria-sort={isSorted ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
       className="relative flex shrink-0 items-center border-b border-r border-border-default bg-muted pr-2"
       style={{ width }}
     >
       <button
         type="button"
+        data-grid-focus-target="true"
+        tabIndex={controlTabIndex}
         onClick={() => onSort(column.name)}
         className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1 px-2 text-left text-[11px] font-semibold uppercase tracking-wide text-fg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         title={`Sort by ${column.name}`}
@@ -114,6 +134,7 @@ const HeaderCell: React.FC<{
         label={`Resize ${column.name} column options`}
         menuHeading={`${column.name} width`}
         density="compact"
+        tabIndex={controlTabIndex}
         value={width}
         min={MIN_COLUMN_WIDTH}
         max={MAX_COLUMN_WIDTH}
@@ -131,6 +152,7 @@ const HeaderCell: React.FC<{
       <AccessibleResizeHandle
         label={`Resize ${column.name} column`}
         orientation="vertical"
+        tabIndex={controlTabIndex}
         value={width}
         min={MIN_COLUMN_WIDTH}
         max={MAX_COLUMN_WIDTH}
@@ -140,7 +162,7 @@ const HeaderCell: React.FC<{
         onResize={(nextWidth) => onResize(column.name, nextWidth)}
         className="absolute right-0 top-0 h-full w-2 min-h-[24px] hover:bg-primary-400/60 focus-visible:bg-primary-500/50"
       />
-    </div>
+    </DataGridColumnHeader>
   );
 };
 
@@ -158,6 +180,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [lastClickedIndex, setLastClickedIndex] = useState<number | null>(null);
+  const headingId = useId();
 
   const { activeSuburbs, isCitywide, scopeSuburbs } = useGeographicScope();
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -215,22 +238,90 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
     setColumnWidths((prev) => ({ ...prev, [field]: width }));
   };
 
+  const applyRowSelection = useCallback(
+    (
+      feature: GeoJSON.Feature,
+      index: number,
+      modifiers: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }
+    ) => {
+      if (modifiers.shiftKey && lastClickedIndex !== null) {
+        const start = Math.min(lastClickedIndex, index);
+        const end = Math.max(lastClickedIndex, index);
+        onApplySelection('add', sorted.slice(start, end + 1));
+      } else if (modifiers.ctrlKey || modifiers.metaKey) {
+        onApplySelection('add', [feature]);
+      } else {
+        onApplySelection('new', [feature]);
+      }
+      setLastClickedIndex(index);
+    },
+    [lastClickedIndex, onApplySelection, sorted]
+  );
+
   const handleRowClick = (
     event: React.MouseEvent,
     feature: GeoJSON.Feature,
     index: number
   ) => {
-    if (event.shiftKey && lastClickedIndex !== null) {
-      const start = Math.min(lastClickedIndex, index);
-      const end = Math.max(lastClickedIndex, index);
-      onApplySelection('add', sorted.slice(start, end + 1));
-    } else if (event.ctrlKey || event.metaKey) {
-      onApplySelection('add', [feature]);
-    } else {
-      onApplySelection('new', [feature]);
-    }
-    setLastClickedIndex(index);
+    applyRowSelection(feature, index, {
+      shiftKey: event.shiftKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+    });
   };
+
+  const handleRequestScrollToRow = useCallback(
+    (gridRowIndex: number) => {
+      if (gridRowIndex > 0) {
+        virtualizer.scrollToIndex(gridRowIndex - 1);
+      } else if (scrollRef.current) {
+        scrollRef.current.scrollTop = 0;
+      }
+    },
+    [virtualizer]
+  );
+
+  const handleGridCellSelect = useCallback(
+    (event: DataGridSelectionEvent) => {
+      const dataIndex = event.row - 1;
+      if (dataIndex < 0 || dataIndex >= sorted.length) return;
+      applyRowSelection(sorted[dataIndex], dataIndex, {
+        shiftKey: event.shiftKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+      });
+    },
+    [applyRowSelection, sorted]
+  );
+
+  const handleGridRangeSelect = useCallback(
+    (event: DataGridRangeSelectEvent) => {
+      if (sorted.length === 0) return;
+      const fromData = Math.max(0, Math.min(sorted.length - 1, event.fromRow - 1));
+      const toData = Math.max(0, Math.min(sorted.length - 1, event.toRow - 1));
+      const anchor = lastClickedIndex ?? fromData;
+      const start = Math.min(anchor, toData);
+      const end = Math.max(anchor, toData);
+      onApplySelection('add', sorted.slice(start, end + 1));
+      if (lastClickedIndex === null) {
+        setLastClickedIndex(anchor);
+      }
+    },
+    [lastClickedIndex, onApplySelection, sorted]
+  );
+
+  const handleGridCellActivate = useCallback(
+    ({ row }: { row: number; col: number }) => {
+      const dataIndex = row - 1;
+      if (dataIndex < 0 || dataIndex >= sorted.length) return;
+      applyRowSelection(sorted[dataIndex], dataIndex, {
+        shiftKey: false,
+        ctrlKey: false,
+        metaKey: false,
+      });
+    },
+    [applyRowSelection, sorted]
+  );
 
   const handleExport = () => {
     const csv = featuresToCsv(sorted, columns);
@@ -249,7 +340,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-border-default px-3 py-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-fg-primary">Attribute table</h2>
+          <h2 id={headingId} className="text-sm font-semibold text-fg-primary">Attribute table</h2>
           <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold tabular-nums text-fg-secondary">
             {sorted.length} of {features?.length ?? 0}
           </span>
@@ -317,40 +408,46 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
         </p>
       ) : (
         <div ref={scrollRef} className="flex-1 overflow-auto">
-          <div style={{ width: totalWidth, minWidth: '100%' }} role="grid" aria-rowcount={sorted.length} aria-colcount={columns.length}>
-            <div role="row" className="sticky top-0 z-status flex">
-              {columns.map((column) => (
-                <HeaderCell
-                  key={column.name}
-                  column={column}
-                  width={columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH}
-                  sortField={sortField}
-                  sortDirection={sortDirection}
-                  onSort={handleSort}
-                  onResize={handleResize}
-                />
-              ))}
-            </div>
+          <DataGrid
+            aria-labelledby={headingId}
+            rowCount={sorted.length + 1}
+            colCount={columns.length}
+            initialActiveCell={{ row: sorted.length > 0 ? 1 : 0, col: 0 }}
+            onRequestScrollToRow={handleRequestScrollToRow}
+            onCellSelect={handleGridCellSelect}
+            onRangeSelect={handleGridRangeSelect}
+            onCellActivate={handleGridCellActivate}
+            style={{ width: totalWidth, minWidth: '100%' }}
+          >
+            <DataGridRowGroup className="sticky top-0 z-status">
+              <DataGridRow rowIndex={0} className="flex">
+                {columns.map((column, colIndex) => (
+                  <HeaderCell
+                    key={column.name}
+                    column={column}
+                    colIndex={colIndex}
+                    width={columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH}
+                    sortField={sortField}
+                    sortDirection={sortDirection}
+                    onSort={handleSort}
+                    onResize={handleResize}
+                  />
+                ))}
+              </DataGridRow>
+            </DataGridRowGroup>
 
-            <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+            <DataGridRowGroup style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
               {virtualizer.getVirtualItems().map((row) => {
                 const feature = sorted[row.index];
                 const id = deriveFeatureId(feature);
                 const isSelected = selectedIds.has(id);
                 const props = (feature.properties ?? {}) as Record<string, unknown>;
                 return (
-                  <div
+                  <DataGridRow
                     key={row.key}
-                    role="row"
+                    rowIndex={row.index + 1}
                     aria-selected={isSelected}
-                    tabIndex={0}
                     onClick={(event) => handleRowClick(event, feature, row.index)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        handleRowClick(event as unknown as React.MouseEvent, feature, row.index);
-                      }
-                    }}
                     className={cn(
                       'absolute left-0 top-0 flex w-full cursor-pointer border-b border-border-default text-xs',
                       isSelected
@@ -359,22 +456,22 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
                     )}
                     style={{ transform: `translateY(${row.start}px)`, height: `${row.size}px` }}
                   >
-                    {columns.map((column) => (
-                      <div
+                    {columns.map((column, colIndex) => (
+                      <DataGridCell
                         key={column.name}
-                        role="gridcell"
+                        colIndex={colIndex}
                         className="shrink-0 truncate border-r border-border-default px-2 py-1.5"
                         style={{ width: columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH }}
                         title={props[column.name] === null || props[column.name] === undefined ? '' : String(props[column.name])}
                       >
                         {props[column.name] === null || props[column.name] === undefined ? '' : String(props[column.name])}
-                      </div>
+                      </DataGridCell>
                     ))}
-                  </div>
+                  </DataGridRow>
                 );
               })}
-            </div>
-          </div>
+            </DataGridRowGroup>
+          </DataGrid>
         </div>
       )}
     </section>

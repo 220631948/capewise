@@ -186,3 +186,53 @@ test('Table supports visible captions, wrapperClassName, and disableWrapper', ()
   );
   assert.match(unwrappedHtml, /^<table[^>]*aria-label="Print table"/);
 });
+
+test('require-accessible-table rejects unnamed or rowgroup-less role="grid" and <DataGrid> elements', () => {
+  const unnamedGrid = lintTsx(
+    'const A = () => <div role="grid"><div role="rowgroup"><div role="row"><div role="gridcell">X</div></div></div></div>;'
+  );
+  assert.equal(unnamedGrid.length, 1);
+  assert.equal(unnamedGrid[0].messageId, 'missingGridName');
+
+  const missingRowgroupGrid = lintTsx(
+    'const B = () => <div role="grid" aria-label="Attributes"><div role="row"><div role="gridcell">X</div></div></div>;'
+  );
+  assert.equal(missingRowgroupGrid.length, 1);
+  assert.equal(missingRowgroupGrid[0].messageId, 'missingGridRowgroup');
+
+  const bothBrokenGrid = lintTsx(
+    'const C = () => <div role="grid"><div role="row"><div role="gridcell">X</div></div></div>;'
+  );
+  assert.equal(bothBrokenGrid.length, 2);
+  assert.deepEqual(
+    bothBrokenGrid.map((m) => m.messageId).sort(),
+    ['missingGridName', 'missingGridRowgroup']
+  );
+
+  const brokenDataGrid = lintTsx(
+    'const D = () => <DataGrid rowCount={1} colCount={1}><div role="row"><div role="gridcell">X</div></div></DataGrid>;'
+  );
+  assert.equal(brokenDataGrid.length, 2);
+  assert.deepEqual(
+    brokenDataGrid.map((m) => m.messageId).sort(),
+    ['missingGridName', 'missingGridRowgroup']
+  );
+});
+
+test('require-accessible-table allows compliant role="grid" and <DataGrid> markup', () => {
+  const validGridCases = [
+    'const A = () => <div role="grid" aria-label="Attributes"><div role="rowgroup"><div role="row"><div role="gridcell">X</div></div></div></div>;',
+    'const B = () => <div role="grid" aria-labelledby="grid-heading"><div role="rowgroup"><div role="row"><div role="gridcell">X</div></div></div></div>;',
+    'const C = () => <table role="grid" aria-label="Roster"><thead><tr><th scope="col">Unit</th></tr></thead><tbody><tr><td role="gridcell">1</td></tr></tbody></table>;',
+    'const D = () => <DataGrid aria-label="Attributes" rowCount={1} colCount={1}><DataGridRowGroup><DataGridRow rowIndex={0}><DataGridCell colIndex={0}>X</DataGridCell></DataGridRow></DataGridRowGroup></DataGrid>;',
+  ];
+
+  for (const code of validGridCases) {
+    const messages = lintTsx(code);
+    assert.equal(
+      messages.length,
+      0,
+      `Expected 0 lint errors for: ${code}, got ${JSON.stringify(messages)}`
+    );
+  }
+});

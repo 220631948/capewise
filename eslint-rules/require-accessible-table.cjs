@@ -9,6 +9,10 @@
  *   - Require every <table> and <Table> element (excluding role="presentation"
  *     and role="none") to declare an accessible name via a <caption> or
  *     <TableCaption> child, aria-label, aria-labelledby, or caption prop on <Table>.
+ *   - Require every element with role="grid" (and every <DataGrid> call site)
+ *     to declare an accessible name (aria-label, aria-labelledby, or caption on
+ *     <table>) and contain at least one role="rowgroup" / <DataGridRowGroup>
+ *     descendant.
  *   - Require every raw <th> element to declare a valid scope attribute
  *     ("col", "row", "colgroup", or "rowgroup").
  *   - Allow <TableHead> and <SortableTableHead> without explicit scope because
@@ -104,6 +108,75 @@ function hasCaptionChild(children) {
   return false;
 }
 
+function hasRowGroupInNode(node, allowNativeTableSections) {
+  if (!node || typeof node !== 'object') return false;
+
+  if (node.type === 'JSXElement') {
+    const tag = getTagName(node.openingElement && node.openingElement.name);
+    if (tag === 'DataGridRowGroup') {
+      return true;
+    }
+    if (allowNativeTableSections && (tag === 'thead' || tag === 'tbody' || tag === 'tfoot')) {
+      return true;
+    }
+    const roleVal = getStaticStringValue(
+      getAttr((node.openingElement && node.openingElement.attributes) || [], 'role')
+    );
+    if (roleVal && roleVal.trim() === 'rowgroup') {
+      return true;
+    }
+    return (node.children || []).some((child) => hasRowGroupInNode(child, allowNativeTableSections));
+  }
+
+  if (node.type === 'JSXFragment') {
+    return (node.children || []).some((child) => hasRowGroupInNode(child, allowNativeTableSections));
+  }
+
+  if (node.type === 'JSXExpressionContainer') {
+    return hasRowGroupInNode(node.expression, allowNativeTableSections);
+  }
+
+  if (node.type === 'ConditionalExpression') {
+    return (
+      hasRowGroupInNode(node.consequent, allowNativeTableSections) ||
+      hasRowGroupInNode(node.alternate, allowNativeTableSections)
+    );
+  }
+
+  if (node.type === 'LogicalExpression') {
+    return (
+      hasRowGroupInNode(node.left, allowNativeTableSections) ||
+      hasRowGroupInNode(node.right, allowNativeTableSections)
+    );
+  }
+
+  if (node.type === 'ArrayExpression') {
+    return (node.elements || []).some((el) => hasRowGroupInNode(el, allowNativeTableSections));
+  }
+
+  if (node.type === 'CallExpression' && node.callee && node.callee.type === 'MemberExpression') {
+    return (node.arguments || []).some((arg) => hasRowGroupInNode(arg, allowNativeTableSections));
+  }
+
+  if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') {
+    return hasRowGroupInNode(node.body, allowNativeTableSections);
+  }
+
+  if (node.type === 'BlockStatement') {
+    return (node.body || []).some((stmt) => hasRowGroupInNode(stmt, allowNativeTableSections));
+  }
+
+  if (node.type === 'ReturnStatement') {
+    return hasRowGroupInNode(node.argument, allowNativeTableSections);
+  }
+
+  return false;
+}
+
+function hasRowGroupDescendant(children, allowNativeTableSections) {
+  return (children || []).some((child) => hasRowGroupInNode(child, allowNativeTableSections));
+}
+
 module.exports = {
   meta: {
     type: 'problem',
@@ -116,6 +189,10 @@ module.exports = {
     messages: {
       missingTableName:
         '<{{tag}}> must have an accessible name via <caption>/<TableCaption>, aria-label, aria-labelledby, or caption prop (or role="presentation"/"none" for layout tables).',
+      missingGridName:
+        '<{{tag}}> with role="grid" must have an accessible name via aria-label or aria-labelledby (WCAG 2.2 SC 4.1.2).',
+      missingGridRowgroup:
+        '<{{tag}}> with role="grid" must wrap its rows in at least one role="rowgroup" or <DataGridRowGroup> container (WCAG 2.2 SC 1.3.1).',
       missingThScope:
         'Raw <th> must declare a valid scope attribute ("col", "row", "colgroup", or "rowgroup"), or use <TableHead> / <SortableTableHead>.',
       invalidThScope:
@@ -128,10 +205,14 @@ module.exports = {
       JSXElement(node) {
         const opening = node.openingElement;
         const tagName = getTagName(opening.name);
-        if (tagName !== 'table' && tagName !== 'Table') return;
-
         const roleVal = getStaticStringValue(getAttr(opening.attributes, 'role'));
-        if (roleVal && PRESENTATIONAL_ROLES.has(roleVal.trim())) {
+        const normalizedRole = roleVal ? roleVal.trim() : null;
+        const isTableElement = tagName === 'table' || tagName === 'Table';
+        const isGridElement = normalizedRole === 'grid' || tagName === 'DataGrid';
+
+        if (!isTableElement && !isGridElement) return;
+
+        if (isTableElement && normalizedRole && PRESENTATIONAL_ROLES.has(normalizedRole)) {
           return;
         }
 
@@ -139,13 +220,21 @@ module.exports = {
         const hasAriaLabelledBy = hasNonEmptyProp(getAttr(opening.attributes, 'aria-labelledby'));
         const hasCaptionProp =
           tagName === 'Table' && hasNonEmptyProp(getAttr(opening.attributes, 'caption'));
-        const hasCaptionEl = hasCaptionChild(node.children);
+        const hasCaptionEl = isTableElement && hasCaptionChild(node.children);
 
         if (!hasAriaLabel && !hasAriaLabelledBy && !hasCaptionProp && !hasCaptionEl) {
           context.report({
             node: opening,
-            messageId: 'missingTableName',
-            data: { tag: tagName },
+            messageId: isTableElement ? 'missingTableName' : 'missingGridName',
+            data: { tag: tagName || 'element' },
+          });
+        }
+
+        if (isGridElement && !hasRowGroupDescendant(node.children, isTableElement)) {
+          context.report({
+            node: opening,
+            messageId: 'missingGridRowgroup',
+            data: { tag: tagName || 'element' },
           });
         }
       },

@@ -303,4 +303,102 @@ describe('SectionalUnitsTab', () => {
       dom.window.close();
     }
   });
+
+  it('Pro tier: renders valid ARIA grid hierarchy, sr-only Actions header, and supports 2D arrow-key navigation + Enter', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevHTMLElement = globalThis.HTMLElement;
+    const prevKeyboardEvent = globalThis.KeyboardEvent;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
+    (globalThis as Record<string, unknown>).KeyboardEvent = dom.window.KeyboardEvent;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, { feature: featureWithScheme() } as any),
+          ),
+        );
+      });
+
+      const grid = container.querySelector('table[role="grid"]');
+      assert.ok(grid, 'must render <table role="grid">');
+      assert.strictEqual(grid.getAttribute('aria-label'), 'Sectional scheme unit roster');
+      assert.strictEqual(grid.getAttribute('aria-rowcount'), '3');
+      assert.strictEqual(grid.getAttribute('aria-colcount'), '7');
+
+      const headers = Array.from(grid.querySelectorAll('th[role="columnheader"]')) as HTMLElement[];
+      assert.strictEqual(headers.length, 7);
+      const actionsHeader = headers[6];
+      const srOnlyActions = actionsHeader.querySelector('.sr-only');
+      assert.ok(srOnlyActions, 'Actions column header must include .sr-only label');
+      assert.strictEqual(srOnlyActions.textContent?.trim(), 'Actions');
+
+      const gridCells = grid.querySelectorAll('td[role="gridcell"]');
+      assert.strictEqual(gridCells.length, 14, '2 units x 7 columns = 14 gridcells');
+      assert.strictEqual(gridCells[0].getAttribute('aria-rowindex'), '2');
+      assert.strictEqual(gridCells[0].getAttribute('aria-colindex'), '1');
+
+      // Single tab stop in grid
+      const tabbables = Array.from(grid.querySelectorAll('[tabindex="0"]'));
+      assert.strictEqual(tabbables.length, 1, 'must expose a single tab stop in the grid');
+
+      const firstSectionBtn = grid.querySelector<HTMLButtonElement>('button[aria-label="Select section 1"]')!;
+      assert.strictEqual(tabbables[0], firstSectionBtn);
+
+      // Focus first section button, ArrowRight -> Door # cell (row 1, col 1), ArrowDown -> row 2, col 1
+      await act(async () => firstSectionBtn.focus());
+      await act(async () => {
+        firstSectionBtn.dispatchEvent(
+          new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
+        );
+      });
+      const row1Col1 = grid.querySelector<HTMLElement>('td[aria-rowindex="2"][aria-colindex="2"]')!;
+      assert.strictEqual(dom.window.document.activeElement, row1Col1);
+
+      await act(async () => {
+        row1Col1.dispatchEvent(
+          new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+        );
+      });
+      const row2Col1 = grid.querySelector<HTMLElement>('td[aria-rowindex="3"][aria-colindex="2"]')!;
+      assert.strictEqual(dom.window.document.activeElement, row2Col1);
+
+      // Press Enter on row 2 cell -> opens section 2 detail view
+      await act(async () => {
+        row2Col1.dispatchEvent(
+          new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+        );
+      });
+      assert.ok(container.textContent?.includes('Section 2'), 'Enter on data cell must open unit detail view');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+      (globalThis as Record<string, unknown>).KeyboardEvent = prevKeyboardEvent;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
 });

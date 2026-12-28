@@ -37,6 +37,7 @@
  *   - 2026-12-24: Deleted zero-caller primitives (MapFlythrough, ObservedChartContainer,
  *     ScrollScene, progress) from disk and removed their notes from this barrel.
  *   - 2026-12-27: Added StatusBadge and InlineLink accessibility primitives.
+ *   - 2026-12-28: Added DataGrid keyboard-navigable ARIA grid primitives and hook.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -104,6 +105,26 @@ export { AccessibleChartContainer } from './AccessibleChartContainer';
 export type { AccessibleChartContainerProps, AccessibleChartTableData } from './AccessibleChartContainer';
 export { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator, BreadcrumbEllipsis } from './Breadcrumb';
 export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption } from './Table';
+export {
+  DataGrid,
+  DataGridRowGroup,
+  DataGridRow,
+  DataGridColumnHeader,
+  DataGridCell,
+  useDataGrid,
+  useDataGridContext,
+  useDataGridRowContext,
+  type GridCoordinate,
+  type DataGridSelectionEvent,
+  type DataGridRangeSelectEvent,
+  type UseDataGridOptions,
+  type DataGridController,
+  type DataGridProps,
+  type DataGridRowGroupProps,
+  type DataGridRowProps,
+  type DataGridColumnHeaderProps,
+  type DataGridCellProps,
+} from './DataGrid';
 export { Toast, ToastProvider, ToastViewport, ToastTitle, ToastDescription, ToastClose, ToastAction, toastIconMap } from './Toast';
 export { Toaster } from './Toaster';
 export { useToast, toast } from './useToast';

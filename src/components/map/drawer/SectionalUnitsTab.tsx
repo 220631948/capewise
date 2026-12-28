@@ -45,6 +45,10 @@
  *   Output: roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated roster onto shared DataGrid primitive with
+ *     role="rowgroup", role="gridcell", automatic aria-rowindex/aria-colindex,
+ *     2D arrow-key navigation, focus delegation on action cells, and
+ *     screen-reader-only Actions column header.
  *   - 2026-12-25: Reset selectedUnitId and searchQuery whenever feature.id changes
  *     and documented the per-parcel reset convention for drawer tabs.
  *   - 2026-11-30: Created SectionalUnitsTab as the 'Scheme Units' tab.
@@ -59,6 +63,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import {
+  DataGrid,
+  DataGridCell,
+  DataGridColumnHeader,
+  DataGridRow,
+  DataGridRowGroup,
+  useDataGrid,
+} from '@/components/ui/DataGrid';
 import { cn } from '@/lib/utils';
 import type { ParcelRecord } from '@/types/domain';
 import type { DrawerTabComponentProps } from './types';
@@ -205,6 +217,23 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     );
   }, [sections, searchQuery]);
 
+  const rosterGridRowCount = filteredSections.length + 1;
+  const handleRosterCellActivate = useCallback(
+    ({ row }: { row: number; col: number }) => {
+      const unit = filteredSections[row - 1];
+      if (unit) {
+        setSelectedUnitId(unit.id);
+      }
+    },
+    [filteredSections],
+  );
+  const rosterGrid = useDataGrid({
+    rowCount: rosterGridRowCount,
+    colCount: 7,
+    initialActiveCell: { row: filteredSections.length > 0 ? 1 : 0, col: 0 },
+    onCellActivate: handleRosterCellActivate,
+  });
+
   const schemeHeader = useMemo(() => {
     if (!scheme) return null;
     return (
@@ -322,39 +351,48 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </div>
 
         <div className="overflow-x-auto">
-          <table role="grid" aria-label="Sectional scheme unit roster" className="w-full text-sm border-collapse">
-            <thead>
-              <tr>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+          <DataGrid
+            as="table"
+            controller={rosterGrid}
+            rowCount={rosterGridRowCount}
+            colCount={7}
+            aria-label="Sectional scheme unit roster"
+            className="w-full text-sm border-collapse"
+          >
+            <DataGridRowGroup as="thead">
+              <DataGridRow as="tr" rowIndex={0}>
+                <DataGridColumnHeader as="th" scope="col" colIndex={0} className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Section #
-                </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                </DataGridColumnHeader>
+                <DataGridColumnHeader as="th" scope="col" colIndex={1} className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Door #
-                </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                </DataGridColumnHeader>
+                <DataGridColumnHeader as="th" scope="col" colIndex={2} className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Floor Area m²
-                </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                </DataGridColumnHeader>
+                <DataGridColumnHeader as="th" scope="col" colIndex={3} className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   PQ %
-                </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                </DataGridColumnHeader>
+                <DataGridColumnHeader as="th" scope="col" colIndex={4} className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Est. Value
-                </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                </DataGridColumnHeader>
+                <DataGridColumnHeader as="th" scope="col" colIndex={5} className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   EUAs
-                </th>
-                <th scope="col" className="text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
-                  &nbsp;
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-default/80">
-              {filteredSections.map((unit) => {
-                const rates = coctFY2025(Number(unit.valuationZar ?? 0), feature.zoning ?? 'SR1');
+                </DataGridColumnHeader>
+                <DataGridColumnHeader as="th" scope="col" colIndex={6} className="text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                  <span className="sr-only">Actions</span>
+                </DataGridColumnHeader>
+              </DataGridRow>
+            </DataGridRowGroup>
+            <DataGridRowGroup as="tbody" className="divide-y divide-border-default/80">
+              {filteredSections.map((unit, unitIndex) => {
+                const gridRowIndex = unitIndex + 1;
                 const isSelected = selectedUnitId === unit.id;
                 return (
-                  <tr
+                  <DataGridRow
+                    as="tr"
                     key={unit.id}
+                    rowIndex={gridRowIndex}
                     aria-selected={isSelected}
                     className={cn(
                       "group text-xs transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring",
@@ -363,11 +401,16 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                         : "hover:bg-muted/60",
                     )}
                   >
-                    <td
+                    <DataGridCell
+                      as="td"
+                      colIndex={0}
+                      delegateFocus
                       className="p-3 align-middle tabular-nums font-mono font-semibold text-fg-primary border-b border-border-default/60"
                     >
                       <button
                         type="button"
+                        data-grid-focus-target="true"
+                        tabIndex={rosterGrid.isCellActive(gridRowIndex, 0) ? 0 : -1}
                         aria-pressed={isSelected}
                         aria-label={`Select section ${unit.sectionNumber}`}
                         onClick={() => setSelectedUnitId(unit.id)}
@@ -375,30 +418,40 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                       >
                         {unit.sectionNumber}
                       </button>
-                    </td>
-                    <td
+                    </DataGridCell>
+                    <DataGridCell
+                      as="td"
+                      colIndex={1}
                       className="p-3 align-middle tabular-nums font-mono text-fg-secondary border-b border-border-default/60"
                     >
                       {unit.doorNumber ?? '—'}
-                    </td>
-                    <td
+                    </DataGridCell>
+                    <DataGridCell
+                      as="td"
+                      colIndex={2}
                       className="p-3 align-middle tabular-nums font-mono text-fg-primary border-b border-border-default/60"
                     >
                       {formatAreaM2(unit.floorAreaM2)}
-                    </td>
-                    <td
+                    </DataGridCell>
+                    <DataGridCell
+                      as="td"
+                      colIndex={3}
                       className="p-3 align-middle tabular-nums font-mono font-semibold text-primary-600 dark:text-primary-400 border-b border-border-default/60"
                     >
                       {formatPqPercent(unit.participationQuota)}
-                    </td>
-                    <td
+                    </DataGridCell>
+                    <DataGridCell
+                      as="td"
+                      colIndex={4}
                       className="p-3 align-middle tabular-nums font-mono text-fg-primary border-b border-border-default/60"
                     >
                       {unit.valuationZar != null && Number.isFinite(unit.valuationZar) && unit.valuationZar > 0
                         ? formatZar(unit.valuationZar, { fallback: '—' })
                         : '—'}
-                    </td>
-                    <td
+                    </DataGridCell>
+                    <DataGridCell
+                      as="td"
+                      colIndex={5}
                       className="p-3 align-middle text-fg-secondary border-b border-border-default/60"
                     >
                       {unit.exclusiveUseAreas.length > 0 ? (
@@ -408,11 +461,18 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                       ) : (
                         <span className="italic text-surface-400 dark:text-surface-500">—</span>
                       )}
-                    </td>
-                    <td className="p-3 align-middle text-right border-b border-border-default/60">
+                    </DataGridCell>
+                    <DataGridCell
+                      as="td"
+                      colIndex={6}
+                      delegateFocus
+                      className="p-3 align-middle text-right border-b border-border-default/60"
+                    >
                       <Button
                         type="button"
                         size="icon"
+                        data-grid-focus-target="true"
+                        tabIndex={rosterGrid.isCellActive(gridRowIndex, 6) ? 0 : -1}
                         aria-label={`View details for section ${unit.sectionNumber}`}
                         onClick={(ev) => {
                           ev.stopPropagation();
@@ -422,19 +482,19 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                       >
                         <ChevronRight className="h-4 w-4" />
                       </Button>
-                    </td>
-                  </tr>
+                    </DataGridCell>
+                  </DataGridRow>
                 );
               })}
               {filteredSections.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="p-4 text-center text-xs text-surface-500 italic">
+                <tr role="row" aria-rowindex={2}>
+                  <td role="gridcell" aria-rowindex={2} aria-colindex={1} colSpan={7} className="p-4 text-center text-xs text-surface-500 italic">
                     No units match your search.
                   </td>
                 </tr>
               )}
-            </tbody>
-          </table>
+            </DataGridRowGroup>
+          </DataGrid>
         </div>
 
         {ratesUnavailable && (
@@ -444,7 +504,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         )}
       </section>
     );
-  }, [sections, filteredSections, searchQuery, selectedUnitId, feature.zoning, ratesUnavailable]);
+  }, [sections, filteredSections, searchQuery, selectedUnitId, ratesUnavailable, rosterGrid, rosterGridRowCount]);
 
   const unitDetail = useMemo(() => {
     if (!selectedUnitId) return null;

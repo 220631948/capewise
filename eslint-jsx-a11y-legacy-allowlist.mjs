@@ -27,6 +27,8 @@
  *   Output: File glob list for eslint.config.js warning downgrade block
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed TenantSwitcher.tsx, ComparableSalesPanel.tsx, and
+ *     SuperAdminDashboard.tsx after remediating all jsx-a11y violations.
  *   - 2026-12-28: Removed deleted dead component src/components/map/DrawingStyleEditor.tsx
  *     (Stage 1 mapLazyChrome cleanup).
  *   - 2026-12-21: Initialized with legacy files during eslint-plugin-jsx-a11y
@@ -42,7 +44,6 @@
 
 export const JSX_A11Y_LEGACY_ALLOWLIST = [
   'src/components/3d/MassingSimulator.tsx',
-  'src/components/TenantSwitcher.tsx',
   'src/components/agent/UnifiedIntelligenceRail.tsx',
   'src/components/ai/AiProviderBadge.tsx',
   'src/components/ai/GisAgentPanel.tsx',
@@ -78,7 +79,6 @@ export const JSX_A11Y_LEGACY_ALLOWLIST = [
   'src/components/solar/InsightsTab.tsx',
   'src/components/tax/UdzTaxSimulatorStudio.tsx',
   'src/components/ui/Card.tsx',
-  'src/components/valuation/ComparableSalesPanel.tsx',
   'src/components/valuation/ValuationAppealStudioDrawer.tsx',
   'src/components/workspace/PropertyWorkspacePanel.tsx',
   'src/pages/PilotInterestPage.tsx',
@@ -86,7 +86,6 @@ export const JSX_A11Y_LEGACY_ALLOWLIST = [
   'src/pages/app/ComparePage.tsx',
   'src/pages/app/DashboardPage.tsx',
   'src/pages/app/ProfilePage.tsx',
-  'src/pages/app/SuperAdminDashboard.tsx',
   'src/pages/app/SuperAdminUsersPage.tsx',
   'src/pages/app/TasksPage.tsx',
   'src/pages/app/TenantAddUserPage.tsx',

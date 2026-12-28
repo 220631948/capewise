@@ -208,14 +208,16 @@ export const SuperAdminDashboard: React.FC = () => {
                 <tbody className="divide-y divide-border-default">
                   {loading ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-surface-400" role="status">
-                        Querying diagnostics data…
+                      <td colSpan={4} className="py-4 text-center text-surface-400">
+                        <span role="status" aria-live="polite">Querying diagnostics data…</span>
                       </td>
                     </tr>
                   ) : logsError ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-state-error" role="status">
-                        Diagnostics log unavailable. No request data was recorded.
+                      <td colSpan={4} className="py-4 text-center text-state-error">
+                        <span role="status" aria-live="polite">
+                          Diagnostics log unavailable. No request data was recorded.
+                        </span>
                       </td>
                     </tr>
                   ) : logs.length === 0 ? (
