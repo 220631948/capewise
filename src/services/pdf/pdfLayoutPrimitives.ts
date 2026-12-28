@@ -30,8 +30,9 @@
  *
  * DEPENDENCIES:
  *   - pdf-lib (type-only: PDFDocument, PDFPage, PDFFont, RGB, Rotation)
- *   - @/services/branding/pdfBrandingAdapter (embedBrandingLogoInPdf)
+ *   - @/services/branding/pdfBrandingAdapter (embedBrandingLogoInPdf, resolveContrastTextPalette)
  *   - @/services/branding/types (ResolvedPdfBranding)
+ *   - @/services/pdf/pdfTextLayout (sanitizePdfText, wrapTextLines)
  *
  * DATA FLOW:
  *   Input:  pdf-lib document/factories, ResolvedPdfBranding, structured layout blocks
@@ -51,8 +52,14 @@
  */
 
 import type { PDFDocument, PDFPage, PDFFont, RGB, Rotation } from 'pdf-lib';
-import { embedBrandingLogoInPdf } from '@/services/branding/pdfBrandingAdapter';
+import {
+  embedBrandingLogoInPdf,
+  resolveContrastTextPalette,
+} from '@/services/branding/pdfBrandingAdapter';
 import type { ResolvedPdfBranding } from '@/services/branding/types';
+import { sanitizePdfText, wrapTextLines } from '@/services/pdf/pdfTextLayout';
+
+export { sanitizePdfText };
 
 export const A4_WIDTH = 595.28;
 export const A4_HEIGHT = 841.89;
@@ -67,6 +74,10 @@ export interface PdfPalette {
   white: RGB;
   primaryColor: RGB;
   primaryDark: RGB;
+  headerText: RGB;
+  headerSubtext: RGB;
+  darkHeaderText: RGB;
+  darkHeaderSubtext: RGB;
   primaryTintBg: RGB;
   surfaceLight: RGB;
   surfaceSubtle: RGB;
@@ -96,17 +107,46 @@ export type PdfStatusTone = 'success' | 'warning' | 'error' | 'info' | 'neutral'
  * or canonical CapeWise light tokens. Screen `.dark` tokens never apply.
  */
 export function createPdfPalette(rgb: RgbFactory, branding: ResolvedPdfBranding): PdfPalette {
+  const canonicalPrimary = { r: 0.05, g: 0.60, b: 0.85 }; // Primary Blue #0e98d9
+  const canonicalPrimaryDark = { r: 0.03, g: 0.40, b: 0.60 };
+  const primaryContrast = branding.isWhiteLabeled
+    ? { textRgb: branding.headerTextRgb, subtextRgb: branding.headerSubtextRgb }
+    : resolveContrastTextPalette(canonicalPrimary);
+  const darkContrast = branding.isWhiteLabeled
+    ? { textRgb: branding.darkHeaderTextRgb, subtextRgb: branding.darkHeaderSubtextRgb }
+    : resolveContrastTextPalette(canonicalPrimaryDark);
+
   const primaryColor = branding.isWhiteLabeled
     ? rgb(branding.primaryRgb.r, branding.primaryRgb.g, branding.primaryRgb.b)
-    : rgb(0.05, 0.60, 0.85); // Primary Blue #0e98d9
+    : rgb(canonicalPrimary.r, canonicalPrimary.g, canonicalPrimary.b);
   const primaryDark = branding.isWhiteLabeled
     ? rgb(branding.primaryDarkRgb.r, branding.primaryDarkRgb.g, branding.primaryDarkRgb.b)
-    : rgb(0.03, 0.40, 0.60);
+    : rgb(canonicalPrimaryDark.r, canonicalPrimaryDark.g, canonicalPrimaryDark.b);
 
   return {
     white: rgb(1, 1, 1),
     primaryColor,
     primaryDark,
+    headerText: rgb(
+      primaryContrast.textRgb.r,
+      primaryContrast.textRgb.g,
+      primaryContrast.textRgb.b
+    ),
+    headerSubtext: rgb(
+      primaryContrast.subtextRgb.r,
+      primaryContrast.subtextRgb.g,
+      primaryContrast.subtextRgb.b
+    ),
+    darkHeaderText: rgb(
+      darkContrast.textRgb.r,
+      darkContrast.textRgb.g,
+      darkContrast.textRgb.b
+    ),
+    darkHeaderSubtext: rgb(
+      darkContrast.subtextRgb.r,
+      darkContrast.subtextRgb.g,
+      darkContrast.subtextRgb.b
+    ),
     primaryTintBg: rgb(0.92, 0.96, 0.99),
     surfaceLight: rgb(0.96, 0.97, 0.98),
     surfaceSubtle: rgb(0.93, 0.95, 0.97),
@@ -128,22 +168,6 @@ export function createPdfPalette(rgb: RgbFactory, branding: ResolvedPdfBranding)
     infoBlueBorder: rgb(0.60, 0.78, 0.96),
     infoBlueText: rgb(0.07, 0.36, 0.68),
   };
-}
-
-/**
- * Normalizes text to WinAnsi-safe ASCII for StandardFonts Helvetica/HelveticaBold
- * so pdf-lib never throws on Unicode glyphs in addresses, notes, or branding.
- */
-export function sanitizePdfText(value: string): string {
-  return String(value ?? '')
-    .replace(/²/g, '2')
-    .replace(/§/g, 's.')
-    .replace(/[–—]/g, '-')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/[·•]/g, '|')
-    .replace(/…/g, '...')
-    .replace(/[^\x20-\x7E]/g, ' ');
 }
 
 /**
@@ -343,12 +367,20 @@ export async function drawBrandedHeaderBanner(
     headerTextX = cursor.marginX + embeddedLogo.width + 12;
   }
 
+  const useDarkHeaderInk = options.bannerColor === cursor.palette.primaryDark;
+  const titleColor = useDarkHeaderInk
+    ? cursor.palette.darkHeaderText
+    : cursor.palette.headerText;
+  const subtextColor = useDarkHeaderInk
+    ? cursor.palette.darkHeaderSubtext
+    : cursor.palette.headerSubtext;
+
   cursor.page.drawText(sanitizePdfText(options.title), {
     x: headerTextX,
     y: cursor.pageHeight - 30,
     size: 14,
     font: cursor.fontBold,
-    color: cursor.palette.white,
+    color: titleColor,
   });
 
   cursor.page.drawText(sanitizePdfText(options.subtitle), {
@@ -356,7 +388,7 @@ export async function drawBrandedHeaderBanner(
     y: cursor.pageHeight - 46,
     size: 8.2,
     font: cursor.fontRegular,
-    color: cursor.rgb(0.92, 0.97, 1),
+    color: subtextColor,
   });
 
   if (options.rightLines && options.rightLines.length > 0) {
@@ -370,7 +402,7 @@ export async function drawBrandedHeaderBanner(
         y: cursor.pageHeight - 24 - idx * 12,
         size,
         font,
-        color: line.bold ? cursor.palette.white : cursor.rgb(0.92, 0.97, 1),
+        color: line.bold ? titleColor : subtextColor,
       });
     });
   }
@@ -695,12 +727,21 @@ export function drawStandardizedFooters(
     const { width } = page.getSize();
 
     if (options.customDisclaimer && i === totalPages - 1) {
-      page.drawText(sanitizePdfText(options.customDisclaimer.slice(0, 120)), {
-        x: marginX,
-        y: 52,
-        size: 6.5,
-        font: options.fontRegular,
-        color: options.palette.textMuted,
+      const disclaimerLines = wrapTextLines(
+        options.customDisclaimer,
+        options.fontRegular,
+        6.5,
+        width - marginX * 2,
+        3
+      );
+      disclaimerLines.forEach((line, idx) => {
+        page.drawText(line, {
+          x: marginX,
+          y: 52 + (disclaimerLines.length - 1 - idx) * 8.5,
+          size: 6.5,
+          font: options.fontRegular,
+          color: options.palette.textMuted,
+        });
       });
     }
 
