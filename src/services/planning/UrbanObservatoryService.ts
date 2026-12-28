@@ -3,182 +3,225 @@
  * FILE: src/services/planning/UrbanObservatoryService.ts
  * PURPOSE:
  *   Cape Town Urban Data Observatory & Automated Planning Report engine.
- *   Aggregates multi-scalar city indicators (demographics, housing,
- *   infrastructure pressure, climate exposure, 15-minute accessibility,
- *   and service delivery hotspots) across parcel, suburb, ward, and
- *   planning district geographies. Compiles automated, auditable
- *   planning reports with evidence citations and downloadable summaries.
+ *   Computes observatory metrics strictly from verified live datasets via
+ *   DatasetAdapterService and returns structured DATA_UNAVAILABLE payloads
+ *   when live indicators are not connected — never hardcoded Retreat metrics,
+ *   false 'Authoritative' ratings, or fabricated Keysers River reports.
  *
  * RESPONSIBILITIES:
- *   - Maintain canonical registry of urban indicators and definitions
- *   - Synthesize cross-capability metrics into unified dashboard views
- *   - Generate structured AutomatedPlanningReport documents with executive summaries
- *   - Integrate evidence citations and provenance across all 10 modules
- *   - Flag threshold alerts (e.g. chronic service backlogs or high flood exposure)
+ *   - Query verified live datasets for observatory indicators
+ *   - Never label unbacked or static figures as 'Authoritative'
+ *   - Return structured DATA_UNAVAILABLE status when live observatory feeds are absent
+ *   - Compile honest AutomatedPlanningReport documents grounded only in actual query outputs
  *
  * ARCHITECTURE ROLE:
  *   Macro-level analytics and reporting service powering the
  *   Observatory Dashboard and Automated Report Studio in /app/planning.
  *
  * KEY ELEMENTS:
- *   - getObservatoryMetrics(geographyLevel, geographyName)
- *   - generateAutomatedReport(type, targetGeography, userId, tenantId)
- *   - ObservatoryMetric, AutomatedPlanningReport
+ *   - getObservatoryMetricsWithStatus(geographyLevel, geographyName, queryOptions)
+ *   - getObservatoryMetrics(geographyLevel, geographyName, queryOptions)
+ *   - generateAutomatedReport(type, targetGeography, userId, tenantId, queryOptions)
  *
  * DEPENDENCIES:
- *   - @/types/planning (ObservatoryMetric, AutomatedPlanningReport)
+ *   - @/types/planning (ObservatoryMetric, AutomatedPlanningReport, PlanningDataStatus)
+ *   - ./DatasetAdapterService
  *
  * DATA FLOW:
  *   Input:
- *     Geography level (city, district, ward, suburb) and report type
+ *     Geography level (city, district, ward, suburb), geography name, optional query options
  *   Output:
- *     Observatory dashboard metrics array and compiled planning report document
+ *     Live observatory metrics or explicit DATA_UNAVAILABLE status and truthful report
  *
  * CHANGE NOTES:
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
- *   - Strictly evidence-based reporting without AI hallucinated statistics.
+ *   - 2026-12-28: Removed all 6 hardcoded Retreat / Cafda Village static metrics,
+ *     false 'Authoritative' ratings, Keysers River / Retreat Road report prose,
+ *     and fabricated evidence citations.
  *
  * AI AGENT NOTES:
  *   - Narrative sections must only explain verified numeric metrics.
+ *   - Never stamp unbacked or fallback numbers with confidenceRating: 'Authoritative'.
  * ============================================================
  */
 
-import { ObservatoryMetric, AutomatedPlanningReport } from '@/types/planning';
+import {
+  ObservatoryMetric,
+  AutomatedPlanningReport,
+  PlanningDataStatus,
+} from '@/types/planning';
+import {
+  DatasetAdapterService,
+  DatasetQueryOptions,
+  DatasetOriginTier,
+} from './DatasetAdapterService';
+
+export interface ObservatoryMetricsResult {
+  dataStatus: PlanningDataStatus;
+  originTier: DatasetOriginTier;
+  metrics: ObservatoryMetric[];
+  unavailableReason?: string;
+}
 
 export class UrbanObservatoryService {
   /**
-   * Retrieves observatory metrics across sectors for a selected geography.
+   * Queries verified live datasets for observatory indicators and returns
+   * structured DATA_UNAVAILABLE status when no live observatory feeds are connected.
    */
-  public static async getObservatoryMetrics(
+  public static async getObservatoryMetricsWithStatus(
     geographyLevel: 'city' | 'planning_district' | 'ward' | 'suburb' = 'suburb',
-    geographyName = 'Retreat / Cafda Village'
-  ): Promise<ObservatoryMetric[]> {
-    return [
-      {
-        id: 'metric-pop-growth',
-        indicatorKey: 'pop_growth_annual_pct',
-        title: 'Annual Population Growth Rate',
-        category: 'demographics',
-        currentValue: 2.1,
-        unit: '% / year',
-        historicalTrendPct: 0.3,
-        geographyLevel,
-        geographyName,
-        lastUpdated: '2024-06-30',
-        confidenceRating: 'Authoritative',
-        sourceCustodian: 'City of Cape Town Census Projections'
-      },
-      {
-        id: 'metric-dwelling-density',
-        indicatorKey: 'residential_dwelling_density',
-        title: 'Average Residential Density',
-        category: 'housing',
-        currentValue: 38.5,
-        unit: 'dwellings / ha',
-        historicalTrendPct: 4.2,
-        geographyLevel,
-        geographyName,
-        lastUpdated: '2024-07-15',
-        confidenceRating: 'Authoritative',
-        sourceCustodian: 'CoCT Cadastre & Valuation Roll'
-      },
-      {
-        id: 'metric-15min-access',
-        indicatorKey: 'fifteen_min_access_score',
-        title: '15-Minute Civic Accessibility Score',
-        category: 'mobility',
-        currentValue: 82.0,
-        unit: 'index (0-100)',
-        historicalTrendPct: 2.5,
-        geographyLevel,
-        geographyName,
-        lastUpdated: '2024-08-01',
-        confidenceRating: 'Derived Model',
-        sourceCustodian: 'CapeWise Accessibility Engine'
-      },
-      {
-        id: 'metric-water-consumption',
-        indicatorKey: 'water_per_capita_daily',
-        title: 'Daily Per Capita Water Consumption',
-        category: 'infrastructure',
-        currentValue: 154,
-        unit: 'litres / person / day',
-        historicalTrendPct: -3.8,
-        geographyLevel,
-        geographyName,
-        lastUpdated: '2024-08-10',
-        confidenceRating: 'Authoritative',
-        sourceCustodian: 'CoCT Water & Sanitation Directorate'
-      },
-      {
-        id: 'metric-flood-risk',
-        indicatorKey: 'floodplain_exposed_parcels_pct',
-        title: 'Parcels in 1:100 Year Catchment Buffer',
-        category: 'climate',
-        currentValue: 8.4,
-        unit: '% of total erven',
-        historicalTrendPct: 0.0,
-        geographyLevel,
-        geographyName,
-        lastUpdated: '2024-05-20',
-        confidenceRating: 'Authoritative',
-        sourceCustodian: 'CoCT Catchment & Stormwater Management'
-      },
-      {
-        id: 'metric-service-velocity',
-        indicatorKey: 'c3_complaints_30d_velocity',
-        title: 'Municipal Maintenance Notification Velocity',
-        category: 'service_delivery',
-        currentValue: 26.4,
-        unit: '% change (30d vs 90d)',
-        historicalTrendPct: 12.0,
-        geographyLevel,
-        geographyName,
-        lastUpdated: '2024-08-25',
-        confidenceRating: 'Derived Model',
-        sourceCustodian: 'CoCT C3 Notification System'
+    geographyName = 'Cape Town',
+    queryOptions: DatasetQueryOptions = {}
+  ): Promise<ObservatoryMetricsResult> {
+    const [valRes, obsRes] = await Promise.all([
+      DatasetAdapterService.queryFeaturesWithMeta('coct_valuation_roll', undefined, 200, queryOptions),
+      DatasetAdapterService.queryFeaturesWithMeta('property_observations', undefined, 200, queryOptions),
+    ]);
+
+    const metrics: ObservatoryMetric[] = [];
+    const retrievedDate = new Date().toISOString().slice(0, 10);
+
+    if (valRes.originTier !== 'unavailable' && valRes.features.length > 0) {
+      const valuations = valRes.features
+        .map((f) => Number(f.properties.current_valuation_zar ?? 0))
+        .filter((v) => Number.isFinite(v) && v > 0);
+      if (valuations.length > 0) {
+        const avgVal = Math.round(valuations.reduce((s, v) => s + v, 0) / valuations.length);
+        metrics.push({
+          id: 'metric-live-mean-valuation',
+          indicatorKey: 'mean_municipal_valuation_zar',
+          title: 'Mean Recorded Municipal Valuation',
+          category: 'housing',
+          currentValue: avgVal,
+          unit: 'ZAR',
+          historicalTrendPct: 0,
+          geographyLevel,
+          geographyName,
+          lastUpdated: retrievedDate,
+          confidenceRating: 'Derived Model',
+          sourceCustodian: 'CapeWise PostGIS Spatial Store',
+          originTier: valRes.originTier,
+        });
       }
-    ];
+    }
+
+    if (obsRes.originTier !== 'unavailable' && obsRes.features.length > 0) {
+      metrics.push({
+        id: 'metric-live-field-observations',
+        indicatorKey: 'property_field_observations_count',
+        title: 'Recorded Field Observations',
+        category: 'service_delivery',
+        currentValue: obsRes.features.length,
+        unit: 'records',
+        historicalTrendPct: 0,
+        geographyLevel,
+        geographyName,
+        lastUpdated: retrievedDate,
+        confidenceRating: 'Community Sampled',
+        sourceCustodian: 'CapeWise PostGIS Spatial Store',
+        originTier: obsRes.originTier,
+      });
+    }
+
+    if (metrics.length === 0) {
+      return {
+        dataStatus: 'DATA_UNAVAILABLE',
+        originTier: 'unavailable',
+        metrics: [],
+        unavailableReason: `DATA_UNAVAILABLE: No live municipal observatory datasets are connected for ${geographyName}.`,
+      };
+    }
+
+    const originTier: DatasetOriginTier =
+      valRes.originTier !== 'unavailable' ? valRes.originTier : obsRes.originTier;
+
+    return {
+      dataStatus: 'AVAILABLE',
+      originTier,
+      metrics,
+    };
   }
 
   /**
-   * Generates an automated, auditable planning report.
+   * Retrieves observatory metrics across sectors for a selected geography.
+   * Returns an empty array when live observatory datasets are unavailable.
+   */
+  public static async getObservatoryMetrics(
+    geographyLevel: 'city' | 'planning_district' | 'ward' | 'suburb' = 'suburb',
+    geographyName = 'Cape Town',
+    queryOptions: DatasetQueryOptions = {}
+  ): Promise<ObservatoryMetric[]> {
+    const res = await this.getObservatoryMetricsWithStatus(geographyLevel, geographyName, queryOptions);
+    return res.metrics;
+  }
+
+  /**
+   * Generates an automated, auditable planning report grounded strictly in
+   * live query results, degrading honestly to data_unavailable when no live
+   * observatory feeds are connected.
    */
   public static async generateAutomatedReport(
     reportType: AutomatedPlanningReport['reportType'],
-    targetGeography = 'Retreat / Cafda Village',
+    targetGeography = 'Cape Town',
     userId = 'analyst-current',
-    tenantId = 'capewise-default'
+    tenantId = 'capewise-default',
+    queryOptions: DatasetQueryOptions = {}
   ): Promise<AutomatedPlanningReport> {
-    const metrics = await this.getObservatoryMetrics('suburb', targetGeography);
+    const result = await this.getObservatoryMetricsWithStatus('suburb', targetGeography, queryOptions);
+    const createdAt = new Date().toISOString();
+
+    if (result.dataStatus === 'DATA_UNAVAILABLE' || result.metrics.length === 0) {
+      return {
+        id: `rep-${Date.now()}`,
+        reportType,
+        title: `Advisory Planning Intelligence Briefing: ${targetGeography}`,
+        targetGeography,
+        generatedByUserId: userId,
+        tenantId,
+        createdAt,
+        executiveSummary: `DATA_UNAVAILABLE: Live municipal observatory datasets are not connected for ${targetGeography}. No synthetic or fallback baseline figures have been substituted.`,
+        keyIndicators: [],
+        spatialFindings: [
+          `No live municipal indicators were returned for ${targetGeography}; connect a verified PostGIS or live CoCT provider to populate this briefing.`,
+        ],
+        statutoryRuleSummary:
+          'Advisory reference only: formal submissions must be verified against the City of Cape Town Municipal Planning By-Law (2015) and official municipal registers.',
+        mitigationMatrix: [],
+        evidenceCitations: [],
+        status: 'data_unavailable',
+        dataStatus: 'DATA_UNAVAILABLE',
+        unavailableReason: result.unavailableReason,
+      };
+    }
+
+    const summaryMetrics = result.metrics
+      .map((m) => `${m.title}: ${m.currentValue} ${m.unit} (${m.confidenceRating})`)
+      .join('; ');
 
     return {
       id: `rep-${Date.now()}`,
       reportType,
-      title: `Automated Planning Intelligence Briefing: ${targetGeography}`,
+      title: `Advisory Planning Intelligence Briefing: ${targetGeography}`,
       targetGeography,
       generatedByUserId: userId,
       tenantId,
-      createdAt: new Date().toISOString(),
-      executiveSummary: `This automated spatial planning brief compiles multi-criteria indicators for ${targetGeography}. The area exhibits strong transit corridor connectivity (82/100 15-minute accessibility index) and high residential densification demand (38.5 dwellings/ha). Key planning constraints include riverine stormwater attenuation in the Keysers River catchment and aging reticulation infrastructure requiring capital budget upgrades.`,
-      keyIndicators: metrics,
-      spatialFindings: [
-        'High development feasibility for mixed-use transit-oriented infill near the railway interchange.',
-        'Stormwater culvert siltation flagged as the primary recurring C3 maintenance hotspot.',
-        'Zoning envelope permits selective additional dwelling units (second/third dwellings) as of right under MPBL regulations.'
-      ],
-      statutoryRuleSummary: 'Evaluated against CoCT Municipal Planning By-Law (2015), Floodplain and River Corridor Management Policy (2019), and TOD Strategic Framework.',
-      mitigationMatrix: [
-        { item: 'Stormwater Runoff', priority: 'High', action: 'Incorporate on-site detention and permeable surface buffers.' },
-        { item: 'Sewer Reticulation Capacity', priority: 'Moderate', action: 'Submit bulk infrastructure capacity clearance prior to building plan lodgment.' },
-        { item: 'Public Realm Safety', priority: 'High', action: 'Prioritize signalized pedestrian crossing on Retreat Road.' }
-      ],
-      evidenceCitations: [
-        { sourceName: 'CoCT Valuation Roll 2024.3', custodian: 'Valuations Department', date: '2024-07-01', license: 'City-owned' },
-        { sourceName: 'CoCT Open Data Portal (Zoning & BioNet)', custodian: 'Spatial Planning & Environment', date: '2024-05-15', license: 'City-owned' },
-        { sourceName: 'CoCT C3 Notifications Batch', custodian: 'Customer Relations Management', date: '2024-08-20', license: 'Restricted Internal' }
-      ],
-      status: 'ready'
+      createdAt,
+      executiveSummary: `Advisory spatial planning brief compiled from ${result.metrics.length} live indicator(s) for ${targetGeography}: ${summaryMetrics}.`,
+      keyIndicators: result.metrics,
+      spatialFindings: result.metrics.map(
+        (m) => `${m.title} recorded at ${m.currentValue} ${m.unit} via ${m.sourceCustodian}.`
+      ),
+      statutoryRuleSummary:
+        'Advisory reference only: formal submissions must be verified against the City of Cape Town Municipal Planning By-Law (2015) and official municipal registers.',
+      mitigationMatrix: [],
+      evidenceCitations: result.metrics.map((m) => ({
+        sourceName: m.title,
+        custodian: m.sourceCustodian,
+        date: m.lastUpdated,
+        license: 'City-owned / Internal',
+      })),
+      status: 'ready',
+      dataStatus: 'AVAILABLE',
     };
   }
 }

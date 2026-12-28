@@ -135,7 +135,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         coordinates: []
       };
 
-      const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
+      const score = await HousingSuitabilityService.evaluateParcelSuitabilityLive(parcelRecord, mergedWeights);
 
       const valuationMatrix = coctFY2025(valuationZar, zoningCode);
       const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;

@@ -6166,8 +6166,11 @@ async function startServer() {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
       if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
-      const lng = parcel.center?.lng || 18.4720;
-      const lat = parcel.center?.lat || -34.0580;
+      const lng = parcel.center?.lng;
+      const lat = parcel.center?.lat;
+      if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) {
+        return res.status(400).json({ error: 'Parcel is missing valid EPSG:4326 center coordinates', code: 'INVALID_COORDINATES' });
+      }
       const profile = await FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], parcel.id);
       res.json({ success: true, profile });
     } catch (err) {
@@ -6197,8 +6200,14 @@ async function startServer() {
       if (verification !== undefined && !allowedVer.includes(verification)) {
         const e: Error & { status?: number; code?: string } = new Error("Invalid verification filter"); e.status = 400; e.code = "INVALID_FILTER"; throw e;
       }
-      const observations = await UrbanChangeDetectionService.getObservations(suburb, verification);
-      res.json({ success: true, count: observations.length, observations });
+      const changeResult = await UrbanChangeDetectionService.getObservationsWithStatus(suburb, verification);
+      res.json({
+        success: true,
+        dataStatus: changeResult.dataStatus,
+        unavailableReason: changeResult.unavailableReason,
+        count: changeResult.observations.length,
+        observations: changeResult.observations,
+      });
     } catch (err) {
       planningError(res, err);
     }
@@ -6208,10 +6217,16 @@ async function startServer() {
   // Privacy: aggregated 250m grid centroids only; never household-exact points.
   app.get('/api/planning/hotspots', planningLimiter, requireAuth(), async (req, res) => {
     try {
-      const suburb = sanitizeAgentText((req.query.suburb as string) || 'Retreat / Cafda Village', 120);
+      const suburb = sanitizeAgentText((req.query.suburb as string) || '', 120);
       const category = req.query.category as any;
-      const hotspots = await ServiceHotspotService.aggregateHotspots(suburb, category);
-      res.json({ success: true, count: hotspots.length, hotspots });
+      const hotspotResult = await ServiceHotspotService.aggregateHotspotsWithStatus(suburb, category);
+      res.json({
+        success: true,
+        dataStatus: hotspotResult.dataStatus,
+        unavailableReason: hotspotResult.unavailableReason,
+        count: hotspotResult.clusters.length,
+        hotspots: hotspotResult.clusters,
+      });
     } catch (err) {
       planningError(res, err);
     }
@@ -6223,7 +6238,7 @@ async function startServer() {
       const b = req.body || {};
       const input = {
         scenarioName: sanitizeAgentText(b.scenarioName || 'Infill Densification Scenario', 120),
-        targetSuburbOrDistrict: sanitizeAgentText(b.targetSuburbOrDistrict || 'Retreat / Cafda Village', 120),
+        targetSuburbOrDistrict: sanitizeAgentText(b.targetSuburbOrDistrict || 'Cape Town', 120),
         projectedNewUnits: clampInt(b.projectedNewUnits, 120, 1, 50000),
         projectedNewPopulation: clampInt(b.projectedNewPopulation, 400, 1, 500000),
         targetDensityUnitsPerHa: clampInt(b.targetDensityUnitsPerHa, 45, 1, 2000),
@@ -6267,9 +6282,14 @@ async function startServer() {
     try {
       const allowedLevels = ['city', 'planning_district', 'ward', 'suburb'];
       const geoLevel = allowedLevels.includes(req.query.level as string) ? (req.query.level as any) : 'suburb';
-      const geoName = sanitizeAgentText((req.query.name as string) || 'Retreat / Cafda Village', 160);
-      const metrics = await UrbanObservatoryService.getObservatoryMetrics(geoLevel, geoName);
-      res.json({ success: true, metrics });
+      const geoName = sanitizeAgentText((req.query.name as string) || 'Cape Town', 160);
+      const observatoryResult = await UrbanObservatoryService.getObservatoryMetricsWithStatus(geoLevel, geoName);
+      res.json({
+        success: true,
+        dataStatus: observatoryResult.dataStatus,
+        unavailableReason: observatoryResult.unavailableReason,
+        metrics: observatoryResult.metrics,
+      });
     } catch (err) {
       planningError(res, err);
     }
@@ -6279,7 +6299,7 @@ async function startServer() {
     try {
       const allowedReports = ['parcel_pre_feasibility', 'suburb_brief', 'infrastructure_pressure', 'climate_exposure'];
       const reportType = allowedReports.includes(req.body.reportType) ? req.body.reportType : 'parcel_pre_feasibility';
-      const targetGeography = sanitizeAgentText(req.body.targetGeography || 'Retreat / Cafda Village', 160);
+      const targetGeography = sanitizeAgentText(req.body.targetGeography || 'Cape Town', 160);
       const { tenantId, userId } = await resolvePlanningTenant(req);
       const report = await UrbanObservatoryService.generateAutomatedReport(
         reportType,
@@ -6364,7 +6384,7 @@ async function startServer() {
         coordinates: []
       };
 
-      const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
+      const score = await HousingSuitabilityService.evaluateParcelSuitabilityLive(parcelRecord, mergedWeights);
 
       const valuationMatrix = coctFY2025(valuationZar, zoningCode);
       const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;

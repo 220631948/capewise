@@ -188,6 +188,10 @@ export interface AccessibilityIsochroneBand {
   categoryCoverage: Record<DestinationCategory, number>;
 }
 
+export type PlanningDataStatus = 'AVAILABLE' | 'PARTIAL' | 'DATA_UNAVAILABLE';
+
+export type DatasetOriginTier = 'live-coct' | 'local-postgis' | 'unavailable';
+
 export interface FifteenMinuteCityProfile {
   id: string;
   parcelId?: string;
@@ -201,6 +205,10 @@ export interface FifteenMinuteCityProfile {
   keyRecommendations: string[];
   evaluatedAt: string;
   networkDatasetVersion: string;
+  availability?: 'LIVE' | 'PARTIAL' | 'UNAVAILABLE';
+  transportDataStatus?: 'AVAILABLE' | 'UNAVAILABLE';
+  socialDataStatus?: 'AVAILABLE' | 'UNAVAILABLE';
+  unavailableReason?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +232,9 @@ export interface CriteriaBreakdown {
   weight: number;
   weightedScore: number;
   contributionNote: string;
-  status: 'favourable' | 'neutral' | 'restrictive';
+  status: 'favourable' | 'neutral' | 'restrictive' | 'unavailable';
+  availability?: 'available' | 'unavailable';
+  originTier?: DatasetOriginTier;
 }
 
 export interface HousingSuitabilityScore {
@@ -238,6 +248,9 @@ export interface HousingSuitabilityScore {
   tier: 'High Priority' | 'Moderate Suitability' | 'Constrained' | 'Unsuitable';
   estimatedHousingYieldUnits: number;
   breakdown: CriteriaBreakdown[];
+  unbackedCriteria?: Array<keyof HousingSuitabilityWeights>;
+  dataStatus?: PlanningDataStatus;
+  provenance?: Record<string, DatasetOriginTier>;
   scenarioId?: string;
   evaluatedAt: string;
 }
@@ -277,6 +290,12 @@ export interface InfrastructureScenarioInput {
   commercialFloorAreaM2?: number;
   implementationYear: number;
   coefficients?: Partial<UtilityDemandCoefficients>;
+  baseline?: {
+    existingPopulation: number;
+    existingUnits: number;
+    existingWaterKlDay: number;
+    existingPowerMva: number;
+  };
 }
 
 export interface InfrastructureDemandMetrics {
@@ -305,6 +324,9 @@ export interface InfrastructureScenarioResult {
     existingWaterKlDay: number;
     existingPowerMva: number;
   };
+  baselineStatus?: PlanningDataStatus;
+  dataStatus?: PlanningDataStatus;
+  unavailableReason?: string;
   projected: InfrastructureDemandMetrics;
   differenceSummary: string;
   confidenceScore: number;
@@ -414,6 +436,9 @@ export interface ParcelPotentialProfile {
   evidenceTrail: Evidence[];
   dataFreshnessTimestamp: string;
   licenseAttribution: string;
+  dataStatus?: PlanningDataStatus;
+  unbackedCriteria?: string[];
+  unavailableReason?: string;
 }
 
 export interface ParcelPotentialApiResponse {
@@ -475,8 +500,9 @@ export interface ObservatoryMetric {
   geographyLevel: 'city' | 'planning_district' | 'ward' | 'suburb' | 'parcel';
   geographyName: string;
   lastUpdated: string;
-  confidenceRating: 'Authoritative' | 'Derived Model' | 'Community Sampled';
+  confidenceRating: 'Authoritative' | 'Derived Model' | 'Community Sampled' | 'Unavailable';
   sourceCustodian: string;
+  originTier?: DatasetOriginTier;
 }
 
 export interface AutomatedPlanningReport {
@@ -493,7 +519,9 @@ export interface AutomatedPlanningReport {
   statutoryRuleSummary: string;
   mitigationMatrix: Array<{ item: string; priority: string; action: string }>;
   evidenceCitations: Array<{ sourceName: string; custodian: string; date: string; license: string }>;
-  status: 'ready' | 'generating' | 'failed';
+  status: 'ready' | 'generating' | 'failed' | 'data_unavailable';
+  dataStatus?: PlanningDataStatus;
+  unavailableReason?: string;
   downloadPdfUrl?: string;
 }
 

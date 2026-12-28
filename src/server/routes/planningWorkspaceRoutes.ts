@@ -1256,7 +1256,7 @@ export function createPlanningWorkspaceGetHandler(
       // Housing MCDA: evaluate resolved live parcel if present; never inject synthetic Retreat fixtures
       const housingScores = activeParcel
         ? [
-            HousingSuitabilityService.evaluateParcelSuitability(
+            await HousingSuitabilityService.evaluateParcelSuitabilityLive(
               activeParcel as any,
               DEFAULT_HOUSING_WEIGHTS,
             ),

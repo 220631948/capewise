@@ -4,58 +4,60 @@
  * PURPOSE:
  *   Bounded autonomous planning agent runtime with a strictly
  *   enforced tool allowlist and policy boundary. Executes autonomous
- *   spatial calculations, pre-screenings, MCDA evaluations, and
- *   evidence generation without permitting arbitrary shell, SQL, or
- *   external URL exploitation.
+ *   spatial calculations, dataset queries, and evidence synthesis
+ *   without permitting arbitrary shell, SQL, or external URL access,
+ *   returning real Turf metric buffer geometries and explicit
+ *   TOOL_NOT_IMPLEMENTED envelopes for unimplemented tools.
  *
  * RESPONSIBILITIES:
  *   - Execute allowed planning analysis tools autonomously
  *   - Intercept and deny unauthorized operations (shell, unrestricted SQL, external URL)
+ *   - Compute real geodesic/metric GeoJSON Polygon buffers via @turf/buffer
+ *   - Return structured TOOL_NOT_IMPLEMENTED errors for unimplemented tools
  *   - Record execution lineage and planning agent activity logs
  *   - Enforce tenant isolation and POPIA privacy boundaries
  *   - Synthesize objective planning explanations strictly grounded in verified evidence
  *
  * ARCHITECTURE ROLE:
- *   Autonomous AI layer orchestrating the 10 planning capabilities
- *   via bounded, typed tool calls.
+ *   Autonomous AI layer orchestrating planning capabilities via bounded,
+ *   typed tool calls.
  *
  * KEY ELEMENTS:
  *   - ALLOWED_PLANNING_TOOLS (allowlist registry)
  *   - EXPLANATION_POLICY_ORDER (retrieve-validate-calculate-rules-evidence-explain-validate-present)
  *   - executeTool(toolName, params, context)
  *   - PlanningAgentActivity log recorder
- *   - synthesizeExplanation(evidenceList, query)
- *   - LabeledExplanationSection (fact/calculation/estimate/assumption/missing/action)
+ *   - validateExplanationOutput(draft)
  *
  * DEPENDENCIES:
- *   - @/types/planning (PlanningAgentActivity, ScreeningAssessment)
- *   - @/types/evidence-model (Evidence)
+ *   - @turf/buffer, @turf/helpers (point)
+ *   - @/types/planning (PlanningAgentActivity)
  *   - @/services/planning/DatasetAdapterService
  *
  * DATA FLOW:
  *   Input:
  *     Tool invocation request with verified tenant context and parameters
  *   Output:
- *     Deterministic analysis results, activity logs, and evidence records
+ *     Deterministic analysis results, GeoJSON geometries, activity logs, or
+ *     structured TOOL_NOT_IMPLEMENTED / policy error envelopes
  *
  * CHANGE NOTES:
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
- *   - Hardened with explicit security policy denying out-of-scope executions.
- *   - 2026-09-04: Enforced explanation policy order
- *     retrieve-validate-calculate-rules-evidence-explain-validate-present with
- *     fact/calculation/estimate/assumption/missing/action labeling and a
- *     second validation pass blocking statutory-approval language.
- *   - 2026-09-04 BACKEND/SECURITY: explicit DENIED_AGENT_CAPABILITIES +
- *     pattern deny, role/userId validation, 20KB params cap, 5km buffer cap,
- *     100-row query cap, evidence sanitization against prompt injection.
- *   - 2026-09-04 review: sanitizer also redacts approval/guarantee claims
- *     so untrusted subjects cannot round-trip into advisory narratives.
+ *   - 2026-09-04: Enforced explanation policy order, DENIED_AGENT_CAPABILITIES,
+ *     role/userId validation, 20KB params cap, 5km buffer cap, sanitizer hardening.
+ *   - 2026-12-28: Implemented real Turf metric GeoJSON Polygon buffer in
+ *     calculate_spatial_buffer and replaced no-op { acknowledged: true } stubs
+ *     for the 8 unimplemented allowlisted tools with structured TOOL_NOT_IMPLEMENTED
+ *     error envelopes.
  *
  * AI AGENT NOTES:
  *   - Agent explanation MUST NOT invent statutory regulations or approve development.
+ *   - Never return { acknowledged: true } for unimplemented tools.
  * ============================================================
  */
 
+import turfBuffer from '@turf/buffer';
+import { point as turfPoint } from '@turf/helpers';
 import { PlanningAgentActivity } from '@/types/planning';
 import { DatasetAdapterService } from './DatasetAdapterService';
 
@@ -94,6 +96,17 @@ export const ALLOWED_PLANNING_TOOLS: ReadonlyArray<AllowedToolName> = [
   'synthesize_planning_explanation',
 ];
 
+export const UNIMPLEMENTED_PLANNING_TOOLS: ReadonlyArray<AllowedToolName> = [
+  'retrieve_parcel',
+  'calculate_accessibility_isochrones',
+  'run_development_prescreen',
+  'calculate_hotspot_statistics',
+  'evaluate_housing_suitability',
+  'simulate_infrastructure_demand',
+  'assess_climate_resilience',
+  'save_planning_evidence',
+];
+
 // Explicit deny policy: these capabilities are never granted to the agent,
 // even if requested via prompt-injected tool names or params.
 export const DENIED_AGENT_CAPABILITIES: ReadonlyArray<string> = [
@@ -115,7 +128,6 @@ const MAX_EVIDENCE_ITEMS = 50;
 const DENIED_TOOL_PATTERN = /shell|exec|sql|query_raw|fetch|http|write_unrestricted|role|approve|enforce|private/i;
 
 function sanitizeEvidenceText(s: string, max = 2000): string {
-   
   return String(s || '')
     // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted evidence text
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
@@ -157,6 +169,17 @@ const STATUTORY_APPROVAL_PATTERNS = [
   /official planning dossier/i,
 ];
 
+function extractLngLat(coord: unknown): [number, number] {
+  if (Array.isArray(coord) && coord.length >= 2) {
+    return [Number(coord[0]), Number(coord[1])];
+  }
+  if (coord && typeof coord === 'object') {
+    const obj = coord as { lng?: number; lon?: number; longitude?: number; lat?: number; latitude?: number };
+    return [Number(obj.lng ?? obj.lon ?? obj.longitude), Number(obj.lat ?? obj.latitude)];
+  }
+  return [NaN, NaN];
+}
+
 export class PlanningAgentRuntime {
   private static activityLog: PlanningAgentActivity[] = [];
 
@@ -174,7 +197,7 @@ export class PlanningAgentRuntime {
     toolName: string,
     params: Record<string, any>,
     context: ToolExecutionContext
-  ): Promise<{ success: boolean; result?: any; error?: string }> {
+  ): Promise<{ success: boolean; result?: any; error?: string; code?: string }> {
     const activityId = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     // 1. Tool Allowlist Security Check (deny shell/SQL/arbitrary URL/writes/roles/approvals by pattern too)
@@ -186,27 +209,28 @@ export class PlanningAgentRuntime {
         toolInvoked: toolName,
         inputParamsSummary: JSON.stringify(params).slice(0, 100),
         status: 'rejected_policy',
-        message: 'Tool call rejected: tool is outside the authorized planning agent allowlist.'
+        message: 'Tool call rejected: tool is outside the authorized planning agent allowlist.',
       };
       this.activityLog.unshift(denialRecord);
       return {
         success: false,
-        error: `Security Violation: Tool '${toolName}' is forbidden under Planning Agent Security Policy.`
+        code: 'POLICY_DENIED',
+        error: `Security Violation: Tool '${toolName}' is forbidden under Planning Agent Security Policy.`,
       };
     }
 
     // 2. Tenant Context Enforcement (role allowlist; never accept privilege from params)
     if (!context.tenantId || typeof context.tenantId !== 'string') {
-      return { success: false, error: 'Tenant isolation violation: missing tenantId in execution context.' };
+      return { success: false, code: 'TENANT_REQUIRED', error: 'Tenant isolation violation: missing tenantId in execution context.' };
     }
     if (!['super_admin', 'tenant_admin', 'standard_user'].includes(context.userRole)) {
-      return { success: false, error: 'Invalid userRole in execution context.' };
+      return { success: false, code: 'INVALID_ROLE', error: 'Invalid userRole in execution context.' };
     }
     if (!context.userId || typeof context.userId !== 'string') {
-      return { success: false, error: 'Missing userId in execution context.' };
+      return { success: false, code: 'USER_REQUIRED', error: 'Missing userId in execution context.' };
     }
     if (params && JSON.stringify(params).length > 20000) {
-      return { success: false, error: 'Params too large (max 20KB).' };
+      return { success: false, code: 'PAYLOAD_TOO_LARGE', error: 'Params too large (max 20KB).' };
     }
 
     try {
@@ -225,25 +249,50 @@ export class PlanningAgentRuntime {
         }
 
         case 'calculate_spatial_buffer': {
-          DatasetAdapterService.validateCoordinates(params.coordinates);
+          const center = extractLngLat(params.coordinates);
+          DatasetAdapterService.validateCoordinates(center);
           const radiusMeters = Math.min(MAX_BUFFER_RADIUS_M, Math.max(1, Number(params.radiusMeters) || 500));
+          const buffered = turfBuffer(turfPoint(center), radiusMeters, { units: 'meters' });
+          if (!buffered || !buffered.geometry || buffered.geometry.type !== 'Polygon') {
+            throw new Error('Failed to compute valid GeoJSON Polygon buffer geometry.');
+          }
           result = {
-            center: params.coordinates,
+            center,
             radiusMeters,
+            units: 'meters',
             type: 'geodesic_buffer_epsg4326',
-            status: 'completed'
+            status: 'completed',
+            geometry: buffered.geometry,
+            feature: buffered,
           };
           break;
         }
 
         case 'synthesize_planning_explanation': {
           const items = Array.isArray(params.evidenceItems) ? params.evidenceItems.slice(0, MAX_EVIDENCE_ITEMS) : [];
-          result = this.generateEvidenceBasedNarrative(items, sanitizeEvidenceText(params.subject || 'Development Assessment', 200));
+          result = this.generateEvidenceBasedNarrative(
+            items,
+            sanitizeEvidenceText(params.subject || 'Development Assessment', 200)
+          );
           break;
         }
 
         default: {
-          result = { executed: toolName, params, acknowledged: true };
+          const msg = `TOOL_NOT_IMPLEMENTED: Planning tool '${toolName}' is allowlisted but not yet implemented.`;
+          this.activityLog.unshift({
+            id: activityId,
+            timestamp: new Date().toISOString(),
+            action: `Unimplemented tool invoked: ${toolName}`,
+            toolInvoked: toolName,
+            inputParamsSummary: JSON.stringify(params).slice(0, 100),
+            status: 'warning',
+            message: msg,
+          });
+          return {
+            success: false,
+            code: 'TOOL_NOT_IMPLEMENTED',
+            error: msg,
+          };
         }
       }
 
@@ -254,7 +303,7 @@ export class PlanningAgentRuntime {
         toolInvoked: toolName,
         inputParamsSummary: JSON.stringify(params).slice(0, 100),
         status: 'success',
-        message: `Successfully completed ${toolName} within tenant ${context.tenantId}`
+        message: `Successfully completed ${toolName} within tenant ${context.tenantId}`,
       });
 
       return { success: true, result };
@@ -267,9 +316,9 @@ export class PlanningAgentRuntime {
         toolInvoked: toolName,
         inputParamsSummary: JSON.stringify(params).slice(0, 100),
         status: 'warning',
-        message: errorMsg
+        message: errorMsg,
       });
-      return { success: false, error: errorMsg };
+      return { success: false, code: 'TOOL_EXECUTION_ERROR', error: errorMsg };
     }
   }
 
@@ -296,11 +345,15 @@ export class PlanningAgentRuntime {
         text: 'This advisory analysis assumes the parcel identifier provided by the analyst is correct.',
       });
     } else {
-      const authoritative = evidenceItems.filter((e) => e?.confidenceRating === 'Authoritative' || e?.provenance === 'coct-api' || e?.origin === 'spatialService');
+      const authoritative = evidenceItems.filter(
+        (e) =>
+          e?.originTier !== 'unavailable' &&
+          (e?.confidenceRating === 'Authoritative' || e?.provenance === 'coct-api' || e?.originTier === 'live-coct')
+      );
       const derived = evidenceItems.length - authoritative.length;
       sections.push({
         label: 'fact',
-        text: `${subject} evaluated against ${evidenceItems.length} evidence record(s); ${authoritative.length} authoritative municipal layer(s), ${derived} derived-model or community-sampled record(s). Derived and community inputs are advisory only, never authoritative.`,
+        text: `${subject} evaluated against ${evidenceItems.length} evidence record(s); ${authoritative.length} authoritative municipal layer(s), ${derived} derived-model or unavailable/community-sampled record(s). Derived and community inputs are advisory only, never authoritative.`,
       });
       sections.push({
         label: 'calculation',

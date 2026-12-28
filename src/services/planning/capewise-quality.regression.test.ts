@@ -223,18 +223,28 @@ async function main(): Promise<void> {
     }));
   });
 
-  // 6. Adapter registry allowlist + limit behaviour + bbox accepted.
+  // 6. Adapter registry allowlist + limit behaviour + bbox accepted (no Retreat fixtures).
   await check('adapter/allowlist-limit-bbox', async () => {
     assert.throws(() => DatasetAdapterService.getMetadata('evil-external-layer'), /not in the approved dataset registry/);
     await assert.rejects(DatasetAdapterService.queryFeatures('evil-external-layer'), /not in the approved/);
-    const two = await DatasetAdapterService.queryFeatures('coct_social_facilities', undefined, 2);
-    assert.equal(two.length, 2);
-    const withBbox = await DatasetAdapterService.queryFeatures(
-      'coct_public_transit',
-      { minLng: 18.46, minLat: -34.07, maxLng: 18.49, maxLat: -34.05 },
-      10,
-    );
-    assert.ok(withBbox.length > 0);
+    const unbacked = await DatasetAdapterService.queryFeaturesWithMeta('coct_social_facilities', undefined, 2);
+    assert.equal(unbacked.features.length, 0);
+    assert.equal(unbacked.originTier, 'unavailable');
+    const seaPointBbox = { minLng: 18.37, minLat: -33.93, maxLng: 18.40, maxLat: -33.90 };
+    const mockPostgis = async (sqlText: string) => {
+      if (sqlText.includes('to_regclass')) return { rows: [{ rel: 'public.property_observations' }] };
+      return {
+        rows: [
+          { id: 'obs-sp-1', property_id: 1, observation_text: 'Sea Point note 1', risk_rating: 'low', geojson: JSON.stringify({ type: 'Point', coordinates: [18.385, -33.915] }) },
+          { id: 'obs-sp-2', property_id: 2, observation_text: 'Sea Point note 2', risk_rating: 'low', geojson: JSON.stringify({ type: 'Point', coordinates: [18.389, -33.918] }) },
+          { id: 'obs-retreat-out', property_id: 3, observation_text: 'Outside bbox', risk_rating: 'low', geojson: JSON.stringify({ type: 'Point', coordinates: [18.472, -34.058] }) },
+        ],
+      };
+    };
+    const limited = await DatasetAdapterService.queryFeaturesWithMeta('property_observations', seaPointBbox, 1, { postgisQuery: mockPostgis });
+    assert.equal(limited.originTier, 'local-postgis');
+    assert.equal(limited.features.length, 1);
+    assert.equal(limited.features[0].id, 'obs-sp-1');
   });
 
   // 7. Rule engine: versioned rules, pinned datasets, advisory framing, FAR verdict.
@@ -278,38 +288,38 @@ async function main(): Promise<void> {
     assert.ok(profile.developmentPotentialScore > 0 && profile.developmentPotentialScore <= 100);
   });
 
-  // 9. MCDA normalisation: weighted mean, tier bands, zero-weight guard.
+  // 9. MCDA normalisation: weighted mean over backed criteria, unbacked flagged unavailable, zero-weight guard.
   await check('mcda/normalisation-and-tiers', () => {
     const weights = { ...DEFAULT_HOUSING_WEIGHTS };
     const score = HousingSuitabilityService.evaluateParcelSuitability(RETREAT_1029, weights, 'scenario-retreat');
-    const totalW = Object.values(weights).reduce((s, w) => s + w, 0);
-    const totalWS = score.breakdown.reduce((s, b) => s + b.weightedScore, 0);
+    const backed = score.breakdown.filter((b) => b.status !== 'unavailable');
+    const unbacked = score.breakdown.filter((b) => b.status === 'unavailable');
+    const backedW = backed.reduce((s, b) => s + b.weight, 0);
+    const backedWS = backed.reduce((s, b) => s + b.weightedScore, 0);
     assert.equal(score.breakdown.length, 8);
-    for (const b of score.breakdown) assert.equal(b.weightedScore, b.rawScore * b.weight);
-    assert.equal(score.compositeScore, Math.round(totalWS / totalW));
+    assert.equal(backed.length, 3);
+    assert.equal(unbacked.length, 5);
+    for (const b of backed) assert.equal(b.weightedScore, b.rawScore * b.weight);
+    for (const b of unbacked) assert.equal(b.rawScore, 0);
+    assert.equal(score.compositeScore, Math.round(backedWS / backedW));
     assert.ok(score.compositeScore >= 0 && score.compositeScore <= 100);
     const expectedTier = score.compositeScore >= 80 ? 'High Priority' : score.compositeScore >= 65 ? 'Moderate Suitability' : score.compositeScore >= 50 ? 'Constrained' : 'Unsuitable';
     assert.equal(score.tier, expectedTier);
     const zeroW = Object.fromEntries(Object.keys(weights).map((k) => [k, 0])) as typeof weights;
-    assert.equal(HousingSuitabilityService.evaluateParcelSuitability(RETREAT_1029, zeroW).compositeScore, 50);
+    assert.equal(HousingSuitabilityService.evaluateParcelSuitability(RETREAT_1029, zeroW).compositeScore, 0);
   });
 
-  // 10. Hotspot privacy: grid aggregation, no PII, valid centroids, category filter.
+  // 10. Hotspot privacy & honest degradation: no hardcoded Retreat clusters when unbacked, zero PII.
   await check('hotspot/privacy-aggregation', async () => {
-    const all = await ServiceHotspotService.aggregateHotspots();
-    assert.ok(all.length >= 3);
-    const blob = JSON.stringify(all).toLowerCase();
+    const res = await ServiceHotspotService.aggregateHotspotsWithStatus();
+    assert.equal(res.dataStatus, 'DATA_UNAVAILABLE');
+    assert.deepEqual(res.clusters, []);
+    const blob = JSON.stringify(res).toLowerCase();
     for (const key of ['"email"', '"phone"', '"author"', '"owner"', '"surname"', '"idnumber"']) {
       assert.ok(!blob.includes(key), `possible PII field ${key} in hotspot payload`);
     }
     assert.ok(!blob.includes('@'));
-    for (const c of all) {
-      assert.ok(c.gridCellId.length > 0 && c.anonymisedDescription.length > 0);
-      const [lng, lat] = c.centroidCoordinates;
-      assert.ok(lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90);
-    }
-    const potholes = await ServiceHotspotService.aggregateHotspots('Retreat', 'potholes_road_defect');
-    assert.ok(potholes.length >= 1 && potholes.every((c) => c.category === 'potholes_road_defect'));
+    assert.ok(!blob.includes('retreat road'));
   });
 
   // 11. Forecast assumptions: null guard, CAGR cap, risk penalty, compound math.
@@ -460,12 +470,11 @@ async function main(): Promise<void> {
     assert.match(rules, /match \/deals\/\{dealId\}/);
   });
 
-  // 16. Job lifecycle: verification, moderation, simulation stamping.
+  // 16. Job lifecycle: honest degradation when unbacked, moderation, simulation stamping.
   await check('jobs/lifecycle-transitions', async () => {
-    const list = await UrbanChangeDetectionService.getObservations('Cafda Village');
-    assert.ok(list.length >= 2);
-    const updated = UrbanChangeDetectionService.updateVerification('obs-cafda-new-bldg-01', 'confirmed_by_planner', 'tester-uid');
-    assert.ok(updated !== null && updated.verificationStatus === 'confirmed_by_planner' && updated.verifiedBy === 'tester-uid' && updated.verifiedAt);
+    const changeRes = await UrbanChangeDetectionService.getObservationsWithStatus('Cafda Village');
+    assert.equal(changeRes.dataStatus, 'DATA_UNAVAILABLE');
+    assert.equal(changeRes.observations.length, 0);
     assert.equal(UrbanChangeDetectionService.updateVerification('missing-id', 'confirmed_by_planner', 'tester-uid'), null);
     const created = await CommunityMappingService.createSubmission({
       tenantId: 'tenant_companya',
@@ -623,18 +632,17 @@ async function main(): Promise<void> {
     assert.equal(rejected.length, 0, `service allowlist rejects type-union categories: ${rejected.join('; ')}`);
   });
 
-  // 24. Observatory metrics and report carry geography, tenant, citations.
+  // 24. Observatory metrics and report degrade honestly when unbacked and never emit false Authoritative Retreat fixtures.
   await check('observatory/metrics-and-report', async () => {
-    const metrics = await UrbanObservatoryService.getObservatoryMetrics('suburb', 'Retreat / Cafda Village');
-    assert.ok(metrics.length >= 6);
-    for (const m of metrics) {
-      assert.ok(['Authoritative', 'Derived Model', 'Community Sampled'].includes(m.confidenceRating));
-      assert.equal(m.geographyName, 'Retreat / Cafda Village');
-    }
-    const report = await UrbanObservatoryService.generateAutomatedReport('parcel_pre_feasibility', 'Retreat / Cafda Village', 'tester', 'tenant_companya');
-    assert.equal(report.status, 'ready');
+    const res = await UrbanObservatoryService.getObservatoryMetricsWithStatus('suburb', 'Bellville');
+    assert.equal(res.dataStatus, 'DATA_UNAVAILABLE');
+    assert.equal(res.metrics.length, 0);
+    const report = await UrbanObservatoryService.generateAutomatedReport('parcel_pre_feasibility', 'Bellville', 'tester', 'tenant_companya');
+    assert.equal(report.status, 'data_unavailable');
+    assert.equal(report.dataStatus, 'DATA_UNAVAILABLE');
     assert.equal(report.tenantId, 'tenant_companya');
-    assert.ok(report.evidenceCitations.length >= 3 && report.keyIndicators.length >= 6);
+    assert.ok(!JSON.stringify(report).toLowerCase().includes('retreat'));
+    assert.ok(!JSON.stringify(report).toLowerCase().includes('keysers river'));
   });
 
   // 25. 500m Catchment buffer: coordinate normalization handles [lat, lng] inversion & {lat, lon}, guards Null-Island.
