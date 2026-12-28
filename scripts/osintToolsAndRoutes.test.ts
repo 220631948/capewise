@@ -157,7 +157,7 @@ describe('stac_sentinel_ndvi fallback & Copernicus/ESA CC-BY attribution', () =>
   it('emits Copernicus and ESA CC-BY attribution when Element84 primary succeeds', async () => {
     const tool = createStacSentinelNdviTool({
       fetch: (async (url: RequestInfo | URL) => {
-        assert.match(String(url), /earth-search\.aws\.element84\.com/);
+        assert.strictEqual(new URL(String(url)).hostname, 'earth-search.aws.element84.com');
         return new Response(JSON.stringify({ features: [sampleScene] }), { status: 200 });
       }) as typeof fetch,
     });
@@ -176,7 +176,7 @@ describe('stac_sentinel_ndvi fallback & Copernicus/ESA CC-BY attribution', () =>
       fetch: (async (url: RequestInfo | URL) => {
         const u = String(url);
         calls.push(u);
-        if (u.includes('earth-search.aws.element84.com')) {
+        if (new URL(u).hostname === 'earth-search.aws.element84.com') {
           return new Response('Service Unavailable', { status: 503 });
         }
         return new Response(JSON.stringify({ features: [sampleScene] }), { status: 200 });
@@ -185,8 +185,10 @@ describe('stac_sentinel_ndvi fallback & Copernicus/ESA CC-BY attribution', () =>
 
     const result = await tool.handler({ bbox: [18.38, -33.95, 18.46, -33.9] }, TEST_CTX);
     assert.strictEqual(calls.length, 2);
-    assert.match(calls[0], /earth-search\.aws\.element84\.com/);
-    assert.match(calls[1], /planetarycomputer\.microsoft\.com\/api\/stac\/v1\/search/);
+    assert.strictEqual(new URL(calls[0]).hostname, 'earth-search.aws.element84.com');
+    const fallbackUrl = new URL(calls[1]);
+    assert.strictEqual(fallbackUrl.hostname, 'planetarycomputer.microsoft.com');
+    assert.strictEqual(fallbackUrl.pathname, '/api/stac/v1/search');
     assert.strictEqual(result.evidence.length, 1);
     assert.strictEqual(
       result.evidence[0].sourceUrl,
@@ -205,7 +207,7 @@ describe('stac_sentinel_ndvi fallback & Copernicus/ESA CC-BY attribution', () =>
         fetch: ((url: RequestInfo | URL, init?: RequestInit) => {
           const u = String(url);
           calls.push(u);
-          if (u.includes('earth-search.aws.element84.com')) {
+          if (new URL(u).hostname === 'earth-search.aws.element84.com') {
             return makeHangingFetch()(url, init);
           }
           return Promise.resolve(

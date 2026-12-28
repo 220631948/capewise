@@ -130,7 +130,7 @@ describe('fetchWithOsintPolicy', () => {
     const mockFetch = (async (url: RequestInfo | URL) => {
       const urlStr = String(url);
       calledUrls.push(urlStr);
-      if (urlStr.includes('earth-search.aws.element84.com')) {
+      if (new URL(urlStr).hostname === 'earth-search.aws.element84.com') {
         return new Response('Upstream error', { status: 503 });
       }
       return new Response(JSON.stringify({ features: [{ id: 'fallback-scene' }] }), {
