@@ -1,0 +1,208 @@
+# ============================================================
+# FILE: .github/actions/resolve-automation-token/action.yml
+# PURPOSE:
+#   Centralized composite action that resolves an automation
+#   GitHub token in strict priority order:
+#     1. Short-lived GitHub App installation token (`source=app`)
+#     2. Repository-scoped fine-grained PAT fallback (`source=pat`)
+#     3. None (`source=none`, `has_automation_token=false`)
+#
+# RESPONSIBILITIES:
+#   - Check whether AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY
+#     are configured without logging secret values or prefixes
+#   - Mint a least-privilege GitHub App installation token via
+#     SHA-pinned actions/create-github-app-token
+#   - Fall back to AUTOMATION_PAT when App secrets are unset or
+#     minting fails
+#   - Never return secrets.GITHUB_TOKEN so callers can enforce
+#     fail-closed guards (e.g. skipping gh pr update-branch)
+#
+# ARCHITECTURE ROLE:
+#   Shared by mutating workflows (auto-rebase-and-merge.yml,
+#   auto-merge-jules.yml, pr-labeler.yml, dependabot-automerge.yml)
+#   and credential health checks (jules-pr-reconcile.yml).
+#
+# KEY ELEMENTS:
+#   - inputs: app-id, app-private-key, pat, permission-contents,
+#     permission-pull-requests, fallback-context
+#   - outputs: token, source, has_automation_token, app_configured,
+#     app_mint_failed, missing_app_secrets
+#
+# DEPENDENCIES:
+#   - actions/create-github-app-token@v3.5.0 (40-char SHA pinned)
+#
+# SAFETY:
+#   - All secret inputs and context strings are passed via step env:
+#     blocks (never interpolated into run: scripts)
+#   - Masks non-empty resolved tokens via ::add-mask::
+#   - Never prints secret values, token prefixes, or key material
+#
+# CHANGE NOTES:
+#   - 2026-12-27: initial composite action centralizing token
+#     resolution with optional AUTOMATION_PAT fallback.
+#
+# AI AGENT NOTES:
+#   - Keep actions/create-github-app-token pinned to a 40-char SHA
+#     to satisfy .github/zizmor.yml unpinned-uses hash-pin policy.
+#   - Every run step in a composite action must specify shell: bash.
+# ============================================================
+name: Resolve Automation Token
+description: >-
+  Resolve a GitHub automation token in strict priority order:
+  GitHub App installation token (source=app), optional AUTOMATION_PAT
+  fallback (source=pat), or none (source=none).
+
+inputs:
+  app-id:
+    description: GitHub App Client ID (secrets.AUTOMATION_APP_ID).
+    required: false
+    default: ''
+  app-private-key:
+    description: GitHub App private key PEM (secrets.AUTOMATION_APP_PRIVATE_KEY).
+    required: false
+    default: ''
+  pat:
+    description: Optional repository-scoped fine-grained PAT fallback (secrets.AUTOMATION_PAT).
+    required: false
+    default: ''
+  permission-contents:
+    description: Contents permission for the minted GitHub App installation token.
+    required: false
+    default: 'write'
+  permission-pull-requests:
+    description: Pull requests permission for the minted GitHub App installation token.
+    required: false
+    default: 'write'
+  fallback-context:
+    description: Optional human-readable warning context when no automation token is available.
+    required: false
+    default: ''
+
+outputs:
+  token:
+    description: Resolved automation token (empty when source is none).
+    value: ${{ steps.finalize.outputs.token }}
+  source:
+    description: Credential source used (app, pat, or none).
+    value: ${{ steps.finalize.outputs.source }}
+  has_automation_token:
+    description: "'true' when an App token or PAT was resolved; 'false' otherwise."
+    value: ${{ steps.finalize.outputs.has_automation_token }}
+  app_configured:
+    description: "'true' when both app-id and app-private-key inputs were provided."
+    value: ${{ steps.check_inputs.outputs.app_configured }}
+  app_mint_failed:
+    description: "'true' when App secrets were configured but token minting returned empty."
+    value: ${{ steps.finalize.outputs.app_mint_failed }}
+  missing_app_secrets:
+    description: Comma-separated list of unset GitHub App secret names (empty when both are set).
+    value: ${{ steps.check_inputs.outputs.missing_app_secrets }}
+
+runs:
+  using: composite
+  steps:
+    - name: Inspect automation secret inputs
+      id: check_inputs
+      shell: bash
+      env:
+        AUTOMATION_APP_ID: ${{ inputs.app-id }}
+        AUTOMATION_APP_PRIVATE_KEY: ${{ inputs.app-private-key }}
+      run: |
+        set -euo pipefail
+
+        missing=()
+        if [[ -z "$AUTOMATION_APP_ID" ]]; then
+          missing+=("AUTOMATION_APP_ID")
+        fi
+        if [[ -z "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+          missing+=("AUTOMATION_APP_PRIVATE_KEY")
+        fi
+
+        if [[ ${#missing[@]} -eq 0 ]]; then
+          {
+            echo "app_configured=true"
+            echo "missing_app_secrets="
+          } >> "$GITHUB_OUTPUT"
+        else
+          missing_list=$(printf '%s, ' "${missing[@]}")
+          missing_list="${missing_list%, }"
+          {
+            echo "app_configured=false"
+            echo "missing_app_secrets=${missing_list}"
+          } >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Mint GitHub App installation token
+      if: steps.check_inputs.outputs.app_configured == 'true'
+      id: app_token
+      continue-on-error: true
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.app-private-key }}
+        permission-contents: ${{ inputs.permission-contents }}
+        permission-pull-requests: ${{ inputs.permission-pull-requests }}
+
+    - name: Finalize automation token selection
+      id: finalize
+      shell: bash
+      env:
+        APP_CONFIGURED: ${{ steps.check_inputs.outputs.app_configured }}
+        MISSING_APP_SECRETS: ${{ steps.check_inputs.outputs.missing_app_secrets }}
+        APP_TOKEN: ${{ steps.app_token.outputs.token }}
+        PAT_TOKEN: ${{ inputs.pat }}
+        FALLBACK_CONTEXT: ${{ inputs.fallback-context }}
+      run: |
+        set -euo pipefail
+
+        clean_app_token=$(printf '%s' "$APP_TOKEN" | tr -d '\r\n')
+        clean_pat_token=$(printf '%s' "$PAT_TOKEN" | tr -d '\r\n')
+
+        if [[ -n "$clean_app_token" ]]; then
+          echo "::add-mask::${clean_app_token}"
+        fi
+        if [[ -n "$clean_pat_token" ]]; then
+          echo "::add-mask::${clean_pat_token}"
+        fi
+
+        if [[ -n "$clean_app_token" ]]; then
+          {
+            echo "token=${clean_app_token}"
+            echo "source=app"
+            echo "has_automation_token=true"
+            echo "app_mint_failed=false"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved automation token from GitHub App installation (source=app)."
+        elif [[ -n "$clean_pat_token" ]]; then
+          if [[ "$APP_CONFIGURED" == "true" ]]; then
+            app_mint_failed="true"
+            echo "::warning::Failed to mint GitHub App installation token; falling back to AUTOMATION_PAT (source=pat). See docs/operations/github-automation-app.md."
+          else
+            app_mint_failed="false"
+            echo "::warning::GitHub App secret(s) unset (${MISSING_APP_SECRETS}); falling back to AUTOMATION_PAT (source=pat). Configure AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY for short-lived App tokens (see docs/operations/github-automation-app.md)."
+          fi
+          {
+            echo "token=${clean_pat_token}"
+            echo "source=pat"
+            echo "has_automation_token=true"
+            echo "app_mint_failed=${app_mint_failed}"
+          } >> "$GITHUB_OUTPUT"
+        else
+          context_suffix=""
+          if [[ -n "$FALLBACK_CONTEXT" ]]; then
+            context_suffix="; ${FALLBACK_CONTEXT}"
+          fi
+          if [[ "$APP_CONFIGURED" == "true" ]]; then
+            app_mint_failed="true"
+            echo "::warning::Failed to mint GitHub App installation token and AUTOMATION_PAT is not configured${context_suffix} (see docs/operations/github-automation-app.md)."
+          else
+            app_mint_failed="false"
+            echo "::warning::Missing GitHub App secret(s) (${MISSING_APP_SECRETS}) and AUTOMATION_PAT is not configured${context_suffix} (see docs/operations/github-automation-app.md)."
+          fi
+          {
+            echo "token="
+            echo "source=none"
+            echo "has_automation_token=false"
+            echo "app_mint_failed=${app_mint_failed}"
+          } >> "$GITHUB_OUTPUT"
+        fi

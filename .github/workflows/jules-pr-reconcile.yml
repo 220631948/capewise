@@ -65,6 +65,10 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-27: granted `issues: write` on `reconcile`, validated
+#     automation credentials via `./.github/actions/resolve-automation-token`
+#     (non-fork events only), and added idempotent setup-health GitHub
+#     issue creation/update/auto-close lifecycle.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -329,6 +333,7 @@ jobs:
       contents: read
       checks: read
       pull-requests: write
+      issues: write
       actions: write
 
     steps:
@@ -345,7 +350,7 @@ jobs:
             --repo "${{ github.repository }}" \
             --state open \
             --limit 100 \
-            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
+            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,mergeStateStatus,headRefOid,state \
             2>&1)
 
           PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
@@ -630,13 +635,39 @@ jobs:
             echo "- Unlabeled PRs CI deadlocked (action_required): $UNLABELED_DEADLOCKED_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Checkout default branch for shared automation action
+        if: >-
+          github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/actions/resolve-automation-token
+
+      - name: Resolve automation token for health check
+        if: >-
+          github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        id: automation_token
+        uses: ./.github/actions/resolve-automation-token
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          app-private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          pat: ${{ secrets.AUTOMATION_PAT }}
+          fallback-context: automated PR branch updates are paused until configured
+
       - name: Verify required GitHub settings
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          HAS_AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID != '' }}
-          HAS_AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY != '' }}
+          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          TOKEN_SOURCE: ${{ steps.automation_token.outputs.source }}
+          APP_CONFIGURED: ${{ steps.automation_token.outputs.app_configured }}
+          APP_MINT_FAILED: ${{ steps.automation_token.outputs.app_mint_failed }}
+          MISSING_APP_SECRETS: ${{ steps.automation_token.outputs.missing_app_secrets }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           {
@@ -679,19 +710,116 @@ jobs:
             echo "- ⚠️ Branch protection ruleset not found — required checks may not be enforced" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          # Report GitHub App automation secret presence without logging values.
+          # Report automation credential health and manage the single setup-health issue
+          # without logging secret values, token prefixes, or private key material.
           if [[ "$IS_FORK_PR" == "true" ]]; then
-            echo "- ℹ️ GitHub App automation secrets: check skipped on fork pull_request event" >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$HAS_AUTOMATION_APP_ID" == "true" && "$HAS_AUTOMATION_APP_PRIVATE_KEY" == "true" ]]; then
-            echo "- ✅ GitHub App automation secrets: \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` configured" >> "$GITHUB_STEP_SUMMARY"
+            echo "- ℹ️ Automation credentials: check and setup-health issue sync skipped on fork pull_request event" >> "$GITHUB_STEP_SUMMARY"
           else
-            MISSING_SECRETS=()
-            [[ "$HAS_AUTOMATION_APP_ID" != "true" ]] && MISSING_SECRETS+=("AUTOMATION_APP_ID")
-            [[ "$HAS_AUTOMATION_APP_PRIVATE_KEY" != "true" ]] && MISSING_SECRETS+=("AUTOMATION_APP_PRIVATE_KEY")
-            MISSING_LIST=$(printf '%s, ' "${MISSING_SECRETS[@]}")
-            MISSING_LIST="${MISSING_LIST%, }"
-            echo "::warning::Missing GitHub App automation secret(s): ${MISSING_LIST}. Automated PR branch updates are paused until configured (see docs/operations/github-automation-app.md)."
-            echo "- ⚠️ GitHub App automation secrets: missing \`${MISSING_LIST}\` — automated branch updates are paused (see \`docs/operations/github-automation-app.md\`)" >> "$GITHUB_STEP_SUMMARY"
+            ISSUE_MARKER="<!-- automation-auth-setup-health -->"
+            ISSUE_TITLE="[Automation Health] Configure GitHub App credentials for PR automation"
+            RESOLVED_SOURCE="${TOKEN_SOURCE:-none}"
+
+            OPEN_MASTER_PR_COUNT=$(printf '%s\n' "${OPEN_PRS:-[]}" | jq '[.[] | select(.baseRefName == "master")] | length' 2>/dev/null || echo "0")
+            BEHIND_PR_COUNT=$(printf '%s\n' "${OPEN_PRS:-[]}" | jq '[.[] | select(.baseRefName == "master" and .isDraft == false and .mergeStateStatus == "BEHIND")] | length' 2>/dev/null || echo "0")
+            STALLED_AUTOMERGE_COUNT=$(printf '%s\n' "${OPEN_PRS:-[]}" | jq '[.[] | select(.baseRefName == "master" and .isDraft == false and any(.labels[]?; .name == "auto-merge") and (.mergeStateStatus == "BEHIND" or .mergeStateStatus == "BLOCKED"))] | length' 2>/dev/null || echo "0")
+
+            ISSUES_FETCH_EXIT=0
+            EXISTING_ISSUES=$(gh api \
+              "repos/${REPO}/issues?state=open&per_page=100" \
+              --jq '[.[] | select(.pull_request == null and ((.body // "") | contains("<!-- automation-auth-setup-health -->")))] | sort_by(.number)' \
+              2>/dev/null) || ISSUES_FETCH_EXIT=$?
+            if [[ $ISSUES_FETCH_EXIT -eq 0 ]] && ! printf '%s\n' "$EXISTING_ISSUES" | jq -e 'type == "array"' >/dev/null 2>&1; then
+              ISSUES_FETCH_EXIT=1
+            fi
+
+            if [[ "$RESOLVED_SOURCE" == "app" ]]; then
+              echo "- ✅ Automation credentials: GitHub App token minted successfully (\`source=app\`)" >> "$GITHUB_STEP_SUMMARY"
+              if [[ $ISSUES_FETCH_EXIT -ne 0 ]]; then
+                echo "::warning::Unable to query open setup-health issues; skipping auto-close check."
+              else
+                CLOSED_COUNT=0
+                while IFS= read -r issue_num; do
+                  [[ -z "$issue_num" ]] && continue
+                  gh issue comment "$issue_num" \
+                    --repo "$REPO" \
+                    --body "GitHub App token minting succeeded (\`source=app\`) in [workflow run](${RUN_URL}). Closing this setup-health issue automatically." \
+                    >/dev/null 2>&1 || true
+                  if gh issue close "$issue_num" --repo "$REPO" --reason completed >/dev/null 2>&1; then
+                    CLOSED_COUNT=$((CLOSED_COUNT + 1))
+                  else
+                    echo "::warning::Failed to close setup-health issue #${issue_num}."
+                  fi
+                done < <(printf '%s\n' "$EXISTING_ISSUES" | jq -r '.[].number')
+                if [[ "$CLOSED_COUNT" -gt 0 ]]; then
+                  echo "- ✅ Setup-health issue: closed ${CLOSED_COUNT} open issue(s) after GitHub App recovery" >> "$GITHUB_STEP_SUMMARY"
+                fi
+              fi
+            else
+              if [[ "$RESOLVED_SOURCE" == "pat" ]]; then
+                HEALTH_STATUS="Degraded — running on \`AUTOMATION_PAT\` fallback (\`source=pat\`)"
+                if [[ "$APP_MINT_FAILED" == "true" ]]; then
+                  FAILURE_REASON="GitHub App token minting failed for \`AUTOMATION_APP_ID\` / \`AUTOMATION_APP_PRIVATE_KEY\`; workflows are temporarily using the \`AUTOMATION_PAT\` fallback."
+                else
+                  FAILURE_REASON="Missing GitHub App secret(s): \`${MISSING_APP_SECRETS:-AUTOMATION_APP_ID, AUTOMATION_APP_PRIVATE_KEY}\`; workflows are temporarily using the \`AUTOMATION_PAT\` fallback."
+                fi
+                echo "::warning::Automation credentials running on AUTOMATION_PAT fallback (${FAILURE_REASON}). Configure GitHub App secrets to close the setup-health issue (see docs/operations/github-automation-app.md)."
+                echo "- ⚠️ Automation credentials: ${HEALTH_STATUS} — ${FAILURE_REASON}" >> "$GITHUB_STEP_SUMMARY"
+              else
+                HEALTH_STATUS="Blocked — no automation token available (\`source=none\`)"
+                if [[ "$APP_MINT_FAILED" == "true" ]]; then
+                  FAILURE_REASON="GitHub App token minting failed for \`AUTOMATION_APP_ID\` / \`AUTOMATION_APP_PRIVATE_KEY\`, and \`AUTOMATION_PAT\` is unset. Automated PR branch updates are paused (fail-closed) and other workflows fall back to \`GITHUB_TOKEN\`."
+                else
+                  FAILURE_REASON="Missing GitHub App secret(s): \`${MISSING_APP_SECRETS:-AUTOMATION_APP_ID, AUTOMATION_APP_PRIVATE_KEY}\`, and \`AUTOMATION_PAT\` is unset. Automated PR branch updates are paused (fail-closed) and other workflows fall back to \`GITHUB_TOKEN\`."
+                fi
+                echo "::warning::${FAILURE_REASON} See docs/operations/github-automation-app.md."
+                echo "- ⚠️ Automation credentials: ${HEALTH_STATUS} — ${FAILURE_REASON}" >> "$GITHUB_STEP_SUMMARY"
+              fi
+
+              ISSUE_BODY="${ISSUE_MARKER}"$'\n'"## Automation Credential Setup Health"$'\n\n'"- **Status:** ${HEALTH_STATUS}"$'\n'"- **Reason:** ${FAILURE_REASON}"$'\n'"- **Open PRs targeting \`master\`:** ${OPEN_MASTER_PR_COUNT}"$'\n'"- **Stalled non-draft PRs (\`BEHIND\`):** ${BEHIND_PR_COUNT}"$'\n'"- **Stalled \`auto-merge\` PRs (\`BEHIND\` / \`BLOCKED\`):** ${STALLED_AUTOMERGE_COUNT}"$'\n\n'"### How to resolve"$'\n\n'"1. **Quick unblock (repository-scoped fine-grained PAT fallback):**"$'\n'"   \`\`\`bash"$'\n'"   scripts/automation/setup-automation-auth.sh --mode pat --verify-pr <PR_NUMBER>"$'\n'"   \`\`\`"$'\n'"2. **Recommended permanent fix (short-lived GitHub App tokens):**"$'\n'"   \`\`\`bash"$'\n'"   scripts/automation/setup-automation-auth.sh --mode app --app-id <CLIENT_ID> --private-key-file <PATH_TO_PEM> --verify-pr <PR_NUMBER>"$'\n'"   \`\`\`"$'\n\n'"Minimum required permissions (scoped to this repository only): \`contents: write\`, \`pull-requests: write\`, and \`metadata: read-only\`."$'\n\n'"See \`docs/operations/github-automation-app.md\` for full provisioning and stranded-PR recovery instructions. This issue closes automatically once GitHub App token minting succeeds (\`source=app\`)."
+
+              if [[ $ISSUES_FETCH_EXIT -ne 0 ]]; then
+                echo "::warning::Unable to query open setup-health issues; skipping issue create/update to avoid duplicates."
+              else
+                EXISTING_COUNT=$(printf '%s\n' "$EXISTING_ISSUES" | jq 'length' 2>/dev/null || echo "0")
+                if [[ "$EXISTING_COUNT" -eq 0 ]]; then
+                  if CREATED_URL=$(gh issue create \
+                    --repo "$REPO" \
+                    --title "$ISSUE_TITLE" \
+                    --body "$ISSUE_BODY" 2>&1); then
+                    echo "- 🚨 Setup-health issue opened: ${CREATED_URL}" >> "$GITHUB_STEP_SUMMARY"
+                  else
+                    echo "::warning::Failed to create setup-health issue: ${CREATED_URL}"
+                  fi
+                else
+                  PRIMARY_NUM=$(printf '%s\n' "$EXISTING_ISSUES" | jq -r '.[0].number')
+                  PRIMARY_BODY=$(printf '%s\n' "$EXISTING_ISSUES" | jq -r '.[0].body // ""')
+                  PRIMARY_TITLE=$(printf '%s\n' "$EXISTING_ISSUES" | jq -r '.[0].title // ""')
+                  if [[ "$PRIMARY_BODY" != "$ISSUE_BODY" || "$PRIMARY_TITLE" != "$ISSUE_TITLE" ]]; then
+                    if gh api -X PATCH \
+                      "repos/${REPO}/issues/${PRIMARY_NUM}" \
+                      -f title="$ISSUE_TITLE" \
+                      -f body="$ISSUE_BODY" >/dev/null 2>&1; then
+                      echo "- 🔄 Setup-health issue updated: #${PRIMARY_NUM}" >> "$GITHUB_STEP_SUMMARY"
+                    else
+                      echo "::warning::Failed to update setup-health issue #${PRIMARY_NUM}."
+                    fi
+                  else
+                    echo "- ℹ️ Setup-health issue #${PRIMARY_NUM} is already up to date" >> "$GITHUB_STEP_SUMMARY"
+                  fi
+
+                  if [[ "$EXISTING_COUNT" -gt 1 ]]; then
+                    while IFS= read -r dup_num; do
+                      [[ -z "$dup_num" ]] && continue
+                      gh issue comment "$dup_num" \
+                        --repo "$REPO" \
+                        --body "Closing duplicate setup-health issue; tracking continues in #${PRIMARY_NUM}." \
+                        >/dev/null 2>&1 || true
+                      gh issue close "$dup_num" --repo "$REPO" --reason not_planned >/dev/null 2>&1 || true
+                    done < <(printf '%s\n' "$EXISTING_ISSUES" | jq -r '.[1:][].number')
+                  fi
+                fi
+              fi
+            fi
           fi
 
       - name: Verify master HEAD CI coverage

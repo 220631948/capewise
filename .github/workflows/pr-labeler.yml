@@ -54,6 +54,10 @@
 #     fallback) so applying `auto-merge` triggers `pull_request: labeled` on
 #     `auto-merge-jules.yml`; added fail-closed `gh pr merge --disable-auto`
 #     for sensitive-path matches and `manual-review`/`do-not-merge`/`no-automerge` PRs.
+#   - 2026-12-27: centralized token resolution via
+#     `./.github/actions/resolve-automation-token` (GitHub App token
+#     preferred, optional `AUTOMATION_PAT` fallback, skipping secret
+#     resolution on cross-repository fork PRs).
 #
 # AI AGENT NOTES:
 #   - When adding repo areas, update .github/labeler.yml
@@ -97,51 +101,22 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
 
-      - name: Check GitHub App token configuration
+      - name: Resolve automation token
         if: >-
           github.event_name == 'workflow_dispatch' ||
           github.event.pull_request.head.repo.full_name == github.repository
-        id: check_app_token
-        shell: bash
-        env:
-          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
-          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
-        run: |
-          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (applying auto-merge will not immediately trigger pull_request: labeled workflows)."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Mint GitHub App installation token
-        if: >-
-          (github.event_name == 'workflow_dispatch' ||
-          github.event.pull_request.head.repo.full_name == github.repository) &&
-          steps.check_app_token.outputs.configured == 'true'
-        id: app_token
-        continue-on-error: true
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: automation_token
+        uses: ./.github/actions/resolve-automation-token
         with:
-          client-id: ${{ secrets.AUTOMATION_APP_ID }}
-          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-
-      - name: Warn on GitHub App token minting failure
-        if: >-
-          (github.event_name == 'workflow_dispatch' ||
-          github.event.pull_request.head.repo.full_name == github.repository) &&
-          steps.check_app_token.outputs.configured == 'true' &&
-          steps.app_token.outputs.token == ''
-        shell: bash
-        run: |
-          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (applying auto-merge will not immediately trigger pull_request: labeled workflows)."
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          app-private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          pat: ${{ secrets.AUTOMATION_PAT }}
+          fallback-context: 'falling back to GITHUB_TOKEN (applying auto-merge will not immediately trigger pull_request: labeled workflows)'
 
       - name: Classify PR risk and apply merge labels
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.automation_token.outputs.token || secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER_INPUT: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
