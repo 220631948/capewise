@@ -41,7 +41,7 @@
  *     Auth profile updates; Firestore user doc writes; Storage uploads; UI state
  *
  * CHANGE NOTES:
- *   - Avatar upload validated to image type and 2MB size
+ *   - Avatar upload validated to raster image MIME allowlist (PNG, JPEG, WebP, GIF) and 2MB size
  *   - 2026-09-07: Upgraded appearance theme switcher cards with surface-* tokens,
  *     accessible aria-pressed attributes, and high contrast active/hover states.
  *   - 2026-12-26: Replaced unbacked notification toggles with a direct link to
@@ -220,13 +220,20 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
+  const ALLOWED_AVATAR_MIME_TYPES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'image/gif',
+  ]);
+
   const handleAvatarSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
     
-    // Quick validation
-    if (!file.type.startsWith('image/')) {
-       setError('Please select a valid image file');
+    // Quick validation — mirrors storage.rules raster image allowlist
+    if (!ALLOWED_AVATAR_MIME_TYPES.has(file.type)) {
+       setError('Please select a valid PNG, JPEG, WebP, or GIF image');
        return;
     }
     if (file.size > 2 * 1024 * 1024) {
@@ -387,7 +394,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                  type="file" 
                  ref={fileInputRef} 
                  onChange={handleAvatarSelect} 
-                 accept="image/*" 
+                 accept="image/png,image/jpeg,image/webp,image/gif" 
                  disabled={isSaving}
                  className="sr-only" 
               />

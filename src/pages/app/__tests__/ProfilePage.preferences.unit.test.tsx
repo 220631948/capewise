@@ -402,4 +402,34 @@ describe('ProfilePage notifications and map preferences', () => {
       },
     );
   });
+
+  it('rejects SVG and HTML avatar uploads client-side and restricts input accept to raster MIME types', async () => {
+    await withProfilePageDom(async ({ dom, container }) => {
+      const fileInput = container.querySelector<HTMLInputElement>('#profile-avatar-file-input');
+      assert.ok(fileInput, 'expected avatar file input to render');
+      assert.equal(
+        fileInput.getAttribute('accept'),
+        'image/png,image/jpeg,image/webp,image/gif',
+        'avatar input accept attribute must restrict to safe raster image MIME types',
+      );
+
+      for (const [name, type] of [
+        ['avatar.svg', 'image/svg+xml'],
+        ['payload.html', 'text/html'],
+      ] as const) {
+        const badFile = new dom.window.File(['<svg/>'], name, { type });
+        Object.defineProperty(fileInput, 'files', {
+          configurable: true,
+          value: [badFile],
+        });
+        await act(async () => {
+          fileInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+        });
+        assert.ok(
+          (container.textContent ?? '').includes('Please select a valid PNG, JPEG, WebP, or GIF image'),
+          `expected ${type} avatar upload to be rejected client-side`,
+        );
+      }
+    });
+  });
 });

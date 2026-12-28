@@ -228,6 +228,37 @@ async function main() {
     true
   );
 
+  const avatarsBlockMatch = storageRules.match(/match \/avatars\/\{userId\}\/\{allPaths=\*\*\}\s*\{([\s\S]*?)\n    \}/);
+  const avatarsBlock = avatarsBlockMatch ? avatarsBlockMatch[1] : '';
+  assertEqual(
+    'contract/storage-avatars-size-and-content-type-bounds',
+    !avatarsBlock.includes('allow write:') &&
+    avatarsBlock.includes('allow create, update:') &&
+    avatarsBlock.includes('request.resource != null') &&
+    avatarsBlock.includes('request.resource.size <= 2 * 1024 * 1024') &&
+    avatarsBlock.includes("request.resource.contentType.matches('image/(png|jpeg|webp|gif)')") &&
+    avatarsBlock.includes('allow delete: if request.auth != null && request.auth.uid == userId;'),
+    true
+  );
+
+  const usersBlockMatch = storageRules.match(/match \/users\/\{userId\}\/\{allPaths=\*\*\}\s*\{([\s\S]*?)\n    \}/);
+  const usersBlock = usersBlockMatch ? usersBlockMatch[1] : '';
+  assertEqual(
+    'contract/storage-users-size-and-content-type-bounds',
+    !usersBlock.includes('allow write:') &&
+    usersBlock.includes('allow create, update:') &&
+    usersBlock.includes('request.resource != null') &&
+    usersBlock.includes('request.resource.size <= 100 * 1024 * 1024') &&
+    usersBlock.includes("request.resource.contentType.matches('image/(png|jpeg|webp|gif)')") &&
+    usersBlock.includes("'application/pdf'") &&
+    !usersBlock.includes('text/html') &&
+    !usersBlock.includes('image/svg+xml') &&
+    !usersBlock.includes('application/javascript') &&
+    !usersBlock.includes('application/xhtml+xml') &&
+    usersBlock.includes('allow delete: if request.auth != null && request.auth.uid == userId;'),
+    true
+  );
+
   console.log(`\nSecurity Suite Summary: Passed ${passed}, Failed ${failed}`);
   if (failed > 0) {
     process.exit(1);
