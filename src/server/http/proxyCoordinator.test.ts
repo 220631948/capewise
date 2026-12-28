@@ -679,4 +679,192 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
       }
     );
   });
+
+  test('blocks non-443 ports with HTTP 403 and allows explicit port 443', async () => {
+    const fetchedUrls: string[] = [];
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async (url) => {
+        fetchedUrls.push(url);
+        return makeMockResponse('{"ok":true}');
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.get('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+        app.post('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        for (const port of ['8443', '80', '8080', '9200']) {
+          const res = await fetch(
+            `${baseUrl}/api/proxy?url=${encodeURIComponent(`https://services6.arcgis.com:${port}/x`)}`
+          );
+          assert.equal(res.status, 403, `expected 403 for port ${port}`);
+        }
+        assert.equal(fetchedUrls.length, 0);
+
+        const okRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com:443/ok')}`
+        );
+        assert.equal(okRes.status, 200);
+        assert.equal(fetchedUrls.length, 1);
+        assert.equal(fetchedUrls[0], 'https://services6.arcgis.com/ok');
+      }
+    );
+  });
+
+  test('rejects PUT and DELETE with HTTP 405 and Allow: GET, POST, and server.ts omits app.all', async () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    assert.ok(
+      !serverSrc.includes("app.all('/api/proxy'"),
+      'server.ts must not register app.all on /api/proxy'
+    );
+    assert.ok(
+      serverSrc.includes("app.get('/api/proxy'"),
+      'server.ts must explicitly register app.get on /api/proxy'
+    );
+    assert.ok(
+      serverSrc.includes("app.post('/api/proxy'"),
+      'server.ts must explicitly register app.post on /api/proxy'
+    );
+
+    let fetchCalled = false;
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        fetchCalled = true;
+        return makeMockResponse('{"ok":true}');
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        // Mount with app.all to verify proxyHandler enforces the method allowlist directly.
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        for (const method of ['PUT', 'DELETE', 'PATCH']) {
+          const res = await fetch(
+            `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/resource')}`,
+            { method }
+          );
+          assert.equal(res.status, 405, `expected 405 for ${method}`);
+          assert.equal(res.headers.get('allow'), 'GET, POST', `expected Allow header for ${method}`);
+        }
+        assert.equal(fetchCalled, false);
+      }
+    );
+  });
+
+  test('blocks multi-record DNS responses containing a secondary private IP or empty list', async () => {
+    let fetchCalled = false;
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: async (hostname) => {
+        if (hostname === 'api.open-meteo.com') {
+          return [];
+        }
+        return [
+          { address: '93.184.216.34', family: 4 },
+          { address: '::ffff:7f00:1', family: 6 },
+        ];
+      },
+      fetchImpl: async () => {
+        fetchCalled = true;
+        return makeMockResponse('{"ok":true}');
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.get('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const secondaryPrivateRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/multi-dns')}`
+        );
+        assert.equal(secondaryPrivateRes.status, 403);
+
+        const emptyDnsRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://api.open-meteo.com/empty-dns')}`
+        );
+        assert.equal(emptyDnsRes.status, 403);
+
+        assert.equal(fetchCalled, false);
+      }
+    );
+  });
+
+  test('isPrivateIpAddress blocks all private/reserved IPv4, IPv6, IPv4-mapped IPv6, and unparseable addresses', () => {
+    const blockedCases: Array<[string, number]> = [
+      // IPv4 0.0.0.0/8
+      ['0.0.0.0', 4],
+      ['0.255.255.255', 4],
+      // IPv4 full 127.0.0.0/8
+      ['127.0.0.1', 4],
+      ['127.0.0.2', 4],
+      ['127.255.255.254', 4],
+      // IPv4 full 100.64.0.0/10 (CGNAT)
+      ['100.64.0.0', 4],
+      ['100.100.0.1', 4],
+      ['100.127.255.255', 4],
+      // IPv4 224.0.0.0/4 (multicast) & 240.0.0.0/4 (reserved/broadcast)
+      ['224.0.0.1', 4],
+      ['239.255.255.255', 4],
+      ['240.0.0.1', 4],
+      ['255.255.255.255', 4],
+      // IPv6 ::, ::1, fc00::/7 (incl. fd00::/8), fe80::/10, ff00::/8
+      ['::', 6],
+      ['0:0:0:0:0:0:0:0', 6],
+      ['::1', 6],
+      ['fc00::1', 6],
+      ['fd00::1', 6],
+      ['fd12:3456:789a::1', 6],
+      ['fe80::1', 6],
+      ['fe80::1%eth0', 6],
+      ['febf:ffff::1', 6],
+      ['ff00::1', 6],
+      ['ff02::1', 6],
+      // IPv4-mapped IPv6 (dotted and hex forms)
+      ['::ffff:127.0.0.1', 6],
+      ['::ffff:7f00:1', 6],
+      ['::ffff:169.254.169.254', 6],
+      ['::ffff:a9fe:a9fe', 6],
+      ['::ffff:10.0.0.1', 6],
+      ['::ffff:a00:1', 6],
+      ['::ffff:0.0.0.0', 6],
+      ['::ffff:0:0', 6],
+      ['0:0:0:0:0:ffff:7f00:1', 6],
+      // Unparseable inputs fail closed
+      ['', 4],
+      ['not-an-ip', 4],
+      ['256.0.0.1', 4],
+      ['127.0.0.1:443', 4],
+      [' 93.184.216.34 ', 4],
+    ];
+
+    for (const [ip, family] of blockedCases) {
+      assert.equal(isPrivateIpAddress(ip, family), true, `expected blocked: ${ip}`);
+    }
+
+    const allowedCases: Array<[string, number]> = [
+      ['93.184.216.34', 4],
+      ['100.63.255.255', 4],
+      ['100.128.0.0', 4],
+      ['172.15.255.255', 4],
+      ['172.32.0.0', 4],
+      ['223.255.255.255', 4],
+      ['2606:2800:220:1:248:1893:25c8:1946', 6],
+      ['2001:4860:4860::8888', 6],
+      ['::ffff:93.184.216.34', 6],
+      ['::ffff:5db8:d822', 6],
+    ];
+
+    for (const [ip, family] of allowedCases) {
+      assert.equal(isPrivateIpAddress(ip, family), false, `expected public: ${ip}`);
+    }
+  });
 });

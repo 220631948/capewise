@@ -162,18 +162,22 @@ test('requires an assetUrl when TiTiler is configured', async () => {
 
 test('emits the seven-day public caching contract on success and no-store on failure', async () => {
   let requested: string | undefined;
+  let capturedInit: RequestInit | undefined;
   const okHandler = createTileProxyHandler({
     titilerUrl: 'https://titiler.invalid',
-    fetchImpl: (async (input: RequestInfo | URL) => {
+    fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
       requested = String(input);
+      capturedInit = init;
       return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
     }) as typeof fetch
   });
   const okState = { headers: {} as Record<string, string> };
-  await okHandler({ z: '1', x: '2', y: '3', query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(okState));
+  await okHandler({ z: '2', x: '2', y: '3', query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(okState));
 
   assert.equal(okState.statusCode, 200);
   assert.equal(okState.headers['cache-control'], 'public, max-age=604800');
+  assert.equal(capturedInit?.redirect, 'manual');
+  assert.match(String(requested), /\/cog\/tiles\/2\/2\/3\.png\?/);
   assert.match(String(requested), /url=https%3A%2F%2Fsentinel-cogs/);
 
   const failHandler = createTileProxyHandler({
@@ -181,8 +185,109 @@ test('emits the seven-day public caching contract on success and no-store on fai
     fetchImpl: (async () => new Response('nope', { status: 500 })) as typeof fetch
   });
   const failState = { headers: {} as Record<string, string> };
-  await failHandler({ z: '1', x: '2', y: '3', query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(failState));
+  await failHandler({ z: '2', x: '2', y: '3', query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(failState));
 
   assert.equal(failState.statusCode, 502);
   assert.equal(failState.headers['cache-control'], 'no-store');
+});
+
+test('rejects invalid, out-of-bounds, and path-traversal z/x/y tile coordinates without calling upstream', async () => {
+  let fetched = false;
+  const handler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => {
+      fetched = true;
+      throw new Error('must not fetch');
+    }) as typeof fetch
+  });
+
+  const invalidCoords: Array<{ z: string; x: string; y: string; label: string }> = [
+    { z: '../1', x: '0', y: '0', label: 'path traversal in z' },
+    { z: '1', x: '../0', y: '0', label: 'path traversal in x' },
+    { z: '1', x: '0', y: '0/../../admin', label: 'path traversal in y' },
+    { z: '-1', x: '0', y: '0', label: 'negative z' },
+    { z: '1', x: '-1', y: '0', label: 'negative x' },
+    { z: '1', x: '0', y: '-1', label: 'negative y' },
+    { z: '1.5', x: '0', y: '0', label: 'fractional z' },
+    { z: '01', x: '0', y: '0', label: 'leading zero z' },
+    { z: '23', x: '0', y: '0', label: 'zoom above max 22' },
+    { z: '0', x: '1', y: '0', label: 'x >= 2^0' },
+    { z: '1', x: '2', y: '0', label: 'x >= 2^1' },
+    { z: '1', x: '0', y: '2', label: 'y >= 2^1' },
+    { z: '22', x: String(2 ** 22), y: '0', label: 'x >= 2^22' },
+    { z: '', x: '0', y: '0', label: 'empty z' },
+  ];
+
+  for (const tc of invalidCoords) {
+    const state = { headers: {} as Record<string, string> };
+    await handler(
+      { z: tc.z, x: tc.x, y: tc.y, query: { assetUrl: ALLOWED_ASSET } },
+      fakeResponse(state)
+    );
+    assert.equal(fetched, false, tc.label);
+    assert.equal(state.statusCode, 400, tc.label);
+    assert.equal(state.headers['cache-control'], 'no-store', tc.label);
+    assert.equal((state.body as { code?: string }).code, 'INVALID_NDVI_QUERY', tc.label);
+  }
+});
+
+test('validates and canonicalizes NDVI tile expression to constant formula', async () => {
+  const requestedUrls: URL[] = [];
+  const handler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      requestedUrls.push(new URL(String(input)));
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }) as typeof fetch
+  });
+
+  // Disallowed expression must be rejected before fetching.
+  const badState = { headers: {} as Record<string, string> };
+  await handler(
+    { z: '0', x: '0', y: '0', query: { assetUrl: ALLOWED_ASSET, expression: 'B01+B02' } },
+    fakeResponse(badState)
+  );
+  assert.equal(badState.statusCode, 400);
+  assert.equal(badState.headers['cache-control'], 'no-store');
+  assert.equal((badState.body as { code?: string }).code, 'INVALID_NDVI_QUERY');
+  assert.equal(requestedUrls.length, 0);
+
+  // Alias 'ndvi' and spaced formula must always forward the canonical constant.
+  for (const expr of ['ndvi', '(B08 - B04) / (B08 + B04)']) {
+    const okState = { headers: {} as Record<string, string> };
+    await handler(
+      { z: '22', x: String(2 ** 22 - 1), y: String(2 ** 22 - 1), query: { assetUrl: ALLOWED_ASSET, expression: expr } },
+      fakeResponse(okState)
+    );
+    assert.equal(okState.statusCode, 200);
+  }
+  assert.equal(requestedUrls.length, 2);
+  for (const url of requestedUrls) {
+    assert.equal(url.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
+  }
+});
+
+test('rejects 3xx TiTiler redirects with HTTP 502 and no-store', async () => {
+  for (const status of [301, 302, 307]) {
+    let capturedRedirect: RequestRedirect | undefined;
+    const handler = createTileProxyHandler({
+      titilerUrl: 'https://titiler.invalid',
+      fetchImpl: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        capturedRedirect = init?.redirect;
+        return new Response('', {
+          status,
+          headers: { location: 'http://169.254.169.254/latest/meta-data/' }
+        });
+      }) as typeof fetch
+    });
+    const state = { headers: {} as Record<string, string> };
+    await handler(
+      { z: '2', x: '1', y: '1', query: { assetUrl: ALLOWED_ASSET } },
+      fakeResponse(state)
+    );
+    assert.equal(capturedRedirect, 'manual', `status ${status}`);
+    assert.equal(state.statusCode, 502, `status ${status}`);
+    assert.equal(state.headers['cache-control'], 'no-store', `status ${status}`);
+    assert.equal((state.body as { code?: string }).code, 'TITILER_ERROR', `status ${status}`);
+  }
 });

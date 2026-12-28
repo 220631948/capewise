@@ -17,7 +17,8 @@
  *
  * ARCHITECTURE ROLE:
  *   Extracted HTTP infrastructure module under `src/server/http/` wired into
- *   `app.all('/api/proxy', ...)` in `server.ts`. Zero external dependencies.
+ *   `app.get('/api/proxy', ...)` and `app.post('/api/proxy', ...)` in `server.ts`.
+ *   Zero external dependencies.
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Enforced strict upstream Content-Type media-type allowlist
@@ -25,11 +26,16 @@
  *     HTML/SVG/XML/other active types with HTTP 415 (or JSON fallback for JSON
  *     callers), and added sandbox CSP, X-Content-Type-Options: nosniff, and
  *     Content-Disposition: attachment headers on non-JSON responses.
+ *   - 2026-12-28: Hardened SSRF guards — restricted ports to 443, enforced GET/POST
+ *     method allowlist (HTTP 405), checked all DNS lookup records ({ all: true,
+ *     verbatim: true }), passed canonical parsedUrl.toString() to fetchImpl, and
+ *     expanded isPrivateIpAddress using node:net IP parsing with fail-closed checks.
  * ============================================================
  */
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { isIP, isIPv4 } from 'node:net';
 
 export interface CachedProxyEntry {
   contentType: string;
@@ -214,6 +220,14 @@ export function validateProxyTargetUrl(
     };
   }
 
+  if (parsedUrl.port && parsedUrl.port !== '443') {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Only HTTPS port 443 is allowed',
+    };
+  }
+
   if (parsedUrl.username || parsedUrl.password) {
     return {
       ok: false,
@@ -225,18 +239,128 @@ export function validateProxyTargetUrl(
   return { ok: true, parsedUrl };
 }
 
-export function isPrivateIpAddress(address: string, family: number): boolean {
-  return (
-    address.startsWith('10.') ||
-    address.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(address) ||
-    address === '127.0.0.1' ||
-    address === '::1' ||
-    address.startsWith('169.254.') || // link-local
-    address.startsWith('100.64.') || // CGNAT
-    (family === 6 && address.startsWith('fc00:')) || // ULA
-    (family === 6 && address.startsWith('fe80:')) // link-local IPv6
-  );
+function isPrivateIpv4Octets(a: number, b: number, _c: number, _d: number): boolean {
+  if (a === 0) return true; // 0.0.0.0/8 ("this network")
+  if (a === 10) return true; // 10.0.0.0/8 (RFC 1918)
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
+  if (a === 127) return true; // 127.0.0.0/8 (loopback)
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local / IMDS)
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 (RFC 1918)
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16 (RFC 1918)
+  if (a >= 224 && a <= 239) return true; // 224.0.0.0/4 (multicast)
+  if (a >= 240) return true; // 240.0.0.0/4 (reserved & broadcast)
+  return false;
+}
+
+function parseIpv4Octets(address: string): [number, number, number, number] | null {
+  if (!isIPv4(address)) return null;
+  const parts = address.split('.');
+  if (parts.length !== 4) return null;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(?:0|[1-9]\d*)$/.test(part)) return null;
+    const value = Number.parseInt(part, 10);
+    if (!Number.isInteger(value) || value < 0 || value > 255) return null;
+    octets.push(value);
+  }
+  return [octets[0], octets[1], octets[2], octets[3]];
+}
+
+function parseIpv6Groups(address: string): number[] | null {
+  const lower = address.toLowerCase();
+  const doubleColonParts = lower.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  const expandSegment = (segment: string): number[] | null => {
+    if (segment === '') return [];
+    const tokens = segment.split(':');
+    const groups: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (token.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        const octets = parseIpv4Octets(token);
+        if (!octets) return null;
+        groups.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+        groups.push(Number.parseInt(token, 16));
+      }
+    }
+    return groups;
+  };
+
+  if (doubleColonParts.length === 1) {
+    const groups = expandSegment(doubleColonParts[0]);
+    return groups && groups.length === 8 ? groups : null;
+  }
+
+  const left = expandSegment(doubleColonParts[0]);
+  const right = expandSegment(doubleColonParts[1]);
+  if (!left || !right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+export function isPrivateIpAddress(address: string, _family?: number): boolean {
+  if (typeof address !== 'string' || address.length === 0) {
+    return true;
+  }
+
+  const percentIndex = address.indexOf('%');
+  const normalized = percentIndex === -1 ? address : address.slice(0, percentIndex);
+  const ipVersion = isIP(normalized);
+
+  if (ipVersion === 0) {
+    // Fail closed on unparseable IP addresses.
+    return true;
+  }
+
+  if (ipVersion === 4) {
+    const octets = parseIpv4Octets(normalized);
+    if (!octets) return true;
+    return isPrivateIpv4Octets(octets[0], octets[1], octets[2], octets[3]);
+  }
+
+  const groups = parseIpv6Groups(normalized);
+  if (!groups) {
+    return true;
+  }
+
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+
+  // :: (unspecified) and ::1 (loopback)
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0 && g6 === 0 && (g7 === 0 || g7 === 1)) {
+    return true;
+  }
+
+  // IPv4-mapped IPv6 (::ffff:0:0/96, both dotted and hex forms)
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+    const a = (g6 >>> 8) & 0xff;
+    const b = g6 & 0xff;
+    const c = (g7 >>> 8) & 0xff;
+    const d = g7 & 0xff;
+    return isPrivateIpv4Octets(a, b, c, d);
+  }
+
+  // fc00::/7 (Unique Local Addresses, including fd00::/8)
+  if ((g0 & 0xfe00) === 0xfc00) {
+    return true;
+  }
+
+  // fe80::/10 (Link-local unicast)
+  if ((g0 & 0xffc0) === 0xfe80) {
+    return true;
+  }
+
+  // ff00::/8 (Multicast)
+  if ((g0 & 0xff00) === 0xff00) {
+    return true;
+  }
+
+  return false;
 }
 
 export const ALLOWED_JSON_MEDIA_TYPES: ReadonlySet<string> = new Set([
@@ -473,7 +597,19 @@ export class SingleFlightProxyCoordinator<T = ProxyFetchOutcome> {
   }
 }
 
-export type DnsLookupFn = (hostname: string) => Promise<{ address: string; family: number }>;
+export interface DnsLookupRecord {
+  address: string;
+  family: number;
+}
+
+export type DnsLookupFn = (
+  hostname: string,
+  options?: { all: true; verbatim: true }
+) => Promise<DnsLookupRecord[] | DnsLookupRecord>;
+
+const defaultDnsLookup: DnsLookupFn = (hostname) =>
+  dnsLookup(hostname, { all: true, verbatim: true });
+
 export type FetchFn = (input: string, init?: RequestInit) => Promise<globalThis.Response>;
 
 export interface CreateProxyHandlersOptions {
@@ -661,7 +797,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       { kind: 'aborted' },
       { kind: 'retry_through_limiter' }
     ),
-    lookup = dnsLookup,
+    lookup = defaultDnsLookup,
     fetchImpl = fetch,
     maxAttempts = 3,
     initialRetryDelayMs = 1000,
@@ -676,14 +812,24 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     upstreamSignal: AbortSignal
   ): Promise<ProxyFetchOutcome> => {
     try {
-      const { address, family } = await lookup(parsedUrl.hostname);
+      const rawRecords = await lookup(parsedUrl.hostname, { all: true, verbatim: true });
       if (upstreamSignal.aborted) return { kind: 'aborted' };
 
-      if (isPrivateIpAddress(address, family)) {
+      const records = Array.isArray(rawRecords) ? rawRecords : rawRecords ? [rawRecords] : [];
+      if (records.length === 0) {
         console.warn(
-          `[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${address}`
+          `[PROXY] Blocked destination with empty DNS response: ${parsedUrl.hostname}`
         );
-        return { kind: 'private_ip', hostname: parsedUrl.hostname, ip: address };
+        return { kind: 'private_ip', hostname: parsedUrl.hostname, ip: '' };
+      }
+
+      for (const record of records) {
+        if (isPrivateIpAddress(record.address, record.family)) {
+          console.warn(
+            `[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${record.address}`
+          );
+          return { kind: 'private_ip', hostname: parsedUrl.hostname, ip: record.address };
+        }
       }
 
       const headers: Record<string, string> = {
@@ -743,7 +889,10 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
         const timeout = setTimeout(abortAttempt, attemptTimeoutMs);
         upstreamSignal.addEventListener('abort', abortAttempt, { once: true });
         try {
-          response = await fetchImpl(url, { ...fetchOptions, signal: attemptAbort.signal });
+          response = await fetchImpl(parsedUrl.toString(), {
+            ...fetchOptions,
+            signal: attemptAbort.signal,
+          });
           upstreamSignal.removeEventListener('abort', abortAttempt);
 
           if ((response.status === 503 || response.status === 502) && attempt < maxAttempts) {
@@ -940,6 +1089,17 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
   };
 
   const proxyHandler: RequestHandler = async (req: Request, res: Response) => {
+    const method = req.method.toUpperCase();
+    if (method !== 'GET' && method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST');
+      res.status(405).json({
+        error: `Method ${method} is not allowed`,
+        features: [],
+        fallback: true,
+      });
+      return;
+    }
+
     const locals = res.locals as ProxyLocals;
     const url = locals.proxyUrl ?? extractProxyUrl(req);
     console.log(`[PROXY] Requesting: ${url}`);

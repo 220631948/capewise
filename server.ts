@@ -1169,7 +1169,8 @@ async function startServer() {
 
   // A cached GET or coalesced waiter on an already-validated GET URL must not
   // cost an extra limiter token: token spend belongs to shared upstream work.
-  app.all('/api/proxy', proxyPreLimiter, proxyLimiter, proxyHandler);
+  app.get('/api/proxy', proxyPreLimiter, proxyLimiter, proxyHandler);
+  app.post('/api/proxy', proxyPreLimiter, proxyLimiter, proxyHandler);
 
   // City of Cape Town Cadastre Upstream Proxy (live ODP FeatureServers;
   // citymaps EGISViewer MapServer 57/59 is dead: 499 Token Required /
