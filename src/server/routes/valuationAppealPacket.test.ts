@@ -42,9 +42,10 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type { Server } from 'node:http';
+import { PDFDocument } from 'pdf-lib';
 import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
-import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { computeCoctRates, coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
 
 const realFetch = globalThis.fetch;
@@ -121,7 +122,7 @@ async function post(body: unknown, extraHeaders: Record<string, string> = {}) {
 
 after(() => server?.close());
 
-test('generate-packet returns a valid PDF and unchanged success shape', async () => {
+test('generate-packet returns a valid 2-page PDF and unchanged success shape', async () => {
   await start();
   const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
   assert.equal(res.status, 200);
@@ -133,15 +134,28 @@ test('generate-packet returns a valid PDF and unchanged success shape', async ()
   assert.equal(json.summary.erfNumber, '1042');
   assert.ok(json.seal.hash && json.seal.shortCode);
 
-  const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
+  const pdfBytes = Buffer.from(json.pdfBase64, 'base64');
+  const pdf = pdfBytes.toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
   assert.ok(pdf.length > 2000, 'PDF must not be empty');
+  const loadedDoc = await PDFDocument.load(pdfBytes);
+  assert.equal(loadedDoc.getPageCount(), 2, 'PDF must preserve 2-page A4 layout integrity');
 });
 
-test('generate-packet delegates statutory rates to coctFY2025', async () => {
-  const current = coctFY2025(4850000, 'Single Residential 1');
-  const proposed = coctFY2025(3950000, 'Single Residential 1');
-  const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
+test('generate-packet delegates primary statutory rates to computeCoctRates (FY2026/27) and historical reference to coctFY2025', async () => {
+  const current = computeCoctRates({ marketValueZar: 4850000, category: 'residential' });
+  const proposed = computeCoctRates({ marketValueZar: 3950000, category: 'residential' });
+  const expectedSavings = Math.max(
+    0,
+    Math.round(current.monthlyRatesZar) - Math.round(proposed.monthlyRatesZar)
+  );
+  const histCurrent = coctFY2025(4850000, 'Single Residential 1');
+  const histProposed = coctFY2025(3950000, 'Single Residential 1');
+  const expectedHistSavings = Math.max(
+    0,
+    histCurrent.monthlyPropertyRatesZar - histProposed.monthlyPropertyRatesZar
+  );
+
   const res = await post({ erfNumber: '1042', rollValuationZar: 4850000, proposedValuationZar: 3950000 });
   assert.equal(res.status, 200);
   const json: any = await res.json();
@@ -149,6 +163,55 @@ test('generate-packet delegates statutory rates to coctFY2025', async () => {
   assert.equal(json.summary.projectedMonthlySavingsZar, expectedSavings);
   assert.equal(json.summary.projectedAnnualSavingsZar, expectedSavings * 12);
   assert.equal(json.summary.projectedFiveYearSavingsZar, expectedSavings * 60);
+  assert.equal(json.summary.tariffRegime, 'FY2026_27_POST_SAPOA');
+  assert.equal(json.summary.historicalMonthlySavingsZar, expectedHistSavings);
+  assert.equal(json.summary.isAgriculturalGated, false);
+});
+
+test('generate-packet supports Form C Sectional Title and fails closed for Form C Agricultural', async () => {
+  // 1. Form C Sectional Title uses FY2026/27 post-SAPOA rates and preserves 2-page PDF
+  const sectionalRes = await post({
+    erfNumber: '2204',
+    suburb: 'Sea Point',
+    formType: 'FORM_C_AGRICULTURAL_SECTIONAL',
+    formCSubCategory: 'SECTIONAL_TITLE',
+    zoning: 'GR4',
+    rollValuationZar: 3800000,
+    proposedValuationZar: 3200000,
+  });
+  assert.equal(sectionalRes.status, 200);
+  const sectionalJson: any = await sectionalRes.json();
+  assert.equal(sectionalJson.formType, 'FORM_C_AGRICULTURAL_SECTIONAL');
+  assert.equal(sectionalJson.summary.isAgriculturalGated, false);
+  const secCurr = computeCoctRates({ marketValueZar: 3800000, category: 'residential' });
+  const secProp = computeCoctRates({ marketValueZar: 3200000, category: 'residential' });
+  assert.equal(
+    sectionalJson.summary.projectedMonthlySavingsZar,
+    Math.max(0, Math.round(secCurr.monthlyRatesZar) - Math.round(secProp.monthlyRatesZar))
+  );
+  const secPdf = await PDFDocument.load(Buffer.from(sectionalJson.pdfBase64, 'base64'));
+  assert.equal(secPdf.getPageCount(), 2);
+
+  // 2. Form C Agricultural fails closed with 0 rates/savings and preserves 2-page PDF + canonical seal
+  const agRes = await post({
+    erfNumber: '9001',
+    suburb: 'Philippi',
+    formType: 'FORM_C_AGRICULTURAL_SECTIONAL',
+    formCSubCategory: 'AGRICULTURAL',
+    zoning: 'AG',
+    rollValuationZar: 12000000,
+    proposedValuationZar: 9500000,
+  });
+  assert.equal(agRes.status, 200);
+  const agJson: any = await agRes.json();
+  assert.equal(agJson.formType, 'FORM_C_AGRICULTURAL_SECTIONAL');
+  assert.equal(agJson.summary.isAgriculturalGated, true);
+  assert.equal(agJson.summary.projectedMonthlySavingsZar, 0);
+  assert.equal(agJson.summary.projectedAnnualSavingsZar, 0);
+  assert.equal(agJson.summary.projectedFiveYearSavingsZar, 0);
+  assert.ok(agJson.seal.hash && agJson.seal.shortCode);
+  const agPdf = await PDFDocument.load(Buffer.from(agJson.pdfBase64, 'base64'));
+  assert.equal(agPdf.getPageCount(), 2);
 });
 
 test('generate-packet rejects Null Island with the original error contract', async () => {
@@ -235,7 +298,9 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
 
     assert.equal(res.status, 200);
     const json: any = await res.json();
-    const proposedRates = coctFY2025(3950000, 'Single Residential 1').monthlyPropertyRatesZar;
+    const proposedRates = Math.round(
+      computeCoctRates({ marketValueZar: 3950000, category: 'residential' }).monthlyRatesZar
+    );
 
     const expectedTenantADigest = computeCanonicalPayloadDigest({
       erfNumber: '1042',

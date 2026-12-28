@@ -54,7 +54,11 @@
  */
 
 import type { RequestHandler } from 'express';
-import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import {
+  coctFY2025,
+  computeCoctRates,
+  type CoctRatesCategory,
+} from '../../services/SpatialComputationService.ts';
 import {
   computeCanonicalPayloadDigest,
   createReportSealRecord,
@@ -91,8 +95,47 @@ export function createValuationAppealPacketHandler(
         }
 
         const raw = req.body || {};
-        const formType = raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';
-        const isCommercial = formType === 'FORM_B_COMMERCIAL';
+        const formType =
+          raw.formType === 'FORM_B_COMMERCIAL'
+            ? 'FORM_B_COMMERCIAL'
+            : raw.formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+              ? 'FORM_C_AGRICULTURAL_SECTIONAL'
+              : 'FORM_A_RESIDENTIAL';
+        const zoningCodeRaw =
+          typeof raw.zoningCode === 'string' && raw.zoningCode.trim()
+            ? sanitizeAgentText(raw.zoningCode.trim(), 40)
+            : '';
+        const isAgriculturalZoning =
+          /^(?:AG|AGR|RU|RURAL)\d*(?:\b|[\s\-_/])|\bAGRICULTUR(?:AL|E)\b|\bFARM\b|\bSMALLHOLDING\b/i.test(
+            zoningCodeRaw
+          );
+        const formCSubCategory =
+          formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+            ? raw.formCSubCategory === 'AGRICULTURAL' || isAgriculturalZoning
+              ? 'AGRICULTURAL'
+              : 'SECTIONAL_TITLE'
+            : null;
+        const isAgriculturalGated =
+          (formType === 'FORM_C_AGRICULTURAL_SECTIONAL' && formCSubCategory === 'AGRICULTURAL') ||
+          isAgriculturalZoning;
+
+        const isIndustrialZoning =
+          /(?:^|[\s\-_/])(?:GI|IND)(?:[\d\s\-_/]|$)|\bINDUSTRIAL\b/i.test(zoningCodeRaw);
+        const isCommercialZoning =
+          /(?:^|[\s\-_/])(?:GB|MU|LB|CI|BUS|COM|B|C|IN)(?:[\d\s\-_/]|$)|\bCOMMERCIAL\b|\bBUSINESS\b/i.test(
+            zoningCodeRaw
+          ) && !/\bSINGLE RESIDENTIAL\b/i.test(zoningCodeRaw);
+        const ratesCategory: CoctRatesCategory =
+          formType === 'FORM_B_COMMERCIAL'
+            ? isIndustrialZoning
+              ? 'industrial'
+              : 'commercial'
+            : isIndustrialZoning
+              ? 'industrial'
+              : isCommercialZoning
+                ? 'commercial'
+                : 'residential';
+        const isCommercial = ratesCategory === 'commercial' || ratesCategory === 'industrial';
 
         const erfNumber = String(raw.erfNumber || '1042').replace(/^erf\s*/i, '').trim();
         const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
@@ -126,12 +169,47 @@ export function createValuationAppealPacketHandler(
           });
         }
 
-        const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
-        const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
+        let currentRatesMonthly = 0;
+        let proposedRatesMonthly = 0;
+        let activeRateFactor: number | null = null;
+        let historicalCurrentMonthly: number | null = null;
+        let historicalProposedMonthly: number | null = null;
+        let historicalMonthlySavings: number | null = null;
 
-        const currentRatesMonthly = currentMatrix.monthlyPropertyRatesZar;
-        const proposedRatesMonthly = proposedMatrix.monthlyPropertyRatesZar;
-        const monthlySavings = Math.max(0, currentRatesMonthly - proposedRatesMonthly);
+        if (!isAgriculturalGated) {
+          const currentActive = computeCoctRates({
+            marketValueZar: rollValuationZar,
+            category: ratesCategory,
+            includeFixedUtilities: false,
+          });
+          const proposedActive = computeCoctRates({
+            marketValueZar: proposedValuationZar,
+            category: ratesCategory,
+            includeFixedUtilities: false,
+          });
+          currentRatesMonthly = currentActive.monthlyRatesZar;
+          proposedRatesMonthly = proposedActive.monthlyRatesZar;
+          activeRateFactor = currentActive.rateFactor;
+
+          const currentLegacy = coctFY2025(
+            rollValuationZar,
+            isCommercial ? 'General Business GB1' : 'Single Residential 1'
+          );
+          const proposedLegacy = coctFY2025(
+            proposedValuationZar,
+            isCommercial ? 'General Business GB1' : 'Single Residential 1'
+          );
+          historicalCurrentMonthly = currentLegacy.monthlyPropertyRatesZar;
+          historicalProposedMonthly = proposedLegacy.monthlyPropertyRatesZar;
+          historicalMonthlySavings = Math.max(
+            0,
+            historicalCurrentMonthly - historicalProposedMonthly
+          );
+        }
+
+        const monthlySavings = isAgriculturalGated
+          ? 0
+          : Math.max(0, currentRatesMonthly - proposedRatesMonthly);
         const annualSavings = monthlySavings * 12;
         const fiveYearSavings = annualSavings * 5;
         const valuationReduction = Math.max(0, rollValuationZar - proposedValuationZar);
@@ -205,7 +283,13 @@ export function createValuationAppealPacketHandler(
         }
         drawTextOnPage(page1, 'CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE', p1HeaderX, pageHeight - 24, 11, rgb(1, 1, 1), fontBold);
         drawTextOnPage(page1, 'LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)', p1HeaderX, pageHeight - 38, 7.5, rgb(0.9, 0.96, 1), fontBold);
-        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`, p1HeaderX, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
+        const formHeaderLabel =
+          formType === 'FORM_B_COMMERCIAL'
+            ? 'FORM B: NON-RESIDENTIAL - FORMAL NOTICE OF OBJECTION (SECTION 49)'
+            : formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+              ? `FORM C: ${formCSubCategory === 'AGRICULTURAL' ? 'AGRICULTURAL' : 'SECTIONAL TITLE'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`
+              : 'FORM A: RESIDENTIAL - FORMAL NOTICE OF OBJECTION (SECTION 49)';
+        drawTextOnPage(page1, formHeaderLabel, p1HeaderX, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
         if (resolvedBranding.isWhiteLabeled) {
           drawTextOnPage(page1, `PREPARED BY: ${resolvedBranding.displayNameUpper.slice(0, 32)}`, pageWidth - margin - 170, pageHeight - 22, 6.5, rgb(1, 1, 1), fontBold);
         }
@@ -224,13 +308,26 @@ export function createValuationAppealPacketHandler(
         page1.drawLine({ start: { x: margin, y: p1Cursor }, end: { x: pageWidth - margin, y: p1Cursor }, color: border, thickness: 1 });
         p1Cursor -= 14;
 
+        const zoningDisplay = zoningCodeRaw
+          ? zoningCodeRaw
+          : isAgriculturalGated
+            ? 'Agricultural (AG)'
+            : isCommercial
+              ? 'Business & Commercial (GB1)'
+              : 'Single Residential 1 (SR1)';
+        const ratingCategoryDisplay = isAgriculturalGated
+          ? 'Agricultural (Pending FY2026/27 Verification)'
+          : isCommercial
+            ? `${ratesCategory === 'industrial' ? 'Industrial' : 'Commercial'} (FY2026/27 Factor ${activeRateFactor})`
+            : `Residential (FY2026/27 Factor ${activeRateFactor})`;
+
         const cadGrid = [
           { label: 'ERF / PROPERTY NUMBER', val: `Erf ${erfNumber}` },
           { label: 'ALLOTMENT AREA / SUBURB', val: `${allotmentArea} / ${suburb}` },
           { label: 'PHYSICAL STREET ADDRESS', val: streetAddress },
           { label: 'SPATIAL ANCHOR (EPSG:4326)', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}]` },
-          { label: 'ZONING CLASSIFICATION', val: isCommercial ? 'Business & Commercial (GB1)' : 'Single Residential 1 (SR1)' },
-          { label: 'RATING CATEGORY APPLIED', val: isCommercial ? `Commercial (Factor ${currentMatrix.band.commercialRateFactor})` : `Residential (Factor ${currentMatrix.band.residentialRateFactor})` }
+          { label: 'ZONING CLASSIFICATION', val: zoningDisplay },
+          { label: 'RATING CATEGORY APPLIED', val: ratingCategoryDisplay }
         ];
 
         const colWidth = (pageWidth - margin * 2) / 2;
@@ -290,19 +387,55 @@ export function createValuationAppealPacketHandler(
         page1.drawLine({ start: { x: margin, y: p1Cursor }, end: { x: pageWidth - margin, y: p1Cursor }, color: border, thickness: 1 });
         p1Cursor -= 14;
 
-        // Rate Schedule Box
-        page1.drawRectangle({ x: margin, y: p1Cursor - 78, width: pageWidth - margin * 2, height: 78, color: cardBg, borderColor: border, borderWidth: 1 });
+        // Rate Schedule Box (FY2026/27 Post-SAPOA Active + Historical FY2025 Advisory)
+        const rateBoxHeight = 96;
+        page1.drawRectangle({ x: margin, y: p1Cursor - rateBoxHeight, width: pageWidth - margin * 2, height: rateBoxHeight, color: cardBg, borderColor: border, borderWidth: 1 });
 
         drawTextOnPage(page1, `PROPOSED MARKET VALUE: R ${proposedValuationZar.toLocaleString()}`, margin + 12, p1Cursor - 16, 11, successColor, fontBold);
         drawTextOnPage(page1, `REQUESTED VALUATION REDUCTION: -R ${valuationReduction.toLocaleString()} (-${((valuationReduction / rollValuationZar) * 100).toFixed(1)}%)`, margin + 12, p1Cursor - 30, 8, surface700, fontBold);
 
         page1.drawLine({ start: { x: margin + 12, y: p1Cursor - 38 }, end: { x: pageWidth - margin - 12, y: p1Cursor - 38 }, color: border, thickness: 0.5 });
 
-        drawTextOnPage(page1, `CERTIFIED MONTHLY RATES: R ${currentRatesMonthly.toLocaleString()} / mo`, margin + 12, p1Cursor - 52, 7.5, surface500);
-        drawTextOnPage(page1, `PROPOSED MONTHLY RATES: R ${proposedRatesMonthly.toLocaleString()} / mo`, margin + 180, p1Cursor - 52, 7.5, successColor, fontBold);
-        drawTextOnPage(page1, `MONTHLY SAVINGS: R ${monthlySavings.toLocaleString()} / mo`, margin + 350, p1Cursor - 52, 7.5, primaryDark, fontBold);
+        if (isAgriculturalGated) {
+          drawTextOnPage(page1, 'AGRICULTURAL FORM C TARIFF GATE: PENDING CITY OF CAPE TOWN FY2026/27 VERIFICATION', margin + 12, p1Cursor - 52, 7.5, alertColor, fontBold);
+          drawTextOnPage(page1, 'No unverified agricultural rate factor or projected savings figure has been computed or printed.', margin + 12, p1Cursor - 66, 7, surface700);
+          drawTextOnPage(page1, 'Confirm official agricultural tariff directly with City of Cape Town Valuation Services prior to billing.', margin + 12, p1Cursor - 80, 6.5, surface500);
+        } else {
+          drawTextOnPage(page1, `FY2026/27 ACTIVE CURRENT: R ${currentRatesMonthly.toLocaleString()} / mo`, margin + 12, p1Cursor - 51, 7.5, surface500);
+          drawTextOnPage(page1, `FY2026/27 PROPOSED: R ${proposedRatesMonthly.toLocaleString()} / mo`, margin + 185, p1Cursor - 51, 7.5, successColor, fontBold);
+          drawTextOnPage(page1, `MONTHLY SAVINGS: R ${monthlySavings.toLocaleString()} / mo`, margin + 355, p1Cursor - 51, 7.5, primaryDark, fontBold);
 
-        drawTextOnPage(page1, `PROJECTED 5-YEAR VALUATION CYCLE SAVINGS: R ${fiveYearSavings.toLocaleString()} ZAR (CUMULATIVE TAX RELIEF)`, margin + 12, p1Cursor - 68, 8, primaryDark, fontBold);
+          drawTextOnPage(page1, `PROJECTED 5-YEAR CYCLE SAVINGS (FY2026/27 POST-SAPOA): R ${fiveYearSavings.toLocaleString()} ZAR (R ${annualSavings.toLocaleString()} / YR)`, margin + 12, p1Cursor - 66, 7.5, primaryDark, fontBold);
+          drawTextOnPage(
+            page1,
+            `ADVISORY (HISTORICAL REFERENCE ONLY): FY2025 legacy roll R ${(historicalCurrentMonthly ?? 0).toLocaleString()}/mo -> R ${(historicalProposedMonthly ?? 0).toLocaleString()}/mo (not active billing).`,
+            margin + 12,
+            p1Cursor - 82,
+            6.5,
+            surface500
+          );
+        }
+        p1Cursor -= rateBoxHeight + 12;
+
+        // Concise GV2025 Filing Summary Box (fits cleanly on Page 1 above footer)
+        const preflight = raw.preflightSummary && typeof raw.preflightSummary === 'object' ? raw.preflightSummary : null;
+        const filingFormText =
+          formType === 'FORM_B_COMMERCIAL'
+            ? 'Form B (Commercial)'
+            : formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+              ? `Form C (${formCSubCategory === 'AGRICULTURAL' ? 'Agricultural' : 'Sectional Title'})`
+              : 'Form A (Residential)';
+        const checklistText = preflight && typeof preflight.checklistCompletedCount === 'number' && typeof preflight.checklistTotalCount === 'number'
+          ? `${preflight.checklistCompletedCount}/${preflight.checklistTotalCount} checks verified`
+          : 'Pre-flight review recommended before lodgement';
+        const compWindowText = preflight && typeof preflight.validWindowComparablesCount === 'number' && typeof preflight.selectedComparablesCount === 'number'
+          ? `${preflight.validWindowComparablesCount}/${preflight.selectedComparablesCount} comparables within 1 Jul 2024 - 1 Jul 2025`
+          : `${selectedComparables.length > 0 ? selectedComparables.length : 3} comparables scheduled (1 Jul 2024 - 1 Jul 2025 basis)`;
+
+        page1.drawRectangle({ x: margin, y: p1Cursor - 46, width: pageWidth - margin * 2, height: 46, color: cardBg, borderColor: border, borderWidth: 1 });
+        drawTextOnPage(page1, 'GV2025 FILING SUMMARY & CITY OF CAPE TOWN E-SERVICES ROUTE', margin + 12, p1Cursor - 13, 7, primaryDark, fontBold);
+        drawTextOnPage(page1, `FORM: ${filingFormText}  ·  EVIDENCE: ${compWindowText}`, margin + 12, p1Cursor - 26, 6.5, surface700);
+        drawTextOnPage(page1, `CHECKLIST: ${checklistText}  ·  LODGE AT: eservices.capetown.gov.za (before published GV2025 deadline)`, margin + 12, p1Cursor - 38, 6.5, surface500);
 
         // Page 1 Footer
         const footerBrandPrefix = resolvedBranding.isWhiteLabeled
@@ -447,13 +580,18 @@ export function createValuationAppealPacketHandler(
           }
         );
 
-        // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId)
+        // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId; canonical 8-field schema preserved)
+        const sealZoningCode = isAgriculturalGated
+          ? zoningCodeRaw || 'AG'
+          : isCommercial
+            ? 'GB1'
+            : 'SR1';
         const sealDigest = computeCanonicalPayloadDigest({
           erfNumber,
           allotmentArea: suburb,
           valuationZar: proposedValuationZar,
           monthlyRatesZar: proposedRatesMonthly,
-          zoningCode: isCommercial ? 'GB1' : 'SR1',
+          zoningCode: sealZoningCode,
           coordinates: [coordLng, coordLat],
           generatedAt: timestamp,
           tenantId
@@ -465,7 +603,7 @@ export function createValuationAppealPacketHandler(
             allotmentArea: suburb,
             valuationZar: proposedValuationZar,
             monthlyRatesZar: proposedRatesMonthly,
-            zoningCode: isCommercial ? 'GB1' : 'SR1',
+            zoningCode: sealZoningCode,
             coordinates: [coordLng, coordLat],
             generatedAt: timestamp,
             tenantId
@@ -513,7 +651,10 @@ export function createValuationAppealPacketHandler(
             projectedAnnualSavingsZar: annualSavings,
             projectedFiveYearSavingsZar: fiveYearSavings,
             groundsCount: selectedGrounds.length,
-            comparablesCount: compRows.length
+            comparablesCount: compRows.length,
+            tariffRegime: isAgriculturalGated ? 'AGRICULTURAL_GATED' : 'FY2026_27_POST_SAPOA',
+            isAgriculturalGated,
+            historicalMonthlySavingsZar: historicalMonthlySavings,
           },
           pdfBase64
         });
