@@ -65,6 +65,9 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-28: added `autoMergeRequest` to the `gh pr list --json` query
+#     and skipped `auto-merge-jules.yml` dispatches for already-armed PRs,
+#     reporting them under a separate status label in `$GITHUB_STEP_SUMMARY`.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -345,7 +348,7 @@ jobs:
             --repo "${{ github.repository }}" \
             --state open \
             --limit 100 \
-            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
+            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state,autoMergeRequest \
             2>&1)
 
           PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
@@ -432,6 +435,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
           ELIGIBLE_COUNT=0
+          ALREADY_ARMED_COUNT=0
           BLOCKED_COUNT=0
           CONFLICT_COUNT=0
           DEADLOCKED_COUNT=0
@@ -444,6 +448,7 @@ jobs:
             MERGEABLE=$(echo "$pr" | jq -r '.mergeable')
             HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
             BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
+            HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
 
             # Skip non-master targeting PRs
             if [[ "$BASE_REF" != "master" ]]; then
@@ -527,13 +532,18 @@ jobs:
             fi
 
             if [[ "$CI_CONCLUSION" == "success" && "$IS_DRAFT" == "false" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
-              ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
-              # Dispatch auto-merge workflow for this PR
-              gh workflow run auto-merge-jules.yml \
-                --repo "$REPO" \
-                --field pr_number="$PR_NUM" \
-                2>&1 || true
+              if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+                echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | ✅ Already armed (auto-merge enabled) |" >> "$GITHUB_STEP_SUMMARY"
+                ALREADY_ARMED_COUNT=$((ALREADY_ARMED_COUNT + 1))
+              else
+                echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
+                ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
+                # Dispatch auto-merge workflow for this PR
+                gh workflow run auto-merge-jules.yml \
+                  --repo "$REPO" \
+                  --field pr_number="$PR_NUM" \
+                  2>&1 || true
+              fi
             elif [[ "$ACTION_REQUIRED_SUITES" -gt 0 ]]; then
               echo "::warning::PR #$PR_NUM (head ${HEAD_SHA:0:8}) has $ACTION_REQUIRED_SUITES check suite(s) in action_required with 0 'CI & Security Checks' runs. See docs/operations/github-automation-app.md."
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⚠️ action_required | 🔒 CI deadlocked (action_required) — see \`docs/operations/github-automation-app.md\` |" >> "$GITHUB_STEP_SUMMARY"
@@ -556,7 +566,8 @@ jobs:
           {
             echo ""
             echo "### Summary"
-            echo "- Eligible for auto-merge: $ELIGIBLE_COUNT"
+            echo "- Eligible for auto-merge (dispatched): $ELIGIBLE_COUNT"
+            echo "- Already armed (auto-merge enabled): $ALREADY_ARMED_COUNT"
             echo "- Blocked (label/conflict): $BLOCKED_COUNT"
             echo "- With merge conflicts: $CONFLICT_COUNT"
             echo "- CI deadlocked (action_required): $DEADLOCKED_COUNT"

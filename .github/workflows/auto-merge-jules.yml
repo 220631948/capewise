@@ -75,6 +75,11 @@
 #     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
 #     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
 #     is detected so armed PRs are immediately disarmed.
+#   - 2026-12-28: added same-repo `workflow_run` trigger on `CI & Security Checks`
+#     completion (gated to `pull_request` + `success` + same repository),
+#     implemented empty-input `workflow_dispatch` batch sweep via paginated
+#     GraphQL query, scoped concurrency by PR number / `head_sha` / `batch-sweep`,
+#     and short-circuited already-armed PRs after eligibility & security gates.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -94,6 +99,14 @@ on:
       - labeled
       - unlabeled
       - converted_to_draft
+  # Hardened workflow_run trigger: gated to same-repo successful pull_request runs,
+  # checks out only the default branch with persist-credentials: false, never
+  # executes PR head code, and passes all event fields through step env bindings.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows:
+      - CI & Security Checks
+    types:
+      - completed
   workflow_dispatch:
     inputs:
       pr_number:
@@ -105,18 +118,130 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.run_id }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || (github.event_name == 'workflow_dispatch' && 'batch-sweep') || github.run_id }}
+  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number == '') }}
 
 jobs:
+  batch-sweep:
+    name: Sweep open auto-merge PRs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number == ''
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+
+    steps:
+      - name: Scan and dispatch unarmed auto-merge PRs targeting master
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          OWNER="${REPO%%/*}"
+          REPO_NAME="${REPO#*/}"
+
+          # shellcheck disable=SC2016
+          RAW_PAGES=$(gh api graphql --paginate \
+            -f owner="$OWNER" \
+            -f repo="$REPO_NAME" \
+            -f query='
+              query($owner: String!, $repo: String!, $endCursor: String) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequests(
+                    states: OPEN
+                    baseRefName: "master"
+                    labels: ["auto-merge"]
+                    first: 100
+                    after: $endCursor
+                  ) {
+                    nodes {
+                      number
+                      autoMergeRequest {
+                        enabledAt
+                      }
+                      labels(first: 50) {
+                        nodes {
+                          name
+                        }
+                      }
+                    }
+                    pageInfo {
+                      hasNextPage
+                      endCursor
+                    }
+                  }
+                }
+              }
+            ')
+
+          ALL_NODES=$(printf '%s\n' "$RAW_PAGES" | jq -s '[.[].data.repository.pullRequests.nodes[]]')
+          TOTAL_COUNT=$(printf '%s\n' "$ALL_NODES" | jq 'length')
+          ARMED_COUNT=$(printf '%s\n' "$ALL_NODES" | jq '[.[] | select(.autoMergeRequest != null)] | length')
+          BLOCKED_COUNT=$(printf '%s\n' "$ALL_NODES" | jq '
+            [
+              .[]
+              | select(.autoMergeRequest == null)
+              | select([.labels.nodes[]?.name] | any(. == "do-not-merge" or . == "manual-review" or . == "no-automerge"))
+            ] | length
+          ')
+          CANDIDATE_PRS=$(printf '%s\n' "$ALL_NODES" | jq -r '
+            .[]
+            | select(.autoMergeRequest == null)
+            | select(([.labels.nodes[]?.name] | any(. == "do-not-merge" or . == "manual-review" or . == "no-automerge")) | not)
+            | .number
+          ')
+
+          DISPATCHED_COUNT=0
+          FAILED_COUNT=0
+          DISPATCHED_LIST=()
+
+          if [[ -n "$CANDIDATE_PRS" ]]; then
+            while IFS= read -r pr_num; do
+              [[ -z "$pr_num" ]] && continue
+              echo "Dispatching auto-merge-jules.yml for unarmed PR #${pr_num}..."
+              if gh workflow run auto-merge-jules.yml \
+                --repo "$REPO" \
+                --field pr_number="$pr_num" 2>&1; then
+                DISPATCHED_COUNT=$((DISPATCHED_COUNT + 1))
+                DISPATCHED_LIST+=("#${pr_num}")
+              else
+                echo "::warning::Failed to dispatch auto-merge-jules.yml for PR #${pr_num}."
+                FAILED_COUNT=$((FAILED_COUNT + 1))
+              fi
+            done <<< "$CANDIDATE_PRS"
+          fi
+
+          {
+            echo "## Auto-Merge Batch Sweep"
+            echo ""
+            echo "- Open \`auto-merge\` PRs targeting \`master\`: ${TOTAL_COUNT}"
+            echo "- Already armed (\`autoMergeRequest != null\`): ${ARMED_COUNT}"
+            echo "- Unarmed but blocked by label: ${BLOCKED_COUNT}"
+            echo "- Dispatched for evaluation: ${DISPATCHED_COUNT}"
+            echo "- Dispatch failures: ${FAILED_COUNT}"
+            if [[ "${#DISPATCHED_LIST[@]}" -gt 0 ]]; then
+              echo "- Dispatched PRs: ${DISPATCHED_LIST[*]}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Batch sweep complete: scanned=${TOTAL_COUNT}, armed=${ARMED_COUNT}, blocked=${BLOCKED_COUNT}, dispatched=${DISPATCHED_COUNT}, failed=${FAILED_COUNT}"
+
   evaluate:
     name: Evaluate PR for auto-merge
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Only run on PRs targeting master
+    # Only run on single-PR dispatches, PRs targeting master, or same-repo successful CI workflow_run events
     if: >
-      github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.base.ref == 'master'
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'master') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
       contents: write
       pull-requests: write
@@ -127,16 +252,56 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          DIRECT_PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          WORKFLOW_RUN_PRS_JSON: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
+          PR_NUMBER="${DIRECT_PR_NUMBER//[[:space:]]/}"
+
+          if [[ -z "$PR_NUMBER" && "$EVENT_NAME" == "workflow_run" ]]; then
+            PR_NUMBER=$(printf '%s\n' "${WORKFLOW_RUN_PRS_JSON:-[]}" | jq -r '
+              if type == "array" then
+                ([.[] | select(.base.ref == "master")] | .[0].number // empty)
+              else
+                empty
+              end
+            ' 2>/dev/null || echo "")
+
+            if [[ -z "$PR_NUMBER" && -n "$WORKFLOW_RUN_HEAD_SHA" ]]; then
+              echo "workflow_run.pull_requests had no master-targeting PR; querying open PRs for SHA ${WORKFLOW_RUN_HEAD_SHA}..."
+              PR_NUMBER=$(gh api \
+                "repos/${REPO}/commits/${WORKFLOW_RUN_HEAD_SHA}/pulls" \
+                --jq '[.[] | select(.state == "open" and .base.ref == "master")] | .[0].number // empty' \
+                2>/dev/null || echo "")
+            fi
+
+            if [[ -z "$PR_NUMBER" && -n "$WORKFLOW_RUN_HEAD_SHA" ]]; then
+              PR_NUMBER=$(gh pr list \
+                --repo "$REPO" \
+                --state open \
+                --base master \
+                --search "$WORKFLOW_RUN_HEAD_SHA" \
+                --json number,headRefOid \
+                --jq --arg sha "$WORKFLOW_RUN_HEAD_SHA" '[.[] | select(.headRefOid == $sha)] | .[0].number // empty' \
+                2>/dev/null || echo "")
+            fi
+          fi
+
           if [[ -z "$PR_NUMBER" ]]; then
-            echo "No PR number available (manual dispatch without input). Exiting."
+            echo "No open PR targeting master resolved for event '${EVENT_NAME}'. Skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid PR number resolved: '${PR_NUMBER}'"
+            exit 1
+          fi
+
           PR_JSON=$(gh pr view "$PR_NUMBER" \
-            --repo "${{ github.repository }}" \
+            --repo "$REPO" \
             --json number,title,state,isDraft,labels,headRefName,baseRefName,mergeable,reviewDecision,headRefOid,autoMergeRequest \
             2>&1)
 
@@ -156,10 +321,11 @@ jobs:
 
           # Changed file paths for security classification (paginated to cover >100 files)
           CHANGED_FILES=$(gh api --paginate \
-            "repos/${{ github.repository }}/pulls/$PR_NUMBER/files" \
+            "repos/${REPO}/pulls/$PR_NUMBER/files" \
             --jq '.[].filename')
           CHANGED_FILES_EOF="EOF_$(openssl rand -hex 16)"
           {
+            echo "pr_number=$PR_NUMBER"
             echo "state=$STATE"
             echo "is_draft=$IS_DRAFT"
             echo "head_sha=$HEAD_SHA"
@@ -187,7 +353,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          PR_NUMBER: ${{ steps.pr_meta.outputs.pr_number }}
           PR_STATE: ${{ steps.pr_meta.outputs.state }}
           LABELS_JSON: ${{ steps.pr_meta.outputs.labels_json }}
           BASE_REF: ${{ steps.pr_meta.outputs.base_ref }}
@@ -282,7 +448,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          PR_NUMBER: ${{ steps.pr_meta.outputs.pr_number }}
           CHANGED_FILES: ${{ steps.pr_meta.outputs.changed_files }}
           HAS_AUTOMERGE: ${{ steps.pr_meta.outputs.has_automerge }}
         run: |
@@ -344,11 +510,24 @@ jobs:
           echo "✓ No security-sensitive paths detected"
           echo "high_risk=false" >> "$GITHUB_OUTPUT"
 
+      - name: Short-circuit already-armed PR
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pr_meta.outputs.has_automerge == 'true'
+        shell: bash
+        env:
+          PR_NUMBER: ${{ steps.pr_meta.outputs.pr_number }}
+        run: |
+          echo "✓ PR #${PR_NUMBER} already has native auto-merge armed and passed eligibility and security checks. Skipping token minting, CI re-check, and redundant gh pr merge --auto."
+
       - name: Check GitHub App token configuration
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
-          steps.security_gate.outputs.high_risk == 'false'
+          steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pr_meta.outputs.has_automerge != 'true'
         id: check_app_token
         shell: bash
         env:
@@ -367,6 +546,7 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pr_meta.outputs.has_automerge != 'true' &&
           steps.check_app_token.outputs.configured == 'true'
         id: app_token
         continue-on-error: true
@@ -382,6 +562,7 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pr_meta.outputs.has_automerge != 'true' &&
           steps.check_app_token.outputs.configured == 'true' &&
           steps.app_token.outputs.token == ''
         shell: bash
@@ -393,16 +574,18 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pr_meta.outputs.has_automerge != 'true' &&
           steps.pr_meta.outputs.is_draft == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr_meta.outputs.pr_number }}
         run: |
           echo "PR is draft and has auto-merge label. Promoting to ready-for-review."
           # Get the PR node ID for the GraphQL mutation
           PR_NODE_ID=$(gh pr view "$PR_NUMBER" \
-            --repo "${{ github.repository }}" \
+            --repo "$REPO" \
             --json id \
             --jq '.id' 2>&1)
 
@@ -427,7 +610,8 @@ jobs:
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
-          steps.security_gate.outputs.high_risk == 'false'
+          steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pr_meta.outputs.has_automerge != 'true'
         shell: bash
         env:
           IS_DRAFT: ${{ steps.pr_meta.outputs.is_draft }}
@@ -443,17 +627,19 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pr_meta.outputs.has_automerge != 'true' &&
           steps.pr_meta.outputs.is_draft == 'false'
         id: ci_status
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr_meta.outputs.pr_number }}
           HEAD_SHA: ${{ steps.pr_meta.outputs.head_sha }}
         run: |
           # Check the required "CI & Security Checks" status
           CI_STATUS=$(gh api \
-            "repos/${{ github.repository }}/commits/$HEAD_SHA/check-runs" \
+            "repos/${REPO}/commits/$HEAD_SHA/check-runs" \
             --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | .[0]' \
             2>&1)
 
@@ -484,17 +670,19 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pr_meta.outputs.has_automerge != 'true' &&
           steps.pr_meta.outputs.is_draft == 'false' &&
           steps.ci_status.outputs.ci_passed == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr_meta.outputs.pr_number }}
           HEAD_SHA: ${{ steps.pr_meta.outputs.head_sha }}
         run: |
           # Re-verify mergeable state immediately before enabling
           CURRENT_STATE=$(gh pr view "$PR_NUMBER" \
-            --repo "${{ github.repository }}" \
+            --repo "$REPO" \
             --json state,isDraft,mergeable,headRefOid \
             2>&1)
 
@@ -510,7 +698,7 @@ jobs:
             echo "::warning::PR has merge conflicts. Auto-merge cannot be enabled until conflicts are resolved."
             CONFLICT_COMMENT="⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR cannot be auto-merged because it has conflicts with the base branch."$'\n'"Please resolve the conflicts and push an updated branch."
             gh pr comment "$PR_NUMBER" \
-              --repo "${{ github.repository }}" \
+              --repo "$REPO" \
               --body "$CONFLICT_COMMENT" \
               2>&1 || true
             exit 0
@@ -519,7 +707,7 @@ jobs:
           # Enable auto-merge with squash strategy, anchored to current head SHA
           echo "Enabling squash auto-merge for PR #$PR_NUMBER (SHA: $HEAD_SHA)"
           gh pr merge "$PR_NUMBER" \
-            --repo "${{ github.repository }}" \
+            --repo "$REPO" \
             --auto \
             --squash \
             --match-head-commit "$HEAD_SHA" \
