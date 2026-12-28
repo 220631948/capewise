@@ -95,7 +95,7 @@ describe('Phase 3 Environmental & AI Property Intelligence', () => {
       const aqRes = await envAirQualityTool.handler({ center: cbdCoords }, mockCtx);
       assert.ok(Array.isArray(aqRes.evidence) && aqRes.evidence.length > 0);
       assert.equal(aqRes.evidence[0].tier, 1);
-      assert.ok(envAirQualityTool.egress?.includes('api.openaq.org'));
+      assert.ok(envAirQualityTool.egress?.some((host) => host === 'api.openaq.org'));
     });
 
     it('executes env_solar and reports not-executed with zero evidence', async () => {

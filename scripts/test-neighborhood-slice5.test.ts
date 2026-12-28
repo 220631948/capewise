@@ -68,7 +68,7 @@ describe('Agent-Core Slice 5: neighborhood_profile Tool', () => {
     assert.equal(tool.name, 'neighborhood_profile');
     assert.equal(tool.costEstimateCent, 0);
     assert.equal(tool.tier, 'spatial');
-    assert.ok(tool.egress.includes('places.googleapis.com'));
+    assert.ok(tool.egress.some((host) => host === 'places.googleapis.com'));
 
     const registry = createDefaultRegistry(deps);
     const found = findTool(registry, 'neighborhood_profile');

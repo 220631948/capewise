@@ -117,7 +117,7 @@ describe('StacSentinelProvider', () => {
 
     const clearest = await provider.findClearestScene([18.4, -33.95, 18.45, -33.9]);
     assert.equal(clearest?.id, 'S2_FALLBACK');
-    assert.ok(urls[1].includes('planetarycomputer.microsoft.com'));
+    assert.equal(new URL(urls[1]).hostname, 'planetarycomputer.microsoft.com');
   });
 
   it('getParcelObservation enforces coordinate guards and applies >15% cloud fallback', async () => {
@@ -156,7 +156,7 @@ describe('OpenMeteoWeatherProvider', () => {
 
   it('checks health, discovers weather layer, translates WMO codes, and enforces coordinate guards', async () => {
     const provider = new OpenMeteoWeatherProvider();
-    assert.match(provider.defaultAttribution, /Open-Meteo\.com/);
+    assert.equal(provider.defaultAttribution, 'Weather data by Open-Meteo.com (CC BY 4.0)');
     assert.equal(provider.translateWmoCode(0), 'Clear sky');
     assert.equal(provider.translateWmoCode(95), 'Thunderstorm');
     assert.equal(provider.translateWmoCode(999), 'Variable conditions');

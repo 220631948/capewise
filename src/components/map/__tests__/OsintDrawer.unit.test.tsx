@@ -210,8 +210,11 @@ describe('OsintDrawer', () => {
     assert.match(verifyText, /-33\.918765,\s*18\.423456/);
 
     const links = Array.from(container.querySelectorAll('a'));
-    const googleLink = links.find((a) => a.href.includes('google.com/maps'));
-    const osmLink = links.find((a) => a.href.includes('openstreetmap.org'));
+    const googleLink = links.find((a) => {
+      const url = new URL(a.href);
+      return url.hostname === 'www.google.com' && url.pathname.startsWith('/maps/');
+    });
+    const osmLink = links.find((a) => new URL(a.href).hostname === 'www.openstreetmap.org');
     assert.ok(googleLink, 'expected Google Maps comparison link');
     assert.ok(osmLink, 'expected OpenStreetMap comparison link');
     assert.match(googleLink.href, /-33\.918765,18\.423456/);
