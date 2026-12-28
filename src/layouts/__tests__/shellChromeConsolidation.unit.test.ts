@@ -27,6 +27,7 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added regression tests for PublicLayout lg navigation breakpoint and SpatialStorySection safe overflow-x-auto tablist centering.
  *   - 2026-12-21: Created for header chrome, banner priority, and public dark theme consolidation.
  * ============================================================
  */
@@ -201,6 +202,54 @@ describe('Shell chrome consolidation, banner priority, and public dark theme', (
     assert.ok(
       publicLayoutCode.includes('id="public-mobile-nav"'),
       'PublicLayout mobile navigation must match aria-controls ID'
+    );
+  });
+
+  it('uses lg breakpoint for PublicLayout desktop nav and collapsible mobile toggles', () => {
+    const publicLayoutCode = stripBlockComments(readRepoFile('src/layouts/PublicLayout.tsx'));
+    assert.ok(
+      publicLayoutCode.includes('aria-label="Primary" className="hidden lg:flex'),
+      'PublicLayout primary desktop nav must activate at lg: to prevent tablet horizontal overflow'
+    );
+    assert.ok(
+      !publicLayoutCode.includes('aria-label="Primary" className="hidden md:flex'),
+      'PublicLayout primary desktop nav must not activate at md:'
+    );
+    const lgHiddenMatches = publicLayoutCode.match(/\blg:hidden\b/g) ?? [];
+    assert.ok(
+      lgHiddenMatches.length >= 2,
+      'PublicLayout must use lg:hidden on both the mobile menu button and #public-mobile-nav'
+    );
+    assert.ok(
+      !publicLayoutCode.includes('className="md:hidden'),
+      'PublicLayout must not hide mobile navigation controls at md:'
+    );
+  });
+
+  it('keeps SpatialStorySection tablist safely centered without sm:justify-center on overflow-x-auto', () => {
+    const storyCode = stripBlockComments(readRepoFile('src/components/landing/SpatialStorySection.tsx'));
+    const tablistMatch = storyCode.match(/role="tablist"[\s\S]*?className="([^"]+)"/);
+    assert.ok(tablistMatch, 'SpatialStorySection must render a role="tablist" container');
+    const tablistClasses = tablistMatch[1];
+    assert.ok(
+      tablistClasses.includes('overflow-x-auto'),
+      'SpatialStorySection tablist must allow horizontal scrolling'
+    );
+    assert.ok(
+      tablistClasses.includes('justify-start'),
+      'SpatialStorySection tablist must align to justify-start when overflowing'
+    );
+    assert.ok(
+      !tablistClasses.includes('sm:justify-center') && !tablistClasses.includes('justify-center'),
+      'SpatialStorySection tablist must not combine overflow-x-auto with justify-center/sm:justify-center'
+    );
+    assert.ok(
+      storyCode.includes('first:ml-auto last:mr-auto'),
+      'SpatialStorySection tab buttons must use first:ml-auto last:mr-auto for safe centering'
+    );
+    assert.ok(
+      storyCode.includes('scrollIntoView'),
+      'SpatialStorySection keyboard navigation must scroll the newly focused tab into view'
     );
   });
 });

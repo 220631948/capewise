@@ -38,6 +38,7 @@
  *   Output: Rendered chapter detail, updated coordinates, and SVG reticle transition
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced unsafe sm:justify-center on overflow-x-auto tablist with safe first:ml-auto last:mr-auto centering on tab buttons and added scrollIntoView on keyboard focus to prevent left-edge tab clipping on tablet/narrow viewports.
  *   - 2026-10-13 (Transformation Lead): Consolidated 320vh (3,296px) pinned scroll
  *     marathon into an accessible, high-impact 6-chapter Layer Explorer (~550px).
  *     Eliminated window useScroll listeners and scroll-jacking. Preserved exact
@@ -202,6 +203,7 @@ export const SpatialStorySection: React.FC = () => {
         setActiveIdx(nextIdx);
         const nextBtn = document.getElementById(`story-tab-${STORY_CHAPTERS[nextIdx].id}`);
         nextBtn?.focus();
+        nextBtn?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       }
     },
     []
@@ -240,7 +242,7 @@ export const SpatialStorySection: React.FC = () => {
         <div
           role="tablist"
           aria-label="Cape Town spatial story chapters"
-          className="no-scrollbar mb-8 flex items-center justify-start sm:justify-center gap-2 overflow-x-auto pb-2"
+          className="no-scrollbar mb-8 flex items-center justify-start gap-2 overflow-x-auto pb-2"
         >
           {STORY_CHAPTERS.map((ch, idx) => {
             const isSelected = idx === activeIdx;
@@ -255,7 +257,7 @@ export const SpatialStorySection: React.FC = () => {
                 tabIndex={isSelected ? 0 : -1}
                 onClick={() => setActiveIdx(idx)}
                 onKeyDown={(e) => handleKeyDown(e, idx)}
-                className={`group flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-xs ${
+                className={`group flex min-h-[44px] shrink-0 first:ml-auto last:mr-auto items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-xs ${
                   isSelected
                     ? "border-primary-500/60 bg-primary-600 text-white shadow-lg shadow-primary-600/30"
                     : "border-surface-800 bg-surface-900/90 text-surface-300 hover:border-surface-700 hover:bg-surface-800 hover:text-white"
