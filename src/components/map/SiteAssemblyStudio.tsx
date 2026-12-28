@@ -751,53 +751,53 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       </Tabs>
 
       {/* Studio Footer Action Bar */}
-      <div className="p-3 border-t border-surface-200 bg-surface-100/90 flex items-center gap-1.5">
+      <div className="p-3 border-t border-surface-200 bg-surface-100/90 grid grid-cols-2 gap-1.5">
         <button
           type="button"
           onClick={handleExportGeoJson}
           disabled={isExportingPdf || isExportingXlsx}
-          className="flex-1 flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+          className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>GeoJSON</span>
+          <span>Export GeoJSON</span>
         </button>
 
         <button
           type="button"
           onClick={handleExportCsv}
           disabled={isExportingPdf || isExportingXlsx}
-          className="flex-1 flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+          className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>CSV</span>
+          <span>Export CSV</span>
         </button>
 
         <button
           type="button"
           onClick={handleExportXlsx}
           disabled={isExportingPdf || isExportingXlsx}
-          className="flex-1 flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+          className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
         >
           {isExportingXlsx ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
           ) : (
             <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
           )}
-          <span>{isExportingXlsx ? 'XLSX…' : 'XLSX'}</span>
+          <span>{isExportingXlsx ? 'Building XLSX…' : 'Export XLSX'}</span>
         </button>
 
         <button
           type="button"
           onClick={handleExportPdf}
           disabled={isExportingPdf || isExportingXlsx}
-          className="flex-1 flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm disabled:opacity-50"
+          className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm disabled:opacity-50"
         >
           {isExportingPdf ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
           ) : (
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
           )}
-          <span>{isExportingPdf ? 'PDF…' : 'PDF Dossier'}</span>
+          <span>{isExportingPdf ? 'Building PDF…' : 'PDF Dossier'}</span>
         </button>
       </div>
     </div>
