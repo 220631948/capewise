@@ -120,7 +120,7 @@ export const ElevationPanel: React.FC<ElevationPanelProps> = ({ center }) => {
        </div>
        <div className="text-right">
            <span className="text-lg font-bold text-surface-900">{data.elevation.toFixed(1)} m</span>
-           <div className="text-[9px] uppercase font-bold text-primary-600">Google Maps API</div>
+           <div className="text-caption uppercase font-bold text-primary-600">Google Maps API</div>
        </div>
     </Card>
   );
