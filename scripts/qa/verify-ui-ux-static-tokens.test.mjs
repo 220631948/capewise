@@ -342,4 +342,43 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*0/);
     });
   });
+
+  test('rejects unbacked animate-in/slide-in/zoom-in classes and raw shadow-* utilities on Radix overlay primitives', () => {
+    withTempWorkspace((tmpDir) => {
+      const uiDir = path.join(tmpDir, 'src', 'components', 'ui');
+      fs.mkdirSync(uiDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(uiDir, 'Dialog.tsx'),
+        [
+          'export const BadDialog = () => (',
+          '  <div className="bg-elevated text-fg-primary shadow-2xl data-[state=open]:animate-in data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom">',
+          '    Modal',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(path.join(tmpDir, 'src'));
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for unbacked animations and raw overlay shadows');
+      assert.match(failRes.stdout, /Unbacked animation utility class .*:\s*3/);
+      assert.match(failRes.stdout, /Raw shadow-\* utility on Radix overlay primitive .*:\s*1/);
+
+      fs.writeFileSync(
+        path.join(uiDir, 'Dialog.tsx'),
+        [
+          'export const GoodDialog = () => (',
+          '  <div className="bg-elevated text-fg-primary shadow-elevation-3 overlay-modal-motion">',
+          '    Modal',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(path.join(tmpDir, 'src'));
+      assert.strictEqual(passRes.status, 0, `Expected internal overlay motion and elevation tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Unbacked animation utility class .*:\s*0/);
+      assert.match(passRes.stdout, /Raw shadow-\* utility on Radix overlay primitive .*:\s*0/);
+    });
+  });
 });

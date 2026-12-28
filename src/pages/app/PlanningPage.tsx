@@ -473,7 +473,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 1: URBAN DATA OBSERVATORY (Feature 10) */}
         {activeTab === 'observatory' && (
-          <div id="studio-panel-observatory" role="tabpanel" aria-labelledby="studio-tab-observatory" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-observatory" role="tabpanel" aria-labelledby="studio-tab-observatory" className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -562,7 +562,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 2: HOUSING SUITABILITY MCDA (Feature 4) */}
         {activeTab === 'housing' && (
-          <div id="studio-panel-housing" role="tabpanel" aria-labelledby="studio-tab-housing" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-housing" role="tabpanel" aria-labelledby="studio-tab-housing" className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -682,7 +682,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 3: PREDICTIVE INFRASTRUCTURE-DEMAND DIGITAL TWIN (Feature 5) */}
         {activeTab === 'infrastructure' && infraResult && (
-          <div id="studio-panel-infrastructure" role="tabpanel" aria-labelledby="studio-tab-infrastructure" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-infrastructure" role="tabpanel" aria-labelledby="studio-tab-infrastructure" className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -789,7 +789,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 4: 15-MINUTE-CITY ACCESSIBILITY (Feature 3) */}
         {activeTab === 'accessibility' && accessProfile && (
-          <div id="studio-panel-accessibility" role="tabpanel" aria-labelledby="studio-tab-accessibility" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-accessibility" role="tabpanel" aria-labelledby="studio-tab-accessibility" className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -863,7 +863,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 5: URBAN CHANGE DETECTION (Feature 2) */}
         {activeTab === 'change' && (
-          <div id="studio-panel-change" role="tabpanel" aria-labelledby="studio-tab-change" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-change" role="tabpanel" aria-labelledby="studio-tab-change" className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -920,7 +920,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 6: SERVICE REQUEST HOTSPOTS (Feature 7) */}
         {activeTab === 'hotspots' && (
-          <div id="studio-panel-hotspots" role="tabpanel" aria-labelledby="studio-tab-hotspots" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-hotspots" role="tabpanel" aria-labelledby="studio-tab-hotspots" className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -978,7 +978,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 7: CLIMATE RESILIENCE (Feature 6) */}
         {activeTab === 'climate' && climateProfile && (
-          <div id="studio-panel-climate" role="tabpanel" aria-labelledby="studio-tab-climate" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-climate" role="tabpanel" aria-labelledby="studio-tab-climate" className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1036,7 +1036,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 8: CIVIC VOICE & PARTICIPATORY MAPPING (Feature 9) */}
         {activeTab === 'community' && (
-          <div id="studio-panel-community" role="tabpanel" aria-labelledby="studio-tab-community" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-community" role="tabpanel" aria-labelledby="studio-tab-community" className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1085,7 +1085,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 9: PRE-SCREENING (Feature 1) */}
         {activeTab === 'screening' && (
-          <div id="studio-panel-screening" role="tabpanel" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-screening" role="tabpanel" className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1145,7 +1145,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 10: AUTOMATED REPORTS (Feature 10) */}
         {activeTab === 'reports' && (
-          <div id="studio-panel-reports" role="tabpanel" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-reports" role="tabpanel" className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1298,7 +1298,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 11: SARS SECTION 13QUAT UDZ TAX STUDIO */}
         {activeTab === 'tax_udz' && (
-          <div id="studio-panel-tax_udz" role="tabpanel" aria-labelledby="studio-tab-tax_udz" className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-tax_udz" role="tabpanel" aria-labelledby="studio-tab-tax_udz" className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-elevated p-4 rounded-xl border border-border-default">
               <div>
                 <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
