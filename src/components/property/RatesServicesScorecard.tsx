@@ -66,6 +66,10 @@ import {
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
 import {
+  buildRatesCalculatorPath,
+  inferRatesCategoryFromZoning,
+} from '@/utils/ratesCalculatorUrl';
+import {
   useOptionalParcelDetail,
   type ParcelDetailRecord,
 } from '@/contexts/ParcelDetailContext';
@@ -96,6 +100,10 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
   const isLoading = propIsLoading !== undefined ? propIsLoading : (detailContext?.isLoading ?? false);
   const error = propError !== undefined ? propError : (detailContext?.error ?? null);
   const [selectedYear, setSelectedYear] = useState<string>('2026');
+
+  const inferredRatesCategory = parcel?.zoning
+    ? inferRatesCategoryFromZoning(parcel.zoning)
+    : null;
 
   // Compute statutory CoCT rates without synthetic valuation or demo-parcel fallbacks
   const computation = useMemo(() => {
@@ -136,8 +144,8 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     };
   }, [parcel, selectedYear]);
 
-  const parcelContextLabel = useMemo(() => {
-    if (!parcel) return null;
+  const { parcelContextLabel, suburbLabel } = useMemo(() => {
+    if (!parcel) return { parcelContextLabel: null, suburbLabel: null };
     const rawErf =
       parcel.erfNumber ??
       parcel.properties?.TAG_VALUE ??
@@ -159,14 +167,27 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       parcel.properties?.OFC_SBRB_NAME ??
       parcel.properties?.ALLOTMENT_AREA ??
       null;
-    const suburbLabel =
+    const normalizedSuburb =
       rawSuburb !== null && rawSuburb !== undefined ? String(rawSuburb).trim() : '';
+    const resolvedSuburb = normalizedSuburb || null;
 
-    const parts = [erfLabel, suburbLabel || null].filter(Boolean);
-    return parts.length > 0 ? parts.join(' · ') : null;
+    const parts = [erfLabel, resolvedSuburb].filter(Boolean);
+    return {
+      parcelContextLabel: parts.length > 0 ? parts.join(' · ') : null,
+      suburbLabel: resolvedSuburb,
+    };
   }, [parcel]);
 
   const pendingPdfOptions = { fallback: 'Pending PDF' } as const;
+
+  const ratesFallbackPath = buildRatesCalculatorPath({
+    val: computation?.valuationVal ?? null,
+    cat: computation
+      ? inferRatesCategoryFromZoning(parcel?.zoning)
+      : inferredRatesCategory,
+    erf: parcel?.erfNumber ?? null,
+    suburb: suburbLabel,
+  });
 
   if (isLoading) {
     return (
@@ -215,7 +236,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           </button>
         ) : (
           <Link
-            to="/rates"
+            to={ratesFallbackPath}
             className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Calculator className="w-3.5 h-3.5" aria-hidden />
@@ -258,7 +279,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           </button>
         ) : (
           <Link
-            to="/rates"
+            to={ratesFallbackPath}
             className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Calculator className="w-3.5 h-3.5" aria-hidden />
@@ -448,7 +469,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             </button>
           ) : (
             <Link
-              to="/rates"
+              to={ratesFallbackPath}
               className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-lg text-[10px] flex items-center gap-1.5 font-bold shrink-0"
             >
               <Calculator className="w-3.5 h-3.5" aria-hidden />
