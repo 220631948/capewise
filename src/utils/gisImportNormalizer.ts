@@ -48,6 +48,9 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Initial implementation for browser-side GIS normalization
  *     across /app/import and map overlay uploaders.
+ *   - 2026-12-28: Always use the pure-TS XML parser for KML/KMZ instead of
+ *     DOMParser.parseFromString to prevent DOM-text HTML reinterpretation
+ *     (CodeQL js/xss-through-dom) and keep browser/Node parsing identical.
  *
  * AI AGENT NOTES:
  *   - Always import per-module @turf/* subpackages (never @turf/turf barrel).
@@ -723,7 +726,7 @@ function parseGeoJsonText(text: string): GeoJSON.FeatureCollection {
 }
 
 // ============================================================================
-// KML Parser (DOMParser in browser + lightweight pure-TS XML fallback in Node)
+// KML Parser (deterministic pure-TS XML parser for both browser and Node)
 // ============================================================================
 
 interface SimpleXmlNode {
@@ -746,30 +749,6 @@ function decodeXmlEntities(str: string): string {
 function stripNamespace(tagName: string): string {
   const idx = tagName.indexOf(':');
   return idx >= 0 ? tagName.slice(idx + 1) : tagName;
-}
-
-function domElementToSimpleNode(el: Element): SimpleXmlNode {
-  const attrs: Record<string, string> = {};
-  for (let i = 0; i < el.attributes.length; i++) {
-    const attr = el.attributes[i];
-    attrs[attr.name] = attr.value;
-  }
-  const children: SimpleXmlNode[] = [];
-  let text = '';
-  for (let i = 0; i < el.childNodes.length; i++) {
-    const child = el.childNodes[i];
-    if (child.nodeType === 1) {
-      children.push(domElementToSimpleNode(child as Element));
-    } else if (child.nodeType === 3 || child.nodeType === 4) {
-      text += child.nodeValue ?? '';
-    }
-  }
-  return {
-    tag: stripNamespace(el.tagName),
-    attrs,
-    text: text.trim(),
-    children,
-  };
 }
 
 function parseXmlFallback(xml: string): SimpleXmlNode {
@@ -883,18 +862,6 @@ function parseXmlToTree(xmlText: string): SimpleXmlNode {
   const trimmed = xmlText.replace(/^\uFEFF/, '').trim();
   if (!trimmed) {
     throw new GisImportError('EMPTY_DATASET', 'The KML file is empty.');
-  }
-
-  if (typeof DOMParser !== 'undefined') {
-    const doc = new DOMParser().parseFromString(trimmed, 'application/xml');
-    const parserErr = doc.getElementsByTagName('parsererror')[0];
-    if (parserErr || !doc.documentElement) {
-      throw new GisImportError(
-        'PARSE_ERROR',
-        'Invalid KML XML syntax. Verify the file was exported cleanly from Google Earth or QGIS.',
-      );
-    }
-    return domElementToSimpleNode(doc.documentElement);
   }
 
   return parseXmlFallback(trimmed);
