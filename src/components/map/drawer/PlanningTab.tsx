@@ -60,6 +60,7 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
   onRemoveAssembledParcel,
   onClearAssembly,
   onAddCurrentFeatureToAssembly,
+  onLoadAssembledParcels,
   onToggle3dEnvelope,
   is3dEnvelopeActive,
   className,
@@ -93,6 +94,7 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
             parcels={assembledParcels}
             onRemoveParcel={onRemoveAssembledParcel || (() => {})}
             onClearAssembly={onClearAssembly || (() => {})}
+            onLoadParcels={onLoadAssembledParcels}
             onToggle3dEnvelope={onToggle3dEnvelope}
             is3dEnvelopeActive={is3dEnvelopeActive}
           />

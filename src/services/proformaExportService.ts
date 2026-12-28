@@ -72,6 +72,8 @@ import type {
 import type {
   AssembledParcel,
   BulkScenario,
+  DevelopmentProformaInputs,
+  DevelopmentProformaSummary,
   ScenarioComparison,
   StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
@@ -93,6 +95,8 @@ export interface AssemblyExportPayload {
   asIsScenario: BulkScenario;
   proposedScenario: BulkScenario;
   comparison: ScenarioComparison;
+  proformaInputs?: DevelopmentProformaInputs | null;
+  proformaSummary?: DevelopmentProformaSummary | null;
   aiReport?: StatutoryFeasibilityReport | null;
   generatedAt?: string;
 }
@@ -152,6 +156,9 @@ export const UDZ_LAND_EXCLUSION_WARNING =
 
 export const UDZ_DEFAULT_PROVENANCE_NOTE =
   'Indicative boundaries — approximate: Zone polygons are indicative approximations for advisory simulation only. Verify against the official cadastre, Government Gazette demarcation notice, and SARS UDZ guidance before relying.';
+
+export const PROFORMA_ESTIMATE_DISCLAIMER =
+  'PROFORMA ADVISORY: Cost, revenue, profit, and residual land value figures are user-configured feasibility estimates only and do not constitute a formal valuation, quantity survey, or investment advice.';
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
@@ -619,14 +626,43 @@ async function createPdfContext(
 // 1. SITE ASSEMBLY STUDIO EXPORTS (CSV + PDF)
 // =============================================================================
 
+function getAssemblyBaselineLabel(asIsScenario: BulkScenario): string {
+  return asIsScenario.zoningCode === 'BLENDED'
+    ? 'Blended Multi-Zone Baseline'
+    : 'Single-Zone Baseline';
+}
+
+function getAssemblyContiguityLabel(
+  asIsScenario: BulkScenario,
+  parcelCount: number,
+): string {
+  if (parcelCount <= 1) return 'Single Parcel';
+  if (asIsScenario.isContiguous === false) return 'Non-Contiguous (Boundary Warning)';
+  return 'Contiguous';
+}
+
 export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
   const generatedAt = payload.generatedAt ?? new Date().toISOString();
+  const baselineLabel = getAssemblyBaselineLabel(payload.asIsScenario);
+  const contiguityLabel = getAssemblyContiguityLabel(payload.asIsScenario, payload.parcels.length);
+
   const rows: CsvCellValue[][] = [
     ['Section', 'Metric / Erf', 'As-Is', 'Proposed', 'Delta / Details', 'Notes'],
     ['Summary', 'Generated At', generatedAt, '', '', 'CapeWise Site Assembly Studio'],
     ['Summary', 'Assembled Parcels Count', payload.parcels.length, '', '', ''],
     ['Summary', 'Combined Area (m2)', Math.round(payload.combinedAreaSqm), '', '', ''],
     ['Summary', 'Combined Perimeter (m)', Math.round(payload.combinedPerimeterMeters), '', '', ''],
+    [
+      'Summary',
+      'Baseline Type',
+      baselineLabel,
+      '',
+      payload.asIsScenario.blendedFar !== undefined
+        ? `Blended FAR ${payload.asIsScenario.blendedFar}`
+        : `FAR ${payload.asIsScenario.far}`,
+      '',
+    ],
+    ['Summary', 'Contiguity Status', contiguityLabel, '', '', ''],
     [
       'Bulk Scenario',
       'Zoning Code',
@@ -714,6 +750,102 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
     ]);
   }
 
+  if (payload.proformaSummary) {
+    const proforma = payload.proformaSummary;
+    const inputs = payload.proformaInputs;
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['Proforma', 'Line Item', 'Amount (ZAR)', 'Rate / %', 'Basis', 'Notes']);
+    rows.push([
+      'Proforma',
+      'Gross Development Value (GDV)',
+      proforma.grossDevelopmentValueZar,
+      inputs ? `${inputs.salesRatePerSqmZar} ZAR/m2` : '',
+      `${proforma.permissibleGlaSqm} m2 GLA`,
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'Land Acquisition Cost',
+      proforma.landAcquisitionCostZar,
+      '',
+      'User assumption / valuation sum',
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'Hard Construction Cost',
+      proforma.hardConstructionCostZar,
+      inputs ? `${inputs.hardConstructionCostPerSqmZar} ZAR/m2` : '',
+      `${proforma.permissibleGlaSqm} m2 GLA`,
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'Professional Fees',
+      proforma.professionalFeesZar,
+      inputs ? `${inputs.professionalFeesPercent}%` : '',
+      'Percentage of hard construction',
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'CoCT Development Charges',
+      proforma.developmentChargesZar,
+      '',
+      'Bulk infrastructure levy estimate',
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'Contingency',
+      proforma.contingencyZar,
+      inputs ? `${inputs.contingencyPercent}%` : '',
+      'Percentage of hard construction',
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'Total Development Cost',
+      proforma.totalDevelopmentCostZar,
+      '',
+      'Land + Construction + Fees + DC + Contingency',
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'Net Development Profit',
+      proforma.netDevelopmentProfitZar,
+      '',
+      'GDV minus Total Development Cost',
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'Profit on Cost (%)',
+      '',
+      `${proforma.profitOnCostPercent}%`,
+      'Net Profit / Total Development Cost',
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'Profit on GDV (%)',
+      '',
+      `${proforma.profitOnGdvPercent}%`,
+      'Net Profit / GDV',
+      '',
+    ]);
+    rows.push([
+      'Proforma',
+      'Residual Land Value',
+      proforma.residualLandValueZar,
+      '',
+      'GDV minus non-land costs & 20% target margin',
+      '',
+    ]);
+    rows.push(['Proforma', 'Advisory Notice', PROFORMA_ESTIMATE_DISCLAIMER, '', '', '']);
+  }
+
   if (payload.aiReport) {
     rows.push(['', '', '', '', '', '']);
     rows.push(['AI Audit', 'Feasibility Score', payload.aiReport.overallFeasibilityScore, payload.aiReport.recommendationRating, `${payload.aiReport.estimatedTimelineMonths} months`, payload.aiReport.isOfflineFallback ? 'CoCT Heuristic Model' : 'AI Statutory Review']);
@@ -745,11 +877,15 @@ export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<
     generatedAt
   );
 
+  const baselineLabel = getAssemblyBaselineLabel(payload.asIsScenario);
+  const contiguityLabel = getAssemblyContiguityLabel(payload.asIsScenario, payload.parcels.length);
+
   drawSectionHeading(ctx, 'Executive Assembly Summary');
   drawKeyValuePairs(ctx, [
     ['Assembled Parcels', `${payload.parcels.length} Erven (${payload.parcels.map((p) => `Erf ${p.erfNumber}`).join(', ')})`],
     ['Combined Site Extent', `${formatNumPdf(Math.round(payload.combinedAreaSqm))} m2 (Perimeter ${formatNumPdf(Math.round(payload.combinedPerimeterMeters))} m)`],
-    ['Baseline (As-Is) Zoning', `${payload.asIsScenario.zoningCode} (FAR ${payload.asIsScenario.far.toFixed(1)}, Max ${payload.asIsScenario.maxHeightMeters}m)`],
+    ['Baseline Type', `${baselineLabel} (${payload.asIsScenario.zoningCode}, FAR ${payload.asIsScenario.far.toFixed(2)}, Max ${payload.asIsScenario.maxHeightMeters}m)`],
+    ['Contiguity Status', contiguityLabel],
     ['Proposed Target Zoning', `${payload.proposedScenario.zoningCode} (FAR ${payload.proposedScenario.far.toFixed(1)}, Max ${payload.proposedScenario.maxHeightMeters}m)`],
   ]);
 
@@ -805,6 +941,70 @@ export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<
       formatZarPdf(parcel.currentValuationZar),
     ])
   );
+
+  if (payload.proformaSummary) {
+    const proforma = payload.proformaSummary;
+    const inputs = payload.proformaInputs;
+    drawSectionHeading(ctx, 'Development Proforma Cost & Return Breakdown');
+    drawTable(
+      ctx,
+      ['Proforma Line Item', 'Amount / Metric', 'Assumption / Basis'],
+      [205, 138, 180],
+      [
+        [
+          'Gross Development Value (GDV)',
+          formatZarPdf(proforma.grossDevelopmentValueZar),
+          inputs ? `${formatZarPdf(inputs.salesRatePerSqmZar)}/m2 x ${formatNumPdf(proforma.permissibleGlaSqm)} m2` : `${formatNumPdf(proforma.permissibleGlaSqm)} m2 GLA`,
+        ],
+        [
+          'Land Acquisition Cost',
+          formatZarPdf(proforma.landAcquisitionCostZar),
+          'Configured land acquisition cost',
+        ],
+        [
+          'Hard Construction Cost',
+          formatZarPdf(proforma.hardConstructionCostZar),
+          inputs ? `${formatZarPdf(inputs.hardConstructionCostPerSqmZar)}/m2` : 'Construction benchmark',
+        ],
+        [
+          'Professional Fees',
+          formatZarPdf(proforma.professionalFeesZar),
+          inputs ? `${inputs.professionalFeesPercent}% of hard construction` : 'Professional fee allowance',
+        ],
+        [
+          'CoCT Development Charges',
+          formatZarPdf(proforma.developmentChargesZar),
+          'Bulk infrastructure DC levy',
+        ],
+        [
+          'Contingency',
+          formatZarPdf(proforma.contingencyZar),
+          inputs ? `${inputs.contingencyPercent}% of hard construction` : 'Construction contingency',
+        ],
+        [
+          'Total Development Cost',
+          formatZarPdf(proforma.totalDevelopmentCostZar),
+          'All-in estimated development cost',
+        ],
+        [
+          'Net Development Profit',
+          formatZarPdf(proforma.netDevelopmentProfitZar),
+          'GDV less Total Development Cost',
+        ],
+        [
+          'Profit on Cost / Profit on GDV',
+          `${proforma.profitOnCostPercent.toFixed(1)}% / ${proforma.profitOnGdvPercent.toFixed(1)}%`,
+          'Return on cost & gross margin',
+        ],
+        [
+          'Residual Land Value',
+          formatZarPdf(proforma.residualLandValueZar),
+          'After non-land costs & 20% target margin',
+        ],
+      ]
+    );
+    drawCalloutBox(ctx, 'PROFORMA ESTIMATE NOTICE', PROFORMA_ESTIMATE_DISCLAIMER);
+  }
 
   if (payload.aiReport) {
     drawSectionHeading(ctx, 'AI Statutory Planning Feasibility Review');
