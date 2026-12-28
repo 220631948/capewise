@@ -1627,9 +1627,6 @@ export function getCategoryCounts(): Record<RegistryLayerCategory, number> {
 export const MAP_LAYERS = MAP_LAYER_REGISTRY;
 export const ALL_LAYERS = MAP_LAYER_REGISTRY;
 
-// Alias for prior naming — 20-entry LayerCapabilities array exposed via capabilities
-export const layerCapabilityRegistryCompat: LayerCapabilities[] = MAP_LAYER_REGISTRY.map(l => l.capabilities);
-
 // ============================================================
 // VectorLayerConfig adapters (for useVectorLayer / ActiveVectorLayer)
 // ============================================================
