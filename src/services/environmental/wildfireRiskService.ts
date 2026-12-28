@@ -168,7 +168,7 @@ export async function queryWildfireRisk(
     configuredEndpoint ?? redactFirmsEndpoint({ dayRange: ACTIVE_DAY_RANGE });
   const timeoutMs = dependencies.timeoutMs ?? DEFAULT_FIRMS_TIMEOUT_MS;
 
-  let endpoint = fallbackEndpoint;
+  let endpoint: string;
   let hotspots: FirmsHotspot[];
   try {
     const fetched = await fetchFirmsHotspots({
