@@ -368,4 +368,24 @@ describe('AppLayout guest and authenticated header CTAs', () => {
       }
     }
   });
+
+  it('omits select-none on the workspace scroll container so route content remains selectable', async () => {
+    const container = await renderLayout({ user: null, isAuthReady: true });
+
+    const scrollContainer = container.querySelector('[data-scroll-padding-container="true"]');
+    assert.ok(scrollContainer, 'expected workspace scroll container with data-scroll-padding-container="true"');
+    const scrollClasses = scrollContainer.className.split(/\s+/);
+    assert.equal(
+      scrollClasses.includes('select-none'),
+      false,
+      'workspace scroll container must not apply select-none'
+    );
+
+    const connectivityPill = container.querySelector('header button[title="Click to re-check geospatial gateways"]');
+    assert.ok(connectivityPill, 'expected interactive connectivity pill in header');
+    assert.ok(
+      connectivityPill.className.split(/\s+/).includes('select-none'),
+      'interactive header connectivity pill should retain select-none'
+    );
+  });
 });

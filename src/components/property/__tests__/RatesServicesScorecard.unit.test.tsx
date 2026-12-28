@@ -82,12 +82,20 @@ describe('RatesServicesScorecard', () => {
         id: 'cct-501',
         erfNumber: '4821',
         allotmentArea: 'Newlands',
+        center: { lat: -33.978, lng: 18.462 },
         zoning: 'Single Residential 1',
         properties: {
           OFFICIAL_VALUE: 3_600_000,
         },
         provenance: {
-          verificationStatus: 'verified',
+          sourceName: 'City of Cape Town Open Data',
+          sourceId: 'cct-cadastre',
+          recordId: 'cct-501',
+          geometryType: 'Polygon',
+          fetchedAt: '2026-12-27T00:00:00.000Z',
+          verifiedAt: '2026-12-27T00:00:00.000Z',
+          verificationStatus: 'verified-source-record' as const,
+          displayMode: 'live-api' as const,
         },
       };
 
@@ -147,6 +155,7 @@ describe('RatesServicesScorecard', () => {
         id: 'cct-909',
         erfNumber: '909',
         allotmentArea: 'Observatory',
+        center: { lat: -33.938, lng: 18.473 },
         zoning: 'Single Residential 1',
         properties: {
           OFFICIAL_VALUE: null,
@@ -226,7 +235,7 @@ describe('RatesServicesScorecard', () => {
         const alertEl = container.querySelector('[role="alert"]');
         assert.ok(alertEl, 'error state must render role="alert"');
         const text = container.textContent || '';
-        assert.ok(text.includes('Unable to Load Verified Rates Scorecard'));
+        assert.ok(text.includes('Rates Scorecard Unavailable'));
         assert.ok(text.includes('could not be found in the live cadastre registry'));
         assert.ok(text.includes('Open Rates Calculator'));
       } finally {
@@ -246,11 +255,18 @@ describe('RatesServicesScorecard', () => {
         id: 'wcgp-105234',
         erfNumber: '1554',
         allotmentArea: 'Green Point',
+        center: { lat: -33.9114, lng: 18.4116 },
         zoning: 'MU2',
         properties: { OFFICIAL_VALUE: 4_850_000 },
         provenance: {
-          verificationStatus: 'demo-unverified',
-          displayMode: 'demo-geometry',
+          sourceName: 'Demo Fixture',
+          sourceId: 'demo',
+          recordId: 'wcgp-105234',
+          geometryType: 'Polygon',
+          fetchedAt: '2026-12-27T00:00:00.000Z',
+          verifiedAt: null,
+          verificationStatus: 'demo-unverified' as const,
+          displayMode: 'demo-geometry' as const,
         },
       };
 

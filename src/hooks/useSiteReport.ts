@@ -2,19 +2,22 @@
  * ============================================================
  * FILE: src/hooks/useSiteReport.ts
  * PURPOSE:
- *   Resolves the active parcel context for a site report view using a
- *   strict fail-closed live CCT cadastre lookup (`allowFallback: false`).
- *   Supports disabling fetches when parent props already supply parcel data.
+ *   Standalone fail-closed hook to resolve the active parcel for a site report
+ *   view. Queries live CoCT cadastre records with { allowFallback: false, signal }
+ *   and surfaces explicit errors when no parcel is selected or lookup fails,
+ *   never substituting localStorage records or synthetic defaults.
+ *   Supports disabling fetches via `options.enabled === false`.
  *
  * RESPONSIBILITIES:
- *   - Resolve the active parcel id (route params, or localStorage parcel ID when standalone)
- *   - Fetch live parcel records from CCT open data with `allowFallback: false` and AbortSignal
- *   - Abort in-flight requests on unmount or parcelId changes to prevent stale cross-parcel writes
- *   - Fail closed with `parcel: null` and an explicit `error` string on missing/failed lookups
+ *   - Resolve the active parcel ID (explicit option > route param > active ID key)
+ *   - Fetch live parcel records via getLiveErfRecordById(..., { allowFallback: false, signal })
+ *   - Abort in-flight fetches on ID change or unmount via AbortController
+ *   - Expose parcel, isLoading, and explicit error state (fail-closed)
  *   - Skip fetches when `options.enabled` is false
  *
  * ARCHITECTURE ROLE:
- *   Parcel-context provider for standalone site report widgets and downstream analytics.
+ *   Hardened standalone parcel-context hook for callers outside ParcelDetailPage.
+ *   Panels inside ParcelDetailPage must consume ParcelDetailContext instead.
  *
  * KEY ELEMENTS:
  *   - SiteReportContext interface
@@ -28,25 +31,26 @@
  *
  * DATA FLOW:
  *   Input:
- *     route parcelId; optional localStorage 'capewise_active_parcel_id';
- *     optional { enabled, fetchParcelById }
+ *     route parcelId (or explicit option / 'capewise_active_parcel_id' key);
+ *     optional { parcelId, enabled, fetchParcelById }
  *   Output:
- *     parcel record (any | null), isLoading, error
+ *     { parcel, isLoading, error }
  *
  * CHANGE NOTES:
- *   - 2026-12-27: Hardened to fail closed with `{ allowFallback: false, signal }`,
- *     AbortController cleanup, `enabled` option, and removed `DEFAULT_ACTIVE_PARCEL`
- *     and `localStorage` record fallback substitutions.
+ *   - 2026-12-27: Hardened with { allowFallback: false, signal }, AbortController
+ *     cancellation, `enabled` option, and explicit error states; removed silent
+ *     localStorage capewise_active_parcel substitution and hardcoded
+ *     DEFAULT_ACTIVE_PARCEL (ERF 1554).
  *   - Spatial source prefixes ('cct-', 'wcgp-') are stripped before lookup
  *
  * AI AGENT NOTES:
- *   - Never reintroduce synthetic demo parcel fallbacks or silent localStorage
- *     record substitutions in this hook.
+ *   - Never reintroduce hardcoded parcel defaults or silent localStorage record fallbacks.
  * ============================================================
  */
 import { useParams } from 'react-router';
 import { useState, useEffect, useRef } from 'react';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
+import type { ParcelDetailRecord } from '@/contexts/ParcelDetailContext';
 
 export interface SiteReportParcelProperties {
   OFC_VAL?: number | string | null;
@@ -87,31 +91,45 @@ export interface SiteReportParcel {
 }
 
 export interface SiteReportContext {
-  parcel: SiteReportParcel | null;
+  parcel: ParcelDetailRecord | null;
   isLoading: boolean;
   error: string | null;
 }
 
 export interface UseSiteReportOptions {
+  /** Explicit parcel ID override (takes precedence over route param). */
+  parcelId?: string;
   /** Set to false when a parent component already supplies hydrated parcel context. */
   enabled?: boolean;
   /** Optional fetcher override for unit tests; defaults to getLiveErfRecordById. */
   fetchParcelById?: typeof getLiveErfRecordById;
 }
 
+function readStoredActiveParcelId(): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const stored = localStorage.getItem('capewise_active_parcel_id');
+    return stored && stored.trim().length > 0 ? stored.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Hook to retrieve the current active parcel context for Cape Town GIS analysis.
- * Strictly fails closed on missing or failed live cadastre lookups.
+ * Fail-closed hook to retrieve a live Cape Town cadastre parcel record for
+ * standalone site report callers outside ParcelDetailContext.
  */
 export function useSiteReport(options: UseSiteReportOptions = {}): SiteReportContext {
   const enabled = options.enabled ?? true;
-  const { parcelId } = useParams<{ parcelId?: string }>();
-  const [parcel, setParcel] = useState<SiteReportParcel | null>(null);
+  const params = useParams<{ parcelId?: string }>();
+  const resolvedRouteId = options.parcelId ?? params.parcelId;
+  const fetchParcelById = options.fetchParcelById ?? getLiveErfRecordById;
+  const fetchRef = useRef(fetchParcelById);
+  fetchRef.current = fetchParcelById;
+
+  const [parcel, setParcel] = useState<ParcelDetailRecord | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const fetcherRef = useRef(options.fetchParcelById ?? getLiveErfRecordById);
-  fetcherRef.current = options.fetchParcelById ?? getLiveErfRecordById;
 
   useEffect(() => {
     if (!enabled) {
@@ -121,68 +139,63 @@ export function useSiteReport(options: UseSiteReportOptions = {}): SiteReportCon
       return;
     }
 
-    let activeId = parcelId;
-
-    // Standalone routes without :parcelId may reference a previously selected parcel ID,
-    // but must still verify it via a live fail-closed cadastre lookup.
-    if (!activeId && typeof localStorage !== 'undefined') {
-      try {
-        const storedId = localStorage.getItem('capewise_active_parcel_id');
-        if (storedId) activeId = storedId;
-      } catch {
-        // Ignore storage access errors in restricted contexts
-      }
-    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const activeId = resolvedRouteId || readStoredActiveParcelId();
 
     if (!activeId) {
       setParcel(null);
       setIsLoading(false);
-      setError('No active parcel selected for live cadastre lookup.');
-      return;
+      setError('No active parcel selected for site report.');
+      return () => {
+        cancelled = true;
+        controller.abort();
+      };
     }
-
-    const controller = new AbortController();
-    let isCurrent = true;
 
     setParcel(null);
     setIsLoading(true);
     setError(null);
 
-    // Strip spatial source prefixes
-    const cleanObjectId = activeId.replace('cct-', '').replace('wcgp-', '');
+    const cleanObjectId = activeId.replace(/^cct-/, '').replace(/^wcgp-/, '');
 
-    fetcherRef
-      .current(cleanObjectId, {
-        allowFallback: false,
-        signal: controller.signal,
-      })
+    fetchRef
+      .current(cleanObjectId, { allowFallback: false, signal: controller.signal })
       .then((data) => {
-        if (!isCurrent || controller.signal.aborted) return;
+        if (cancelled || controller.signal.aborted) return;
         if (data) {
           setParcel(data);
           setError(null);
         } else {
           setParcel(null);
-          setError('The requested parcel record could not be found in the live cadastre registry.');
+          setError(
+            'The requested parcel record could not be found in the live cadastre registry.'
+          );
         }
         setIsLoading(false);
       })
       .catch((err: unknown) => {
-        if (!isCurrent || controller.signal.aborted) return;
+        if (cancelled || controller.signal.aborted) return;
         if (err instanceof Error && err.name === 'AbortError') return;
-        if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') {
+        if (
+          typeof DOMException !== 'undefined' &&
+          err instanceof DOMException &&
+          err.name === 'AbortError'
+        ) {
           return;
         }
         setParcel(null);
-        setError('Unable to load verified parcel data from the live cadastre registry.');
+        setError(
+          'Unable to load the requested parcel record from the live cadastre registry.'
+        );
         setIsLoading(false);
       });
 
     return () => {
-      isCurrent = false;
+      cancelled = true;
       controller.abort();
     };
-  }, [parcelId, enabled]);
+  }, [resolvedRouteId, enabled]);
 
   return { parcel, isLoading, error };
 }

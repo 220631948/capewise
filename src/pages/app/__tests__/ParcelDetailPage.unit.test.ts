@@ -370,6 +370,95 @@ async function runTests() {
     console.log('PASS: Static contract — 14 deferred modules excluded from ParcelDetailPage static imports & RatesServicesScorecard hydrated');
   }
 
+  // Test 8: ParcelDetailContext Ownership, Single ML Panel Mount & Consolidated PDF Export
+  {
+    const parcelDetailSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/pages/app/ParcelDetailPage.tsx'),
+      'utf8'
+    );
+    const ratesServicesSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/property/RatesServicesScorecard.tsx'),
+      'utf8'
+    );
+    const comparablePanelSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/valuation/ComparableSalesPanel.tsx'),
+      'utf8'
+    );
+    const useSiteReportSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/hooks/useSiteReport.ts'),
+      'utf8'
+    );
+
+    // ParcelDetailPage owns ParcelDetailProvider and consumes useParcelDetail
+    assert.ok(
+      parcelDetailSrc.includes('<ParcelDetailProvider'),
+      'ParcelDetailPage must wrap its subtree in ParcelDetailProvider'
+    );
+    assert.ok(
+      parcelDetailSrc.includes('useParcelDetail()'),
+      'ParcelDetailPage must consume useParcelDetail()'
+    );
+
+    // FutureValuationMLPanel must mount only once (in future_ml tab, not in market tab)
+    const mlMounts = parcelDetailSrc.match(/<FutureValuationMLPanel\b/g) || [];
+    assert.strictEqual(
+      mlMounts.length,
+      1,
+      `Expected FutureValuationMLPanel to mount exactly once (in future_ml tab), found ${mlMounts.length}`
+    );
+    const marketTabBlock =
+      parcelDetailSrc.split('<TabsContent value="market"')[1]?.split('<TabsContent value="future_ml"')[0] || '';
+    assert.ok(
+      !marketTabBlock.includes('<FutureValuationMLPanel'),
+      'market tab must not mount a duplicate FutureValuationMLPanel'
+    );
+
+    // Consolidated PDF export control: one unified export group in header, no competing Export PDF Dossier button
+    assert.ok(
+      parcelDetailSrc.includes('aria-label="PDF dossier export"'),
+      'Expected unified PDF dossier export control group in header'
+    );
+    assert.ok(
+      !parcelDetailSrc.includes("'Export PDF Dossier'"),
+      'Competing Export PDF Dossier button label must be consolidated'
+    );
+    const quickActionsBlock =
+      parcelDetailSrc.split('Quick Actions')[1]?.split('Workspace Status')[0] || '';
+    assert.ok(
+      !quickActionsBlock.includes('Download Feasibility Dossier'),
+      'Quick Actions sidebar must not duplicate Download Feasibility Dossier button'
+    );
+
+    // Child panels must not import or call useSiteReport
+    const stripBlockComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.ok(
+      !stripBlockComments(ratesServicesSrc).includes('useSiteReport'),
+      'RatesServicesScorecard must not import or call useSiteReport'
+    );
+    assert.ok(
+      !stripBlockComments(comparablePanelSrc).includes('useSiteReport'),
+      'ComparableSalesPanel must not import or call useSiteReport'
+    );
+
+    // useSiteReport must be hardened without DEFAULT_ACTIVE_PARCEL or ERF 1554 fallback
+    const useSiteReportCode = stripBlockComments(useSiteReportSrc);
+    assert.ok(
+      !useSiteReportCode.includes('DEFAULT_ACTIVE_PARCEL'),
+      'useSiteReport.ts must delete DEFAULT_ACTIVE_PARCEL'
+    );
+    assert.ok(
+      !useSiteReportCode.includes("capewise_active_parcel'") &&
+        !useSiteReportCode.includes('"capewise_active_parcel"'),
+      'useSiteReport.ts must not silently substitute localStorage capewise_active_parcel'
+    );
+    assert.ok(
+      useSiteReportCode.includes('allowFallback: false') && useSiteReportCode.includes('signal:'),
+      'useSiteReport.ts must pass { allowFallback: false, signal }'
+    );
+
+    console.log('PASS: ParcelDetailContext ownership, single ML panel mount, and consolidated PDF export');
+  }
+
   console.log('All ParcelDetailPage unit tests passed successfully.');
 }
 

@@ -17,6 +17,7 @@
  *
  * KEY ELEMENTS:
  *   - Bookmark, UseBookmarksOptions, NewBookmarkInput interfaces/types
+ *   - assertValidBookmarkId (non-empty string ID guard)
  *   - useBookmarks(projectId?, options?)
  *   - createBookmark / createBookmarksBatch / updateBookmark / deleteBookmark / fetchBookmarks
  *
@@ -34,6 +35,7 @@
  *     bookmarks list + CRUD operations writing to the `bookmarks` collection
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added assertValidBookmarkId guard to reject empty/invalid IDs in deleteBookmark before local state mutation or Firestore deleteDoc.
  *   - Subscriptions use useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Keeps optimistic CRUD updates and rollback semantics local to this hook
  *   - Added createBookmarksBatch and optional enabled flag; removed post-mutation
@@ -90,6 +92,12 @@ export interface UseBookmarksOptions {
 }
 
 export type NewBookmarkInput = Omit<Bookmark, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt'>;
+
+export function assertValidBookmarkId(id: unknown): asserts id is string {
+  if (typeof id !== 'string' || id.trim().length === 0) {
+    throw new Error('Invalid bookmark ID.');
+  }
+}
 
 export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) {
   const { user = null } = useOptionalAuth() ?? {};
@@ -206,6 +214,7 @@ export function useBookmarks(projectId?: string, options?: UseBookmarksOptions) 
 
   const deleteBookmark = async (id: string): Promise<void> => {
     if (!user) throw new Error("Must be logged in.");
+    assertValidBookmarkId(id);
     const prev = bookmarks;
     const removed = prev.find(b => b.id === id);
 

@@ -179,6 +179,7 @@ describe('useSiteReport fail-closed behavior', () => {
             id: 'cct-101',
             erfNumber: '101',
             allotmentArea: 'Woodstock',
+            center: { lat: -33.927, lng: 18.447 },
             properties: { OFFICIAL_VALUE: 1_500_000 },
           });
         });
@@ -191,6 +192,7 @@ describe('useSiteReport fail-closed behavior', () => {
             id: 'cct-202',
             erfNumber: '202',
             allotmentArea: 'Claremont',
+            center: { lat: -33.981, lng: 18.465 },
             properties: { OFFICIAL_VALUE: 3_200_000 },
           });
         });

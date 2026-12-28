@@ -20,24 +20,25 @@
  *   the service layer and presentation in the scorecard.
  *
  * KEY ELEMENTS:
- *   - RatesServicesScorecard component (props: className, onOpenRatesCalculator, parcel, isLoading, error)
+ *   - RatesServicesScorecard component (props: className, onOpenRatesCalculator, optional standalone parcel/isLoading/error)
  *   - computation useMemo: computeValuationMatrix + computeCoctRates
  *
  * DEPENDENCIES:
  *   - SpatialComputationService, computeCoctRates (../../services/SpatialComputationService)
  *   - ANNEXURE6_FIXED_UTILITIES_VERIFIED (@/config/complianceFlags)
- *   - useSiteReport (@/hooks/useSiteReport), react-router (Link), lucide-react, cn
+ *   - useOptionalParcelDetail (@/contexts/ParcelDetailContext), react-router (Link), lucide-react, cn
  *
  * DATA FLOW:
  *   Input:
- *     hydrated parcel/isLoading/error props (or standalone useSiteReport); selectedYear state
+ *     parcel, isLoading, error from ParcelDetailContext (or optional standalone props); selectedYear state
  *   Output:
  *     FY2026/27 monthly rates and gated fixed-utility tiles (ZAR/month)
  *
  * CHANGE NOTES:
- *   - 2026-12-27: Accept optional parcel, isLoading, and error props; disable
- *     useSiteReport when parent props are supplied; render explicit error state
- *     and display active parcel ERF number and suburb in the scorecard header.
+ *   - 2026-12-27: Migrated from useSiteReport() to ParcelDetailContext (with optional
+ *     standalone prop overrides), added active parcel ERF/suburb identification in the
+ *     header, rejected synthetic demo-unverified records, and added explicit fail-closed
+ *     error and insufficient-valuation states.
  *   - 2026-11-11 (Slice 1A): Integrated computeCoctRates() FY2026/27 post-SAPOA
  *     rates and ANNEXURE6_FIXED_UTILITIES_VERIFIED gating; collapsed duplicate
  *     FILE: header blocks.
@@ -57,14 +58,17 @@ import {
   Receipt,
   ExternalLink,
   ShieldAlert,
-  AlertCircle,
   Loader2,
   CalendarCheck,
-  Calculator
+  Calculator,
+  AlertTriangle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
-import { useSiteReport, type SiteReportParcel } from '@/hooks/useSiteReport';
+import {
+  useOptionalParcelDetail,
+  type ParcelDetailRecord,
+} from '@/contexts/ParcelDetailContext';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
   SpatialComputationService,
@@ -74,7 +78,8 @@ import {
 export interface RatesServicesScorecardProps {
   className?: string;
   onOpenRatesCalculator?: () => void;
-  parcel?: SiteReportParcel | null;
+  /** Optional standalone overrides when mounted outside ParcelDetailProvider */
+  parcel?: ParcelDetailRecord | null;
   isLoading?: boolean;
   error?: string | null;
 }
@@ -86,12 +91,10 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
   isLoading: propIsLoading,
   error: propError,
 }) => {
-  const hasParentParcelProp =
-    propParcel !== undefined || propIsLoading !== undefined || propError !== undefined;
-  const siteReport = useSiteReport({ enabled: !hasParentParcelProp });
-  const parcel = hasParentParcelProp ? (propParcel ?? null) : siteReport.parcel;
-  const isLoading = hasParentParcelProp ? Boolean(propIsLoading) : siteReport.isLoading;
-  const error = hasParentParcelProp ? (propError ?? null) : siteReport.error;
+  const detailContext = useOptionalParcelDetail();
+  const parcel = propParcel !== undefined ? propParcel : (detailContext?.parcel ?? null);
+  const isLoading = propIsLoading !== undefined ? propIsLoading : (detailContext?.isLoading ?? false);
+  const error = propError !== undefined ? propError : (detailContext?.error ?? null);
   const [selectedYear, setSelectedYear] = useState<string>('2026');
 
   // Compute statutory CoCT rates without synthetic valuation or demo-parcel fallbacks
@@ -133,7 +136,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     };
   }, [parcel, selectedYear]);
 
-  const parcelIdentityLabel = useMemo(() => {
+  const parcelContextLabel = useMemo(() => {
     if (!parcel) return null;
     const rawErf =
       parcel.erfNumber ??
@@ -194,12 +197,12 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       <div
         role="alert"
         className={cn(
-          "p-6 border border-state-error/40 bg-surface-900/60 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3",
+          'p-6 border border-state-error-border bg-surface-900/70 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3',
           className
         )}
       >
-        <AlertCircle className="w-6 h-6 text-state-error mx-auto" aria-hidden />
-        <p className="text-xs font-semibold text-surface-100">Unable to Load Verified Rates Scorecard</p>
+        <AlertTriangle className="w-6 h-6 text-state-error mx-auto" aria-hidden="true" />
+        <p className="text-xs font-semibold text-surface-100">Rates Scorecard Unavailable</p>
         <p className="text-[11px] text-surface-400">{error}</p>
         {onOpenRatesCalculator ? (
           <button
@@ -225,9 +228,22 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
 
   if (!parcel || !computation) {
     return (
-      <div className={cn("p-6 border border-surface-800 bg-surface-900/60 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3", className)}>
-        <Receipt className="w-6 h-6 text-surface-400 mx-auto" />
+      <div
+        className={cn(
+          'p-6 border border-surface-800 bg-surface-900/60 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3',
+          className
+        )}
+      >
+        <Receipt className="w-6 h-6 text-surface-400 mx-auto" aria-hidden="true" />
         <p className="text-xs font-semibold">Insufficient Verified Valuation for Rates Scorecard</p>
+        {parcelContextLabel && (
+          <p
+            data-testid="rates-scorecard-parcel-id"
+            className="text-[11px] font-mono font-semibold text-primary-300"
+          >
+            {parcelContextLabel}
+          </p>
+        )}
         <p className="text-[11px] text-surface-400">
           Select a parcel with a verified GV2025 municipal value or model a custom valuation in the Rates Calculator.
         </p>
@@ -322,10 +338,15 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           </div>
           <div className="text-left">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="text-[11px] font-bold uppercase text-surface-300 tracking-wide">CoCT Statutory Tariffs</h4>
-              {parcelIdentityLabel && (
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-surface-800 border border-surface-700 text-surface-200">
-                  {parcelIdentityLabel}
+              <h4 className="text-[11px] font-bold uppercase text-surface-300 tracking-wide">
+                CoCT Statutory Tariffs
+              </h4>
+              {parcelContextLabel && (
+                <span
+                  data-testid="rates-scorecard-parcel-id"
+                  className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full border border-primary-700/60 bg-primary-950/50 text-primary-300"
+                >
+                  {parcelContextLabel}
                 </span>
               )}
             </div>
@@ -339,7 +360,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               key={yr}
               onClick={() => setSelectedYear(yr)}
               className={cn(
-                "flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
+                "min-h-6 flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
                 selectedYear === yr
                   ? "bg-primary-500 text-surface-900 font-bold shadow-sm"
                   : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/40"
@@ -368,7 +389,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
                 <Icon className={cn("w-4 h-4 shrink-0", item.color)} />
               </div>
               
-              <div className="mt-5 space-y-1 select-none">
+              <div className="mt-5 space-y-1">
                 <span className="text-xl md:text-2xl font-mono font-black tracking-tight text-surface-100 block">
                   {formatZar(item.value, pendingPdfOptions)}
                   {item.value !== null && (
@@ -386,7 +407,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
 
       {/* Aggregate valuation band summary matrix info card */}
       <div className="bg-surface-900/80 border border-surface-800 rounded-2xl p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-        <div className="space-y-1.5 flex-1 select-none">
+        <div className="space-y-1.5 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-surface-100 flex items-center gap-1.5">
               <Receipt className="w-4 h-4 text-primary-400" />
@@ -448,7 +469,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       </div>
 
       {/* South Africa POPIA Privacy Shield */}
-      <div className="p-3 bg-surface-900/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-surface-500 leading-normal select-none">
+      <div className="p-3 bg-surface-900/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-surface-500 leading-normal">
         <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership structures are fully scrubbed in alignment with Section 18 of the South African Protection of Personal Information Act. Rates estimates are strictly advisory, computed on typical municipal tariff schedules for standard utility footprints in CCT. Consumption variables may affect billing.
