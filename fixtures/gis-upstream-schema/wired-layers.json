@@ -1,0 +1,129 @@
+{
+  "coct-property-parcels": {
+    "name": "Land Parcels",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "SG26_CODE", "type": "esriFieldTypeString" },
+      { "name": "SL_LAND_PRCL_KEY", "type": "esriFieldTypeInteger" },
+      { "name": "ADR_NO", "type": "esriFieldTypeInteger" },
+      { "name": "ADR_NO_SFX", "type": "esriFieldTypeString" },
+      { "name": "STR_NAME", "type": "esriFieldTypeString" },
+      { "name": "LU_STR_NAME_TYPE", "type": "esriFieldTypeString" },
+      { "name": "OFC_SBRB_NAME", "type": "esriFieldTypeString" },
+      { "name": "ALT_NAME", "type": "esriFieldTypeString" },
+      { "name": "WARD_NAME", "type": "esriFieldTypeString" },
+      { "name": "PRTY_NMBR", "type": "esriFieldTypeString" },
+      { "name": "ZONING", "type": "esriFieldTypeString" },
+      { "name": "Shape__Area", "type": "esriFieldTypeDouble" }
+    ]
+  },
+  "coct-zoning-dms": {
+    "name": "Zoning",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "SL_LAND_PRCL_KEY", "type": "esriFieldTypeInteger" },
+      { "name": "LU_IZNG_CD_KEY", "type": "esriFieldTypeInteger" },
+      { "name": "INT_ZONE_CODE", "type": "esriFieldTypeString" },
+      { "name": "INT_ZONE_DESC", "type": "esriFieldTypeString" },
+      { "name": "INT_ZONE_VALUE", "type": "esriFieldTypeString" }
+    ]
+  },
+  "coct-valuations-suburbs": {
+    "name": "Valuations Suburbs 2022 and 2025",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "OFFICIAL_SUBURB", "type": "esriFieldTypeString" },
+      { "name": "GV2025_VAL", "type": "esriFieldTypeDouble" },
+      { "name": "GV2022_VAL", "type": "esriFieldTypeDouble" },
+      { "name": "MED_LAND_EXTENT_m2", "type": "esriFieldTypeDouble" },
+      { "name": "NUM_RES_PROP", "type": "esriFieldTypeInteger" }
+    ]
+  },
+  "coct-odp-suburb-wards": {
+    "name": "Wards",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "WARD_NAME", "type": "esriFieldTypeString" },
+      { "name": "WARD_CODE", "type": "esriFieldTypeString" },
+      { "name": "SUB_COUNCIL", "type": "esriFieldTypeString" }
+    ]
+  },
+  "coct-odp-street-addresses": {
+    "name": "Street Address Numbers",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "ADR_NO", "type": "esriFieldTypeInteger" },
+      { "name": "ADR_NO_PRF", "type": "esriFieldTypeString" },
+      { "name": "ADR_NO_SFX", "type": "esriFieldTypeString" },
+      { "name": "STR_NAME", "type": "esriFieldTypeString" },
+      { "name": "FULL_ADR", "type": "esriFieldTypeString" },
+      { "name": "OFC_SBRB_NAME", "type": "esriFieldTypeString" },
+      { "name": "LU_ADR_STS_KEY", "type": "esriFieldTypeInteger" },
+      { "name": "LU_ADR_TYPE_KEY", "type": "esriFieldTypeInteger" }
+    ]
+  },
+  "coct-odp-hpoz": {
+    "name": "Formal Protections (HPOZ MPBL)",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "NAME", "type": "esriFieldTypeString" },
+      { "name": "PROCLAMATION", "type": "esriFieldTypeString" }
+    ]
+  },
+  "coct-odp-split-zoning": {
+    "name": "Split Zoning",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "INT_ZONE_CODE", "type": "esriFieldTypeString" },
+      { "name": "INT_ZONE_DESC", "type": "esriFieldTypeString" },
+      { "name": "SL_ZNG_SPLT_KEY", "type": "esriFieldTypeInteger" }
+    ]
+  },
+  "coct-odp-myciti-stops": {
+    "name": "MyCiTi Bus Stops",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "STOP_NAME", "type": "esriFieldTypeString" },
+      { "name": "TYPE", "type": "esriFieldTypeString" },
+      { "name": "STS", "type": "esriFieldTypeString" }
+    ]
+  },
+  "coct-odp-health-facilities": {
+    "name": "Health Care Facilities",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "NAME", "type": "esriFieldTypeString" },
+      { "name": "TYPE", "type": "esriFieldTypeString" },
+      { "name": "ADR", "type": "esriFieldTypeString" }
+    ]
+  },
+  "coct-odp-libraries": {
+    "name": "Libraries",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "NAME", "type": "esriFieldTypeString" },
+      { "name": "CTGY", "type": "esriFieldTypeString" }
+    ]
+  },
+  "coct-odp-parks": {
+    "name": "Parks",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "PARK_NAME", "type": "esriFieldTypeString" },
+      { "name": "LU_PARK_TYPE", "type": "esriFieldTypeString" }
+    ]
+  },
+  "wcg-provincial-cadastre": {
+    "name": "Farm Portions (Surveyor General)",
+    "fields": [
+      { "name": "OBJECTID", "type": "esriFieldTypeOID" },
+      { "name": "PRCL_KEY", "type": "esriFieldTypeString" },
+      { "name": "TAG_VALUE", "type": "esriFieldTypeString" },
+      { "name": "MUNICNAME", "type": "esriFieldTypeString" },
+      { "name": "DISTRICT_N", "type": "esriFieldTypeString" },
+      { "name": "GEOM_AREA", "type": "esriFieldTypeDouble" },
+      { "name": "CSG_link", "type": "esriFieldTypeString" },
+      { "name": "RD_name", "type": "esriFieldTypeString" }
+    ]
+  }
+}

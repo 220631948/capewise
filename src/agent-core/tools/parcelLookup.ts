@@ -42,6 +42,10 @@
  *     concern (POPIA) and are not logged here.
  * ============================================================
  */
+import {
+  COCT_GIS_FALLBACK_HOST,
+  COCT_GIS_PRIMARY_HOST,
+} from '../../config/cctOpenDataConfig';
 import type {
   AgentEngineDeps,
   AgentToolContext,
@@ -73,7 +77,7 @@ export function createParcelLookupTool(
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['services6.arcgis.com', 'esapqa.capetown.gov.za'],
+    egress: ['services6.arcgis.com', COCT_GIS_PRIMARY_HOST, COCT_GIS_FALLBACK_HOST],
     handler: async (
       input,
       ctx: AgentToolContext

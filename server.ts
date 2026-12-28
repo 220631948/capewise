@@ -310,11 +310,14 @@ import {
 import {
   createProxyHandlers,
   ProxyLruCache,
+  DEFAULT_ARCGIS_ERROR_HOSTS,
+  DEFAULT_COCT_FAILOVER_POLICY,
   DEFAULT_PROXY_CACHE_MAX_ENTRIES,
   DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
   DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
   DEFAULT_PROXY_CACHE_TTL_MS,
 } from './src/server/http/proxyCoordinator.ts';
+import { hydrateWcgProvincialCadastre } from './src/server/services/wcgCadastreHydration.ts';
 import { createCctCadastreProxyHandler } from './src/server/routes/cctCadastreProxyRoute.ts';
 import {
   type McpSseSessionRecord,
@@ -1165,6 +1168,8 @@ async function startServer() {
   const { preLimiterMiddleware: proxyPreLimiter, proxyHandler } = createProxyHandlers({
     allowedDomains,
     cache: proxyLruCache,
+    failoverPolicies: [DEFAULT_COCT_FAILOVER_POLICY],
+    arcgisErrorHosts: DEFAULT_ARCGIS_ERROR_HOSTS,
   });
 
   // A cached GET or coalesced waiter on an already-validated GET URL must not
@@ -4665,34 +4670,17 @@ async function startServer() {
   }
 
   // Background hydration from authoritative live WCG Surveyor General MapServer endpoint
-  (async () => {
-    try {
-      const wcgUrl = "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query?where=1%3D1&outFields=OBJECTID,PRCL_KEY,TAG_VALUE,MUNICNAME,DISTRICT_N,GEOM_AREA,CSG_link,RD_name&f=geojson&resultRecordCount=300";
-      const response = await fetch(wcgUrl);
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.features && data.features.length > 0) {
-          for (const f of data.features) {
-            f.properties = f.properties || {};
-            f.properties.CATEGORY = "cadastre";
-            f.properties.PROVENANCE = "WCG_SURVEYOR_GENERAL_LIVE";
-            f.properties.ERF_NO = f.properties.TAG_VALUE || f.properties.PRCL_KEY;
-            f.properties.FARM_NAME = f.properties.RD_name ? `${f.properties.RD_name} Farm` : "Western Cape Farm Portion";
-            f.properties.PORTION_NO = f.properties.TAG_VALUE || "";
-            f.properties.DISTRICT = f.properties.DISTRICT_N || "";
-            f.properties.MUNICIPALITY = f.properties.MUNICNAME || "";
-            f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
-          }
-          cachedProvincialCadastreGeoJson = data;
-          invalidateLayerTileCache(tileCache, [
-            'wcg-provincial-cadastre',
-            'provincial_cadastre',
-            'wcg_cadastre',
-          ]);
-        }
-      }
-    } catch (err) {
-      // Non-fatal, offline seed data is used
+  // Enforces AbortSignal.timeout(15s), ArcGIS HTTP-200 { error } checks, and structured warning logs;
+  // non-fatal fallback continues serving src/data/wcg_provincial_cadastre_seed.json.
+  void (async () => {
+    const hydrated = await hydrateWcgProvincialCadastre();
+    if (hydrated) {
+      cachedProvincialCadastreGeoJson = hydrated;
+      invalidateLayerTileCache(tileCache, [
+        'wcg-provincial-cadastre',
+        'provincial_cadastre',
+        'wcg_cadastre',
+      ]);
     }
   })();
 

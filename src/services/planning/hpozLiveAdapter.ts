@@ -53,9 +53,10 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import { COCT_GIS_AGSEXT_BASE } from '../../config/cctOpenDataConfig';
 
 export const ODP_SPLIT_3_HPOZ_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
+  `${COCT_GIS_AGSEXT_BASE}/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query`;
 
 export const STATIC_HERITAGE_DATASET_ID = 'cct-heritage-overlay-v1';
 export const STATIC_HERITAGE_DATASET_VERSION_DATE = '2025-06-30';

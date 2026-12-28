@@ -679,4 +679,157 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
       }
     );
   });
+
+  test('CoCT /agsext/ requests route to citymaps.capetown.gov.za first and fail over to esapqa on 5xx or ArcGIS error', async () => {
+    const coctDomains = new Set([
+      'citymaps.capetown.gov.za',
+      'esapqa.capetown.gov.za',
+      'services6.arcgis.com',
+      'gis.westerncape.gov.za',
+    ]);
+
+    const visitedUrls: string[] = [];
+    let mode: 'primary-ok' | 'primary-503' | 'primary-arcgis-err' | 'both-arcgis-err' = 'primary-ok';
+
+    const handlers = createProxyHandlers({
+      allowedDomains: coctDomains,
+      lookup: makePublicLookup(),
+      maxAttempts: 1,
+      initialRetryDelayMs: 1,
+      fetchImpl: async (url) => {
+        visitedUrls.push(url);
+        const isPrimary = url.startsWith('https://citymaps.capetown.gov.za/');
+        if (mode === 'primary-ok') {
+          return makeMockResponse('{"features":[{"id":1}]}');
+        }
+        if (mode === 'primary-503') {
+          return isPrimary
+            ? makeMockResponse('Service Unavailable', { status: 503 })
+            : makeMockResponse('{"features":[{"id":2}]}');
+        }
+        if (mode === 'primary-arcgis-err') {
+          return isPrimary
+            ? makeMockResponse(JSON.stringify({ error: { code: 500, message: 'MapServer failed' } }))
+            : makeMockResponse('{"features":[{"id":3}]}');
+        }
+        return makeMockResponse(
+          JSON.stringify({ error: { code: 499, message: 'Token Required', details: ['expired'] } })
+        );
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        // 1. Even if caller passes esapqa URL, proxy routes to citymaps first.
+        mode = 'primary-ok';
+        visitedUrls.length = 0;
+        const legacyUrl =
+          'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6/query?f=json&case=1';
+        const res1 = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(legacyUrl)}`);
+        assert.equal(res1.status, 200);
+        assert.equal(visitedUrls.length, 1);
+        assert.ok(visitedUrls[0].startsWith('https://citymaps.capetown.gov.za/agsext/rest/services/'));
+        assert.equal(handlers.cache.size, 1);
+
+        // 2. Primary 503 fails over to esapqa and caches valid fallback response.
+        mode = 'primary-503';
+        visitedUrls.length = 0;
+        const url2 =
+          'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6/query?f=json&case=2';
+        const res2 = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(url2)}`);
+        assert.equal(res2.status, 200);
+        assert.equal(visitedUrls.length, 2);
+        assert.ok(visitedUrls[0].startsWith('https://citymaps.capetown.gov.za/'));
+        assert.ok(visitedUrls[1].startsWith('https://esapqa.capetown.gov.za/'));
+        assert.deepEqual(await res2.json(), { features: [{ id: 2 }] });
+
+        // 3. Primary HTTP-200 ArcGIS { error } fails over to esapqa.
+        mode = 'primary-arcgis-err';
+        visitedUrls.length = 0;
+        const url3 =
+          'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6/query?f=json&case=3';
+        const res3 = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(url3)}`);
+        assert.equal(res3.status, 200);
+        assert.equal(visitedUrls.length, 2);
+        assert.ok(visitedUrls[0].startsWith('https://citymaps.capetown.gov.za/'));
+        assert.ok(visitedUrls[1].startsWith('https://esapqa.capetown.gov.za/'));
+        assert.deepEqual(await res3.json(), { features: [{ id: 3 }] });
+
+        // 4. Both hosts return ArcGIS { error } -> HTTP 502 and NEVER cached in ProxyLruCache.
+        handlers.cache.clear();
+        mode = 'both-arcgis-err';
+        visitedUrls.length = 0;
+        const url4 =
+          'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6/query?f=json&case=4';
+        const res4 = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(url4)}`);
+        assert.equal(res4.status, 502);
+        assert.equal(visitedUrls.length, 2);
+        const body4 = (await res4.json()) as {
+          error: string;
+          code: number;
+          arcgisError: { code: number; message: string };
+          fallback: boolean;
+        };
+        assert.equal(body4.code, 499);
+        assert.equal(body4.arcgisError.message, 'Token Required');
+        assert.equal(body4.fallback, true);
+        assert.equal(handlers.cache.size, 0, 'ArcGIS error payload must never enter ProxyLruCache');
+      }
+    );
+  });
+
+  test('maps ArcGIS HTTP-200 { error } on services6 and WCG to HTTP 502 without caching and honors SSRF allowlist on failover', async () => {
+    // Only citymaps + services6 + gis.westerncape allowlisted (esapqa intentionally omitted to test SSRF guard)
+    const restrictedDomains = new Set([
+      'citymaps.capetown.gov.za',
+      'services6.arcgis.com',
+      'gis.westerncape.gov.za',
+    ]);
+    const visitedHosts: string[] = [];
+
+    const handlers = createProxyHandlers({
+      allowedDomains: restrictedDomains,
+      lookup: makePublicLookup(),
+      maxAttempts: 1,
+      fetchImpl: async (url) => {
+        visitedHosts.push(new URL(url).hostname);
+        return makeMockResponse(
+          JSON.stringify({ error: { code: 400, message: 'Unable to complete operation.' } })
+        );
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        // services6.arcgis.com ArcGIS error -> 502, not cached
+        const s6Res = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0/query?f=json')}`
+        );
+        assert.equal(s6Res.status, 502);
+        assert.equal(handlers.cache.size, 0);
+
+        // gis.westerncape.gov.za ArcGIS error -> 502, not cached
+        const wcgRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://gis.westerncape.gov.za/server/rest/services?f=json')}`
+        );
+        assert.equal(wcgRes.status, 502);
+        assert.equal(handlers.cache.size, 0);
+
+        // citymaps fails with ArcGIS error; esapqa is NOT in allowedDomains -> must NOT contact esapqa
+        visitedHosts.length = 0;
+        const coctRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6?f=json')}`
+        );
+        assert.equal(coctRes.status, 502);
+        assert.deepEqual(visitedHosts, ['citymaps.capetown.gov.za']);
+        assert.equal(handlers.cache.size, 0);
+      }
+    );
+  });
 });

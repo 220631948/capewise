@@ -33,9 +33,15 @@
  *   - 2026-12-06: Created for Beyond Limits Cycle 2 GeoAI + DATA-022 vertical.
  *
  * AI AGENT NOTES:
- *   - Egress host esapqa.capetown.gov.za is already in /api/proxy allowedDomains.
+ *   - Egress hosts citymaps.capetown.gov.za (primary) and esapqa.capetown.gov.za
+ *     (failover) are both in /api/proxy allowedDomains.
  * ============================================================
  */
+
+import {
+  COCT_GIS_FALLBACK_HOST,
+  COCT_GIS_PRIMARY_HOST,
+} from '../../config/cctOpenDataConfig';
 
 import type {
   AgentEngineDeps,
@@ -75,7 +81,7 @@ export function createHeritageLookupTool(
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['esapqa.capetown.gov.za'],
+    egress: [COCT_GIS_PRIMARY_HOST, COCT_GIS_FALLBACK_HOST],
     handler: async (
       input,
       ctx: AgentToolContext

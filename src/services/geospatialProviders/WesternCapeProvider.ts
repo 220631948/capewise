@@ -188,6 +188,34 @@ export class WesternCapeProvider implements GeospatialDataProvider {
         };
       }
 
+      let data: unknown;
+      try {
+        data = await res.json();
+      } catch {
+        return {
+          status: 'degraded',
+          message: 'Western Cape GIS proxy returned invalid JSON',
+          lastChecked: new Date().toISOString(),
+          latencyMs
+        };
+      }
+
+      if (data && typeof data === 'object' && !Array.isArray(data) && 'error' in data && (data as Record<string, unknown>).error) {
+        const errObj = (data as Record<string, unknown>).error;
+        const detail =
+          typeof errObj === 'string'
+            ? errObj
+            : typeof errObj === 'object' && errObj !== null && 'message' in errObj && typeof (errObj as Record<string, unknown>).message === 'string'
+              ? String((errObj as Record<string, unknown>).message)
+              : 'ArcGIS service error';
+        return {
+          status: 'degraded',
+          message: `Western Cape GIS returned error payload: ${detail}`,
+          lastChecked: new Date().toISOString(),
+          latencyMs
+        };
+      }
+
       return {
         status: 'ready',
         message: 'Western Cape Spatial Data Warehouse responsive',

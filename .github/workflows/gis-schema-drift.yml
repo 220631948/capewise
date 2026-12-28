@@ -1,0 +1,49 @@
+# ============================================================
+# FILE: .github/workflows/gis-schema-drift.yml
+# PURPOSE:
+#   Weekly scheduled and manual ArcGIS `?f=json` schema drift check for wired
+#   CoCT ODP and WCG GIS layers. Fails when upstream field renames or ArcGIS
+#   service errors break expected runtime projections.
+#
+# RESPONSIBILITIES:
+#   - Run offline fixture verification and live `?f=json` schema drift checks
+#   - Use minimal read-only permissions and pinned action SHAs
+# ============================================================
+
+name: GIS Upstream Schema Drift Check
+
+on:
+  schedule:
+    # Weekly Monday 05:00 UTC (07:00 SAST)
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gis-schema-drift:
+    name: Verify Wired GIS Upstream Schemas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Verify offline GIS schema fixtures
+        run: node scripts/qa/verify-gis-upstream-schema.mjs --offline
+
+      - name: Verify live wired GIS upstream ?f=json metadata
+        run: node scripts/qa/verify-gis-upstream-schema.mjs --timeout-ms 20000

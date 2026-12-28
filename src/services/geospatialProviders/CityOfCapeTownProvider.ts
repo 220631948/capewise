@@ -62,13 +62,28 @@ import {
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import { COCT_GIS_AGSEXT_BASE } from '@/config/cctOpenDataConfig';
+
+function extractArcGisErrorMessage(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const err = (payload as Record<string, unknown>).error;
+  if (!err) return null;
+  if (typeof err === 'string') return err;
+  if (typeof err === 'object' && !Array.isArray(err)) {
+    const obj = err as Record<string, unknown>;
+    const code = obj.code !== undefined ? String(obj.code) : '';
+    const msg = typeof obj.message === 'string' ? obj.message : 'ArcGIS service error';
+    return code ? `ArcGIS error ${code}: ${msg}` : msg;
+  }
+  return 'ArcGIS service error';
+}
 
 export class CityOfCapeTownProvider implements GeospatialDataProvider {
   readonly id = 'cct-arcgis-provider';
   readonly name = 'City of Cape Town Open Data';
   readonly sourceType = 'cct_arcgis_hub' as const;
   readonly description =
-    'Official statutory GIS cadastre, zoning, valuation rolls, and municipal infrastructure from City of Cape Town ArcGIS Online Organization nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za.';
+    'Official statutory GIS cadastre, zoning, valuation rolls, and municipal infrastructure from City of Cape Town ArcGIS Online Organization nyYfO9SxHU2ChQd9 and citymaps.capetown.gov.za.';
   readonly defaultAttribution =
     'City of Cape Town — Open Data Portal (Spatial Planning & Environment)';
 
@@ -126,37 +141,76 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
 
   async checkHealth(): Promise<ProviderHealthStatus> {
     const startTime = Date.now();
-    try {
-      // Test proxy reachability via a lightweight ArcGIS server ping
-      const testUrl =
-        'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json';
-      const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
-      const res = await fetch(proxyUrl);
-      const latencyMs = Date.now() - startTime;
+    const probes = [
+      {
+        label: 'services6.arcgis.com',
+        url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json',
+      },
+      {
+        label: 'citymaps.capetown.gov.za',
+        url: `${COCT_GIS_AGSEXT_BASE}?f=json`,
+      },
+    ];
 
-      if (!res.ok) {
+    const probeEndpoint = async (probe: { label: string; url: string }) => {
+      try {
+        const proxyUrl = `/api/proxy?url=${encodeURIComponent(probe.url)}`;
+        const res = await fetch(proxyUrl);
+        if (!res.ok) {
+          return {
+            ok: false as const,
+            networkError: false as const,
+            reason: `${probe.label} returned HTTP ${res.status}`,
+          };
+        }
+        let data: unknown;
+        try {
+          data = await res.json();
+        } catch {
+          return {
+            ok: false as const,
+            networkError: false as const,
+            reason: `${probe.label} returned invalid JSON`,
+          };
+        }
+        const arcgisErr = extractArcGisErrorMessage(data);
+        if (arcgisErr) {
+          return {
+            ok: false as const,
+            networkError: false as const,
+            reason: `${probe.label} returned ${arcgisErr}`,
+          };
+        }
+        return { ok: true as const, networkError: false as const, reason: '' };
+      } catch (err: unknown) {
         return {
-          status: 'degraded',
-          message: `CoCT ArcGIS proxy returned HTTP ${res.status}`,
-          lastChecked: new Date().toISOString(),
-          latencyMs
+          ok: false as const,
+          networkError: true as const,
+          reason: `${probe.label}: ${err instanceof Error ? err.message : 'network failure'}`,
         };
       }
+    };
 
+    const results = await Promise.all(probes.map(probeEndpoint));
+    const latencyMs = Date.now() - startTime;
+    const failures = results.filter((r) => !r.ok);
+
+    if (failures.length === 0) {
       return {
         status: 'ready',
-        message: 'City of Cape Town ArcGIS FeatureServer online and responsive',
+        message: 'City of Cape Town ArcGIS Online and CityMaps services online and responsive',
         lastChecked: new Date().toISOString(),
-        latencyMs
-      };
-    } catch (err: unknown) {
-      return {
-        status: 'offline',
-        message: err instanceof Error ? err.message : 'Failed to reach CoCT ArcGIS services',
-        lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - startTime
+        latencyMs,
       };
     }
+
+    const allNetworkErrors = failures.length === results.length && failures.every((f) => f.networkError);
+    return {
+      status: allNetworkErrors ? 'offline' : 'degraded',
+      message: failures.map((f) => f.reason).join('; '),
+      lastChecked: new Date().toISOString(),
+      latencyMs,
+    };
   }
 
   async discoverLayers(query?: string, category?: string): Promise<DiscoveredGeospatialLayer[]> {

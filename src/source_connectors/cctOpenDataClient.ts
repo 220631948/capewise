@@ -461,7 +461,7 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 // ============================================================
 // TIER 3: UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
-import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+import { CCT_OPEN_DATA_CONFIG, COCT_GIS_AGSEXT_BASE } from '@/config/cctOpenDataConfig';
 export { CCT_OPEN_DATA_CONFIG };
 
 async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
@@ -585,7 +585,7 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
 // esriGeometryPoint, 12 address fields, HTTP 200 OK on ODP_SPLIT_6.
 // Queried via /api/proxy (same allowlist route as parcels/zoning, see server.ts).
 export const STREET_ADDRESS_NUMBERS_ENDPOINT =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1';
+  `${COCT_GIS_AGSEXT_BASE}/Theme_Based/ODP_SPLIT_6/FeatureServer/1`;
 
 // Western Cape bounds (EPSG:4326 [lng, lat]) — rejects coordinates clearly
 // outside the City of Cape Town jurisdiction before they reach the upstream.
