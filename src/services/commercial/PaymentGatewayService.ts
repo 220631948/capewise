@@ -31,6 +31,9 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added buildStripeSuccessUrl helper to append literal
+ *     session_id={CHECKOUT_SESSION_ID} to Stripe success_url while preserving
+ *     existing query parameters and fragments.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -679,6 +682,26 @@ export class PayFastPaymentProvider implements IPaymentProvider {
 }
 
 /**
+ * Append Stripe's literal `{CHECKOUT_SESSION_ID}` template query parameter to
+ * `returnUrl` while preserving existing query parameters and URL fragments.
+ * Avoids percent-encoding the curly braces so Stripe substitutes the session ID.
+ */
+export function buildStripeSuccessUrl(returnUrl: string): string {
+  const trimmed = returnUrl.trim();
+  if (!trimmed) return trimmed;
+  if (/(?:^|[?&])session_id=\{CHECKOUT_SESSION_ID\}(?:&|$|#)/.test(trimmed)) {
+    return trimmed;
+  }
+
+  const hashIndex = trimmed.indexOf('#');
+  const base = hashIndex >= 0 ? trimmed.slice(0, hashIndex) : trimmed;
+  const hash = hashIndex >= 0 ? trimmed.slice(hashIndex) : '';
+  const separator = !base.includes('?') ? '?' : base.endsWith('?') || base.endsWith('&') ? '' : '&';
+
+  return `${base}${separator}session_id={CHECKOUT_SESSION_ID}${hash}`;
+}
+
+/**
  * StripePaymentProvider — Stripe checkout session provider for PBI-039 (PBI-R200 commercial wedge).
  *
  * Uses Stripe Checkout to create payment sessions and Stripe webhook signatures (whsec_*) to verify
@@ -703,6 +726,7 @@ export class StripePaymentProvider implements IPaymentProvider {
     returnUrl: string;
     cancelUrl: string;
   }): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const successUrl = buildStripeSuccessUrl(params.returnUrl);
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
@@ -716,7 +740,7 @@ export class StripePaymentProvider implements IPaymentProvider {
         'line_items[0][price_data][unit_amount]': Math.round(params.amountZar * 100).toString(),
         'line_items[0][quantity]': '1',
         mode: 'payment',
-        success_url: params.returnUrl,
+        success_url: successUrl,
         cancel_url: params.cancelUrl,
         metadata: JSON.stringify({ reference: params.reference, buyer_email: params.buyerEmail }),
       }),

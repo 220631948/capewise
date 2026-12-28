@@ -231,4 +231,25 @@ describe('CommercialSuccessPage', () => {
       );
     });
   });
+
+  it('stops polling immediately and shows cancellation guidance when order status is CANCELLED', async () => {
+    let fetchCount = 0;
+
+    const mockFetch = (async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify({ status: 'CANCELLED' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=order-cancelled-1', mockFetch, async ({ container, intervals }) => {
+      assert.strictEqual(fetchCount, 1);
+      assert.strictEqual(intervals.activeCount(), 0, 'CANCELLED status must not start polling');
+
+      const alertEl = container.querySelector('[role="alert"]');
+      assert.ok(alertEl, 'CANCELLED status must render an error alert');
+      assert.match(alertEl.textContent || '', /payment was cancelled/i);
+    });
+  });
 });

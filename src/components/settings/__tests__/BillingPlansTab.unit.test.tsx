@@ -13,7 +13,12 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
-import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
+import {
+  BillingPlansTab,
+  BILLING_RETURN_POLL_INTERVAL_MS,
+  BILLING_RETURN_POLL_MAX_ATTEMPTS,
+  type BillingPlansTabProps,
+} from '@/components/settings/BillingPlansTab';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -326,6 +331,234 @@ describe('BillingPlansTab UI states', () => {
         assert.equal(headers.length, 7, 'Invoice history table must render 7 column headers');
         for (const th of headers) {
           assert.equal(th.getAttribute('scope'), 'col', `Header "${th.textContent}" must declare scope="col"`);
+        }
+      }
+    );
+  });
+
+  it('polls /api/billing/subscription on ?billing=success and stops immediately when the plan updates', async () => {
+    let subFetchCount = 0;
+    let upgraded = false;
+    let onChangedCalls = 0;
+
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        subFetchCount += 1;
+        return new Response(
+          JSON.stringify({
+            subscription: upgraded
+              ? {
+                  tenantId: 'tenant-1',
+                  planId: 'pro',
+                  status: 'active',
+                  currentPeriodStart: '2026-12-27T00:00:00.000Z',
+                  currentPeriodEnd: '2027-01-27T00:00:00.000Z',
+                  exportQuota: 50,
+                  exportsUsed: 0,
+                  maxUsers: 5,
+                  monthlyPriceZar: 299,
+                  cancelAtPeriodEnd: false,
+                }
+              : {
+                  tenantId: 'tenant-1',
+                  planId: 'free',
+                  status: 'active',
+                  currentPeriodStart: '2026-12-01T00:00:00.000Z',
+                  currentPeriodEnd: null,
+                  exportQuota: 3,
+                  exportsUsed: 1,
+                  maxUsers: 2,
+                  monthlyPriceZar: 0,
+                  cancelAtPeriodEnd: false,
+                },
+            seatUsage: { currentUsers: 1, maxUsers: upgraded ? 5 : 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    const intervals = new Map<number, () => void>();
+    let nextId = 1;
+    let recordedDelay: number | null = null;
+
+    await withBillingTabDom(
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        billingReturnStatus: 'success',
+        onSubscriptionChanged: () => {
+          onChangedCalls += 1;
+        },
+      },
+      mockFetch,
+      async ({ dom, container }) => {
+        // Re-mount with deterministic interval harness inside dom.window
+        const rootEl = dom.window.document.createElement('div');
+        dom.window.document.body.appendChild(rootEl);
+        (dom.window as any).setInterval = (cb: () => void, delay?: number) => {
+          const id = nextId++;
+          recordedDelay = delay ?? null;
+          intervals.set(id, cb);
+          return id;
+        };
+        (dom.window as any).clearInterval = (id: number) => {
+          intervals.delete(id);
+        };
+
+        subFetchCount = 0;
+        const { createRoot } = await import('react-dom/client');
+        const subRoot = createRoot(rootEl);
+        try {
+          await act(async () => {
+            subRoot.render(
+              React.createElement(BillingPlansTab, {
+                tenantId: 'tenant-1',
+                tenantName: 'Alpha',
+                canManageBilling: true,
+                billingReturnStatus: 'success',
+                onSubscriptionChanged: () => {
+                  onChangedCalls += 1;
+                },
+              })
+            );
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+
+          assert.equal(subFetchCount, 1, 'initial mount fetches subscription once');
+          assert.equal(intervals.size, 1, 'billingReturnStatus=success must start bounded polling');
+          assert.equal(recordedDelay, BILLING_RETURN_POLL_INTERVAL_MS);
+
+          // First tick: still on free plan -> polling continues
+          await act(async () => {
+            for (const cb of Array.from(intervals.values())) cb();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+          assert.equal(subFetchCount, 2);
+          assert.equal(intervals.size, 1, 'polling continues while plan has not changed');
+
+          // Second tick: webhook settled -> plan upgraded to Pro -> polling stops
+          upgraded = true;
+          await act(async () => {
+            for (const cb of Array.from(intervals.values())) cb();
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+          assert.equal(subFetchCount, 3);
+          assert.equal(intervals.size, 0, 'polling must stop once subscription updates');
+          assert.equal(onChangedCalls, 1, 'onSubscriptionChanged must fire when plan updates');
+          assert.equal(
+            rootEl.querySelector('[data-testid="billing-export-quota"]')?.textContent?.trim(),
+            '0 / 50'
+          );
+          assert.ok(container);
+        } finally {
+          await act(async () => {
+            subRoot.unmount();
+          });
+        }
+      }
+    );
+  });
+
+  it('stops polling after BILLING_RETURN_POLL_MAX_ATTEMPTS when plan remains unchanged and cleans up on unmount', async () => {
+    let subFetchCount = 0;
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        subFetchCount += 1;
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: null,
+              exportQuota: 3,
+              exportsUsed: 1,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    const intervals = new Map<number, () => void>();
+    let nextId = 1;
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ dom }) => {
+        const rootEl = dom.window.document.createElement('div');
+        dom.window.document.body.appendChild(rootEl);
+        (dom.window as any).setInterval = (cb: () => void) => {
+          const id = nextId++;
+          intervals.set(id, cb);
+          return id;
+        };
+        (dom.window as any).clearInterval = (id: number) => {
+          intervals.delete(id);
+        };
+
+        subFetchCount = 0;
+        const { createRoot } = await import('react-dom/client');
+        const subRoot = createRoot(rootEl);
+        try {
+          await act(async () => {
+            subRoot.render(
+              React.createElement(BillingPlansTab, {
+                tenantId: 'tenant-1',
+                tenantName: 'Alpha',
+                canManageBilling: true,
+                billingReturnStatus: 'success',
+              })
+            );
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+
+          assert.equal(intervals.size, 1);
+          for (let i = 0; i < BILLING_RETURN_POLL_MAX_ATTEMPTS; i += 1) {
+            await act(async () => {
+              for (const cb of Array.from(intervals.values())) cb();
+              await Promise.resolve();
+              await Promise.resolve();
+            });
+          }
+
+          assert.equal(
+            subFetchCount,
+            1 + BILLING_RETURN_POLL_MAX_ATTEMPTS,
+            'must stop polling after BILLING_RETURN_POLL_MAX_ATTEMPTS'
+          );
+          assert.equal(intervals.size, 0, 'polling interval must be cleared at attempt cap');
+        } finally {
+          await act(async () => {
+            subRoot.unmount();
+          });
         }
       }
     );

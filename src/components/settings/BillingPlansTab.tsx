@@ -35,6 +35,8 @@
  *   Output: Live billing API calls, PayFast redirect, VAT receipt download
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added bounded subscription polling after ?billing=success return
+ *     until the subscription updates, the attempt cap expires, or the tab unmounts.
  *   - 2026-12-24: Tracked invoice fetch errors separately from subscription errors and
  *     rendered payment history through CollectionStateView with an invoice retry handler.
  *   - 2026-12-21: Initial self-serve Billing & Plans tab with PayFast recurring checkout,
@@ -42,7 +44,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   CreditCard,
   Check,
@@ -80,6 +82,21 @@ const BILLING_ZAR_OPTIONS = {
   maximumFractionDigits: 2,
   omitWholeDecimals: true,
 } as const;
+
+export const BILLING_RETURN_POLL_INTERVAL_MS = 3000;
+export const BILLING_RETURN_POLL_MAX_ATTEMPTS = 15;
+
+function getSubscriptionSignature(sub: SubscriptionSnapshot | null): string | null {
+  if (!sub) return null;
+  return [
+    sub.planId,
+    sub.status,
+    String(sub.exportQuota),
+    String(sub.maxUsers),
+    String(sub.cancelAtPeriodEnd),
+    sub.updatedAt ?? '',
+  ].join('|');
+}
 
 export interface SubscriptionSnapshot {
   tenantId: string;
@@ -183,6 +200,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [canceling, setCanceling] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const subscriptionBaselineRef = useRef<string | null>(null);
 
   const resolveAuthHeaders = useCallback(async () => {
     if (getIdTokenOverride) {
@@ -242,6 +260,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
       if (subPayload.subscription) {
         setSubscription(subPayload.subscription);
+        if (subscriptionBaselineRef.current === null) {
+          subscriptionBaselineRef.current = getSubscriptionSignature(subPayload.subscription);
+        }
       }
       if (subPayload.seatUsage) {
         setSeatUsage(subPayload.seatUsage);
@@ -271,8 +292,83 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   }, [canManageBilling, tenantId, resolveAuthHeaders]);
 
   useEffect(() => {
+    subscriptionBaselineRef.current = null;
     loadBillingData();
   }, [loadBillingData]);
+
+  // Bounded polling after ?billing=success return until subscription updates,
+  // attempt cap expires, or component unmounts.
+  useEffect(() => {
+    if (billingReturnStatus !== 'success' || !canManageBilling || !tenantId) return;
+
+    let cancelled = false;
+    let attempts = 0;
+    let intervalId: number | null = null;
+
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    const pollSubscription = async () => {
+      if (cancelled) return;
+      attempts += 1;
+      try {
+        const headers = await resolveAuthHeaders();
+        if (cancelled) return;
+
+        const subRes = await fetch('/api/billing/subscription', { headers });
+        if (cancelled) return;
+
+        if (subRes.ok) {
+          const subPayload = await subRes.json().catch(() => ({}));
+          if (cancelled) return;
+
+          if (subPayload.subscription) {
+            const nextSub = subPayload.subscription as SubscriptionSnapshot;
+            const nextSignature = getSubscriptionSignature(nextSub);
+            setSubscription(nextSub);
+            if (subPayload.seatUsage) {
+              setSeatUsage(subPayload.seatUsage);
+            }
+            if (Array.isArray(subPayload.plans) && subPayload.plans.length > 0) {
+              setPlans(subPayload.plans);
+            }
+            if (typeof subPayload.pspConfigured === 'boolean') {
+              setPspConfigured(subPayload.pspConfigured);
+            }
+
+            if (subscriptionBaselineRef.current === null) {
+              subscriptionBaselineRef.current = nextSignature;
+            } else if (nextSignature && nextSignature !== subscriptionBaselineRef.current) {
+              subscriptionBaselineRef.current = nextSignature;
+              stopPolling();
+              void loadInvoices(headers);
+              onSubscriptionChanged?.();
+              return;
+            }
+          }
+        }
+      } catch {
+        // Keep polling within bounded budget on transient network errors.
+      }
+
+      if (attempts >= BILLING_RETURN_POLL_MAX_ATTEMPTS) {
+        stopPolling();
+      }
+    };
+
+    intervalId = window.setInterval(() => {
+      void pollSubscription();
+    }, BILLING_RETURN_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      stopPolling();
+    };
+  }, [billingReturnStatus, canManageBilling, tenantId, resolveAuthHeaders, loadInvoices, onSubscriptionChanged]);
 
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange) return;

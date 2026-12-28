@@ -334,6 +334,12 @@ import {
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
 import {
+  normalizeCommercialWebhookStatus,
+  isTerminalFailureStatus,
+  isSettledTransactionStatus,
+  recordTerminalWebhookStatus,
+} from './src/server/commercial/commercialWebhookStatus.ts';
+import {
   listAllAuthUsers,
   syncAdminUserRoles,
   fetchMismatchReportSources,
@@ -7355,7 +7361,7 @@ async function startServer() {
       }
 
       // Normalize both PayFast ITN form payloads and JSON webhook payloads
-      const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
+      const normalizedStatus = normalizeCommercialWebhookStatus(rawBody.payment_status || rawBody.status || '');
       const pspReference = String(rawBody.pf_payment_id || rawBody.pspReference || rawBody.m_payment_id || '').trim();
       const sessionId = String(
         rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
@@ -7377,7 +7383,7 @@ async function startServer() {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
       }
 
-      if (normalizedStatus !== 'COMPLETE') {
+      if (normalizedStatus !== 'COMPLETE' && !isTerminalFailureStatus(normalizedStatus)) {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
       }
 
@@ -7386,12 +7392,38 @@ async function startServer() {
         return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
       }
 
+      // Persist verified FAILED / CANCELLED statuses without issuing tokens, seals, or PDFs,
+      // and without overwriting any already settled PAID/COMPLETE transaction.
+      if (isTerminalFailureStatus(normalizedStatus)) {
+        const terminalResult = await recordTerminalWebhookStatus(db, {
+          status: normalizedStatus,
+          pspReference,
+          sessionId,
+          amountZar,
+          buyerEmail,
+          erfNumber,
+          suburb,
+          profile,
+          uid: rawBody.uid || null,
+          sg26: sg26 || null,
+        });
+
+        return res.status(200).json({
+          success: true,
+          status: terminalResult.status,
+          recorded: terminalResult.recorded,
+          alreadyProcessed: terminalResult.alreadySettled,
+          sessionId: sessionId || undefined,
+          pspReference: pspReference || undefined,
+        });
+      }
+
       // Idempotency fast-path: if already processed, return existing entitlement without rebuilding PDF
       if (pspReference) {
         const existingTx = await db.collection('commercial_transactions').doc(pspReference).get();
         if (existingTx.exists) {
           const existingData = existingTx.data() as Record<string, any>;
-          if (existingData?.status === 'PAID' || existingData?.status === 'PROCESSING') {
+          if (isSettledTransactionStatus(existingData?.status) || existingData?.status === 'PROCESSING') {
             return res.json({
               success: true,
               alreadyProcessed: true,

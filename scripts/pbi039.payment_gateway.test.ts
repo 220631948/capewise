@@ -18,6 +18,7 @@ import {
   MockPaymentProvider,
   PayFastPaymentProvider,
   StripePaymentProvider,
+  buildStripeSuccessUrl,
   buildPaymentGatewayService,
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
@@ -26,6 +27,11 @@ import {
   type CreateCheckoutParams,
   type WebhookPayload,
 } from '../src/services/commercial/PaymentGatewayService.ts';
+import {
+  normalizeCommercialWebhookStatus,
+  isTerminalFailureStatus,
+  recordTerminalWebhookStatus,
+} from '../src/server/commercial/commercialWebhookStatus.ts';
 
 describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
   const secretKey = 'test-secret-key-for-commercial-tokens';
@@ -400,19 +406,55 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       globalThis.fetch = originalFetch;
     });
 
-    test('11. Stripe Checkout: generates valid checkout session URL', async () => {
-      const session = await stripeProvider.createSession({
-        amountZar: 199,
-        reference: 'ord_stripe_test_1',
-        buyerEmail: 'buyer@example.com',
-        itemName: 'CapeWise Factual Snapshot (Erf 1029 Camps Bay)',
-        returnUrl: 'https://capewise.co.za/commercial/success',
-        cancelUrl: 'https://capewise.co.za/commercial/cancel',
-      });
+    test('11. Stripe Checkout: generates valid checkout session URL and appends session_id={CHECKOUT_SESSION_ID} to success_url', async () => {
+      const capturedSuccessUrls: string[] = [];
+      const baseFetch = globalThis.fetch;
+      globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const body = init?.body;
+        if (body instanceof URLSearchParams) {
+          capturedSuccessUrls.push(body.get('success_url') || '');
+        }
+        return baseFetch(input, init);
+      };
 
-      assert.ok(session.sessionId.startsWith('cs_'), 'sessionId should start with cs_');
-      assert.match(session.checkoutUrl, /^https:\/\/checkout\.stripe\.com\/c\//, 'checkoutUrl should be a Stripe Checkout URL');
-      assert.equal(session.checkoutUrl.includes('checkout.stripe.com'), true);
+      try {
+        const bareSession = await stripeProvider.createSession({
+          amountZar: 199,
+          reference: 'ord_stripe_test_1',
+          buyerEmail: 'buyer@example.com',
+          itemName: 'CapeWise Factual Snapshot (Erf 1029 Camps Bay)',
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        });
+
+        assert.ok(bareSession.sessionId.startsWith('cs_'), 'sessionId should start with cs_');
+        assert.match(bareSession.checkoutUrl, /^https:\/\/checkout\.stripe\.com\/c\//, 'checkoutUrl should be a Stripe Checkout URL');
+        assert.equal(bareSession.checkoutUrl.includes('checkout.stripe.com'), true);
+
+        await stripeProvider.createSession({
+          amountZar: 450,
+          reference: 'ord_stripe_test_2',
+          buyerEmail: 'buyer@example.com',
+          itemName: 'CapeWise Feasibility Dossier (Erf 1029 Camps Bay)',
+          returnUrl: 'https://capewise.co.za/commercial/success?ref=ord_stripe_test_2&utm=map#download',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        });
+
+        assert.equal(
+          capturedSuccessUrls[0],
+          'https://capewise.co.za/commercial/success?session_id={CHECKOUT_SESSION_ID}'
+        );
+        assert.equal(
+          capturedSuccessUrls[1],
+          'https://capewise.co.za/commercial/success?ref=ord_stripe_test_2&utm=map&session_id={CHECKOUT_SESSION_ID}#download'
+        );
+        assert.equal(
+          buildStripeSuccessUrl('https://capewise.co.za/commercial/success?session_id={CHECKOUT_SESSION_ID}'),
+          'https://capewise.co.za/commercial/success?session_id={CHECKOUT_SESSION_ID}'
+        );
+      } finally {
+        globalThis.fetch = baseFetch;
+      }
     });
 
     test('12. Stripe Webhook Signature: verifies valid v1 signature with webhookSecret and rejects API-key signature', async () => {
@@ -804,6 +846,130 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_1234'), false);
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
+    });
+
+    test('26. Terminal FAILED and CANCELLED webhooks persist keyed by sessionId & pspReference without overwriting PAID/COMPLETE', async () => {
+      assert.equal(normalizeCommercialWebhookStatus('failed'), 'FAILED');
+      assert.equal(normalizeCommercialWebhookStatus('canceled'), 'CANCELLED');
+      assert.equal(normalizeCommercialWebhookStatus('CANCELLED'), 'CANCELLED');
+      assert.equal(isTerminalFailureStatus('FAILED'), true);
+      assert.equal(isTerminalFailureStatus('CANCELLED'), true);
+      assert.equal(isTerminalFailureStatus('COMPLETE'), false);
+
+      const dbState: Record<string, any> = {};
+      const buildQuery = (colName: string, filters: Array<[string, string, any]> = [], limitCount?: number) => ({
+        where: (field: string, op: string, val: any) =>
+          buildQuery(colName, [...filters, [field, op, val]], limitCount),
+        limit: (n: number) => buildQuery(colName, filters, n),
+        get: async () => {
+          let docs = Object.keys(dbState)
+            .filter((k) => k.startsWith(`${colName}/`))
+            .map((k) => ({ id: k.slice(colName.length + 1), data: () => dbState[k] }))
+            .filter((doc) =>
+              filters.every(([f, op, v]) => (op === '==' ? doc.data()[f] === v : true))
+            );
+          if (typeof limitCount === 'number') docs = docs.slice(0, limitCount);
+          return { empty: docs.length === 0, docs };
+        },
+      });
+      const txDb = {
+        collection: (colName: string) => ({
+          doc: (docId: string) => ({
+            get: async () => ({
+              exists: Boolean(dbState[`${colName}/${docId}`]),
+              data: () => dbState[`${colName}/${docId}`],
+            }),
+            set: async (data: any) => {
+              dbState[`${colName}/${docId}`] = data;
+            },
+          }),
+          where: (field: string, op: string, val: any) => buildQuery(colName, [[field, op, val]]),
+        }),
+        runTransaction: async (fn: (tx: any) => Promise<any>) =>
+          fn({
+            get: async (ref: any) => ref.get(),
+            set: async (ref: any, data: any) => ref.set(data),
+          }),
+      };
+
+      // 1) Persist FAILED status
+      const failedRes = await recordTerminalWebhookStatus(txDb, {
+        status: 'FAILED',
+        pspReference: 'pf_pay_failed_1',
+        sessionId: 'pf_ord_failed_1234567890abcdef',
+        amountZar: 199,
+        buyerEmail: 'buyer@example.com',
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(failedRes.recorded, true);
+      assert.equal(failedRes.alreadySettled, false);
+      assert.equal(failedRes.status, 'FAILED');
+
+      const failedLookup = await txDb
+        .collection('commercial_transactions')
+        .where('sessionId', '==', 'pf_ord_failed_1234567890abcdef')
+        .limit(1)
+        .get();
+      assert.equal(failedLookup.empty, false);
+      assert.equal(failedLookup.docs[0].data().status, 'FAILED');
+      assert.equal(failedLookup.docs[0].data().pspReference, 'pf_pay_failed_1');
+      assert.equal(failedLookup.docs[0].data().entitlementToken, undefined);
+      assert.equal(failedLookup.docs[0].data().sealId, undefined);
+
+      // 2) Persist CANCELLED status
+      const cancelledRes = await recordTerminalWebhookStatus(txDb, {
+        status: 'CANCELLED',
+        pspReference: 'pf_pay_cancelled_1',
+        sessionId: 'pf_ord_cancelled_1234567890abcd',
+        amountZar: 450,
+        buyerEmail: 'buyer@example.com',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(cancelledRes.recorded, true);
+      assert.equal(cancelledRes.status, 'CANCELLED');
+      assert.equal(dbState['commercial_transactions/pf_pay_cancelled_1'].entitlementToken, undefined);
+
+      // 3) Settled PAID record must never be overwritten by a late FAILED/CANCELLED webhook
+      dbState['commercial_transactions/pf_pay_settled_1'] = {
+        pspReference: 'pf_pay_settled_1',
+        sessionId: 'pf_ord_settled_1234567890abcdef',
+        status: 'PAID',
+        entitlementToken: 'valid-token-123',
+        sealId: 'seal-123',
+      };
+      const lateFailedSameDoc = await recordTerminalWebhookStatus(txDb, {
+        status: 'FAILED',
+        pspReference: 'pf_pay_settled_1',
+        sessionId: 'pf_ord_settled_1234567890abcdef',
+        amountZar: 199,
+        buyerEmail: 'buyer@example.com',
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(lateFailedSameDoc.recorded, false);
+      assert.equal(lateFailedSameDoc.alreadySettled, true);
+      assert.equal(dbState['commercial_transactions/pf_pay_settled_1'].status, 'PAID');
+      assert.equal(dbState['commercial_transactions/pf_pay_settled_1'].entitlementToken, 'valid-token-123');
+
+      // 4) Settled record queried by sessionId under a different pspReference also stays immutable
+      const lateCancelledDiffRef = await recordTerminalWebhookStatus(txDb, {
+        status: 'CANCELLED',
+        pspReference: 'pf_pay_other_ref',
+        sessionId: 'pf_ord_settled_1234567890abcdef',
+        amountZar: 199,
+        buyerEmail: 'buyer@example.com',
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(lateCancelledDiffRef.recorded, false);
+      assert.equal(lateCancelledDiffRef.alreadySettled, true);
+      assert.equal(dbState['commercial_transactions/pf_pay_other_ref'], undefined);
     });
   });
 });

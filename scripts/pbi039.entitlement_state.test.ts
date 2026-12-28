@@ -20,6 +20,12 @@ import { JSDOM } from 'jsdom';
 import { auth } from '../src/lib/firebase.ts';
 import { useDossierEntitlement, type DossierEntitlementState } from '../src/hooks/useDossierEntitlement.ts';
 import { useEntitlement, type EntitlementState } from '../src/hooks/useEntitlement.ts';
+import {
+  buildCheckoutReturnUrl,
+  CHECKOUT_RETURN_STORAGE_KEY,
+  RETURN_POLL_INTERVAL_MS,
+  RETURN_POLL_MAX_ATTEMPTS,
+} from '../src/hooks/useBillingEntitlementCore.ts';
 import type { DossierProfile } from '../src/services/permitwise/FeasibilityDossierService.ts';
 
 test('entitlement clears on 503, network failure and parcel changes; late grants are ignored', async () => {
@@ -264,6 +270,254 @@ test('useDossierEntitlement unlocks via workspace subscription without token and
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = savedFetch;
+    (auth as any).currentUser = savedUser;
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});
+
+test('live startCheckout redirects in the same tab without window.open, sets return/cancel params, and preserves mock mode', async () => {
+  assert.equal(
+    buildCheckoutReturnUrl('https://capewise.co.za/app/map', 'success'),
+    'https://capewise.co.za/app/map?checkout_status=success'
+  );
+  assert.equal(
+    buildCheckoutReturnUrl('https://capewise.co.za/app/map?erf=1029#panel', 'cancelled'),
+    'https://capewise.co.za/app/map?erf=1029&checkout_status=cancelled#panel'
+  );
+
+  await auth.authStateReady();
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/app/map?erf=1029' });
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedFetch = globalThis.fetch;
+  const savedUser = auth.currentUser;
+
+  let windowOpenCalls = 0;
+  const assignedUrls: string[] = [];
+  const fakeWindow = Object.create(dom.window);
+  Object.defineProperty(fakeWindow, 'open', {
+    value: () => {
+      windowOpenCalls += 1;
+      return null;
+    },
+    configurable: true,
+  });
+  Object.defineProperty(fakeWindow, 'location', {
+    value: {
+      href: dom.window.location.href,
+      origin: dom.window.location.origin,
+      protocol: dom.window.location.protocol,
+      host: dom.window.location.host,
+      hostname: dom.window.location.hostname,
+      search: dom.window.location.search,
+      pathname: dom.window.location.pathname,
+      hash: dom.window.location.hash,
+      assign: (url: string) => {
+        assignedUrls.push(url);
+      },
+    },
+    configurable: true,
+  });
+
+  Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true });
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  (auth as any).currentUser = { uid: 'checkout-user', getIdToken: async () => 'test-id-token' };
+
+  let lastCheckoutPayload: Record<string, any> | null = null;
+  let mockMode = false;
+
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/api/billing/entitlements/status')) {
+      return new Response(JSON.stringify({ entitled: false }), { status: 200 });
+    }
+    if (url.includes('/api/billing/create-checkout-session')) {
+      lastCheckoutPayload = JSON.parse(String(init?.body || '{}'));
+      return new Response(
+        JSON.stringify({
+          sessionId: mockMode ? 'sess_mock_1' : 'pf_ord_live_1',
+          checkoutUrl: 'https://sandbox.payfast.co.za/eng/process?m_payment_id=ord_live_1',
+          amountZar: 199,
+          isMock: mockMode,
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.includes('/api/billing/mock-complete')) {
+      return new Response(JSON.stringify({ entitlementToken: 'mock-tok-1' }), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  let state!: DossierEntitlementState;
+  function Probe() {
+    state = useDossierEntitlement({ sg26: 'parcel-live-1', profile: 'TIER_1_FACTUAL' });
+    return null;
+  }
+
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    assert.equal(state.isEntitled, false);
+
+    // Live checkout redirects via window.location.assign without calling window.open
+    let liveResult = true;
+    await act(async () => {
+      liveResult = await state.startCheckout();
+    });
+    assert.equal(liveResult, false);
+    assert.equal(windowOpenCalls, 0, 'live checkout must not call window.open');
+    assert.deepEqual(assignedUrls, [
+      'https://sandbox.payfast.co.za/eng/process?m_payment_id=ord_live_1',
+    ]);
+    assert.equal(
+      lastCheckoutPayload?.returnUrl,
+      'http://localhost/app/map?erf=1029&checkout_status=success'
+    );
+    assert.equal(
+      lastCheckoutPayload?.cancelUrl,
+      'http://localhost/app/map?erf=1029&checkout_status=cancelled'
+    );
+    const storedRaw = dom.window.sessionStorage.getItem(CHECKOUT_RETURN_STORAGE_KEY);
+    assert.ok(storedRaw, 'minimal return state must be persisted in sessionStorage before redirect');
+    const stored = JSON.parse(storedRaw);
+    assert.equal(stored.requestKey, 'parcel-live-1::TIER_1_FACTUAL');
+    assert.equal(stored.sessionId, 'pf_ord_live_1');
+
+    // Mock checkout still auto-completes without navigating
+    mockMode = true;
+    let mockResult = false;
+    await act(async () => {
+      mockResult = await state.startCheckout();
+    });
+    assert.equal(mockResult, true);
+    assert.equal(state.isEntitled, true);
+    assert.equal(state.entitlementToken, 'mock-tok-1');
+    assert.equal(assignedUrls.length, 1, 'mock checkout must not redirect');
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+    (auth as any).currentUser = savedUser;
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});
+
+test('checkout return polling runs bounded checks on ?checkout_status=success and skips polling on ?checkout_status=cancelled', async () => {
+  await auth.authStateReady();
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: 'http://localhost/app/map?erf=1029&checkout_status=success',
+  });
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedFetch = globalThis.fetch;
+  const savedUser = auth.currentUser;
+
+  let nextTimerId = 1;
+  let lastDelay: number | null = null;
+  const intervals = new Map<number, () => void>();
+  (dom.window as any).setInterval = (cb: () => void, delay?: number) => {
+    const id = nextTimerId++;
+    lastDelay = delay ?? null;
+    intervals.set(id, cb);
+    return id;
+  };
+  (dom.window as any).clearInterval = (id: number) => {
+    intervals.delete(id);
+  };
+  const savedClearInterval = globalThis.clearInterval;
+  (globalThis as any).clearInterval = (id: number) => {
+    intervals.delete(id);
+    savedClearInterval(id as any);
+  };
+
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true });
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  (auth as any).currentUser = { uid: 'return-user', getIdToken: async () => 'test-id-token' };
+
+  dom.window.sessionStorage.setItem(
+    CHECKOUT_RETURN_STORAGE_KEY,
+    JSON.stringify({
+      requestKey: 'parcel-ret-1::TIER_1_FACTUAL',
+      sessionId: 'pf_ord_ret_1',
+      timestamp: Date.now(),
+    })
+  );
+
+  let statusChecks = 0;
+  let grantOnNextCheck = false;
+  globalThis.fetch = async () => {
+    statusChecks += 1;
+    if (grantOnNextCheck) {
+      return new Response(
+        JSON.stringify({
+          entitled: true,
+          token: 'settled-tok-1',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response(JSON.stringify({ entitled: false }), { status: 200 });
+  };
+
+  let state!: DossierEntitlementState;
+  function Probe() {
+    state = useDossierEntitlement({ sg26: 'parcel-ret-1', profile: 'TIER_1_FACTUAL' });
+    return null;
+  }
+
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  try {
+    await act(async () => {
+      root.render(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(intervals.size, 1, 'return from checkout must schedule bounded polling');
+    assert.equal(lastDelay, RETURN_POLL_INTERVAL_MS);
+    assert.equal(state.isCheckingOut, true);
+    assert.equal(
+      new URL(dom.window.location.href).searchParams.has('checkout_status'),
+      false,
+      'checkout_status query parameter must be cleaned after consumption'
+    );
+    assert.equal(
+      dom.window.sessionStorage.getItem(CHECKOUT_RETURN_STORAGE_KEY),
+      null,
+      'stored return state must be cleared after consumption'
+    );
+
+    // Grant entitlement on next poll tick -> polling must stop immediately
+    grantOnNextCheck = true;
+    const tickCallbacks = Array.from(intervals.values());
+    await act(async () => {
+      for (const cb of tickCallbacks) cb();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.equal(state.isEntitled, true);
+    assert.equal(state.entitlementToken, 'settled-tok-1');
+    assert.equal(state.isCheckingOut, false);
+    assert.equal(intervals.size, 0, 'polling interval must stop once entitlement is granted');
+    assert.ok(statusChecks >= 2 && statusChecks <= RETURN_POLL_MAX_ATTEMPTS);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+    globalThis.clearInterval = savedClearInterval;
     (auth as any).currentUser = savedUser;
     if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
     else Reflect.deleteProperty(globalThis, 'window');
