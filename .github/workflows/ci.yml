@@ -71,6 +71,8 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-28: supplied synthetic `AUDIT_IP_SALT` and `MAPS_MEDIA_SIGNING_SECRET` env vars to
+#     `jobs.a11y-audit` local `dist/server.cjs` startup step to satisfy fail-fast production preflight.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -312,6 +314,8 @@ jobs:
           PORT: 3001
           CORS_ORIGINS: http://127.0.0.1:3001
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+          AUDIT_IP_SALT: test-audit-ip-salt-a11y-audit
+          MAPS_MEDIA_SIGNING_SECRET: test-maps-media-signing-secret-a11y-audit
         run: |
           nohup node dist/server.cjs > a11y-server.log 2>&1 &
           SERVER_PID=$!

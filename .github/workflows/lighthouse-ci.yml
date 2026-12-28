@@ -87,6 +87,9 @@
 #     enabled jobs.aggregate on lighthouse failure (skipping cancellation), and
 #     hardened compute-report.mjs for recursive scans, empty/corrupt JSON, and
 #     null scores.
+#   - 2026-12-28: supplied synthetic `FIRESTORE_EMULATOR_HOST`, `AUDIT_IP_SALT`,
+#     and `MAPS_MEDIA_SIGNING_SECRET` env vars to the local `dist/server.cjs`
+#     startup step to satisfy fail-fast production preflight.
 #
 # AI AGENT NOTES:
 #   - Keep Node version in sync with ci.yml (24 LTS via .nvmrc).
@@ -147,6 +150,9 @@ jobs:
           # "Server failed to start".
           PORT: 3001
           CORS_ORIGINS: http://127.0.0.1:3001
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+          AUDIT_IP_SALT: test-audit-ip-salt-lighthouse-ci
+          MAPS_MEDIA_SIGNING_SECRET: test-maps-media-signing-secret-lighthouse-ci
         run: |
           # Start server in background
           nohup node dist/server.cjs > server.log 2>&1 &
