@@ -13,7 +13,7 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import {
@@ -66,11 +66,12 @@ async function freePort(): Promise<number> {
 
 describe('startupConfig — Zod production and non-production validation', () => {
   test('aggregates all missing production variables into a single StartupConfigError without leaking secrets', () => {
+    const ephemeralSqlSentinel = `test-sql-${randomBytes(8).toString('hex')}`;
     assert.throws(
       () =>
         validateStartupConfig({
           NODE_ENV: 'production',
-          SQL_PASSWORD: 'super-sensitive-sql-value',
+          SQL_PASSWORD: ephemeralSqlSentinel,
         }),
       (err: unknown) => {
         assert.ok(err instanceof StartupConfigError);
@@ -78,7 +79,7 @@ describe('startupConfig — Zod production and non-production validation', () =>
         assert.ok(err.failingVariables.includes('AUDIT_IP_SALT'));
         assert.ok(err.failingVariables.includes('MAPS_MEDIA_SIGNING_SECRET'));
         assert.ok(err.failingVariables.includes('GOOGLE_CLOUD_PROJECT'));
-        assert.ok(!err.message.includes('super-sensitive-sql-value'));
+        assert.ok(!err.message.includes(ephemeralSqlSentinel));
         return true;
       },
     );
