@@ -131,13 +131,15 @@ describe('supportTickets shared validation and URL helpers', () => {
     const block = match[0];
     assert.ok(block.includes("collection('support_tickets')"), 'must persist to support_tickets collection');
 
-    const logLines = block.split('\n').filter((line) => line.includes('console.log'));
-    assert.ok(logLines.length > 0, 'must log ticket creation');
-    for (const line of logLines) {
-      assert.ok(line.includes('ref.id'), 'log line must record ticket id');
-      assert.ok(line.includes('category'), 'log line must record category');
-      assert.ok(!line.includes('email'), 'log line must not include user email');
-      assert.ok(!line.includes('message'), 'log line must not include message body');
+    const logCalls = [
+      ...block.matchAll(/(?:serverLogger\.(?:info|warn|error|debug)|console\.log)\([\s\S]*?\);/g),
+    ].map((m) => m[0]);
+    assert.ok(logCalls.length > 0, 'must log ticket creation');
+    for (const logCall of logCalls) {
+      assert.ok(logCall.includes('ref.id'), 'log call must record ticket id');
+      assert.ok(logCall.includes('category'), 'log call must record category');
+      assert.ok(!logCall.includes('email'), 'log call must not include user email');
+      assert.ok(!logCall.includes('message'), 'log call must not include message body');
     }
   });
 });
