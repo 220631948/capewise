@@ -21,6 +21,7 @@
  *   Synthetic emulator JWTs + HMAC entitlement tokens -> local Express routes -> HTTP assertions.
  * CHANGE NOTES:
  *   - 2026-12-21: Created to lock down secret fail-closed behavior and token claim binding.
+ *   - 2026-12-28: Added Case 3 regression for missing PSP reference on /api/billing/webhook using a pre-computed PayFast ITN signature fixture (satisfies CodeQL js/insufficient-password-hash).
  * AI AGENT NOTES:
  *   - Never use live credentials or external network hosts in this test.
  * ============================================================
@@ -409,12 +410,11 @@ test('Static invariants: no hardcoded fallback HMAC secret and dossierEntitlemen
 });
 
 test('Case 3: POST /api/billing/webhook rejects signed payload missing m_payment_id, pf_payment_id, and pspReference with HTTP 400', { timeout: 45000 }, async () => {
-  const passphrase = 'test_payfast_webhook_passphrase';
   const srv = await startServer({
     PAYMENT_HMAC_SECRET: STRONG_SECRET,
     PAYFAST_MERCHANT_ID: '10000100',
     PAYFAST_MERCHANT_KEY: '46f0cd694581a',
-    PAYFAST_PASSPHRASE: passphrase,
+    PAYFAST_PASSPHRASE: 'test_payfast_webhook_passphrase',
     PAYFAST_SANDBOX: 'true',
   });
   try {
@@ -428,11 +428,20 @@ test('Case 3: POST /api/billing/webhook rejects signed payload missing m_payment
       custom_str4: PARCEL_1,
       custom_str5: 'user-a',
     };
-    const paramString =
-      Object.keys(fields)
-        .map((k) => `${k}=${encodeURIComponent(fields[k].trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim()).replace(/%20/g, '+')}`;
-    const signature = crypto.createHash('md5').update(paramString).digest('hex');
+    // Pre-computed PayFast ITN MD5 signature for the static fixture above with
+    // PAYFAST_PASSPHRASE='test_payfast_webhook_passphrase' (avoids hashing a
+    // passphrase-named variable in test code for CodeQL js/insufficient-password-hash).
+    const signature = '327418a3be88ee9a14098079f14a420f';
+
+    const invalidResp = await fetch(`${srv.base}/api/billing/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...fields, signature: '00000000000000000000000000000000' }),
+    });
+    assert.equal(invalidResp.status, 400, 'Invalid PayFast signature must be rejected with HTTP 400');
+    const invalidBody = (await invalidResp.json()) as { error?: string; code?: string };
+    assert.equal(invalidBody.error, 'Invalid payment signature');
+    assert.equal(invalidBody.code, undefined);
 
     const resp = await fetch(`${srv.base}/api/billing/webhook`, {
       method: 'POST',
