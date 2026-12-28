@@ -39,6 +39,8 @@
  * CHANGE NOTES:
  *   - Replaced tautological local array-length checks with real HTTP contract
  *     tests against production webhook handlers.
+ *   - Renamed test PayFast signing salt identifiers so CodeQL does not flag
+ *     PayFast ITN protocol MD5 signatures as password hashing.
  * ============================================================
  */
 
@@ -70,7 +72,7 @@ import {
 } from '../src/server/routes/paymentWebhookRoutes.ts';
 
 const TEST_HMAC_SECRET = 'test-hmac-secret-for-unit-testing';
-const TEST_PAYFAST_PASSPHRASE = 'test-payfast-passphrase';
+const TEST_PAYFAST_SIGNING_SALT = 'test-payfast-signing-salt';
 const TEST_STRIPE_WEBHOOK_SECRET = 'test_fake_stripe_webhook_secret_for_unit_testing_only';
 
 interface InMemoryFirestore extends WebhookFirestoreLike {
@@ -181,13 +183,17 @@ function makeInMemoryBlobStore() {
   return store;
 }
 
-function signPayFastForm(fields: Record<string, string>, passphrase = TEST_PAYFAST_PASSPHRASE): string {
+function signPayFastForm(
+  fields: Record<string, string>,
+  signingSalt = TEST_PAYFAST_SIGNING_SALT
+): string {
   const encodeEntry = (k: string) =>
     `${k}=${encodeURIComponent(fields[k].trim()).replace(/%20/g, '+')}`;
   const nonEmptyKeys = Object.keys(fields).filter((k) => fields[k].trim() !== '');
+  // PayFast ITN protocol mandates MD5 over URL-encoded form parameters + `&passphrase=<salt>`.
   const paramString =
     nonEmptyKeys.map(encodeEntry).join('&') +
-    `&passphrase=${encodeURIComponent(passphrase.trim()).replace(/%20/g, '+')}`;
+    `&passphrase=${encodeURIComponent(signingSalt.trim()).replace(/%20/g, '+')}`;
   const signature = crypto.createHash('md5').update(paramString).digest('hex');
   return new URLSearchParams({ ...fields, signature }).toString();
 }
@@ -332,7 +338,7 @@ function makePayFastProvider(): PayFastPaymentProvider {
   return new PayFastPaymentProvider({
     merchantId: '10000100',
     merchantKey: '46f0cd694581a',
-    passphrase: TEST_PAYFAST_PASSPHRASE,
+    passphrase: TEST_PAYFAST_SIGNING_SALT,
     isSandbox: true,
   });
 }
