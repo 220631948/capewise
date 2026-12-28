@@ -42,6 +42,7 @@ import {
   type BillingCheckoutUrls,
   type BillingMockCompleteSession,
   type EntitlementSource,
+  type UpgradeCreditState,
 } from '@/hooks/useBillingEntitlementCore';
 import type { DossierProfile } from '@/services/permitwise/FeasibilityDossierService';
 
@@ -61,11 +62,14 @@ export interface DossierEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  upgradeCredit: UpgradeCreditState | null;
   isLoading: boolean;
   isCheckingOut: boolean;
+  isCancellingReservation: boolean;
   checkoutError: string | null;
   checkStatus: () => Promise<boolean>;
   startCheckout: () => Promise<boolean>;
+  cancelPendingReservation: () => Promise<boolean>;
 }
 
 export function useDossierEntitlement({
@@ -87,8 +91,9 @@ export function useDossierEntitlement({
   );
 
   const buildMockCompletePayload = useCallback(
-    ({ sessionId, amountZar }: BillingMockCompleteSession) => ({
+    ({ sessionId, amountZar, pspReference }: BillingMockCompleteSession) => ({
       sessionId,
+      ...(pspReference ? { pspReference } : {}),
       sg26,
       erfNumber,
       suburb,

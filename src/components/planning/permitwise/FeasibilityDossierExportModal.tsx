@@ -143,16 +143,30 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     exportsUsed: subscriptionExportsUsed,
     exportQuota: subscriptionExportQuota,
     quotaExhausted: subscriptionQuotaExhausted,
+    upgradeCredit,
     isLoading: isEntitlementLoading,
     isCheckingOut,
+    isCancellingReservation,
     checkoutError,
     startCheckout,
+    cancelPendingReservation,
   } = useDossierEntitlement({
     sg26: sg26Code,
     profile: selectedProfile,
     erfNumber: erfLabel,
     suburb: suburbLabel,
   });
+
+  const isUpgradeEligible =
+    selectedProfile === 'TIER_2_FEASIBILITY' && Boolean(upgradeCredit?.eligible);
+  const effectivePriceZar =
+    isUpgradeEligible && upgradeCredit
+      ? upgradeCredit.amountZar
+      : DOSSIER_TIERS[selectedProfile].priceZar;
+  const activeUpgradeReservation =
+    isUpgradeEligible && upgradeCredit?.activeReservation
+      ? upgradeCredit.activeReservation
+      : null;
 
   const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
   const effectiveToken = entitlementToken || guestEntitledToken;
@@ -565,12 +579,68 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       </div>
                     </div>
                     <div className="text-right">
-                      <span className="text-sm font-black text-state-success">
-                        R{DOSSIER_TIERS[selectedProfile].priceZar}
-                      </span>
-                      <span className="text-[9px] text-surface-500 block font-mono">one-time</span>
+                      {isUpgradeEligible ? (
+                        <>
+                          <span className="text-[10px] text-surface-500 line-through block font-mono">
+                            R{DOSSIER_TIERS[selectedProfile].priceZar}
+                          </span>
+                          <span
+                            className="text-sm font-black text-state-success"
+                            data-testid="dossier-upgrade-price"
+                          >
+                            R{effectivePriceZar}
+                          </span>
+                          <span className="text-[9px] text-state-success block font-semibold">
+                            Tier 1 R{upgradeCredit?.priorPaidAmountZar ?? 199} credit applied
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-sm font-black text-state-success">
+                            R{effectivePriceZar}
+                          </span>
+                          <span className="text-[9px] text-surface-500 block font-mono">one-time</span>
+                        </>
+                      )}
                     </div>
                   </div>
+                  {activeUpgradeReservation && (
+                    <div
+                      className="p-2.5 rounded-lg bg-state-warning-bg border border-state-warning-border text-state-warning text-[11px] flex flex-wrap items-center justify-between gap-2"
+                      role="status"
+                      data-testid="active-upgrade-reservation-banner"
+                    >
+                      <div>
+                        <span className="font-bold block">Upgrade checkout session already in progress</span>
+                        <span className="text-[10px] block">
+                          Your R{upgradeCredit?.priorPaidAmountZar ?? 199} Tier 1 credit is reserved for a pending R{effectivePriceZar} session. Complete it or cancel to start a new one.
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {activeUpgradeReservation.checkoutUrl && (
+                          <a
+                            href={activeUpgradeReservation.checkoutUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[36px] items-center px-2.5 py-1 rounded-lg bg-primary-600 text-surface-50 text-[11px] font-bold hover:bg-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          >
+                            Resume checkout
+                          </a>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            void cancelPendingReservation();
+                          }}
+                          disabled={isCancellingReservation}
+                          className="min-h-[36px] text-[11px]"
+                        >
+                          {isCancellingReservation ? 'Cancelling…' : 'Cancel pending session'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                   {checkoutError && (
                     <div className="p-2 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -940,7 +1010,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <>
                     <CreditCard className="w-3.5 h-3.5" />
                     <span>
-                      Unlock PDF with PayFast (R{DOSSIER_TIERS[selectedProfile].priceZar})
+                      {activeUpgradeReservation
+                        ? `Resume Upgrade Checkout (R${effectivePriceZar})`
+                        : isUpgradeEligible
+                          ? `Upgrade to Tier 2 with PayFast (R${effectivePriceZar})`
+                          : `Unlock PDF with PayFast (R${effectivePriceZar})`}
                     </span>
                   </>
                 )}
@@ -983,6 +1057,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             user={auth.currentUser}
             erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
             suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
+            sg26={sg26Code || undefined}
             initialProfile={selectedProfile}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);

@@ -515,6 +515,7 @@ import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/pe
 import {
   PaymentGatewayService,
   MockPaymentProvider,
+  UpgradeReservationActiveError,
   buildPaymentGatewayService,
   isValidOrderLookupToken,
   resolvePaymentProvider,
@@ -1076,9 +1077,14 @@ async function startServer() {
     return new PaymentGatewayService({
       provider,
       db: {
-        collection: (name: string) => ({
-          doc: (id: string) => getDb()!.collection(name).doc(id),
-        }),
+        collection: (name: string) => {
+          const col = getDb()!.collection(name);
+          return {
+            doc: (id: string) => col.doc(id),
+            where: (field: string, op: string, val: unknown) =>
+              col.where(field, op as FirebaseFirestore.WhereFilterOp, val),
+          };
+        },
         runTransaction: <T>(updateFunction: (transaction: FirebaseFirestore.Transaction) => Promise<T>) =>
           getDb()!.runTransaction(updateFunction),
       },
@@ -3038,8 +3044,21 @@ async function startServer() {
         profile: session.profile,
         isUpgrade: session.isUpgrade,
         isMock: session.isMock ?? false,
+        pspReference: session.pspReference,
+        upgradeFromOrderId: session.upgradeFromOrderId ?? null,
+        reservationExpiresAt: session.reservationExpiresAt ?? null,
+        reusedExistingSession: session.reusedExistingSession ?? false,
       });
     } catch (err) {
+      if (err instanceof UpgradeReservationActiveError) {
+        return res.status(409).json({
+          error: err.message,
+          code: err.code,
+          reference: err.reference,
+          checkoutUrl: err.checkoutUrl,
+          reservationExpiresAt: err.reservationExpiresAt,
+        });
+      }
       if (err?.message === 'PSP_NOT_CONFIGURED') {
         return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
       }
@@ -3047,6 +3066,44 @@ async function startServer() {
       return sendSafeError(res, err, { message: "Failed to create checkout session" });
     }
   });
+
+  // 1b. Release an active Tier 1 upgrade reservation lease on user cancel
+  app.post(
+    "/api/billing/checkout/cancel",
+    billingLimiter,
+    requireAuth({ structuredErrors: true }),
+    requireDbInitialized,
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb()!;
+      const authReq = req as AuthedRequest;
+      const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
+      const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email;
+      const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim() : '';
+
+      if (!reference) {
+        return res.status(400).json({ error: 'Reservation reference is required', code: 'INVALID_REFERENCE' });
+      }
+
+      try {
+        const paymentService = getPaymentGatewayService(db);
+        if (!paymentService) {
+          return res.status(503).json({
+            error: 'Payment gateway not configured',
+            code: 'PSP_NOT_CONFIGURED',
+          });
+        }
+        const releaseResult = await paymentService.releaseUpgradeReservation({
+          reference,
+          uid,
+          buyerEmail,
+        });
+        return res.json(releaseResult);
+      } catch (err) {
+        console.error('[Billing] Failed to release upgrade reservation:', err);
+        return sendSafeError(res, err, { message: 'Failed to release upgrade reservation' });
+      }
+    }
+  );
 
   // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
   app.post("/api/billing/webhook", async (req, res) => {
@@ -3155,11 +3212,23 @@ async function startServer() {
           erfNumber: payload.item_name || 'Parcel',
           suburb: 'Cape Town',
           profile: custom_str3 as DossierProfile,
+          merchantReference: payload.m_payment_id ? String(payload.m_payment_id).trim() : undefined,
         }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
         ),
       ]);
+
+      if (!result.success) {
+        const statusCode = result.message === 'UPGRADE_CREDIT_ALREADY_CONSUMED' ? 409 : 400;
+        return res.status(statusCode).json({
+          received: true,
+          success: false,
+          alreadyProcessed: result.alreadyProcessed,
+          error: result.message || 'Webhook payment rejected',
+          code: result.message || 'WEBHOOK_PAYMENT_REJECTED',
+        });
+      }
 
       return res.status(200).json({
         received: true,
@@ -3234,6 +3303,22 @@ async function startServer() {
         profile,
         token,
       });
+
+      if (!result.entitled && profile === 'TIER_2_FEASIBILITY' && sg26) {
+        const upgradeCredit = await withFirestoreTimeout(
+          paymentService.getUpgradeEligibility({
+            uid,
+            buyerEmail,
+            sg26,
+          })
+        ).catch(() => null);
+        if (upgradeCredit) {
+          return res.json({
+            ...result,
+            upgradeCredit,
+          });
+        }
+      }
 
       return res.json(result);
     } catch (err) {
@@ -7333,6 +7418,87 @@ async function startServer() {
 
       res.json(session);
     } catch (err) {
+      if (err instanceof UpgradeReservationActiveError) {
+        return res.status(409).json({
+          error: err.message,
+          code: err.code,
+          reference: err.reference,
+          checkoutUrl: err.checkoutUrl,
+          reservationExpiresAt: err.reservationExpiresAt,
+        });
+      }
+      planningError(res, err);
+    }
+  });
+
+  // 4b-ia. Server-computed commercial checkout quote & upgrade credit eligibility
+  app.post('/api/commercial/checkout/quote', planningLimiter, async (req, res) => {
+    try {
+      const { profile = 'TIER_2_FEASIBILITY', sg26, erfNumber, suburb, buyerEmail } = req.body || {};
+      const normalizedProfile: DossierProfile =
+        profile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL';
+
+      if (normalizedProfile !== 'TIER_2_FEASIBILITY' || !buyerEmail || (!sg26 && !erfNumber)) {
+        const basePrice = normalizedProfile === 'TIER_1_FACTUAL' ? 199 : 450;
+        return res.json({
+          profile: normalizedProfile,
+          eligible: false,
+          amountZar: basePrice,
+          priorPaidAmountZar: 0,
+          upgradeFromOrderId: null,
+          activeReservation: null,
+        });
+      }
+
+      const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
+
+      const db = getDb();
+      if (!db) {
+        return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
+      }
+
+      const eligibility = await gateway.getUpgradeEligibility({
+        buyerEmail: String(buyerEmail),
+        sg26: sg26 ? String(sg26) : undefined,
+        erfNumber: erfNumber ? String(erfNumber) : undefined,
+        suburb: suburb ? String(suburb) : undefined,
+      });
+
+      return res.json({
+        profile: normalizedProfile,
+        ...eligibility,
+      });
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
+  // 4b-ib. Immediate lease release when a buyer cancels a pending commercial upgrade session
+  app.post('/api/commercial/checkout/cancel', planningLimiter, async (req, res) => {
+    try {
+      const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim() : '';
+      const validLeaseRef =
+        /^ord_[0-9a-f]{32}$/i.test(reference) || isValidOrderLookupToken(reference);
+      if (!validLeaseRef) {
+        return res.status(400).json({ error: 'Valid checkout reference is required', code: 'INVALID_REFERENCE' });
+      }
+
+      const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
+
+      const db = getDb();
+      if (!db) {
+        return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
+      }
+
+      const releaseResult = await gateway.releaseUpgradeReservation({ reference });
+      return res.json(releaseResult);
+    } catch (err) {
       planningError(res, err);
     }
   });
@@ -7493,6 +7659,8 @@ async function startServer() {
         { sealStore, blobStore }
       );
 
+      const merchantReference = rawBody.m_payment_id ? String(rawBody.m_payment_id).trim() : undefined;
+
       const payload = {
         pspReference,
         sessionId,
@@ -7505,10 +7673,20 @@ async function startServer() {
         uid: rawBody.uid,
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
+        merchantReference,
         metadata: rawBody?.metadata,
       };
 
       const result = await gateway.processWebhookPayment(payload as any);
+      if (!result.success) {
+        const statusCode = result.message === 'UPGRADE_CREDIT_ALREADY_CONSUMED' ? 409 : 400;
+        return res.status(statusCode).json({
+          success: false,
+          alreadyProcessed: result.alreadyProcessed,
+          error: result.message || 'Webhook payment rejected',
+          code: result.message || 'WEBHOOK_PAYMENT_REJECTED',
+        });
+      }
 
       // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
       try {

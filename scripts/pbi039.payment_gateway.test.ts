@@ -18,12 +18,15 @@ import {
   MockPaymentProvider,
   PayFastPaymentProvider,
   StripePaymentProvider,
+  UpgradeReservationActiveError,
+  UPGRADE_RESERVATION_TTL_MS,
   buildPaymentGatewayService,
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
   isValidOrderLookupToken,
   resolvePaymentProvider,
   type CreateCheckoutParams,
+  type IPaymentProvider,
   type WebhookPayload,
 } from '../src/services/commercial/PaymentGatewayService.ts';
 
@@ -117,22 +120,64 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
     assert.equal(session.profile, 'TIER_2_FEASIBILITY');
   });
 
-  test('3. Upgrade Checkout: calculates R251 delta when upgrading from Profile A to Profile B', async () => {
-    const params: CreateCheckoutParams = {
+  test('3. Upgrade Checkout: calculates R251 delta strictly from leased Tier 1 order and ignores client overrides', async () => {
+    const sg26 = 'C016000000005544300000';
+    const buyerEmail = 'upgrade_buyer@example.com';
+
+    // Without a PAID Tier 1 order in Firestore, client-supplied priorPaidAmountZar must be ignored (R450)
+    const spoofedSession = await gateway.createCheckoutSession({
       profile: 'TIER_2_FEASIBILITY',
-      upgradeFromOrderId: 'ord_prior_123',
+      upgradeFromOrderId: 'ord_fake_123',
       priorPaidAmountZar: 199,
       erfNumber: '55443',
       suburb: 'Claremont',
-      buyerEmail: 'investor@example.com',
+      sg26,
+      buyerEmail,
       returnUrl: 'https://capewise.co.za/commercial/success',
       cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
+    assert.equal(spoofedSession.amountZar, 450);
+    assert.equal(spoofedSession.isUpgrade, false);
+
+    // Seed a real PAID TIER_1_FACTUAL order for this parcel & buyer
+    mockDbState['commercial_transactions/ord_tier1_prior_123'] = {
+      pspReference: 'ord_tier1_prior_123',
+      sessionId: 'sess_tier1_prior_123',
+      amountZar: 199,
+      buyerEmail,
+      uid: null,
+      sg26,
+      erfNumber: '55443',
+      suburb: 'Claremont',
+      profile: 'TIER_1_FACTUAL',
+      status: 'PAID',
+      upgradedToOrderId: null,
+      reservedByReference: null,
+      reservedCheckoutUrl: null,
+      reservedSessionId: null,
+      reservationExpiresAt: null,
     };
 
-    const session = await gateway.createCheckoutSession(params);
+    const session = await gateway.createCheckoutSession({
+      profile: 'TIER_2_FEASIBILITY',
+      erfNumber: '55443',
+      suburb: 'Claremont',
+      sg26,
+      buyerEmail,
+      returnUrl: 'https://capewise.co.za/commercial/success',
+      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
 
     assert.equal(session.amountZar, 251); // 450 - 199 = 251
     assert.equal(session.isUpgrade, true);
+    assert.equal(session.upgradeFromOrderId, 'ord_tier1_prior_123');
+    assert.ok(session.reservationExpiresAt);
+
+    // Verify lease fields were written onto the Tier 1 document
+    const leasedDoc = mockDbState['commercial_transactions/ord_tier1_prior_123'];
+    assert.equal(leasedDoc.reservedByReference, session.pspReference);
+    assert.equal(leasedDoc.reservedCheckoutUrl, session.checkoutUrl);
+    assert.equal(leasedDoc.reservationExpiresAt, session.reservationExpiresAt);
   });
 
   test('4. Entitlement Token: issues and verifies valid 24-hour signed HMAC token', () => {
@@ -804,6 +849,335 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_1234'), false);
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
+    });
+  });
+
+  describe('Tier 1 Upgrade Credit Timed Leases', () => {
+    function createSerializedMockDb() {
+      const store: Record<string, any> = {};
+      let txChain = Promise.resolve();
+
+      const createQueryFn = (colName: string, filters: Array<[string, string, any]> = []) => ({
+        where: (field: string, op: string, val: any) =>
+          createQueryFn(colName, [...filters, [field, op, val]]),
+        get: async () => {
+          const docs = Object.keys(store)
+            .filter((k) => k.startsWith(`${colName}/`))
+            .map((k) => {
+              const id = k.split('/')[1];
+              return {
+                id,
+                ref: db.collection(colName).doc(id),
+                data: () => ({ ...store[k] }),
+              };
+            })
+            .filter((doc) => {
+              const d = doc.data();
+              return filters.every(([f, op, v]) => (op === '==' ? d[f] === v : true));
+            });
+          return { empty: docs.length === 0, docs };
+        },
+      });
+
+      const db = {
+        store,
+        collection: (colName: string) => ({
+          doc: (docId: string) => ({
+            get: async () => ({
+              exists: Boolean(store[`${colName}/${docId}`]),
+              data: () => (store[`${colName}/${docId}`] ? { ...store[`${colName}/${docId}`] } : undefined),
+            }),
+            set: async (data: any) => {
+              store[`${colName}/${docId}`] = { ...data };
+            },
+            update: async (patch: any) => {
+              store[`${colName}/${docId}`] = { ...store[`${colName}/${docId}`], ...patch };
+            },
+          }),
+          where: (field: string, op: string, val: any) => createQueryFn(colName, [[field, op, val]]),
+        }),
+        runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
+          const prev = txChain;
+          let release!: () => void;
+          txChain = new Promise<void>((r) => {
+            release = r;
+          });
+          await prev;
+          try {
+            const tx = {
+              get: async (target: any) => target.get(),
+              set: async (docRef: any, data: any) => docRef.set(data),
+              update: async (docRef: any, patch: any) => docRef.update(patch),
+            };
+            return await fn(tx);
+          } finally {
+            release();
+          }
+        },
+      };
+      return db;
+    }
+
+    test('26. Concurrent checkout calls produce only one active R251 provider session', async () => {
+      const db = createSerializedMockDb();
+      let nowMs = Date.parse('2026-12-28T10:00:00.000Z');
+      let providerCalls = 0;
+
+      const slowProvider: IPaymentProvider = {
+        name: 'mock',
+        async createSession(params) {
+          providerCalls += 1;
+          await new Promise((r) => setTimeout(r, 25));
+          return {
+            sessionId: `sess_concurrent_${providerCalls}`,
+            checkoutUrl: `${params.returnUrl}?ref=${params.reference}&call=${providerCalls}`,
+          };
+        },
+        async verifyWebhook() {
+          return true;
+        },
+      };
+
+      const svc = new PaymentGatewayService({
+        provider: slowProvider,
+        db: db as any,
+        secretKey,
+        now: () => nowMs,
+      });
+
+      const sg26 = 'C016000000001111000000';
+      await svc.processWebhookPayment({
+        pspReference: 'ord_t1_concurrent',
+        sessionId: 'sess_t1_concurrent',
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: 'parallel@example.com',
+        uid: 'uid_parallel',
+        sg26,
+        erfNumber: '1111',
+        suburb: 'Sea Point',
+        profile: 'TIER_1_FACTUAL',
+      });
+
+      const reqParams: CreateCheckoutParams = {
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '1111',
+        suburb: 'Sea Point',
+        sg26,
+        uid: 'uid_parallel',
+        buyerEmail: 'parallel@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      };
+
+      // Two parallel calls while provider is mid-flight
+      const [r1, r2] = await Promise.allSettled([
+        svc.createCheckoutSession(reqParams),
+        svc.createCheckoutSession(reqParams),
+      ]);
+
+      assert.equal(providerCalls, 1, 'Provider must only be invoked once for parallel upgrade calls');
+      const fulfilled = [r1, r2].filter((r) => r.status === 'fulfilled');
+      const rejected = [r1, r2].filter((r) => r.status === 'rejected');
+      assert.equal(fulfilled.length, 1);
+      assert.equal(rejected.length, 1);
+      assert.ok((rejected[0] as PromiseRejectedResult).reason instanceof UpgradeReservationActiveError);
+
+      const activeSession = (fulfilled[0] as PromiseFulfilledResult<any>).value;
+      assert.equal(activeSession.amountZar, 251);
+
+      // Once checkoutUrl is persisted, a subsequent call reuses the existing pending session
+      const reused = await svc.createCheckoutSession(reqParams);
+      assert.equal(providerCalls, 1, 'Reusing active pending session must not call provider again');
+      assert.equal(reused.reusedExistingSession, true);
+      assert.equal(reused.checkoutUrl, activeSession.checkoutUrl);
+      assert.equal(reused.pspReference, activeSession.pspReference);
+      assert.equal(reused.amountZar, 251);
+
+      // Advancing past 30-minute TTL expires the lease lazily and allows a fresh session
+      nowMs += UPGRADE_RESERVATION_TTL_MS + 1000;
+      const renewed = await svc.createCheckoutSession(reqParams);
+      assert.equal(providerCalls, 2);
+      assert.equal(renewed.reusedExistingSession, false);
+      assert.equal(renewed.amountZar, 251);
+      assert.notEqual(renewed.pspReference, activeSession.pspReference);
+    });
+
+    test('27. Provider failure releases lease immediately via compensating update', async () => {
+      const db = createSerializedMockDb();
+      let shouldFail = true;
+      const flakyProvider: IPaymentProvider = {
+        name: 'mock',
+        async createSession(params) {
+          if (shouldFail) {
+            throw new Error('PSP_UPSTREAM_TIMEOUT');
+          }
+          return {
+            sessionId: 'sess_recovered',
+            checkoutUrl: `${params.returnUrl}?ref=${params.reference}`,
+          };
+        },
+        async verifyWebhook() {
+          return true;
+        },
+      };
+
+      const svc = new PaymentGatewayService({
+        provider: flakyProvider,
+        db: db as any,
+        secretKey,
+      });
+
+      const sg26 = 'C016000000002222000000';
+      await svc.processWebhookPayment({
+        pspReference: 'ord_t1_flaky',
+        sessionId: 'sess_t1_flaky',
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: 'flaky@example.com',
+        sg26,
+        erfNumber: '2222',
+        suburb: 'Claremont',
+        profile: 'TIER_1_FACTUAL',
+      });
+
+      await assert.rejects(
+        () =>
+          svc.createCheckoutSession({
+            profile: 'TIER_2_FEASIBILITY',
+            erfNumber: '2222',
+            suburb: 'Claremont',
+            sg26,
+            buyerEmail: 'flaky@example.com',
+            returnUrl: 'https://capewise.co.za/commercial/success',
+            cancelUrl: 'https://capewise.co.za/commercial/cancel',
+          }),
+        /PSP_UPSTREAM_TIMEOUT/
+      );
+
+      // Lease must be cleared immediately after provider error
+      const tier1Doc = db.store['commercial_transactions/ord_t1_flaky'];
+      assert.equal(tier1Doc.reservedByReference, null);
+      assert.equal(tier1Doc.reservedCheckoutUrl, null);
+      assert.equal(tier1Doc.reservationExpiresAt, null);
+
+      // Retry succeeds immediately with R251
+      shouldFail = false;
+      const retried = await svc.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '2222',
+        suburb: 'Claremont',
+        sg26,
+        buyerEmail: 'flaky@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      assert.equal(retried.amountZar, 251);
+      assert.equal(retried.isUpgrade, true);
+    });
+
+    test('28. Cancel releases lease, webhook settles slightly after expiry, and prevents double consumption', async () => {
+      const db = createSerializedMockDb();
+      let nowMs = Date.parse('2026-12-28T12:00:00.000Z');
+      const svc = new PaymentGatewayService({
+        provider: new MockPaymentProvider(),
+        db: db as any,
+        secretKey,
+        now: () => nowMs,
+      });
+
+      const sg26 = 'C016000000003333000000';
+      await svc.processWebhookPayment({
+        pspReference: 'ord_t1_settle',
+        sessionId: 'sess_t1_settle',
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: 'settle@example.com',
+        sg26,
+        erfNumber: '3333',
+        suburb: 'Gardens',
+        profile: 'TIER_1_FACTUAL',
+      });
+
+      // Reserve then cancel
+      const first = await svc.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '3333',
+        suburb: 'Gardens',
+        sg26,
+        buyerEmail: 'settle@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      assert.equal(first.amountZar, 251);
+
+      const released = await svc.releaseUpgradeReservation({ reference: first.pspReference! });
+      assert.equal(released.released, true);
+      assert.equal(db.store['commercial_transactions/ord_t1_settle'].reservedByReference, null);
+
+      // Reserve a second session
+      const second = await svc.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '3333',
+        suburb: 'Gardens',
+        sg26,
+        buyerEmail: 'settle@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      assert.equal(second.amountZar, 251);
+      assert.notEqual(second.pspReference, first.pspReference);
+
+      // Mismatched amount (R100) must fail closed without consuming lease
+      const badAmount = await svc.processWebhookPayment({
+        pspReference: second.pspReference!,
+        sessionId: second.sessionId,
+        amountZar: 100,
+        status: 'COMPLETE',
+        buyerEmail: 'settle@example.com',
+        sg26,
+        erfNumber: '3333',
+        suburb: 'Gardens',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(badAmount.success, false);
+      assert.equal(badAmount.message, 'UPGRADE_AMOUNT_MISMATCH');
+      assert.equal(db.store['commercial_transactions/ord_t1_settle'].upgradedToOrderId, null);
+
+      // Advance slightly past 30-minute lease expiry — webhook must STILL succeed when upgradedToOrderId is null and ref matches
+      nowMs += UPGRADE_RESERVATION_TTL_MS + 60_000;
+      const settled = await svc.processWebhookPayment({
+        pspReference: second.pspReference!,
+        sessionId: second.sessionId,
+        amountZar: 251,
+        status: 'COMPLETE',
+        buyerEmail: 'settle@example.com',
+        sg26,
+        erfNumber: '3333',
+        suburb: 'Gardens',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(settled.success, true);
+      assert.ok(settled.entitlementToken);
+
+      const consumedTier1 = db.store['commercial_transactions/ord_t1_settle'];
+      assert.equal(consumedTier1.upgradedToOrderId, second.pspReference);
+      assert.equal(consumedTier1.reservedByReference, null);
+      assert.equal(consumedTier1.reservedCheckoutUrl, null);
+      assert.equal(consumedTier1.reservationExpiresAt, null);
+
+      // Future checkout must NOT claim the already-consumed Tier 1 credit (must charge R450)
+      const nextSession = await svc.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '3333',
+        suburb: 'Gardens',
+        sg26,
+        buyerEmail: 'settle@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      assert.equal(nextSession.amountZar, 450);
+      assert.equal(nextSession.isUpgrade, false);
     });
   });
 });

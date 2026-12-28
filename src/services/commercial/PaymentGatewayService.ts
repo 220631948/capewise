@@ -31,6 +31,11 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (Tier 1 upgrade credit timed leases): added transactional
+ *     reserveUpgradeCredit (30-minute reservation lease on PAID TIER_1_FACTUAL orders),
+ *     compensating lease release on provider failure, getUpgradeEligibility,
+ *     releaseUpgradeReservation, and atomic webhook upgrade settlement in
+ *     processWebhookPayment (ignoring client-supplied priorPaidAmountZar/upgradeFromOrderId).
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -93,6 +98,46 @@ export interface CreateCheckoutParams {
   metadata?: Record<string, any>;
 }
 
+export const UPGRADE_RESERVATION_TTL_MS = 30 * 60 * 1000;
+
+export interface ActiveUpgradeReservation {
+  reference: string;
+  checkoutUrl: string | null;
+  sessionId: string | null;
+  expiresAt: string;
+}
+
+export interface UpgradeEligibilityResult {
+  eligible: boolean;
+  amountZar: number;
+  priorPaidAmountZar: number;
+  upgradeFromOrderId: string | null;
+  activeReservation: ActiveUpgradeReservation | null;
+}
+
+export class UpgradeReservationActiveError extends Error {
+  public readonly code = 'UPGRADE_RESERVATION_ACTIVE';
+  public readonly reference: string;
+  public readonly checkoutUrl: string | null;
+  public readonly reservationExpiresAt: string;
+
+  constructor(params: {
+    reference: string;
+    checkoutUrl: string | null;
+    reservationExpiresAt: string;
+    message?: string;
+  }) {
+    super(
+      params.message ||
+        'An upgrade checkout session is already pending for this parcel. Complete or cancel the open session before starting a new one.'
+    );
+    this.name = 'UpgradeReservationActiveError';
+    this.reference = params.reference;
+    this.checkoutUrl = params.checkoutUrl;
+    this.reservationExpiresAt = params.reservationExpiresAt;
+  }
+}
+
 export interface CheckoutSessionResult {
   sessionId: string;
   checkoutUrl: string;
@@ -101,6 +146,10 @@ export interface CheckoutSessionResult {
   profile: DossierProfile;
   isUpgrade: boolean;
   isMock?: boolean;
+  pspReference?: string;
+  upgradeFromOrderId?: string | null;
+  reservationExpiresAt?: string | null;
+  reusedExistingSession?: boolean;
 }
 
 export interface WebhookPayload {
@@ -115,6 +164,7 @@ export interface WebhookPayload {
   uid?: string;
   sg26?: string;
   sealId?: string;
+  merchantReference?: string;
   metadata?: Record<string, any>;
 }
 
@@ -845,27 +895,112 @@ export function buildPaymentGatewayService(
   });
 }
 
+interface FirestoreDocRefLike {
+  id?: string;
+}
+
+interface FirestoreDocSnapshotLike {
+  id: string;
+  exists?: boolean;
+  ref?: FirestoreDocRefLike;
+  data: () => Record<string, unknown> | undefined;
+}
+
+interface FirestoreQuerySnapshotLike {
+  empty: boolean;
+  docs: FirestoreDocSnapshotLike[];
+}
+
+interface FirestoreQueryLike {
+  where: (field: string, op: string, val: unknown) => FirestoreQueryLike;
+  get: () => Promise<FirestoreQuerySnapshotLike>;
+}
+
+interface FirestoreTransactionLike {
+  get: (target: unknown) => Promise<unknown>;
+  set: (docRef: unknown, data: Record<string, unknown>, options?: unknown) => unknown;
+  update?: (docRef: unknown, patch: Record<string, unknown>) => unknown;
+}
+
+interface Tier1CandidateDoc {
+  id: string;
+  ref: unknown;
+  data: Record<string, unknown>;
+}
+
 export interface PaymentGatewayServiceDeps {
   provider?: IPaymentProvider | null;
   db: {
     collection: (name: string) => {
-      doc: (id: string) => any;
-      where?: (field: string, op: string, val: any) => any;
+      doc: (id: string) => unknown;
+      where?: (field: string, op: string, val: unknown) => unknown;
     };
-    runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) => Promise<T>;
+    runTransaction: <T>(updateFunction: (transaction: FirestoreTransactionLike) => Promise<T>) => Promise<T>;
   };
   secretKey: string;
+  now?: () => number;
+}
+
+type ReserveUpgradeCreditResult =
+  | { status: 'none' }
+  | {
+      status: 'reused';
+      tier1OrderId: string;
+      priorPaidAmountZar: number;
+      reference: string;
+      checkoutUrl: string;
+      sessionId: string;
+      reservationExpiresAt: string;
+    }
+  | {
+      status: 'reserved';
+      tier1OrderId: string;
+      tier1DocRef: unknown;
+      priorPaidAmountZar: number;
+      reservationExpiresAt: string;
+    };
+
+function normalizeEmail(email?: string | null): string {
+  return typeof email === 'string' ? email.toLowerCase().trim() : '';
+}
+
+function appendQueryParam(url: string, key: string, value: string): string {
+  try {
+    const parsed = new URL(url);
+    if (!parsed.searchParams.has(key)) {
+      parsed.searchParams.set(key, value);
+    }
+    return parsed.toString();
+  } catch {
+    const separator = url.includes('?') ? '&' : '?';
+    return `${url}${separator}${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+  }
+}
+
+async function patchDocInTransaction(
+  transaction: FirestoreTransactionLike,
+  docRef: unknown,
+  existingData: Record<string, unknown>,
+  patch: Record<string, unknown>
+): Promise<void> {
+  if (typeof transaction.update === 'function') {
+    await transaction.update(docRef, patch);
+  } else {
+    await transaction.set(docRef, { ...existingData, ...patch });
+  }
 }
 
 export class PaymentGatewayService {
   private provider?: IPaymentProvider;
   private db: PaymentGatewayServiceDeps['db'];
   private secretKey: string;
+  private now: () => number;
 
   constructor(deps: PaymentGatewayServiceDeps) {
     this.provider = deps.provider ?? undefined;
     this.db = deps.db;
     this.secretKey = deps.secretKey;
+    this.now = deps.now ?? (() => Date.now());
   }
 
   /**
@@ -982,34 +1117,410 @@ export class PaymentGatewayService {
   }
 
   /**
+   * Check whether a Tier 1 commercial_transactions record belongs to the requesting buyer.
+   */
+  private matchesBuyerIdentity(
+    docData: Record<string, unknown>,
+    params: { uid?: string; buyerEmail?: string }
+  ): boolean {
+    const reqUid = typeof params.uid === 'string' ? params.uid.trim() : '';
+    const docUid = typeof docData.uid === 'string' ? docData.uid.trim() : '';
+    const reqEmail = normalizeEmail(params.buyerEmail);
+    const docEmail = normalizeEmail(typeof docData.buyerEmail === 'string' ? docData.buyerEmail : '');
+
+    if (reqUid && docUid) {
+      return reqUid === docUid;
+    }
+    if (reqUid && !docUid) {
+      return Boolean(reqEmail && docEmail && reqEmail === docEmail);
+    }
+    return Boolean(reqEmail && docEmail && reqEmail === docEmail);
+  }
+
+  /**
+   * Query PAID TIER_1_FACTUAL orders for a parcel & buyer identity.
+   * Uses `transaction.get(query)` when inside a transaction so reads are enlisted in Firestore.
+   */
+  private async findPaidTier1Candidates(
+    params: { uid?: string; buyerEmail?: string; sg26?: string; erfNumber?: string; suburb?: string },
+    transaction?: FirestoreTransactionLike
+  ): Promise<Tier1CandidateDoc[]> {
+    if (!this.db) return [];
+    const col = this.db.collection('commercial_transactions');
+    if (typeof col.where !== 'function') return [];
+
+    const reqUid = typeof params.uid === 'string' ? params.uid.trim() : '';
+    const reqEmail = normalizeEmail(params.buyerEmail);
+    const reqSg26 = typeof params.sg26 === 'string' ? params.sg26.trim() : '';
+    const reqErf = typeof params.erfNumber === 'string' ? params.erfNumber.trim() : '';
+    const reqSuburb = typeof params.suburb === 'string' ? params.suburb.trim().toLowerCase() : '';
+
+    if (!reqSg26 && !reqErf) return [];
+    if (!reqUid && !reqEmail) return [];
+
+    const queries: FirestoreQueryLike[] = [];
+    const buildBaseQuery = (): FirestoreQueryLike => {
+      let q = (col.where!('profile', '==', 'TIER_1_FACTUAL') as FirestoreQueryLike).where('status', '==', 'PAID');
+      if (reqSg26) {
+        q = q.where('sg26', '==', reqSg26);
+      } else if (reqErf) {
+        q = q.where('erfNumber', '==', reqErf);
+      }
+      return q;
+    };
+
+    if (reqUid) {
+      queries.push(buildBaseQuery().where('uid', '==', reqUid));
+    }
+    if (reqEmail) {
+      queries.push(buildBaseQuery().where('buyerEmail', '==', reqEmail));
+    }
+
+    const seen = new Map<string, Tier1CandidateDoc>();
+    for (const q of queries) {
+      const snap = (transaction ? await transaction.get(q) : await q.get()) as FirestoreQuerySnapshotLike | null;
+      if (!snap || snap.empty) continue;
+      for (const doc of snap.docs) {
+        if (seen.has(doc.id)) continue;
+        const data = doc.data();
+        if (!data) continue;
+        if (data.status !== 'PAID' || data.profile !== 'TIER_1_FACTUAL') continue;
+        if (reqSg26 && data.sg26 !== reqSg26) continue;
+        if (!reqSg26 && reqSuburb && typeof data.suburb === 'string' && data.suburb.trim().toLowerCase() !== reqSuburb) {
+          continue;
+        }
+        if (!this.matchesBuyerIdentity(data, { uid: reqUid || undefined, buyerEmail: reqEmail || undefined })) {
+          continue;
+        }
+        seen.set(doc.id, {
+          id: doc.id,
+          ref: doc.ref ?? col.doc(doc.id),
+          data,
+        });
+      }
+    }
+
+    return Array.from(seen.values());
+  }
+
+  /**
+   * Read-only lookup for UI upgrade pricing preview and active reservation state.
+   */
+  public async getUpgradeEligibility(params: {
+    uid?: string;
+    buyerEmail?: string;
+    sg26?: string;
+    erfNumber?: string;
+    suburb?: string;
+  }): Promise<UpgradeEligibilityResult> {
+    const defaultResult: UpgradeEligibilityResult = {
+      eligible: false,
+      amountZar: 450,
+      priorPaidAmountZar: 0,
+      upgradeFromOrderId: null,
+      activeReservation: null,
+    };
+
+    if (!this.db) return defaultResult;
+
+    try {
+      const candidates = await this.findPaidTier1Candidates(params);
+      const nowMs = this.now();
+
+      // Check for an active reservation on an unconsumed Tier 1 order first
+      for (const candidate of candidates) {
+        const d = candidate.data;
+        if (d.upgradedToOrderId) continue;
+        const expiresIso = typeof d.reservationExpiresAt === 'string' ? d.reservationExpiresAt : '';
+        const expiresMs = expiresIso ? Date.parse(expiresIso) : NaN;
+        if (d.reservedByReference && Number.isFinite(expiresMs) && expiresMs > nowMs) {
+          const priorPaid = Number(d.amountZar) > 0 ? Number(d.amountZar) : 199;
+          const { amountZar } = this.calculatePriceZar('TIER_2_FEASIBILITY', priorPaid);
+          return {
+            eligible: true,
+            amountZar,
+            priorPaidAmountZar: priorPaid,
+            upgradeFromOrderId: candidate.id,
+            activeReservation: {
+              reference: String(d.reservedByReference),
+              checkoutUrl: typeof d.reservedCheckoutUrl === 'string' ? d.reservedCheckoutUrl : null,
+              sessionId: typeof d.reservedSessionId === 'string' ? d.reservedSessionId : null,
+              expiresAt: expiresIso,
+            },
+          };
+        }
+      }
+
+      // Otherwise find any unconsumed Tier 1 order with no active lease
+      for (const candidate of candidates) {
+        const d = candidate.data;
+        if (d.upgradedToOrderId) continue;
+        const priorPaid = Number(d.amountZar) > 0 ? Number(d.amountZar) : 199;
+        const { amountZar } = this.calculatePriceZar('TIER_2_FEASIBILITY', priorPaid);
+        return {
+          eligible: true,
+          amountZar,
+          priorPaidAmountZar: priorPaid,
+          upgradeFromOrderId: candidate.id,
+          activeReservation: null,
+        };
+      }
+    } catch (err) {
+      console.warn('[PaymentGatewayService] getUpgradeEligibility query error:', err);
+    }
+
+    return defaultResult;
+  }
+
+  /**
+   * Transactionally locate an eligible PAID TIER_1_FACTUAL order and acquire a
+   * 30-minute reservation lease before initiating a Tier 2 upgrade checkout session.
+   */
+  private async reserveUpgradeCredit(params: {
+    reference: string;
+    uid?: string;
+    buyerEmail: string;
+    sg26?: string;
+  }): Promise<ReserveUpgradeCreditResult> {
+    if (!this.db || !params.sg26) {
+      return { status: 'none' };
+    }
+    const col = this.db.collection('commercial_transactions');
+    if (typeof col.where !== 'function') {
+      return { status: 'none' };
+    }
+
+    return this.db.runTransaction(async (transaction: FirestoreTransactionLike): Promise<ReserveUpgradeCreditResult> => {
+      const candidates = await this.findPaidTier1Candidates(
+        {
+          uid: params.uid,
+          buyerEmail: params.buyerEmail,
+          sg26: params.sg26,
+        },
+        transaction
+      );
+
+      const nowMs = this.now();
+      let eligibleCandidate: Tier1CandidateDoc | null = null;
+
+      for (const candidate of candidates) {
+        const d = candidate.data;
+        if (d.upgradedToOrderId) continue;
+
+        const expiresIso = typeof d.reservationExpiresAt === 'string' ? d.reservationExpiresAt : '';
+        const expiresMs = expiresIso ? Date.parse(expiresIso) : NaN;
+        const hasActiveLease = Boolean(
+          d.reservedByReference && Number.isFinite(expiresMs) && expiresMs > nowMs
+        );
+
+        if (hasActiveLease) {
+          const priorPaid = Number(d.amountZar) > 0 ? Number(d.amountZar) : 199;
+          if (typeof d.reservedCheckoutUrl === 'string' && d.reservedCheckoutUrl.trim()) {
+            return {
+              status: 'reused',
+              tier1OrderId: candidate.id,
+              priorPaidAmountZar: priorPaid,
+              reference: String(d.reservedByReference),
+              checkoutUrl: d.reservedCheckoutUrl,
+              sessionId:
+                typeof d.reservedSessionId === 'string' && d.reservedSessionId.trim()
+                  ? d.reservedSessionId
+                  : `pf_${String(d.reservedByReference)}`,
+              reservationExpiresAt: expiresIso,
+            };
+          }
+          throw new UpgradeReservationActiveError({
+            reference: String(d.reservedByReference),
+            checkoutUrl: null,
+            reservationExpiresAt: expiresIso,
+          });
+        }
+
+        if (!eligibleCandidate) {
+          eligibleCandidate = candidate;
+        }
+      }
+
+      if (!eligibleCandidate) {
+        return { status: 'none' };
+      }
+
+      const reservationExpiresAt = new Date(nowMs + UPGRADE_RESERVATION_TTL_MS).toISOString();
+      await patchDocInTransaction(transaction, eligibleCandidate.ref, eligibleCandidate.data, {
+        reservedByReference: params.reference,
+        reservedCheckoutUrl: null,
+        reservedSessionId: null,
+        reservationExpiresAt,
+      });
+
+      const priorPaidAmountZar =
+        Number(eligibleCandidate.data.amountZar) > 0 ? Number(eligibleCandidate.data.amountZar) : 199;
+
+      return {
+        status: 'reserved',
+        tier1OrderId: eligibleCandidate.id,
+        tier1DocRef: eligibleCandidate.ref,
+        priorPaidAmountZar,
+        reservationExpiresAt,
+      };
+    });
+  }
+
+  /**
+   * Release a reservation lease (used on provider failure compensation or user checkout cancel).
+   */
+  public async releaseUpgradeReservation(params: {
+    reference: string;
+    uid?: string;
+    buyerEmail?: string;
+  }): Promise<{ released: boolean; orderId?: string }> {
+    const cleanRef = typeof params.reference === 'string' ? params.reference.trim() : '';
+    if (!cleanRef || !this.db) return { released: false };
+    const col = this.db.collection('commercial_transactions');
+    if (typeof col.where !== 'function') return { released: false };
+
+    return this.db.runTransaction(async (transaction: FirestoreTransactionLike) => {
+      const normalizedRef = cleanRef.startsWith('pf_ord_') ? cleanRef.slice(3) : cleanRef;
+      const byRefSnap = (await transaction.get(
+        col.where!('reservedByReference', '==', normalizedRef)
+      )) as FirestoreQuerySnapshotLike | null;
+      let matchedDoc: Tier1CandidateDoc | null = null;
+      if (byRefSnap && !byRefSnap.empty) {
+        const doc = byRefSnap.docs[0];
+        const data = doc.data();
+        if (data) {
+          matchedDoc = { id: doc.id, ref: doc.ref ?? col.doc(doc.id), data };
+        }
+      } else {
+        const bySessionSnap = (await transaction.get(
+          col.where!('reservedSessionId', '==', cleanRef)
+        )) as FirestoreQuerySnapshotLike | null;
+        if (bySessionSnap && !bySessionSnap.empty) {
+          const doc = bySessionSnap.docs[0];
+          const data = doc.data();
+          if (data) {
+            matchedDoc = { id: doc.id, ref: doc.ref ?? col.doc(doc.id), data };
+          }
+        }
+      }
+
+      if (!matchedDoc || matchedDoc.data.upgradedToOrderId) {
+        return { released: false };
+      }
+
+      if (params.uid || params.buyerEmail) {
+        if (!this.matchesBuyerIdentity(matchedDoc.data, { uid: params.uid, buyerEmail: params.buyerEmail })) {
+          return { released: false };
+        }
+      }
+
+      await patchDocInTransaction(transaction, matchedDoc.ref, matchedDoc.data, {
+        reservedByReference: null,
+        reservedCheckoutUrl: null,
+        reservedSessionId: null,
+        reservationExpiresAt: null,
+      });
+
+      return { released: true, orderId: matchedDoc.id };
+    });
+  }
+
+  /**
    * Create an unauthenticated or authenticated commercial checkout session.
+   * Server computes all upgrade pricing strictly from a leased Tier 1 order and
+   * ignores any client-supplied priorPaidAmountZar or upgradeFromOrderId.
    */
   async createCheckoutSession(params: CreateCheckoutParams): Promise<CheckoutSessionResult> {
     if (!this.provider) {
       throw new Error('PSP_NOT_CONFIGURED');
     }
-    const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
+
     const reference = `ord_${crypto.randomBytes(16).toString('hex')}`;
+    let lease: ReserveUpgradeCreditResult = { status: 'none' };
+
+    if (params.profile === 'TIER_2_FEASIBILITY' && params.sg26) {
+      lease = await this.reserveUpgradeCredit({
+        reference,
+        uid: params.uid,
+        buyerEmail: params.buyerEmail,
+        sg26: params.sg26,
+      });
+
+      if (lease.status === 'reused') {
+        const { amountZar } = this.calculatePriceZar('TIER_2_FEASIBILITY', lease.priorPaidAmountZar);
+        return {
+          sessionId: lease.sessionId,
+          checkoutUrl: lease.checkoutUrl,
+          amountZar,
+          currency: 'ZAR',
+          profile: params.profile,
+          isUpgrade: true,
+          isMock: this.provider.name === 'mock',
+          pspReference: lease.reference,
+          upgradeFromOrderId: lease.tier1OrderId,
+          reservationExpiresAt: lease.reservationExpiresAt,
+          reusedExistingSession: true,
+        };
+      }
+    }
+
+    // Strictly ignore client-supplied priorPaidAmountZar / upgradeFromOrderId;
+    // compute price solely from the server-verified leased Tier 1 order.
+    const verifiedPriorPaidZar = lease.status === 'reserved' ? lease.priorPaidAmountZar : undefined;
+    const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, verifiedPriorPaidZar);
+
     const itemName =
       params.profile === 'TIER_1_FACTUAL'
         ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
         : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
 
-    const session = await this.provider.createSession({
-      amountZar,
-      reference,
-      buyerEmail: params.buyerEmail,
-      itemName,
-      returnUrl: params.returnUrl,
-      cancelUrl: params.cancelUrl,
-      notifyUrl: params.notifyUrl,
-      customFields: {
-        erfNumber: params.erfNumber,
-        suburb: params.suburb,
-        profile: params.profile,
-        sg26: params.sg26,
-      },
-    });
+    const cancelUrl =
+      lease.status === 'reserved'
+        ? appendQueryParam(params.cancelUrl, 'leaseRef', reference)
+        : params.cancelUrl;
+
+    let session: { sessionId: string; checkoutUrl: string };
+    try {
+      session = await this.provider.createSession({
+        amountZar,
+        reference,
+        buyerEmail: params.buyerEmail,
+        itemName,
+        returnUrl: params.returnUrl,
+        cancelUrl,
+        notifyUrl: params.notifyUrl,
+        customFields: {
+          erfNumber: params.erfNumber,
+          suburb: params.suburb,
+          profile: params.profile,
+          sg26: params.sg26,
+        },
+      });
+    } catch (providerErr) {
+      if (lease.status === 'reserved') {
+        await this.releaseLeaseByDocRef(lease.tier1DocRef, reference).catch((releaseErr) => {
+          console.warn('[PaymentGatewayService] Failed to release lease after provider error:', releaseErr);
+        });
+      }
+      throw providerErr;
+    }
+
+    if (lease.status === 'reserved') {
+      try {
+        await this.db.runTransaction(async (transaction: FirestoreTransactionLike) => {
+          const snap = (await transaction.get(lease.tier1DocRef)) as FirestoreDocSnapshotLike;
+          if (!snap.exists) return;
+          const data = snap.data();
+          if (!data || data.reservedByReference !== reference || data.upgradedToOrderId) return;
+          await patchDocInTransaction(transaction, lease.tier1DocRef, data, {
+            reservedCheckoutUrl: session.checkoutUrl,
+            reservedSessionId: session.sessionId,
+          });
+        });
+      } catch (persistErr) {
+        console.warn('[PaymentGatewayService] Failed to persist reservedCheckoutUrl:', persistErr);
+      }
+    }
 
     return {
       sessionId: session.sessionId,
@@ -1019,7 +1530,26 @@ export class PaymentGatewayService {
       profile: params.profile,
       isUpgrade,
       isMock: this.provider.name === 'mock',
+      pspReference: reference,
+      upgradeFromOrderId: lease.status === 'reserved' ? lease.tier1OrderId : null,
+      reservationExpiresAt: lease.status === 'reserved' ? lease.reservationExpiresAt : null,
+      reusedExistingSession: false,
     };
+  }
+
+  private async releaseLeaseByDocRef(tier1DocRef: unknown, expectedReference: string): Promise<void> {
+    await this.db.runTransaction(async (transaction: FirestoreTransactionLike) => {
+      const snap = (await transaction.get(tier1DocRef)) as FirestoreDocSnapshotLike;
+      if (!snap.exists) return;
+      const data = snap.data();
+      if (!data || data.reservedByReference !== expectedReference || data.upgradedToOrderId) return;
+      await patchDocInTransaction(transaction, tier1DocRef, data, {
+        reservedByReference: null,
+        reservedCheckoutUrl: null,
+        reservedSessionId: null,
+        reservationExpiresAt: null,
+      });
+    });
   }
 
   /**
@@ -1076,6 +1606,9 @@ export class PaymentGatewayService {
 
   /**
    * Atomically process incoming PSP webhook with Firestore idempotency guarantee.
+   * For Tier 2 upgrades, confirms the incoming reference matches the leased
+   * reservedByReference on the Tier 1 order, verifies amountZar matches R251,
+   * and atomically sets upgradedToOrderId while clearing lease fields.
    */
   async processWebhookPayment(payload: WebhookPayload): Promise<WebhookProcessResult> {
     if (payload.status !== 'COMPLETE') {
@@ -1085,28 +1618,122 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
-    const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
+    const col = this.db.collection('commercial_transactions');
+    const txRef = col.doc(payload.pspReference);
 
-    return this.db.runTransaction(async (transaction: any) => {
-      const existingDoc = await transaction.get(txRef);
+    return this.db.runTransaction(async (transaction: FirestoreTransactionLike) => {
+      const existingDoc = (await transaction.get(txRef)) as FirestoreDocSnapshotLike;
       if (existingDoc.exists) {
         const data = existingDoc.data();
-        if (data.status === 'PAID' || data.status === 'PROCESSING') {
+        if (data && (data.status === 'PAID' || data.status === 'PROCESSING')) {
           return {
             success: true,
             alreadyProcessed: true,
             message: 'Transaction already processed',
-            entitlementToken: data.entitlementToken,
-            orderId: data.orderId || data.pspReference,
-            sealId: data.sealId,
+            entitlementToken: typeof data.entitlementToken === 'string' ? data.entitlementToken : undefined,
+            orderId:
+              (typeof data.orderId === 'string' && data.orderId) ||
+              (typeof data.pspReference === 'string' && data.pspReference) ||
+              undefined,
+            sealId: typeof data.sealId === 'string' ? data.sealId : undefined,
           };
         }
       }
 
+      // Check for a leased Tier 1 order when settling a Tier 2 feasibility purchase
+      let leasedTier1: Tier1CandidateDoc | null = null;
+      if (payload.profile === 'TIER_2_FEASIBILITY' && typeof col.where === 'function') {
+        const candidateRefs = Array.from(
+          new Set(
+            [payload.pspReference, payload.merchantReference]
+              .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              .map((v) => v.trim())
+          )
+        );
+
+        for (const refVal of candidateRefs) {
+          const snap = (await transaction.get(
+            col.where!('reservedByReference', '==', refVal)
+          )) as FirestoreQuerySnapshotLike | null;
+          if (snap && !snap.empty) {
+            const doc = snap.docs[0];
+            const data = doc.data();
+            if (data) {
+              leasedTier1 = { id: doc.id, ref: doc.ref ?? col.doc(doc.id), data };
+              break;
+            }
+          }
+        }
+
+        if (!leasedTier1 && payload.sessionId) {
+          const snap = (await transaction.get(
+            col.where!('reservedSessionId', '==', payload.sessionId)
+          )) as FirestoreQuerySnapshotLike | null;
+          if (snap && !snap.empty) {
+            const doc = snap.docs[0];
+            const data = doc.data();
+            if (data) {
+              leasedTier1 = { id: doc.id, ref: doc.ref ?? col.doc(doc.id), data };
+            }
+          }
+        }
+
+        if (leasedTier1) {
+          const tier1Data = leasedTier1.data;
+          if (tier1Data.status !== 'PAID' || tier1Data.profile !== 'TIER_1_FACTUAL') {
+            return {
+              success: false,
+              alreadyProcessed: false,
+              message: 'UPGRADE_RESERVATION_MISMATCH',
+            };
+          }
+          if (tier1Data.upgradedToOrderId) {
+            return {
+              success: false,
+              alreadyProcessed: false,
+              message: 'UPGRADE_CREDIT_ALREADY_CONSUMED',
+            };
+          }
+          const matchesRef =
+            candidateRefs.includes(String(tier1Data.reservedByReference || '')) ||
+            (Boolean(payload.sessionId) && tier1Data.reservedSessionId === payload.sessionId);
+          if (!matchesRef) {
+            return {
+              success: false,
+              alreadyProcessed: false,
+              message: 'UPGRADE_RESERVATION_MISMATCH',
+            };
+          }
+
+          const priorPaid = Number(tier1Data.amountZar) > 0 ? Number(tier1Data.amountZar) : 199;
+          const { amountZar: expectedUpgradeAmount } = this.calculatePriceZar(
+            'TIER_2_FEASIBILITY',
+            priorPaid
+          );
+          if (Math.abs(Number(payload.amountZar) - expectedUpgradeAmount) > 0.01) {
+            return {
+              success: false,
+              alreadyProcessed: false,
+              message: 'UPGRADE_AMOUNT_MISMATCH',
+            };
+          }
+        } else if (Number(payload.amountZar) < 450) {
+          // Discounted Tier 2 webhook without a matching leased Tier 1 order must fail closed
+          return {
+            success: false,
+            alreadyProcessed: false,
+            message: 'UPGRADE_RESERVATION_MISMATCH',
+          };
+        }
+      }
+
+      const nowMs = this.now();
+      const nowIso = new Date(nowMs).toISOString();
       const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
+      const normalizedBuyerEmail = normalizeEmail(payload.buyerEmail);
       const entitlementToken = this.issueEntitlementToken({
         sealId: dummySealId,
-        buyerEmail: payload.buyerEmail,
+        buyerEmail: normalizedBuyerEmail,
         uid: payload.uid,
         sg26: payload.sg26,
         profile: payload.profile,
@@ -1117,7 +1744,7 @@ export class PaymentGatewayService {
         pspReference: payload.pspReference,
         sessionId: payload.sessionId,
         amountZar: payload.amountZar,
-        buyerEmail: payload.buyerEmail,
+        buyerEmail: normalizedBuyerEmail,
         uid: payload.uid || null,
         sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
@@ -1126,9 +1753,26 @@ export class PaymentGatewayService {
         status: 'PAID',
         entitlementToken,
         sealId: dummySealId,
-        paidAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+        paidAt: nowIso,
+        expiresAt: new Date(nowMs + 24 * 3600 * 1000).toISOString(),
+        upgradedToOrderId: null,
+        upgradedFromOrderId: leasedTier1 ? leasedTier1.id : null,
+        reservedByReference: null,
+        reservedCheckoutUrl: null,
+        reservedSessionId: null,
+        reservationExpiresAt: null,
       };
+
+      if (leasedTier1) {
+        await patchDocInTransaction(transaction, leasedTier1.ref, leasedTier1.data, {
+          upgradedToOrderId: payload.pspReference,
+          upgradedAt: nowIso,
+          reservedByReference: null,
+          reservedCheckoutUrl: null,
+          reservedSessionId: null,
+          reservationExpiresAt: null,
+        });
+      }
 
       await transaction.set(txRef, orderData);
 

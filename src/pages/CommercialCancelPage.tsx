@@ -40,11 +40,12 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ArrowRight, CreditCard, RotateCcw, XCircle } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useAuth } from '@/contexts/AuthContext';
+import { resolveApiUrl } from '@/utils/apiConfig';
 import {
   DOSSIER_TIERS,
   type DossierProfile,
@@ -76,6 +77,23 @@ export const CommercialCancelPage: React.FC = () => {
   const rawProfile = searchParams.get('profile');
   const selectedProfile = parseDossierProfile(rawProfile);
   const selectedTier = DOSSIER_TIERS[selectedProfile];
+  const leaseRef = searchParams.get('leaseRef') || searchParams.get('ref') || '';
+
+  useEffect(() => {
+    if (!leaseRef) return;
+    const controller = new AbortController();
+    void fetch(resolveApiUrl('/api/commercial/checkout/cancel'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reference: leaseRef }),
+      signal: controller.signal,
+    }).catch(() => {
+      // Best-effort lease release; server also expires leases lazily after 30 minutes
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [leaseRef]);
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">

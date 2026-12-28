@@ -98,6 +98,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   onClose: () => void;
   erfNumber: string;
   suburb: string;
+  /** Optional 26-character SG parcel code when launched from a resolved parcel. */
+  sg26?: string;
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
@@ -139,12 +141,26 @@ export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
   return `I acknowledge that ${tier.title} (${tier.shortLabel}) is an indicative cadastral and municipal valuation record compiled from public City of Cape Town data and should be verified against the official Deeds Office and Surveyor-General records.`;
 }
 
+interface UpgradeQuoteState {
+  eligible: boolean;
+  amountZar: number;
+  priorPaidAmountZar: number;
+  upgradeFromOrderId: string | null;
+  activeReservation: {
+    reference: string;
+    checkoutUrl: string | null;
+    sessionId: string | null;
+    expiresAt: string;
+  } | null;
+}
+
 export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckoutModalProps> = ({
   isOpen,
   onClose,
   user,
   erfNumber: initialErfNumber,
   suburb,
+  sg26,
   initialProfile = 'TIER_1_FACTUAL',
   onComplete,
 }) => {
@@ -161,6 +177,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     checkoutUrl: string;
     amountZar: number;
     profile: DossierProfile;
+    isUpgrade?: boolean;
   } | null>(null);
   const [entitlement, setEntitlement] = useState<{
     sealId: string;
@@ -171,6 +188,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [upgradeQuote, setUpgradeQuote] = useState<UpgradeQuoteState | null>(null);
+  const [isCancellingReservation, setIsCancellingReservation] = useState(false);
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -184,6 +203,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Guests see an empty field and must supply one; it is required server-side.
   const buyerEmailRef = React.useRef(buyerEmail);
   buyerEmailRef.current = buyerEmail;
+  const sg26Ref = React.useRef(sg26);
+  sg26Ref.current = sg26;
   useEffect(() => {
     if (!isOpen || !user?.email || buyerEmailRef.current) return;
     setBuyerEmail(user.email);
@@ -194,6 +215,102 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // A valid email is also required by the PSP session, so validate before enabling the CTA.
   const buyerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim());
   const erfNumberValid = erfNumber.trim().length > 0;
+
+  // Query server-computed Tier 1 -> Tier 2 upgrade quote & active reservation status
+  useEffect(() => {
+    if (!isOpen || selectedProfile !== 'TIER_2_FEASIBILITY' || !buyerEmailValid || (!sg26 && !erfNumberValid)) {
+      setUpgradeQuote(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const resp = await fetch(resolveApiUrl('/api/commercial/checkout/quote'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            profile: 'TIER_2_FEASIBILITY',
+            sg26: sg26 || undefined,
+            erfNumber: erfNumber.trim() || undefined,
+            suburb: selectedSuburb.trim() || undefined,
+            buyerEmail: buyerEmail.trim(),
+          }),
+        });
+        if (!resp.ok) {
+          if (!controller.signal.aborted) setUpgradeQuote(null);
+          return;
+        }
+        const data = await resp.json();
+        if (controller.signal.aborted) return;
+        if (data && typeof data === 'object' && data.eligible) {
+          setUpgradeQuote({
+            eligible: true,
+            amountZar: typeof data.amountZar === 'number' ? data.amountZar : 251,
+            priorPaidAmountZar: typeof data.priorPaidAmountZar === 'number' ? data.priorPaidAmountZar : 199,
+            upgradeFromOrderId: typeof data.upgradeFromOrderId === 'string' ? data.upgradeFromOrderId : null,
+            activeReservation:
+              data.activeReservation &&
+              typeof data.activeReservation === 'object' &&
+              typeof data.activeReservation.reference === 'string'
+                ? {
+                    reference: data.activeReservation.reference,
+                    checkoutUrl:
+                      typeof data.activeReservation.checkoutUrl === 'string'
+                        ? data.activeReservation.checkoutUrl
+                        : null,
+                    sessionId:
+                      typeof data.activeReservation.sessionId === 'string'
+                        ? data.activeReservation.sessionId
+                        : null,
+                    expiresAt: String(data.activeReservation.expiresAt || ''),
+                  }
+                : null,
+          });
+        } else {
+          setUpgradeQuote(null);
+        }
+      } catch {
+        if (!controller.signal.aborted) setUpgradeQuote(null);
+      }
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isOpen, selectedProfile, buyerEmailValid, erfNumberValid, sg26, erfNumber, selectedSuburb, buyerEmail]);
+
+  const handleCancelPendingReservation = useCallback(async () => {
+    const reference = upgradeQuote?.activeReservation?.reference;
+    if (!reference) return;
+    setIsCancellingReservation(true);
+    setError(null);
+    try {
+      const resp = await fetch(resolveApiUrl('/api/commercial/checkout/cancel'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference }),
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to cancel pending session: ${resp.status}`);
+      }
+      setUpgradeQuote((prev) => (prev ? { ...prev, activeReservation: null } : null));
+    } catch (err: unknown) {
+      setError({
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not cancel the pending checkout session. Please try again.',
+        code: 'CANCEL_RESERVATION_FAILED',
+        retryable: true,
+      });
+    } finally {
+      setIsCancellingReservation(false);
+    }
+  }, [upgradeQuote?.activeReservation?.reference]);
   const clearError = useCallback(() => {
     setError(null);
     setState((prev) => (prev === 'error' ? 'idle' : prev));
@@ -207,6 +324,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setIsLoading(false);
     setSession(null);
     setEntitlement(null);
+    setUpgradeQuote(null);
     setError(null);
     onClose();
   }, [initialProfile, onClose]);
@@ -233,7 +351,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             profile: selectedProfile,
             erfNumber: resolvedErf,
             suburb: targetSuburb,
-            sg26: lookupResult?.sg26Code,
+            sg26: lookupResult?.sg26Code || sg26Ref.current,
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
@@ -242,6 +360,30 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
+          if (response.status === 409 && errorData.code === 'UPGRADE_RESERVATION_ACTIVE') {
+            setUpgradeQuote((prev) => ({
+              eligible: true,
+              amountZar: prev?.amountZar ?? 251,
+              priorPaidAmountZar: prev?.priorPaidAmountZar ?? 199,
+              upgradeFromOrderId: prev?.upgradeFromOrderId ?? null,
+              activeReservation: {
+                reference: String(errorData.reference || ''),
+                checkoutUrl: typeof errorData.checkoutUrl === 'string' ? errorData.checkoutUrl : null,
+                sessionId: null,
+                expiresAt: String(errorData.reservationExpiresAt || ''),
+              },
+            }));
+            setState('idle');
+            setIsLoading(false);
+            setError({
+              message:
+                errorData.error ||
+                'An upgrade checkout session is already pending for this parcel. Complete or cancel the open session to continue.',
+              code: 'UPGRADE_RESERVATION_ACTIVE',
+              retryable: false,
+            });
+            return;
+          }
           throw new Error(errorData.error || `Checkout failed: ${response.status}`);
         }
 
@@ -251,6 +393,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           checkoutUrl: data.checkoutUrl,
           amountZar: data.amountZar,
           profile: data.profile,
+          isUpgrade: Boolean(data.isUpgrade),
         });
 
         // Open checkout URL in same tab (payment provider flow)
@@ -592,11 +735,69 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <DossierTierComparisonTable
                 variant="full"
                 selectedProfile={selectedProfile}
+                tier2PriceOverrideZar={upgradeQuote?.eligible ? upgradeQuote.amountZar : null}
                 onSelectTier={(profile) => {
                   setSelectedProfile(profile);
                   if (error) clearError();
                 }}
               />
+
+              {/* Tier 1 upgrade credit & active reservation notice */}
+              {selectedProfile === 'TIER_2_FEASIBILITY' && upgradeQuote?.eligible && (
+                <div
+                  className={`rounded-lg border p-3 text-xs space-y-2 ${
+                    upgradeQuote.activeReservation
+                      ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
+                      : 'bg-state-success/10 border-state-success/30 text-state-success'
+                  }`}
+                  role="status"
+                  data-testid="snapshot-upgrade-credit-banner"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold">
+                        {upgradeQuote.activeReservation
+                          ? `Pending Tier 2 upgrade session active (R${upgradeQuote.amountZar})`
+                          : `Tier 1 credit applied — Upgrade to Tier 2 for R${upgradeQuote.amountZar}`}
+                      </p>
+                      <p className="text-[11px]">
+                        {upgradeQuote.activeReservation
+                          ? `Your R${upgradeQuote.priorPaidAmountZar} Tier 1 credit is currently reserved. Resume the open PayFast checkout or cancel it to start a fresh session.`
+                          : `Your prior R${upgradeQuote.priorPaidAmountZar} Tier 1 purchase for this parcel reduces Tier 2 from R450 to R${upgradeQuote.amountZar}.`}
+                      </p>
+                    </div>
+                    {upgradeQuote.activeReservation && (
+                      <div className="flex items-center gap-2">
+                        {upgradeQuote.activeReservation.checkoutUrl && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            className="min-h-[36px]"
+                            onClick={() => {
+                              if (upgradeQuote.activeReservation?.checkoutUrl) {
+                                window.location.href = upgradeQuote.activeReservation.checkoutUrl;
+                              }
+                            }}
+                          >
+                            Resume pending checkout
+                          </Button>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="min-h-[36px]"
+                          disabled={isCancellingReservation}
+                          onClick={() => {
+                            void handleCancelPendingReservation();
+                          }}
+                        >
+                          {isCancellingReservation ? 'Cancelling…' : 'Cancel pending session'}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
               <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-elevated/50">
@@ -673,7 +874,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 ) : (
                   <CreditCard className="w-4 h-4 mr-2" />
                 )}
-                {state === 'session' ? 'Redirecting to payment…' : 'Create Checkout Session'}
+                {state === 'session'
+                  ? 'Redirecting to payment…'
+                  : selectedProfile === 'TIER_2_FEASIBILITY' && upgradeQuote?.eligible
+                    ? `Create Checkout Session (R${upgradeQuote.amountZar} Upgrade)`
+                    : 'Create Checkout Session'}
               </Button>
 
               {session && (

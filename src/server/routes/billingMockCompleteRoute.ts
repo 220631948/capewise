@@ -153,6 +153,14 @@ export function createMockPaymentCompleteHandler(
         profile: profile as DossierProfile,
       });
 
+      if (!result.success) {
+        const statusCode = result.message === 'UPGRADE_CREDIT_ALREADY_CONSUMED' ? 409 : 400;
+        return res.status(statusCode).json({
+          error: result.message || 'Mock payment completion rejected',
+          code: result.message || 'MOCK_PAYMENT_REJECTED',
+        });
+      }
+
       return res.json({
         success: true,
         entitlementToken: result.entitlementToken,

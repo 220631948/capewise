@@ -59,6 +59,22 @@ export interface BillingCheckoutUrls {
 export interface BillingMockCompleteSession {
   sessionId: string;
   amountZar: number;
+  pspReference?: string;
+}
+
+export interface ActiveUpgradeReservationState {
+  reference: string;
+  checkoutUrl: string | null;
+  sessionId: string | null;
+  expiresAt: string;
+}
+
+export interface UpgradeCreditState {
+  eligible: boolean;
+  amountZar: number;
+  priorPaidAmountZar: number;
+  upgradeFromOrderId: string | null;
+  activeReservation: ActiveUpgradeReservationState | null;
 }
 
 export interface UseBillingEntitlementCoreOptions {
@@ -83,11 +99,14 @@ export interface BillingEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  upgradeCredit: UpgradeCreditState | null;
   isLoading: boolean;
   isCheckingOut: boolean;
+  isCancellingReservation: boolean;
   checkoutError: string | null;
   checkStatus: () => Promise<boolean>;
   startCheckout: () => Promise<boolean>;
+  cancelPendingReservation: () => Promise<boolean>;
 }
 
 const DEFAULT_RETURN_URL = 'https://capewise.co.za/app/map';
@@ -110,8 +129,10 @@ export function useBillingEntitlementCore({
   const [exportsUsed, setExportsUsed] = useState<number | null>(null);
   const [exportQuota, setExportQuota] = useState<number | null>(null);
   const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const [upgradeCredit, setUpgradeCredit] = useState<UpgradeCreditState | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [isCancellingReservation, setIsCancellingReservation] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -155,6 +176,7 @@ export function useBillingEntitlementCore({
       exportQuota?: number | null;
       quotaExhausted?: boolean;
       entitlementSource?: EntitlementSource | null;
+      upgradeCredit?: UpgradeCreditState | null;
     }): boolean => {
       if (!isCurrent()) return false;
       setIsEntitled(false);
@@ -165,6 +187,7 @@ export function useBillingEntitlementCore({
       setExportsUsed(subscriptionMeta?.exportsUsed ?? null);
       setExportQuota(subscriptionMeta?.exportQuota ?? null);
       setQuotaExhausted(Boolean(subscriptionMeta?.quotaExhausted));
+      setUpgradeCredit(subscriptionMeta?.upgradeCredit ?? null);
       return false;
     };
 
@@ -212,6 +235,41 @@ export function useBillingEntitlementCore({
         data.reason === 'QUOTA_EXHAUSTED' ||
         (parsedExportsUsed !== null && parsedExportQuota !== null && parsedExportsUsed >= parsedExportQuota);
 
+      const rawUpgradeCredit =
+        data.upgradeCredit && typeof data.upgradeCredit === 'object' ? data.upgradeCredit : null;
+      const parsedUpgradeCredit: UpgradeCreditState | null = rawUpgradeCredit
+        ? {
+            eligible: Boolean(rawUpgradeCredit.eligible),
+            amountZar:
+              typeof rawUpgradeCredit.amountZar === 'number' ? rawUpgradeCredit.amountZar : 450,
+            priorPaidAmountZar:
+              typeof rawUpgradeCredit.priorPaidAmountZar === 'number'
+                ? rawUpgradeCredit.priorPaidAmountZar
+                : 0,
+            upgradeFromOrderId:
+              typeof rawUpgradeCredit.upgradeFromOrderId === 'string'
+                ? rawUpgradeCredit.upgradeFromOrderId
+                : null,
+            activeReservation:
+              rawUpgradeCredit.activeReservation &&
+              typeof rawUpgradeCredit.activeReservation === 'object' &&
+              typeof rawUpgradeCredit.activeReservation.reference === 'string'
+                ? {
+                    reference: rawUpgradeCredit.activeReservation.reference,
+                    checkoutUrl:
+                      typeof rawUpgradeCredit.activeReservation.checkoutUrl === 'string'
+                        ? rawUpgradeCredit.activeReservation.checkoutUrl
+                        : null,
+                    sessionId:
+                      typeof rawUpgradeCredit.activeReservation.sessionId === 'string'
+                        ? rawUpgradeCredit.activeReservation.sessionId
+                        : null,
+                    expiresAt: String(rawUpgradeCredit.activeReservation.expiresAt || ''),
+                  }
+                : null,
+          }
+        : null;
+
       if (data.entitled && (source === 'subscription' || Boolean(data.token))) {
         setIsEntitled(true);
         setEntitlementSource(source);
@@ -221,6 +279,7 @@ export function useBillingEntitlementCore({
         setExportsUsed(parsedExportsUsed);
         setExportQuota(parsedExportQuota);
         setQuotaExhausted(false);
+        setUpgradeCredit(null);
         return true;
       }
       if (source === 'subscription' && isQuotaExhausted) {
@@ -230,9 +289,10 @@ export function useBillingEntitlementCore({
           exportsUsed: parsedExportsUsed,
           exportQuota: parsedExportQuota,
           quotaExhausted: true,
+          upgradeCredit: parsedUpgradeCredit,
         });
       }
-      return applyDenied();
+      return applyDenied({ upgradeCredit: parsedUpgradeCredit });
     } catch (err) {
       console.warn(`[${logTag}] checkStatus error:`, err);
       setIsLoading(false);
@@ -284,10 +344,42 @@ export function useBillingEntitlementCore({
 
       if (!resp.ok) {
         const errJson = await resp.json().catch(() => ({}));
+        if (resp.status === 409 && errJson.code === 'UPGRADE_RESERVATION_ACTIVE') {
+          setUpgradeCredit((prev) => ({
+            eligible: true,
+            amountZar: prev?.amountZar ?? 251,
+            priorPaidAmountZar: prev?.priorPaidAmountZar ?? 199,
+            upgradeFromOrderId: prev?.upgradeFromOrderId ?? null,
+            activeReservation: {
+              reference: String(errJson.reference || ''),
+              checkoutUrl: typeof errJson.checkoutUrl === 'string' ? errJson.checkoutUrl : null,
+              sessionId: null,
+              expiresAt: String(errJson.reservationExpiresAt || ''),
+            },
+          }));
+        }
         throw new Error(errJson.error || `Checkout failed (HTTP ${resp.status})`);
       }
 
       const session = await resp.json();
+
+      if (session.isUpgrade && session.pspReference && session.reservationExpiresAt) {
+        setUpgradeCredit((prev) => ({
+          eligible: true,
+          amountZar: typeof session.amountZar === 'number' ? session.amountZar : (prev?.amountZar ?? 251),
+          priorPaidAmountZar: prev?.priorPaidAmountZar ?? 199,
+          upgradeFromOrderId:
+            typeof session.upgradeFromOrderId === 'string'
+              ? session.upgradeFromOrderId
+              : (prev?.upgradeFromOrderId ?? null),
+          activeReservation: {
+            reference: String(session.pspReference),
+            checkoutUrl: typeof session.checkoutUrl === 'string' ? session.checkoutUrl : null,
+            sessionId: typeof session.sessionId === 'string' ? session.sessionId : null,
+            expiresAt: String(session.reservationExpiresAt),
+          },
+        }));
+      }
 
       // If mock mode is active, complete immediately
       if (session.isMock) {
@@ -302,6 +394,7 @@ export function useBillingEntitlementCore({
             buildMockCompletePayload({
               sessionId: session.sessionId,
               amountZar: session.amountZar,
+              pspReference: typeof session.pspReference === 'string' ? session.pspReference : undefined,
             })
           ),
         });
@@ -315,6 +408,7 @@ export function useBillingEntitlementCore({
         setEntitlementSource('per_parcel_token');
         setEntitlementToken(completeData.entitlementToken);
         setQuotaExhausted(false);
+        setUpgradeCredit(null);
         setIsCheckingOut(false);
         return true;
       }
@@ -371,6 +465,48 @@ export function useBillingEntitlementCore({
     clearPolling,
   ]);
 
+  const cancelPendingReservation = useCallback(async (): Promise<boolean> => {
+    const reference = upgradeCredit?.activeReservation?.reference;
+    if (!reference) return false;
+
+    setIsCancellingReservation(true);
+    setCheckoutError(null);
+    try {
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (!idToken) {
+        setCheckoutError(unauthenticatedError);
+        return false;
+      }
+
+      const resp = await fetch(resolveApiUrl('/api/billing/checkout/cancel'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ reference }),
+      });
+
+      if (!resp.ok) {
+        const errJson = await resp.json().catch(() => ({}));
+        throw new Error(errJson.error || `Failed to cancel pending session (HTTP ${resp.status})`);
+      }
+
+      clearPolling();
+      setUpgradeCredit((prev) =>
+        prev ? { ...prev, activeReservation: null } : null
+      );
+      await checkStatus();
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to cancel pending session';
+      setCheckoutError(msg);
+      return false;
+    } finally {
+      setIsCancellingReservation(false);
+    }
+  }, [upgradeCredit?.activeReservation?.reference, unauthenticatedError, clearPolling, checkStatus]);
+
   return {
     isEntitled,
     entitlementSource,
@@ -380,10 +516,13 @@ export function useBillingEntitlementCore({
     exportsUsed,
     exportQuota,
     quotaExhausted,
+    upgradeCredit,
     isLoading,
     isCheckingOut,
+    isCancellingReservation,
     checkoutError,
     checkStatus,
     startCheckout,
+    cancelPendingReservation,
   };
 }

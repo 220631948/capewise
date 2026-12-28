@@ -393,4 +393,76 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /independent verification/i);
     });
   });
+
+  it('displays R251 upgrade pricing from server quote and cancels active reservation cleanly', async () => {
+    let cancelReference: string | null = null;
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/checkout/quote')) {
+        return new Response(
+          JSON.stringify({
+            profile: 'TIER_2_FEASIBILITY',
+            eligible: true,
+            amountZar: 251,
+            priorPaidAmountZar: 199,
+            upgradeFromOrderId: 'ord_tier1_abc',
+            activeReservation: {
+              reference: 'ord_11111111111111111111111111111111',
+              checkoutUrl: 'https://sandbox.payfast.co.za/eng/process?m_payment_id=ord_1111',
+              sessionId: 'pf_ord_11111111111111111111111111111111',
+              expiresAt: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/cancel')) {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        cancelReference = body.reference;
+        return new Response(JSON.stringify({ released: true, orderId: 'ord_tier1_abc' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal(
+      {
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        sg26: 'C016000000001029000000',
+        initialProfile: 'TIER_2_FEASIBILITY',
+        user: { email: 'returning@example.com' },
+      },
+      mockFetch,
+      async ({ rootNode }) => {
+        // Wait for 300ms debounced quote fetch to settle
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 380));
+        });
+
+        const banner = rootNode.querySelector('[data-testid="snapshot-upgrade-credit-banner"]');
+        assert.ok(banner, 'upgrade credit & active reservation banner must render');
+        assert.match(banner.textContent || '', /R251/);
+        assert.match(banner.textContent || '', /Pending Tier 2 upgrade session active/i);
+
+        const submitBtn = findButtonByText(rootNode, 'Create Checkout Session (R251 Upgrade)');
+        assert.ok(submitBtn, 'checkout button must reflect R251 upgrade price');
+
+        const cancelBtn = findButtonByText(rootNode, 'Cancel pending session');
+        assert.ok(cancelBtn, 'Cancel pending session button must render');
+
+        await act(async () => {
+          cancelBtn.click();
+        });
+
+        assert.strictEqual(cancelReference, 'ord_11111111111111111111111111111111');
+        assert.match(
+          rootNode.querySelector('[data-testid="snapshot-upgrade-credit-banner"]')?.textContent || '',
+          /Upgrade to Tier 2 for R251/i
+        );
+      }
+    );
+  });
 });

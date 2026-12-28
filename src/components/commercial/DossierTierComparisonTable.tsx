@@ -97,6 +97,7 @@ export interface DossierTierComparisonTableProps {
   selectedProfile?: DossierProfile;
   onSelectTier?: (profile: DossierProfile) => void;
   variant?: 'full' | 'compact';
+  tier2PriceOverrideZar?: number | null;
   className?: string;
 }
 
@@ -124,10 +125,18 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
   selectedProfile,
   onSelectTier,
   variant = 'full',
+  tier2PriceOverrideZar,
   className,
 }) => {
   const tiers = [DOSSIER_TIERS.TIER_1_FACTUAL, DOSSIER_TIERS.TIER_2_FEASIBILITY];
   const isCompact = variant === 'compact';
+  const hasTier2UpgradeDiscount =
+    typeof tier2PriceOverrideZar === 'number' &&
+    tier2PriceOverrideZar > 0 &&
+    tier2PriceOverrideZar < DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar;
+  const effectiveTier2PriceZar = hasTier2UpgradeDiscount
+    ? tier2PriceOverrideZar
+    : DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar;
 
   return (
     <section
@@ -158,9 +167,25 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
                   {tier.statutoryBasis}
                 </p>
               </div>
-              <span className="shrink-0 text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
-                R{tier.priceZar}
-              </span>
+              <div className="shrink-0 text-right">
+                {tier.id === 'TIER_2_FEASIBILITY' && hasTier2UpgradeDiscount ? (
+                  <>
+                    <span className="block text-[11px] font-mono text-surface-500 line-through">
+                      R{tier.priceZar}
+                    </span>
+                    <span className="text-sm font-mono font-bold text-state-success">
+                      R{effectiveTier2PriceZar}
+                    </span>
+                    <span className="block text-[10px] font-medium text-state-success">
+                      Upgrade price
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
+                    R{tier.priceZar}
+                  </span>
+                )}
+              </div>
             </div>
           );
 
@@ -201,7 +226,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               Tier 1 (R199)
             </TableHead>
             <TableHead className="h-auto py-2 px-2.5 text-center font-bold text-primary-600 dark:text-primary-400">
-              Tier 2 (R450)
+              {hasTier2UpgradeDiscount ? `Tier 2 (R${effectiveTier2PriceZar} upgrade)` : 'Tier 2 (R450)'}
             </TableHead>
           </tr>
         </thead>
@@ -215,7 +240,12 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
                 {renderCellValue(row.tier1, 'Tier 1')}
               </td>
               <td className="py-1.5 px-2.5 text-center">
-                {renderCellValue(row.tier2, 'Tier 2')}
+                {renderCellValue(
+                  row.label === 'One-time parcel price' && hasTier2UpgradeDiscount
+                    ? `R${effectiveTier2PriceZar} (R199 credit)`
+                    : row.tier2,
+                  'Tier 2'
+                )}
               </td>
             </tr>
           ))}

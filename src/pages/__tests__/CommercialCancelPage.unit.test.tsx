@@ -189,4 +189,34 @@ describe('CommercialCancelPage', () => {
       }
     );
   });
+
+  it('calls /api/commercial/checkout/cancel when leaseRef query param is present', async () => {
+    const originalFetch = globalThis.fetch;
+    let capturedUrl = '';
+    let capturedBody: Record<string, unknown> | null = null;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedBody = JSON.parse(String(init?.body ?? '{}'));
+      return new Response(JSON.stringify({ released: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await withCancelPageDom(
+        '/commercial/cancel?erfNumber=1029&profile=TIER_2_FEASIBILITY&leaseRef=ord_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        async () => {
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          });
+        }
+      );
+
+      assert.match(capturedUrl, /\/api\/commercial\/checkout\/cancel$/);
+      assert.deepStrictEqual(capturedBody, { reference: 'ord_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });
