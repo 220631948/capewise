@@ -20,6 +20,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCctComparablesTool } from '@/agent-core/tools/cctComparables';
+import {
+  COCT_FEATURE_ENDPOINTS,
+  queryFeatureServer,
+} from '@/agent-core/tools/arcGisQuery';
+import { haversineKilometersLngLat } from '@/utils/haversine';
 
 const MOCK_FETCH = async (_input: RequestInfo | URL, _init?: RequestInit) => {
   return new Response(
@@ -175,5 +180,198 @@ describe('cct_comparables — input normalization', () => {
     const json = result.content.find((c) => c.type === 'json');
     const data = json?.data as Record<string, unknown>;
     assert.equal(data.radiusMeters, 10_000);
+  });
+});
+
+describe('cct_comparables — centroid geodesic distances for Point, Polygon, MultiPolygon', () => {
+  it('computes finite rounded geodesic distanceMeters for Point, Polygon, and MultiPolygon parcels', async () => {
+    const center: [number, number] = [18.4241, -33.9249];
+    const pointCoords: [number, number] = [18.4250, -33.9255];
+    const polyCenter: [number, number] = [18.4261, -33.9249];
+    const multiPolyCenter: [number, number] = [18.4241, -33.9279];
+
+    const geomFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: pointCoords },
+              properties: { PRTY_NMBR: 'P-1' },
+            },
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [polyCenter[0] - 0.0005, polyCenter[1] - 0.0005],
+                    [polyCenter[0] + 0.0005, polyCenter[1] - 0.0005],
+                    [polyCenter[0] + 0.0005, polyCenter[1] + 0.0005],
+                    [polyCenter[0] - 0.0005, polyCenter[1] + 0.0005],
+                    [polyCenter[0] - 0.0005, polyCenter[1] - 0.0005],
+                  ],
+                ],
+              },
+              properties: { PRTY_NMBR: 'POLY-1' },
+            },
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'MultiPolygon',
+                coordinates: [
+                  [
+                    [
+                      [multiPolyCenter[0] - 0.0005, multiPolyCenter[1] - 0.0005],
+                      [multiPolyCenter[0] + 0.0005, multiPolyCenter[1] - 0.0005],
+                      [multiPolyCenter[0] + 0.0005, multiPolyCenter[1] + 0.0005],
+                      [multiPolyCenter[0] - 0.0005, multiPolyCenter[1] + 0.0005],
+                      [multiPolyCenter[0] - 0.0005, multiPolyCenter[1] - 0.0005],
+                    ],
+                  ],
+                ],
+              },
+              properties: { PRTY_NMBR: 'MPOLY-1' },
+            },
+            {
+              type: 'Feature',
+              geometry: null,
+              properties: { PRTY_NMBR: 'NO-GEOM' },
+            },
+            {
+              type: 'Feature',
+              geometry: { type: 'Polygon', coordinates: [] },
+              properties: { PRTY_NMBR: 'EMPTY-POLY' },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/geo+json' } }
+      );
+
+    const tool = createCctComparablesTool(geomFetch);
+    const result = await tool.handler({ center, radiusMeters: 1000 }, ctx);
+    const json = result.content.find((c) => c.type === 'json');
+    const comparables = (json?.data as Record<string, unknown>)
+      .comparables as Array<Record<string, unknown>>;
+
+    assert.equal(comparables.length, 5);
+
+    const expectedPointDist = Math.round(
+      haversineKilometersLngLat(center, pointCoords) * 1000
+    );
+    const expectedPolyDist = Math.round(
+      haversineKilometersLngLat(center, polyCenter) * 1000
+    );
+    const expectedMultiPolyDist = Math.round(
+      haversineKilometersLngLat(center, multiPolyCenter) * 1000
+    );
+
+    assert.equal(comparables[0].distanceMeters, expectedPointDist);
+    assert.ok(
+      typeof comparables[1].distanceMeters === 'number' &&
+        Number.isFinite(comparables[1].distanceMeters) &&
+        Math.abs(comparables[1].distanceMeters - expectedPolyDist) <= 1,
+      `expected Polygon distance ~${expectedPolyDist}m, got ${String(comparables[1].distanceMeters)}`
+    );
+    assert.ok(
+      typeof comparables[2].distanceMeters === 'number' &&
+        Number.isFinite(comparables[2].distanceMeters) &&
+        Math.abs(comparables[2].distanceMeters - expectedMultiPolyDist) <= 1,
+      `expected MultiPolygon distance ~${expectedMultiPolyDist}m, got ${String(comparables[2].distanceMeters)}`
+    );
+    assert.equal(comparables[3].distanceMeters, null);
+    assert.equal(comparables[4].distanceMeters, null);
+  });
+});
+
+describe('queryFeatureServer — timeouts and ArcGIS HTTP 200 error envelopes', () => {
+  it('rejects HTTP 200 ArcGIS error envelopes with code and message', async () => {
+    const errorFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          error: { code: 499, message: 'Token Required', details: [] },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+
+    await assert.rejects(
+      () =>
+        queryFeatureServer(
+          COCT_FEATURE_ENDPOINTS.parcels,
+          { center: [18.4241, -33.9249] },
+          errorFetch
+        ),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.match(err.message, /499/);
+        assert.match(err.message, /Token Required/);
+        return true;
+      }
+    );
+  });
+
+  it('aborts stalled requests when timeoutMs elapses', async () => {
+    let observedSignal: AbortSignal | null = null;
+    const stalledFetch: typeof fetch = (_input, init) => {
+      observedSignal = init?.signal ?? null;
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) return;
+        if (signal.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        signal.addEventListener(
+          'abort',
+          () => {
+            reject(signal.reason);
+          },
+          { once: true }
+        );
+      });
+    };
+
+    await assert.rejects(
+      () =>
+        queryFeatureServer(
+          COCT_FEATURE_ENDPOINTS.parcels,
+          { center: [18.4241, -33.9249], timeoutMs: 25 },
+          stalledFetch
+        ),
+      (err: unknown) => {
+        assert.ok(err instanceof Error || typeof err === 'object');
+        assert.equal(observedSignal?.aborted, true);
+        return true;
+      }
+    );
+  });
+
+  it('preserves pre-aborted outer abortable fetch wrapper signals', async () => {
+    const outerController = new AbortController();
+    outerController.abort();
+
+    const abortableWrapper: typeof fetch = (_input, init) => {
+      if (outerController.signal.aborted) {
+        const abortErr = new Error('Agent run aborted');
+        abortErr.name = 'AbortError';
+        return Promise.reject(abortErr);
+      }
+      const combinedSignal =
+        init?.signal && typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([init.signal, outerController.signal])
+          : init?.signal ?? outerController.signal;
+      return Promise.reject(combinedSignal.reason ?? new Error('Unexpected'));
+    };
+
+    await assert.rejects(
+      () =>
+        queryFeatureServer(
+          COCT_FEATURE_ENDPOINTS.parcels,
+          { center: [18.4241, -33.9249], timeoutMs: 5_000 },
+          abortableWrapper
+        ),
+      /Agent run aborted/
+    );
   });
 });

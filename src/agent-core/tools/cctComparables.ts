@@ -32,6 +32,7 @@
  *
  * DEPENDENCIES:
  *   - ./arcGisQuery (queryFeatureServer, COCT_FEATURE_ENDPOINTS, assertValidCenter)
+ *   - ../../utils/haversine (haversineKilometersLngLat)
  *   - ../types (CapeWiseTool, ToolResult, EvidenceItem, AgentToolContext, LngLat)
  *
  * DATA FLOW:
@@ -45,6 +46,8 @@
  *     property comparables; the UI ComparableSalesFinder component had no
  *     backing agent tool. Uses demo-fixture cadastre provenance consistent
  *     with CADASTRE_PARCELS_STORE_PROVENANCE (DEMO_FIXTURE_CADASTRE).
+ *   - 2026-12-28: Computed centroid-based geodesic distanceMeters via
+ *     haversineKilometersLngLat for Point, Polygon, and MultiPolygon parcels.
  *
  * AI AGENT NOTES:
  *   - Comparables are spatial neighbours, not verified sales. Do not label
@@ -66,6 +69,7 @@ import {
   queryFeatureServer,
   assertValidCenter,
 } from './arcGisQuery';
+import { haversineKilometersLngLat } from '../../utils/haversine';
 
 export interface CctComparablesInput {
   center: LngLat;
@@ -106,6 +110,82 @@ function makeComparableEvidence(
   };
 }
 
+function accumulateRingVertices(
+  ring: unknown,
+  acc: { sumLng: number; sumLat: number; count: number }
+): void {
+  if (!Array.isArray(ring) || ring.length === 0) return;
+  let limit = ring.length;
+  if (limit > 1) {
+    const first = ring[0];
+    const last = ring[limit - 1];
+    if (
+      Array.isArray(first) &&
+      Array.isArray(last) &&
+      first.length >= 2 &&
+      last.length >= 2 &&
+      first[0] === last[0] &&
+      first[1] === last[1]
+    ) {
+      limit -= 1;
+    }
+  }
+  for (let i = 0; i < limit; i += 1) {
+    const pt = ring[i];
+    if (
+      Array.isArray(pt) &&
+      pt.length >= 2 &&
+      typeof pt[0] === 'number' &&
+      typeof pt[1] === 'number' &&
+      Number.isFinite(pt[0]) &&
+      Number.isFinite(pt[1])
+    ) {
+      acc.sumLng += pt[0];
+      acc.sumLat += pt[1];
+      acc.count += 1;
+    }
+  }
+}
+
+function extractRepresentativePoint(geometry: unknown): LngLat | null {
+  if (!geometry || typeof geometry !== 'object') return null;
+  const g = geometry as { type?: unknown; coordinates?: unknown };
+
+  if (
+    (g.type === 'Point' || g.type === undefined) &&
+    Array.isArray(g.coordinates) &&
+    g.coordinates.length >= 2 &&
+    typeof g.coordinates[0] === 'number' &&
+    typeof g.coordinates[1] === 'number' &&
+    Number.isFinite(g.coordinates[0]) &&
+    Number.isFinite(g.coordinates[1])
+  ) {
+    return [g.coordinates[0], g.coordinates[1]];
+  }
+
+  if (g.type === 'Polygon' && Array.isArray(g.coordinates)) {
+    const acc = { sumLng: 0, sumLat: 0, count: 0 };
+    accumulateRingVertices(g.coordinates[0], acc);
+    return acc.count > 0
+      ? [acc.sumLng / acc.count, acc.sumLat / acc.count]
+      : null;
+  }
+
+  if (g.type === 'MultiPolygon' && Array.isArray(g.coordinates)) {
+    const acc = { sumLng: 0, sumLat: 0, count: 0 };
+    for (const poly of g.coordinates) {
+      if (Array.isArray(poly)) {
+        accumulateRingVertices(poly[0], acc);
+      }
+    }
+    return acc.count > 0
+      ? [acc.sumLng / acc.count, acc.sumLat / acc.count]
+      : null;
+  }
+
+  return null;
+}
+
 function normalizeComparable(
   feature: unknown,
   center: LngLat
@@ -124,15 +204,10 @@ function normalizeComparable(
     };
   }
   const props = (f.properties as Record<string, unknown> | undefined) ?? {};
-  const geometry = (f.geometry as Record<string, unknown> | undefined) ?? {};
-  const coords = (geometry.coordinates as [number, number] | undefined);
-  let distanceMeters: number | null = null;
-  if (coords && coords.length === 2) {
-    const dLng = coords[0] - center[0];
-    const dLat = coords[1] - center[1];
-    // Approximate planar distance in meters (degrees -> ~111km per degree).
-    distanceMeters = Math.hypot(dLng * 111_320, dLat * 110_540);
-  }
+  const repPoint = extractRepresentativePoint(f.geometry);
+  const distanceMeters = repPoint
+    ? Math.round(haversineKilometersLngLat(center, repPoint) * 1000)
+    : null;
   return {
     erfNumber: (props.PRTY_NMBR as string | undefined) ?? null,
     sg26Code: (props.SG26_CODE as string | undefined) ?? null,

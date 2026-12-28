@@ -40,6 +40,8 @@
  *   - 2026-09-06: Initial extraction for the agent-core tool skeleton.
  *     Uses direct FeatureServer URLs (public, CORS-open) rather than the
  *     /api/proxy contract, which is not yet documented for agent use.
+ *   - 2026-12-28: Added default 15s AbortSignal.timeout and HTTP 200 ArcGIS
+ *     error-envelope validation in queryFeatureServer.
  *
  * AI AGENT NOTES:
  *   - ArcGIS REST returns [x, y] = [lng, lat] when outSR=4326; never
@@ -94,11 +96,14 @@ function toEsriPolygonGeometry(polygonJson: unknown): string {
   return JSON.stringify({ rings, spatialReference: { wkid: 4326 } });
 }
 
+export const DEFAULT_ARCGIS_TIMEOUT_MS = 15_000;
+
 export interface FeatureQueryParams {
   center?: LngLat;
   polygonJson?: unknown;
   outFields?: string[];
   maxFeatures?: number;
+  timeoutMs?: number;
 }
 
 export async function queryFeatureServer(
@@ -127,15 +132,48 @@ export async function queryFeatureServer(
     query.set('geometry', `{"x":${params.center[0]},"y":${params.center[1]}}`);
   }
 
+  const timeoutMs =
+    typeof params.timeoutMs === 'number' &&
+    Number.isFinite(params.timeoutMs) &&
+    params.timeoutMs > 0
+      ? params.timeoutMs
+      : DEFAULT_ARCGIS_TIMEOUT_MS;
+
   const response = await fetcher(`${endpoint}/query?${query.toString()}`, {
     headers: { Accept: 'application/geo+json, application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) {
     throw new Error(
       `FeatureServer query failed (${response.status}): ${response.statusText}`
     );
   }
-  return (await response.json()) as FeatureCollection;
+
+  const payload: unknown = await response.json();
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    'error' in payload &&
+    payload.error
+  ) {
+    const err = payload.error as { code?: unknown; message?: unknown };
+    const code =
+      err && typeof err === 'object' && err.code !== undefined
+        ? String(err.code)
+        : 'unknown';
+    const message =
+      err &&
+      typeof err === 'object' &&
+      typeof err.message === 'string' &&
+      err.message.trim().length > 0
+        ? err.message
+        : typeof payload.error === 'string'
+          ? payload.error
+          : 'Unknown ArcGIS error';
+    throw new Error(`FeatureServer error (${code}): ${message}`);
+  }
+
+  return payload as FeatureCollection;
 }
 
 export { assertValidCenter };
