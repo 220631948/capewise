@@ -345,7 +345,7 @@ test('P0-R10: search tenant query failure returns 500 instead of all-tenant fall
   assertContains(
     'P0-R10 search no all-tenant fallback',
     serverContent,
-    "return response.status(500).json({ error: 'Search query failed', code: 'SEARCH_QUERY_FAILED' });"
+    "return sendSafeError(response, tenantQueryErr, {\n              message: 'Search query failed',\n              preserveMessage: true,\n              code: 'SEARCH_QUERY_FAILED',\n            });"
   );
   assertNotContains(
     'P0-R10 no silent all-tenant get()',
