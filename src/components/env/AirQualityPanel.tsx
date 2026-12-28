@@ -104,7 +104,7 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center, deboun
         <div className="flex items-center gap-2 text-surface-500 mb-1">
           <Wind className="h-4 w-4" />
           <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Air Quality</h4>
-          <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">Tier-1 · unavailable</span>
+          <span className="text-caption uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">Tier-1 · unavailable</span>
         </div>
         <p className="text-xs text-fg-secondary flex items-center gap-1"><AlertCircle className="h-3 w-3" />{error}</p>
         <p className="mt-1 text-[10px] text-surface-500">Source: Open-Meteo air-quality via server proxy. No values invented.</p>
@@ -142,11 +142,11 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center, deboun
           <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Air Quality</h4>
         </div>
         {hasMeasured ? (
-          <span className="text-[9px] uppercase font-bold text-state-success bg-state-success/10 px-1.5 py-0.5 rounded border border-state-success/20">
+          <span className="text-caption uppercase font-bold text-state-success bg-state-success/10 px-1.5 py-0.5 rounded border border-state-success/20">
             measured
           </span>
         ) : (
-          <span className="text-[9px] uppercase font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded border border-state-info/20">
+          <span className="text-caption uppercase font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded border border-state-info/20">
             Tier-1 · open-data
           </span>
         )}
@@ -164,9 +164,9 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center, deboun
             <div className="grid grid-cols-3 gap-1.5 mb-1.5">
               {measuredEntries.map(([label, val, unit]) => (
                 <div key={label} className="bg-muted p-1.5 rounded border border-border-default text-center">
-                  <div className="text-[9px] uppercase font-bold text-surface-500">{label}</div>
+                  <div className="text-caption uppercase font-bold text-surface-500">{label}</div>
                   <div className="text-xs font-bold text-fg-primary font-mono">
-                    {val} <span className="text-[9px] font-normal text-surface-500">{unit ?? m.unit ?? 'µg/m³'}</span>
+                    {val} <span className="text-caption font-normal text-surface-500">{unit ?? m.unit ?? 'µg/m³'}</span>
                   </div>
                 </div>
               ))}
@@ -187,7 +187,7 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center, deboun
           <div className="grid grid-cols-3 gap-2 mb-2">
             {gases.map(([k, v]) => (
               <div key={k} className="bg-muted p-2 rounded-lg border border-border-default text-center">
-                <div className="text-[9px] uppercase font-bold text-surface-500">{k}</div>
+                <div className="text-caption uppercase font-bold text-surface-500">{k}</div>
                 <div className="text-xs font-bold text-fg-primary font-mono">{v ?? '—'}</div>
               </div>
             ))}
