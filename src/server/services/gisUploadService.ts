@@ -33,7 +33,8 @@
  *   - parseKmlToFeatures(kmlXml)
  *
  * DEPENDENCIES:
- *   - adm-zip (archive extraction with entry-level security checks)
+ *   - adm-zip (central directory parsing and header inspection)
+ *   - node:zlib, node:util (async libuv inflateRaw and native CRC-32 verification)
  *   - shapefile (pure JS .shp + .dbf reader)
  *   - proj4 (WKT / PROJ CRS reprojection)
  *   - fast-xml-parser (XXE-disabled KML XML parsing)
@@ -49,6 +50,9 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Initial implementation of server-side multi-format GIS
  *     upload, security validation, and South African CRS reprojection.
+ *   - 2026-12-27: Offloaded ZIP/KMZ entry inflation to async native node:zlib
+ *     inflateRaw with maxOutputLength bounds and native zlib.crc32 checks to
+ *     avoid blocking the Express event loop.
  *
  * AI AGENT NOTES:
  *   - Always reject Null Island [0,0], out-of-range WGS84 coords, and
@@ -59,6 +63,8 @@
  * ============================================================
  */
 
+import { promisify } from 'node:util';
+import { crc32 as zlibCrc32, inflateRaw } from 'node:zlib';
 import AdmZip from 'adm-zip';
 import { XMLParser } from 'fast-xml-parser';
 import proj4 from 'proj4';
@@ -175,6 +181,10 @@ function assertSafeZipEntryName(entryName: string): void {
   }
 }
 
+const inflateRawAsync = promisify(inflateRaw);
+const ZIP_METHOD_STORED = 0;
+const ZIP_METHOD_DEFLATED = 8;
+
 interface ExtractedZipEntry {
   entryName: string;
   lowerName: string;
@@ -182,13 +192,107 @@ interface ExtractedZipEntry {
 }
 
 /**
+ * Decompress a single ZIP entry asynchronously via native node:zlib (libuv
+ * thread pool) and validate its CRC-32 checksum with native zlib.crc32.
+ */
+async function decompressZipEntryAsync(
+  entry: AdmZip.IZipEntry,
+  maxRemainingBytes: number,
+  maxUncompressed: number,
+): Promise<Buffer> {
+  if (entry.header?.encrypted) {
+    throw new GisUploadValidationError(
+      'CORRUPT_ARCHIVE',
+      `Failed to decompress archive entry "${entry.entryName}": encrypted ZIP entries are not supported.`,
+    );
+  }
+
+  let compressedData: Buffer;
+  try {
+    compressedData = entry.getCompressedData();
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : 'Invalid ZIP entry header';
+    throw new GisUploadValidationError(
+      'CORRUPT_ARCHIVE',
+      `Failed to decompress archive entry "${entry.entryName}": ${detail}`,
+    );
+  }
+
+  const localFlags = Number(entry.header?.localHeader?.flags ?? 0);
+  if ((localFlags & 0x01) !== 0) {
+    throw new GisUploadValidationError(
+      'CORRUPT_ARCHIVE',
+      `Failed to decompress archive entry "${entry.entryName}": encrypted ZIP entries are not supported.`,
+    );
+  }
+
+  const method = Number(entry.header?.method ?? -1);
+  if (method !== ZIP_METHOD_STORED && method !== ZIP_METHOD_DEFLATED) {
+    throw new GisUploadValidationError(
+      'CORRUPT_ARCHIVE',
+      `Failed to decompress archive entry "${entry.entryName}": unsupported compression method (${method}).`,
+    );
+  }
+
+  let data: Buffer;
+  if (compressedData.length === 0) {
+    data = Buffer.alloc(0);
+  } else if (method === ZIP_METHOD_STORED) {
+    if (compressedData.length > maxRemainingBytes) {
+      throw new GisUploadValidationError(
+        'ARCHIVE_SIZE_LIMIT_EXCEEDED',
+        `Uncompressed archive content exceeds the ${Math.round(maxUncompressed / (1024 * 1024))} MB security limit.`,
+        400,
+        { maxUncompressedBytes: maxUncompressed },
+      );
+    }
+    data = compressedData;
+  } else {
+    try {
+      data = await inflateRawAsync(compressedData, {
+        maxOutputLength: Math.max(1, maxRemainingBytes),
+      });
+    } catch (err: unknown) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? (err as { code?: unknown }).code
+          : undefined;
+      if (code === 'ERR_BUFFER_TOO_LARGE') {
+        throw new GisUploadValidationError(
+          'ARCHIVE_SIZE_LIMIT_EXCEEDED',
+          `Uncompressed archive content exceeds the ${Math.round(maxUncompressed / (1024 * 1024))} MB security limit.`,
+          400,
+          { maxUncompressedBytes: maxUncompressed },
+        );
+      }
+      const detail = err instanceof Error ? err.message : 'Decompression error';
+      throw new GisUploadValidationError(
+        'CORRUPT_ARCHIVE',
+        `Failed to decompress archive entry "${entry.entryName}": ${detail}`,
+      );
+    }
+  }
+
+  const expectedCrc = (Number(entry.header?.crc ?? 0) >>> 0);
+  const actualCrc = (zlibCrc32(data) >>> 0);
+  if (actualCrc !== expectedCrc) {
+    throw new GisUploadValidationError(
+      'CORRUPT_ARCHIVE',
+      `Failed to decompress archive entry "${entry.entryName}": CRC-32 checksum mismatch.`,
+    );
+  }
+
+  return data;
+}
+
+/**
  * Safely inspect and extract ZIP entries with strict entry count, path-traversal,
  * compression ratio, and uncompressed byte limits.
  */
-function extractZipSafely(
+async function extractZipSafely(
   buffer: Buffer,
   options?: { maxUncompressedBytes?: number; maxEntries?: number },
-): ExtractedZipEntry[] {
+): Promise<ExtractedZipEntry[]> {
   const maxUncompressed = options?.maxUncompressedBytes ?? MAX_UNCOMPRESSED_BYTES;
   const maxEntries = options?.maxEntries ?? MAX_ARCHIVE_ENTRIES;
 
@@ -257,16 +361,8 @@ function extractZipSafely(
       );
     }
 
-    let data: Buffer;
-    try {
-      data = entry.getData();
-    } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : 'Decompression error';
-      throw new GisUploadValidationError(
-        'CORRUPT_ARCHIVE',
-        `Failed to decompress archive entry "${entry.entryName}": ${detail}`,
-      );
-    }
+    const remainingBytes = Math.max(0, maxUncompressed - actualTotal);
+    const data = await decompressZipEntryAsync(entry, remainingBytes, maxUncompressed);
 
     actualTotal += data.length;
     if (actualTotal > maxUncompressed) {
@@ -768,7 +864,7 @@ async function parseShapefileZip(buffer: Buffer): Promise<{
   features: GeoJSON.Feature[];
   prjText: string | null;
 }> {
-  const entries = extractZipSafely(buffer);
+  const entries = await extractZipSafely(buffer);
   const shpEntry = entries.find((e) => e.lowerName.endsWith('.shp'));
   if (!shpEntry) {
     throw new GisUploadValidationError(
@@ -839,8 +935,8 @@ async function parseShapefileZip(buffer: Buffer): Promise<{
   return { features, prjText };
 }
 
-function parseKmzArchive(buffer: Buffer): GeoJSON.Feature[] {
-  const entries = extractZipSafely(buffer);
+async function parseKmzArchive(buffer: Buffer): Promise<GeoJSON.Feature[]> {
+  const entries = await extractZipSafely(buffer);
   const kmlEntry =
     entries.find((e) => e.lowerName === 'doc.kml') ??
     entries.find((e) => e.lowerName.endsWith('/doc.kml')) ??
@@ -944,7 +1040,7 @@ export async function parseAndNormalizeGisUpload(
   } else if (format === 'kml') {
     rawFeatures = parseKmlToFeatures(buffer.toString('utf8'));
   } else if (format === 'kmz') {
-    rawFeatures = parseKmzArchive(buffer);
+    rawFeatures = await parseKmzArchive(buffer);
   } else {
     const parsedShp = await parseShapefileZip(buffer);
     rawFeatures = parsedShp.features;

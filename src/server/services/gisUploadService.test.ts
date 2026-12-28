@@ -18,7 +18,7 @@
  *   Automated regression suite for src/server/services/gisUploadService.ts.
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, adm-zip
+ *   - node:test, node:assert/strict, node:zlib, adm-zip
  *   - ./gisUploadService.ts
  *
  * DATA FLOW:
@@ -27,14 +27,19 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Initial test suite for server-side GIS ingestion pipeline.
+ *   - 2026-12-27: Added async zlib decompression, STORED/DEFLATED, CRC-32,
+ *     encrypted/unsupported method, spoofed-header zip-bomb, and event-loop
+ *     lag regression tests.
  * ============================================================
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { crc32 as zlibCrc32, deflateRawSync } from 'node:zlib';
 import AdmZip from 'adm-zip';
 import {
   GisUploadValidationError,
+  MAX_UNCOMPRESSED_BYTES,
   parseAndNormalizeGisUpload,
 } from './gisUploadService.ts';
 
@@ -337,5 +342,289 @@ test('rejects Null Island [0,0] and self-intersecting bowtie polygons', async ()
       assert.strictEqual(err.code, 'INVALID_GEOMETRY');
       return true;
     },
+  );
+});
+
+const SAMPLE_POINT_KML = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <Placemark id="pm-ct">
+      <name>Cape Town Point</name>
+      <Point><coordinates>18.4241,-33.9249,0</coordinates></Point>
+    </Placemark>
+  </Document>
+</kml>`;
+
+/**
+ * Build a minimal single-entry ZIP buffer with full control over local and
+ * central directory header fields (method, flags, CRC-32, declared sizes).
+ */
+function buildRawSingleEntryZip(opts: {
+  fileName: string;
+  compressedData: Buffer;
+  uncompressedSize: number;
+  crc32: number;
+  method: number;
+  flags?: number;
+  localFlags?: number;
+  localCrc32?: number;
+  localCompressedSize?: number;
+  localUncompressedSize?: number;
+}): Buffer {
+  const nameBuf = Buffer.from(opts.fileName, 'utf8');
+  const flags = opts.flags ?? 0;
+  const localFlags = opts.localFlags ?? flags;
+  const localCrc = (opts.localCrc32 ?? opts.crc32) >>> 0;
+  const localCompSize = (opts.localCompressedSize ?? opts.compressedData.length) >>> 0;
+  const localUncompSize = (opts.localUncompressedSize ?? opts.uncompressedSize) >>> 0;
+
+  // Local file header (30 bytes + filename)
+  const localHeader = Buffer.alloc(30 + nameBuf.length);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4); // version needed
+  localHeader.writeUInt16LE(localFlags, 6);
+  localHeader.writeUInt16LE(opts.method, 8);
+  localHeader.writeUInt16LE(0, 10); // mod time
+  localHeader.writeUInt16LE(0, 12); // mod date
+  localHeader.writeUInt32LE(localCrc, 14);
+  localHeader.writeUInt32LE(localCompSize, 18);
+  localHeader.writeUInt32LE(localUncompSize, 22);
+  localHeader.writeUInt16LE(nameBuf.length, 26);
+  localHeader.writeUInt16LE(0, 28); // extra len
+  nameBuf.copy(localHeader, 30);
+
+  const cdOffset = localHeader.length + opts.compressedData.length;
+
+  // Central directory header (46 bytes + filename)
+  const cdHeader = Buffer.alloc(46 + nameBuf.length);
+  cdHeader.writeUInt32LE(0x02014b50, 0);
+  cdHeader.writeUInt16LE(20, 4); // version made by
+  cdHeader.writeUInt16LE(20, 6); // version needed
+  cdHeader.writeUInt16LE(flags, 8);
+  cdHeader.writeUInt16LE(opts.method, 10);
+  cdHeader.writeUInt16LE(0, 12); // mod time
+  cdHeader.writeUInt16LE(0, 14); // mod date
+  cdHeader.writeUInt32LE(opts.crc32 >>> 0, 16);
+  cdHeader.writeUInt32LE(opts.compressedData.length >>> 0, 20);
+  cdHeader.writeUInt32LE(opts.uncompressedSize >>> 0, 24);
+  cdHeader.writeUInt16LE(nameBuf.length, 28);
+  cdHeader.writeUInt16LE(0, 30); // extra len
+  cdHeader.writeUInt16LE(0, 32); // comment len
+  cdHeader.writeUInt16LE(0, 34); // disk start
+  cdHeader.writeUInt16LE(0, 36); // internal attrs
+  cdHeader.writeUInt32LE(0, 38); // external attrs
+  cdHeader.writeUInt32LE(0, 42); // local header offset
+  nameBuf.copy(cdHeader, 46);
+
+  // End of central directory (22 bytes)
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4); // disk number
+  eocd.writeUInt16LE(0, 6); // cd disk
+  eocd.writeUInt16LE(1, 8); // entries on disk
+  eocd.writeUInt16LE(1, 10); // total entries
+  eocd.writeUInt32LE(cdHeader.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+  eocd.writeUInt16LE(0, 20); // comment len
+
+  return Buffer.concat([localHeader, opts.compressedData, cdHeader, eocd]);
+}
+
+test('extracts STORED, DEFLATED, 0-byte empty, and data-descriptor (flag bit 3) KMZ archives', async () => {
+  const kmlBuf = Buffer.from(SAMPLE_POINT_KML, 'utf8');
+  const kmlCrc = zlibCrc32(kmlBuf) >>> 0;
+
+  // 1. STORED (method 0) archive
+  const storedZip = buildRawSingleEntryZip({
+    fileName: 'doc.kml',
+    compressedData: kmlBuf,
+    uncompressedSize: kmlBuf.length,
+    crc32: kmlCrc,
+    method: 0,
+  });
+  const storedRes = await parseAndNormalizeGisUpload(storedZip, 'stored.kmz');
+  assert.strictEqual(storedRes.format, 'kmz');
+  assert.strictEqual(storedRes.validFeatureCount, 1);
+
+  // 2. DEFLATED (method 8) archive with data-descriptor bit 3 (0x08) and zeroed local CRC/sizes
+  const deflatedKml = deflateRawSync(kmlBuf);
+  const dataDescZip = buildRawSingleEntryZip({
+    fileName: 'doc.kml',
+    compressedData: deflatedKml,
+    uncompressedSize: kmlBuf.length,
+    crc32: kmlCrc,
+    method: 8,
+    flags: 0x08,
+    localFlags: 0x08,
+    localCrc32: 0,
+    localCompressedSize: 0,
+    localUncompressedSize: 0,
+  });
+  const dataDescRes = await parseAndNormalizeGisUpload(dataDescZip, 'datadesc.kmz');
+  assert.strictEqual(dataDescRes.format, 'kmz');
+  assert.strictEqual(dataDescRes.validFeatureCount, 1);
+
+  // 3. Archive containing a 0-byte empty companion entry alongside doc.kml
+  const withEmptyZip = new AdmZip();
+  withEmptyZip.addFile('empty.txt', Buffer.alloc(0));
+  withEmptyZip.addFile('doc.kml', kmlBuf);
+  const withEmptyRes = await parseAndNormalizeGisUpload(withEmptyZip.toBuffer(), 'with_empty.kmz');
+  assert.strictEqual(withEmptyRes.format, 'kmz');
+  assert.strictEqual(withEmptyRes.validFeatureCount, 1);
+});
+
+test('rejects ZIP archive with CRC-32 checksum mismatch with 400 CORRUPT_ARCHIVE', async () => {
+  const kmlBuf = Buffer.from(SAMPLE_POINT_KML, 'utf8');
+  const badCrc = ((zlibCrc32(kmlBuf) ^ 0xdeadbeef) >>> 0);
+  const badCrcZip = buildRawSingleEntryZip({
+    fileName: 'doc.kml',
+    compressedData: deflateRawSync(kmlBuf),
+    uncompressedSize: kmlBuf.length,
+    crc32: badCrc,
+    method: 8,
+  });
+
+  await assert.rejects(
+    () => parseAndNormalizeGisUpload(badCrcZip, 'bad_crc.kmz'),
+    (err: unknown) => {
+      assert.ok(err instanceof GisUploadValidationError);
+      assert.strictEqual(err.statusCode, 400);
+      assert.strictEqual(err.code, 'CORRUPT_ARCHIVE');
+      assert.match(err.message, /CRC-32/i);
+      return true;
+    },
+  );
+});
+
+test('rejects encrypted and unsupported compression method ZIP entries with 400 CORRUPT_ARCHIVE', async () => {
+  const kmlBuf = Buffer.from(SAMPLE_POINT_KML, 'utf8');
+  const kmlCrc = zlibCrc32(kmlBuf) >>> 0;
+  const deflatedKml = deflateRawSync(kmlBuf);
+
+  const encryptedZip = buildRawSingleEntryZip({
+    fileName: 'doc.kml',
+    compressedData: deflatedKml,
+    uncompressedSize: kmlBuf.length,
+    crc32: kmlCrc,
+    method: 8,
+    flags: 0x01,
+  });
+
+  await assert.rejects(
+    () => parseAndNormalizeGisUpload(encryptedZip, 'encrypted.kmz'),
+    (err: unknown) => {
+      assert.ok(err instanceof GisUploadValidationError);
+      assert.strictEqual(err.statusCode, 400);
+      assert.strictEqual(err.code, 'CORRUPT_ARCHIVE');
+      assert.match(err.message, /encrypted/i);
+      return true;
+    },
+  );
+
+  const bzip2Zip = buildRawSingleEntryZip({
+    fileName: 'doc.kml',
+    compressedData: deflatedKml,
+    uncompressedSize: kmlBuf.length,
+    crc32: kmlCrc,
+    method: 12, // BZIP2 (unsupported)
+  });
+
+  await assert.rejects(
+    () => parseAndNormalizeGisUpload(bzip2Zip, 'unsupported_method.kmz'),
+    (err: unknown) => {
+      assert.ok(err instanceof GisUploadValidationError);
+      assert.strictEqual(err.statusCode, 400);
+      assert.strictEqual(err.code, 'CORRUPT_ARCHIVE');
+      assert.match(err.message, /unsupported compression method/i);
+      return true;
+    },
+  );
+});
+
+test('enforces MAX_UNCOMPRESSED_BYTES via zlib maxOutputLength on spoofed-header zip bomb', async () => {
+  // Real inflated payload is 101 MB (> MAX_UNCOMPRESSED_BYTES = 100 MB),
+  // compressed to ~103 KB, while header spoofs uncompressedSize = 2048 bytes
+  // to bypass declared-size and compression-ratio header checks.
+  const oversizePayload = Buffer.alloc(MAX_UNCOMPRESSED_BYTES + 1024 * 1024, 0x41);
+  const compressedBomb = deflateRawSync(oversizePayload);
+  const spoofedBombZip = buildRawSingleEntryZip({
+    fileName: 'doc.kml',
+    compressedData: compressedBomb,
+    uncompressedSize: 2048,
+    crc32: zlibCrc32(oversizePayload) >>> 0,
+    method: 8,
+  });
+
+  await assert.rejects(
+    () => parseAndNormalizeGisUpload(spoofedBombZip, 'spoofed_bomb.kmz'),
+    (err: unknown) => {
+      assert.ok(err instanceof GisUploadValidationError);
+      assert.strictEqual(err.statusCode, 400);
+      assert.strictEqual(err.code, 'ARCHIVE_SIZE_LIMIT_EXCEEDED');
+      return true;
+    },
+  );
+});
+
+test('extracts multi-megabyte compressed KMZ without blocking the event loop', async () => {
+  // Build a 24 MB semi-compressible companion payload (16 KB pseudo-random block
+  // repeated with per-chunk salt so deflate compresses cleanly under
+  // MAX_COMPRESSION_RATIO=200) alongside a valid doc.kml so extraction exercises
+  // multi-megabyte native zlib.inflateRaw + zlib.crc32 on the libuv thread pool.
+  const blockSize = 16 * 1024;
+  const block = Buffer.allocUnsafe(blockSize);
+  let state = 0x12345678;
+  for (let i = 0; i < blockSize; i += 4) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    block.writeUInt32LE(state >>> 0, i);
+  }
+
+  const payloadSize = 24 * 1024 * 1024;
+  const companion = Buffer.allocUnsafe(payloadSize);
+  for (let offset = 0; offset < payloadSize; offset += blockSize) {
+    block.copy(companion, offset);
+    companion.writeUInt32LE(offset, offset);
+  }
+
+  const kmzZip = new AdmZip();
+  kmzZip.addFile('doc.kml', Buffer.from(SAMPLE_POINT_KML, 'utf8'));
+  kmzZip.addFile('assets/layer_cache.bin', companion);
+  const kmzBuffer = kmzZip.toBuffer();
+
+  let maxLagMs = 0;
+  let ticks = 0;
+  let stopped = false;
+  let expectedTick = performance.now() + 5;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const scheduleProbe = () => {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      const now = performance.now();
+      const lag = Math.max(0, now - expectedTick);
+      if (lag > maxLagMs) maxLagMs = lag;
+      ticks += 1;
+      expectedTick = now + 5;
+      scheduleProbe();
+    }, 5);
+  };
+
+  scheduleProbe();
+  try {
+    const result = await parseAndNormalizeGisUpload(kmzBuffer, 'large_async.kmz');
+    assert.strictEqual(result.format, 'kmz');
+    assert.strictEqual(result.validFeatureCount, 1);
+  } finally {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  }
+
+  assert.ok(
+    ticks >= 2,
+    `Expected multiple event-loop timer probes to fire during 24 MB KMZ extraction, got ${ticks} ticks`,
+  );
+  assert.ok(
+    maxLagMs < 250,
+    `Expected non-blocking async extraction with max setTimeout(5ms) lag < 250ms, got ${maxLagMs.toFixed(1)}ms`,
   );
 });
