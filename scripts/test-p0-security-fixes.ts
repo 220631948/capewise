@@ -229,12 +229,12 @@ test('P0-R6: MCP SSE route passes resolved identity to createCapewiseMcpServer',
   assertContains(
     'P0-R6 SSE resolves identity before MCP server creation',
     serverContent,
-    'const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });'
+    'const identity = await resolveRequesterIdentity(decoded, { db: getDb() });'
   );
   assertContains(
-    'P0-R6 authenticateMcp returns decoded token',
+    'P0-R6 authenticateMcp verifies revoked tokens',
     serverContent,
-    'const decoded = await adminAuth.verifyIdToken(token);'
+    'const decoded = await adminAuth.verifyIdToken(token, true);'
   );
   assertContains(
     'P0-R6 authenticateMcp returns authed object',

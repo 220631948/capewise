@@ -64,6 +64,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (MCP hardening): exported registerMcpRoutes with injectable auth/identity callbacks,
+ *     guarded module-level server startup for direct entrypoint only, enabled trust proxy (1), keyed
+ *     mcpLimiter by verified principal (uid / SHA-256 apiKeyFingerprint) with ipKeyGenerator fallback,
+ *     added CAPEWISE_MCP_API_KEYS + SHA-256 fingerprinting, enabled verifyIdToken(token, true) revocation
+ *     checks, and added post-initialize live identity resolution with immediate session eviction on drift.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -317,12 +322,15 @@ import {
 } from './src/server/http/proxyCoordinator.ts';
 import { createCctCadastreProxyHandler } from './src/server/routes/cctCadastreProxyRoute.ts';
 import {
+  type McpLiveIdentity,
   type McpSseSessionRecord,
   DEFAULT_MCP_SSE_SESSION_TTL_MS,
   MCP_SESSION_FORBIDDEN_BODY,
   extractMcpCallerPrincipal,
+  hasMcpSessionIdentityDrifted,
   isMcpSessionOwner,
   isMcpSessionExpired,
+  parseConfiguredMcpApiKeys,
 } from './src/server/mcpSessionOwnership.ts';
 import {
   lookupLiveCoctErf,
@@ -349,25 +357,10 @@ import {
   setupServerErrorHandler,
 } from './src/server/sentry';
 
-// Initialize server-side Sentry error tracking and performance monitoring
-initServerSentry();
-
 let activeHttpServer: http.Server | null = null;
 
-// Capture unhandled rejections / uncaught exceptions (while suppressing benign
-// local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
-registerServerProcessErrorHandlers({
-  onShutdown: async (signal) => {
-    console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
-    if (activeHttpServer) {
-      await new Promise<void>((resolve) => {
-        activeHttpServer?.close(() => resolve());
-      });
-    }
-  },
-});
-
 import http from 'http';
+import { fileURLToPath } from 'url';
 import express from "express";
 import path from "path";
 import { FieldValue, FieldPath } from 'firebase-admin/firestore';
@@ -392,7 +385,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
 import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
@@ -831,8 +824,428 @@ if (typeof setInterval !== 'undefined') {
   setInterval(pruneGoogleMapsSessionCache, 15 * 60 * 1000).unref();
 }
 
+export interface McpDecodedTokenLike {
+  uid?: string;
+  tenantId?: string;
+  email?: string;
+  role?: string;
+  isSuperAdmin?: boolean;
+  [key: string]: unknown;
+}
+
+export interface McpAuthResult {
+  authed: boolean;
+  decoded?: McpDecodedTokenLike;
+  apiKeyFingerprint?: string;
+  apiKeyId?: string;
+  invalidBearer?: boolean;
+}
+
+export interface RegisterMcpRoutesOptions {
+  /** Optional custom Bearer token verifier (defaults to Firebase Admin verifyIdToken(token, true)). */
+  verifyIdToken?: (token: string, checkRevoked: boolean) => Promise<McpDecodedTokenLike>;
+  /** Optional custom live identity resolver (defaults to resolveRequesterIdentity(decoded, { db: getDb() })). */
+  resolveIdentity?: (decoded: McpDecodedTokenLike) => Promise<McpLiveIdentity>;
+  /** Optional override for whether identity resolution is available (defaults to Boolean(getAdminApp())). */
+  isIdentityResolutionAvailable?: () => boolean;
+  /** Optional override for mcpLimiter max requests per window (defaults to 60). */
+  rateLimitMax?: number;
+  /** Optional override for session TTL in ms (defaults to DEFAULT_MCP_SSE_SESSION_TTL_MS). */
+  sessionTtlMs?: number;
+}
+
+/**
+ * Registers the hardened Outbound MCP Streamable HTTP endpoints (`POST`, `GET`, `DELETE` `/api/mcp`)
+ * on an Express application with principal-keyed rate limiting, SHA-256 fingerprinted API keys,
+ * Firebase token revocation checks, and live post-initialize identity drift eviction.
+ */
+export function registerMcpRoutes(
+  app: express.Express,
+  options: RegisterMcpRoutesOptions = {}
+): {
+  mcpTransports: Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>;
+  pruneExpiredMcpSessions: (now?: number) => void;
+} {
+  const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
+  const mcpAuthCache = new WeakMap<express.Request, McpAuthResult>();
+  const sessionTtlMs = options.sessionTtlMs ?? DEFAULT_MCP_SSE_SESSION_TTL_MS;
+
+  const pruneExpiredMcpSessions = (now: number = Date.now()) => {
+    for (const [sid, record] of mcpTransports.entries()) {
+      if (isMcpSessionExpired(record, now)) {
+        mcpTransports.delete(sid);
+        void record.transport.close().catch(() => {});
+      }
+    }
+  };
+
+  const evictMcpSession = (sessionId: string, session: McpSseSessionRecord<StreamableHTTPServerTransport>) => {
+    mcpTransports.delete(sessionId);
+    void session.transport.close().catch(() => {});
+  };
+
+  const extractMcpSessionIdHeader = (req: express.Request): string | undefined => {
+    const raw = req.headers?.['mcp-session-id'];
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    if (Array.isArray(raw) && typeof raw[0] === 'string') {
+      const trimmed = raw[0].trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    return undefined;
+  };
+
+  const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
+    const raw = req.headers?.['x-capewise-api-key'];
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+
+  const timingSafeSecretEquals = (provided: string | undefined, expected: string | undefined): boolean => {
+    if (!provided || !expected) return false;
+    const providedBuf = Buffer.from(provided, 'utf8');
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) {
+      crypto.timingSafeEqual(expectedBuf, expectedBuf);
+      return false;
+    }
+    return crypto.timingSafeEqual(providedBuf, expectedBuf);
+  };
+
+  const verifyMcpCredentials = async (req: express.Request): Promise<McpAuthResult> => {
+    const cached = mcpAuthCache.get(req);
+    if (cached) return cached;
+
+    const apiKey = extractMcpApiKeyHeader(req);
+    const authHeader = req.headers.authorization;
+
+    const configuredKeys = parseConfiguredMcpApiKeys({
+      primaryKey: process.env.CAPEWISE_MCP_API_KEY,
+      multiKeys: process.env.CAPEWISE_MCP_API_KEYS,
+      isProduction: process.env.NODE_ENV === 'production',
+    });
+
+    for (const entry of configuredKeys) {
+      if (timingSafeSecretEquals(apiKey, entry.secret)) {
+        const result: McpAuthResult = {
+          authed: true,
+          apiKeyFingerprint: entry.fingerprint,
+          apiKeyId: entry.apiKeyId,
+        };
+        mcpAuthCache.set(req, result);
+        return result;
+      }
+    }
+
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7);
+      if (options.verifyIdToken) {
+        try {
+          const decoded = await options.verifyIdToken(token, true);
+          const result: McpAuthResult = { authed: true, decoded };
+          mcpAuthCache.set(req, result);
+          return result;
+        } catch {
+          const result: McpAuthResult = { authed: false, invalidBearer: true };
+          mcpAuthCache.set(req, result);
+          return result;
+        }
+      }
+      const adminAuth = getAdminAuth();
+      if (adminAuth) {
+        try {
+          const decoded = await adminAuth.verifyIdToken(token, true);
+          const result: McpAuthResult = { authed: true, decoded: decoded as McpDecodedTokenLike };
+          mcpAuthCache.set(req, result);
+          return result;
+        } catch {
+          const result: McpAuthResult = { authed: false, invalidBearer: true };
+          mcpAuthCache.set(req, result);
+          return result;
+        }
+      }
+    }
+
+    const result: McpAuthResult = { authed: false };
+    mcpAuthCache.set(req, result);
+    return result;
+  };
+
+  const authenticateMcp = async (req: express.Request, res: express.Response): Promise<McpAuthResult> => {
+    const result = await verifyMcpCredentials(req);
+    if (result.authed) {
+      if (result.decoded) {
+        const { decoded } = result;
+        return { authed: true, decoded };
+      }
+      return result;
+    }
+
+    if (result.invalidBearer) {
+      res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
+      return { authed: false };
+    }
+
+    res.status(401).json({
+      error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+      code: 'UNAUTHORIZED_MCP',
+    });
+    return { authed: false };
+  };
+
+  const mcpLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
+    ...(typeof options.rateLimitMax === 'number' ? { max: options.rateLimitMax } : {}),
+    message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
+    keyGenerator: async (req) => {
+      const authResult = await verifyMcpCredentials(req);
+      if (authResult.authed) {
+        const uid =
+          typeof authResult.decoded?.uid === 'string' && authResult.decoded.uid.trim().length > 0
+            ? authResult.decoded.uid.trim()
+            : null;
+        if (uid) {
+          return `mcp:uid:${uid}`;
+        }
+        if (authResult.apiKeyFingerprint) {
+          return `mcp:key:${authResult.apiKeyFingerprint}`;
+        }
+      }
+      return `mcp:ip:${ipKeyGenerator(req.ip ?? '127.0.0.1')}`;
+    },
+  });
+
+  const isIdentityAvailable = (): boolean =>
+    options.isIdentityResolutionAvailable ? options.isIdentityResolutionAvailable() : Boolean(getAdminApp());
+
+  const resolveLiveBearerIdentity = async (
+    decoded: McpDecodedTokenLike
+  ): Promise<{ identity: McpLiveIdentity; resolved: boolean }> => {
+    const fallbackTenantId =
+      typeof decoded.tenantId === 'string' && decoded.tenantId.trim().length > 0
+        ? decoded.tenantId.trim()
+        : null;
+
+    if (!options.resolveIdentity || !isIdentityAvailable()) {
+      return {
+        identity: { tenantId: fallbackTenantId, role: null, isSuperAdmin: false },
+        resolved: false,
+      };
+    }
+
+    try {
+      const live = await options.resolveIdentity(decoded);
+      return {
+        identity: {
+          tenantId: live.tenantId ?? null,
+          role: live.role ?? null,
+          isSuperAdmin: Boolean(live.isSuperAdmin),
+        },
+        resolved: true,
+      };
+    } catch {
+      return {
+        identity: { tenantId: fallbackTenantId, role: null, isSuperAdmin: false },
+        resolved: false,
+      };
+    }
+  };
+
+  const authorizeExistingSession = async (
+    sessionId: string,
+    result: McpAuthResult,
+    res: express.Response
+  ): Promise<McpSseSessionRecord<StreamableHTTPServerTransport> | null> => {
+    const session = mcpTransports.get(sessionId);
+    if (!session || isMcpSessionExpired(session)) {
+      if (session) {
+        evictMcpSession(sessionId, session);
+      }
+      res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
+      return null;
+    }
+
+    if (result.decoded) {
+      const { identity: liveIdentity } = await resolveLiveBearerIdentity(result.decoded);
+      const caller = extractMcpCallerPrincipal(result.decoded, liveIdentity.tenantId, result);
+      const isSameBearerUid =
+        session.authMode === 'bearer' &&
+        Boolean(session.ownerUid) &&
+        Boolean(caller.ownerUid) &&
+        session.ownerUid === caller.ownerUid;
+
+      if (isSameBearerUid && (!isMcpSessionOwner(session, caller) || hasMcpSessionIdentityDrifted(session, liveIdentity))) {
+        evictMcpSession(sessionId, session);
+        res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+        return null;
+      }
+
+      if (!isMcpSessionOwner(session, caller)) {
+        res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+        return null;
+      }
+
+      return session;
+    }
+
+    const caller = extractMcpCallerPrincipal(undefined, null, result);
+    if (!isMcpSessionOwner(session, caller)) {
+      res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+      return null;
+    }
+
+    return session;
+  };
+
+  app.post('/api/mcp', mcpLimiter, async (req, res) => {
+    const result = await authenticateMcp(req, res);
+    if (!result.authed) return;
+
+    const sessionId = extractMcpSessionIdHeader(req);
+
+    if (sessionId) {
+      const session = await authorizeExistingSession(sessionId, result, res);
+      if (!session) return;
+
+      try {
+        await session.transport.handleRequest(req, res, req.body);
+      } catch (err: unknown) {
+        console.error('[MCP HTTP] Error processing POST for session', sessionId, err);
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Failed to process MCP request' });
+        }
+      }
+      return;
+    }
+
+    if (!isInitializeRequest(req.body)) {
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Bad Request: No valid session ID provided' },
+        id: null,
+      });
+    }
+
+    const initialPrincipal = extractMcpCallerPrincipal(result.decoded, null, result);
+    if (initialPrincipal.authMode === 'bearer' && !initialPrincipal.ownerUid) {
+      res.status(401).json({ error: 'Invalid Firebase Auth token: missing uid', code: 'UNAUTHORIZED_MCP' });
+      return;
+    }
+
+    pruneExpiredMcpSessions();
+
+    const generatedSessionId = crypto.randomUUID();
+    let transport: StreamableHTTPServerTransport | null = null;
+    try {
+      // Resolve principal/tenant/session context from the verified token so
+      // tool calls are tagged with the actor and tenant-scoped data is enforced.
+      let actorContext: McpActorContext | null = null;
+      if (result.decoded && isIdentityAvailable() && options.resolveIdentity) {
+        try {
+          const identity = await options.resolveIdentity(result.decoded);
+          actorContext = {
+            userId: String(result.decoded.uid ?? ''),
+            tenantId: identity.tenantId,
+            role: identity.role,
+            isSuperAdmin: Boolean(identity.isSuperAdmin),
+            sessionId: generatedSessionId,
+          };
+        } catch {
+          // Identity resolution failure leaves actor unbound (public-reference-only
+          // mode); ownerUid remains strictly bound to result.decoded.uid below.
+          actorContext = null;
+        }
+      }
+
+      const ownerPrincipal = extractMcpCallerPrincipal(result.decoded, actorContext?.tenantId ?? null, result);
+
+      transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => generatedSessionId,
+        onsessioninitialized: (sid) => {
+          const now = Date.now();
+          if (transport) {
+            mcpTransports.set(sid, {
+              transport,
+              authMode: ownerPrincipal.authMode,
+              ownerUid: ownerPrincipal.ownerUid,
+              tenantId: ownerPrincipal.tenantId,
+              apiKeyFingerprint: ownerPrincipal.apiKeyFingerprint,
+              apiKeyId: ownerPrincipal.apiKeyId,
+              role: actorContext?.role ?? null,
+              isSuperAdmin: actorContext?.isSuperAdmin ?? false,
+              createdAt: now,
+              expiresAt: now + sessionTtlMs,
+            });
+          }
+        },
+        onsessionclosed: (sid) => {
+          mcpTransports.delete(sid);
+        },
+      });
+
+      const currentTransport = transport;
+      currentTransport.onclose = () => {
+        if (currentTransport.sessionId) {
+          mcpTransports.delete(currentTransport.sessionId);
+        }
+      };
+
+      const mcpServer = createCapewiseMcpServer(actorContext);
+      await mcpServer.connect(currentTransport);
+      await currentTransport.handleRequest(req, res, req.body);
+    } catch (err: unknown) {
+      if (transport?.sessionId) {
+        mcpTransports.delete(transport.sessionId);
+      }
+      if (transport) {
+        void transport.close().catch(() => {});
+      }
+      console.error('[MCP HTTP] Failed to initialize Streamable HTTP transport:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to initialize MCP session' });
+      }
+    }
+  });
+
+  const handleMcpSessionRequest = async (req: express.Request, res: express.Response) => {
+    const result = await authenticateMcp(req, res);
+    if (!result.authed) return;
+
+    const sessionId = extractMcpSessionIdHeader(req);
+    if (!sessionId) {
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Bad Request: Missing mcp-session-id header' },
+        id: null,
+      });
+    }
+
+    const session = await authorizeExistingSession(sessionId, result, res);
+    if (!session) return;
+
+    try {
+      await session.transport.handleRequest(req, res);
+    } catch (err: unknown) {
+      console.error(`[MCP HTTP] Error processing ${req.method} for session`, sessionId, err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to process MCP session request' });
+      }
+    }
+  };
+
+  app.get('/api/mcp', mcpLimiter, handleMcpSessionRequest);
+  app.delete('/api/mcp', mcpLimiter, handleMcpSessionRequest);
+
+  return { mcpTransports, pruneExpiredMcpSessions };
+}
+
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const isProduction = process.env.NODE_ENV === 'production';
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
@@ -4983,250 +5396,17 @@ async function startServer() {
   app.post('/api/agent/stream/cancel', geminiLimiter, requireAuth(), agentStreamHandlers.cancelHandler);
 
   // --- OUTBOUND MCP DUAL-TRANSPORT STREAMABLE HTTP ENDPOINT (ADR-0019 / D19 / PBI-012) ---
-  const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
-
-  const pruneExpiredMcpSessions = (now: number = Date.now()) => {
-    for (const [sid, record] of mcpTransports.entries()) {
-      if (isMcpSessionExpired(record, now)) {
-        mcpTransports.delete(sid);
-        void record.transport.close().catch(() => {});
-      }
-    }
-  };
-
-  const extractMcpSessionIdHeader = (req: express.Request): string | undefined => {
-    const raw = req.headers?.['mcp-session-id'];
-    if (typeof raw === 'string') {
-      const trimmed = raw.trim();
-      return trimmed.length > 0 ? trimmed : undefined;
-    }
-    if (Array.isArray(raw) && typeof raw[0] === 'string') {
-      const trimmed = raw[0].trim();
-      return trimmed.length > 0 ? trimmed : undefined;
-    }
-    return undefined;
-  };
-
-  const mcpLimiter = rateLimit({
-    windowMs: 1 * 60 * 1000, // 1 minute
-    max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
-    message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
-  });
-
-  const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
-    const raw = req.headers?.['x-capewise-api-key'];
-    if (typeof raw !== 'string') return undefined;
-    const trimmed = raw.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-  };
-
-  const timingSafeSecretEquals = (provided: string | undefined, expected: string | undefined): boolean => {
-    if (!provided || !expected) return false;
-    const providedBuf = Buffer.from(provided, 'utf8');
-    const expectedBuf = Buffer.from(expected, 'utf8');
-    if (providedBuf.length !== expectedBuf.length) {
-      crypto.timingSafeEqual(expectedBuf, expectedBuf);
-      return false;
-    }
-    return crypto.timingSafeEqual(providedBuf, expectedBuf);
-  };
-
-  const authenticateMcp = async (req: express.Request, res: express.Response): Promise<{ authed: boolean; decoded?: unknown }> => {
-    const apiKey = extractMcpApiKeyHeader(req);
-    const authHeader = req.headers.authorization;
-
-    // In dev / test environments, accept developer test key
-    if (process.env.NODE_ENV !== 'production') {
-      if (timingSafeSecretEquals(apiKey, 'cw-dev-mcp-key-2026')) return { authed: true };
-    }
-
-    const configuredApiKey = process.env.CAPEWISE_MCP_API_KEY?.trim();
-    if (timingSafeSecretEquals(apiKey, configuredApiKey)) {
-      return { authed: true };
-    }
-
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.slice(7);
-      const adminAuth = getAdminAuth();
-      if (adminAuth) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(token);
-          return { authed: true, decoded };
-        } catch {
-          res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
-          return { authed: false };
-        }
-      }
-    }
-
-    res.status(401).json({
-      error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
-      code: 'UNAUTHORIZED_MCP',
-    });
-    return { authed: false };
-  };
-
-  app.post('/api/mcp', mcpLimiter, async (req, res) => {
-    const result = await authenticateMcp(req, res);
-    if (!result.authed) return;
-
-    const sessionId = extractMcpSessionIdHeader(req);
-
-    if (sessionId) {
-      const session = mcpTransports.get(sessionId);
-      if (!session || isMcpSessionExpired(session)) {
-        if (session) {
-          mcpTransports.delete(sessionId);
-          void session.transport.close().catch(() => {});
-        }
-        return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
-      }
-
-      const caller = extractMcpCallerPrincipal(result.decoded);
-      if (!isMcpSessionOwner(session, caller)) {
-        return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
-      }
-
-      try {
-        await session.transport.handleRequest(req, res, req.body);
-      } catch (err: unknown) {
-        console.error('[MCP HTTP] Error processing POST for session', sessionId, err);
-        if (!res.headersSent) {
-          res.status(500).json({ error: 'Failed to process MCP request' });
-        }
-      }
-      return;
-    }
-
-    if (!isInitializeRequest(req.body)) {
-      return res.status(400).json({
-        jsonrpc: '2.0',
-        error: { code: -32000, message: 'Bad Request: No valid session ID provided' },
-        id: null,
-      });
-    }
-
-    const initialPrincipal = extractMcpCallerPrincipal(result.decoded);
-    if (initialPrincipal.authMode === 'bearer' && !initialPrincipal.ownerUid) {
-      res.status(401).json({ error: 'Invalid Firebase Auth token: missing uid', code: 'UNAUTHORIZED_MCP' });
-      return;
-    }
-
-    pruneExpiredMcpSessions();
-
-    const generatedSessionId = crypto.randomUUID();
-    let transport: StreamableHTTPServerTransport | null = null;
-    try {
-      // Resolve principal/tenant/session context from the verified token so
-      // tool calls are tagged with the actor and tenant-scoped data is filtered.
-      let actorContext: McpActorContext | null = null;
-      if (result.decoded && getAdminApp()) {
-        try {
-          const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
-          actorContext = {
-            userId: (result.decoded as { uid?: string }).uid,
-            tenantId: identity.tenantId,
-            role: identity.role,
-            isSuperAdmin: identity.isSuperAdmin,
-            sessionId: generatedSessionId,
-          };
-        } catch {
-          // Identity resolution failure does not block MCP access; actor stays
-          // unbound so tools operate on public reference data only.
-          // ownerUid remains strictly bound to result.decoded.uid below.
-          actorContext = null;
-        }
-      }
-
-      const ownerPrincipal = extractMcpCallerPrincipal(result.decoded, actorContext?.tenantId ?? null);
-
-      transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: () => generatedSessionId,
-        onsessioninitialized: (sid) => {
-          const now = Date.now();
-          if (transport) {
-            mcpTransports.set(sid, {
-              transport,
-              authMode: ownerPrincipal.authMode,
-              ownerUid: ownerPrincipal.ownerUid,
-              tenantId: ownerPrincipal.tenantId,
-              createdAt: now,
-              expiresAt: now + DEFAULT_MCP_SSE_SESSION_TTL_MS,
-            });
-          }
-        },
-        onsessionclosed: (sid) => {
-          mcpTransports.delete(sid);
-        },
-      });
-
-      const currentTransport = transport;
-      currentTransport.onclose = () => {
-        if (currentTransport.sessionId) {
-          mcpTransports.delete(currentTransport.sessionId);
-        }
+  registerMcpRoutes(app, {
+    resolveIdentity: async (decoded) => {
+      const identity = await resolveRequesterIdentity(decoded, { db: getDb() });
+      return {
+        tenantId: identity.tenantId ?? null,
+        role: identity.role ?? null,
+        isSuperAdmin: identity.isSuperAdmin,
       };
-
-      const mcpServer = createCapewiseMcpServer(actorContext);
-      await mcpServer.connect(currentTransport);
-      await currentTransport.handleRequest(req, res, req.body);
-    } catch (err: unknown) {
-      if (transport?.sessionId) {
-        mcpTransports.delete(transport.sessionId);
-      }
-      if (transport) {
-        void transport.close().catch(() => {});
-      }
-      console.error('[MCP HTTP] Failed to initialize Streamable HTTP transport:', err);
-      if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to initialize MCP session' });
-      }
-    }
+    },
+    isIdentityResolutionAvailable: () => Boolean(getAdminApp()),
   });
-
-  const handleMcpSessionRequest = async (req: express.Request, res: express.Response) => {
-    const result = await authenticateMcp(req, res);
-    if (!result.authed) return;
-
-    const sessionId = extractMcpSessionIdHeader(req);
-    if (!sessionId) {
-      return res.status(400).json({
-        jsonrpc: '2.0',
-        error: { code: -32000, message: 'Bad Request: Missing mcp-session-id header' },
-        id: null,
-      });
-    }
-
-    const session = mcpTransports.get(sessionId);
-    if (!session || isMcpSessionExpired(session)) {
-      if (session) {
-        mcpTransports.delete(sessionId);
-        void session.transport.close().catch(() => {});
-      }
-      return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
-    }
-
-    const caller = extractMcpCallerPrincipal(result.decoded);
-    if (!isMcpSessionOwner(session, caller)) {
-      return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
-    }
-
-    try {
-      await session.transport.handleRequest(req, res);
-    } catch (err: unknown) {
-      console.error(`[MCP HTTP] Error processing ${req.method} for session`, sessionId, err);
-      if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to process MCP session request' });
-      }
-    }
-  };
-
-  app.get('/api/mcp', mcpLimiter, handleMcpSessionRequest);
-  app.delete('/api/mcp', mcpLimiter, handleMcpSessionRequest);
 
   // NOTE: the former POST /api/seed route was removed. It was a dead-code,
   // fully UNAUTHENTICATED handler that minted a hardcoded super_admin (fixed
@@ -9103,9 +9283,40 @@ async function startServer() {
   });
 }
 
-startServer().catch(async (err) => {
-  console.error("[FATAL] Server failed to start:", err);
-  captureServerException(err, { tags: { mechanism: 'startup' } });
-  await flushServerSentry(2000);
-  process.exit(1);
-});
+function isDirectServerEntrypoint(): boolean {
+  if (typeof require !== 'undefined' && typeof module !== 'undefined') {
+    return require.main === module;
+  }
+  const entryArg = process.argv[1];
+  if (!entryArg) return false;
+  try {
+    return typeof import.meta?.url === 'string' && path.resolve(entryArg) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectServerEntrypoint()) {
+  // Initialize server-side Sentry error tracking and performance monitoring
+  initServerSentry();
+
+  // Capture unhandled rejections / uncaught exceptions (while suppressing benign
+  // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
+  registerServerProcessErrorHandlers({
+    onShutdown: async (signal) => {
+      console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+      if (activeHttpServer) {
+        await new Promise<void>((resolve) => {
+          activeHttpServer?.close(() => resolve());
+        });
+      }
+    },
+  });
+
+  startServer().catch(async (err) => {
+    console.error("[FATAL] Server failed to start:", err);
+    captureServerException(err, { tags: { mechanism: 'startup' } });
+    await flushServerSentry(2000);
+    process.exit(1);
+  });
+}

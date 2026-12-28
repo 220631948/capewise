@@ -50,6 +50,8 @@
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
+ *   - 2026-12-28: Added synchronous actorContext authorization guard enforced before all 6 tool handlers
+ *     (tenant + role validation for bound actors; public-reference-only mode when unbound)
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -88,6 +90,68 @@ export interface McpActorContext {
   role: string | null;
   isSuperAdmin: boolean;
   sessionId: string | null;
+}
+
+export const ALLOWED_MCP_ROLES: ReadonlySet<string> = new Set([
+  'super_admin',
+  'tenant_admin',
+  'owner',
+  'standard_user',
+]);
+
+export interface McpToolAuthorizationContext {
+  mode: 'public_reference_only' | 'tenant_scoped';
+  tenantId: string | null;
+}
+
+/**
+ * Synchronous authorization guard enforced before executing any MCP tool.
+ * - Unbound sessions (stdio transport or API-key-only auth) operate strictly in
+ *   public-reference-only mode.
+ * - Bound Bearer sessions must carry a valid userId, and non-super-admin callers
+ *   must hold an allowlisted role and a non-empty tenantId.
+ */
+export function assertMcpToolAuthorized(
+  toolName: string,
+  actorContext?: McpActorContext | null
+): McpToolAuthorizationContext {
+  if (!actorContext) {
+    return { mode: 'public_reference_only', tenantId: null };
+  }
+
+  const userId = typeof actorContext.userId === 'string' ? actorContext.userId.trim() : '';
+  if (!userId) {
+    throw new McpError(
+      ErrorCode.InvalidRequest,
+      `Forbidden: MCP caller missing valid userId for tool '${toolName}'.`
+    );
+  }
+
+  if (actorContext.isSuperAdmin) {
+    const tenantId = typeof actorContext.tenantId === 'string' && actorContext.tenantId.trim().length > 0
+      ? actorContext.tenantId.trim()
+      : null;
+    return { mode: 'tenant_scoped', tenantId };
+  }
+
+  const rawRole = typeof actorContext.role === 'string' ? actorContext.role.trim().toLowerCase() : '';
+  const normalizedRole = rawRole === 'superadmin' ? 'super_admin' : rawRole;
+  if (!normalizedRole || !ALLOWED_MCP_ROLES.has(normalizedRole)) {
+    throw new McpError(
+      ErrorCode.InvalidRequest,
+      `Forbidden: MCP caller role is not authorized to invoke tool '${toolName}'.`
+    );
+  }
+
+  const tenantId = typeof actorContext.tenantId === 'string' ? actorContext.tenantId.trim() : '';
+  if (!tenantId) {
+    throw new McpError(
+      ErrorCode.InvalidRequest,
+      `Forbidden: MCP caller must belong to an active tenant to invoke tool '${toolName}'.`
+    );
+  }
+
+  return { mode: 'tenant_scoped', tenantId };
 }
 
 /**
@@ -159,6 +223,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       },
     },
     async ({ query, limit = 10 }) => {
+      assertMcpToolAuthorized('search_parcels', actorContext);
       const startTime = performance.now();
       const cleanQuery = query.trim();
       if (!cleanQuery) {
@@ -294,6 +359,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       },
     },
     async (args) => {
+      assertMcpToolAuthorized('get_property_dossier', actorContext);
       let coords: [number, number] | null = null;
       let resolvedParcel: (typeof CADASTRE_PARCELS_STORE)[0] | undefined;
 
@@ -382,6 +448,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       },
     },
     async ({ zoningCode, parcelAreaM2, coordinates, erfNumber, heightOption = 'wallPlate' }) => {
+      assertMcpToolAuthorized('compute_zoning_envelope', actorContext);
       if (coordinates) {
         assertValidCoordinates(coordinates[0], coordinates[1]);
       }
@@ -458,6 +525,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       },
     },
     async ({ marketValueZar, zoningCode = 'SR1', propertyType, pensionerRebate = false, fiscalYear = '2025' }) => {
+      assertMcpToolAuthorized('calculate_municipal_rates', actorContext);
       if (!Number.isFinite(marketValueZar) || marketValueZar < 0) {
         throw new McpError(ErrorCode.InvalidParams, `Invalid marketValueZar: must be a non-negative finite number.`);
       }
@@ -535,6 +603,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       },
     },
     async ({ longitude, latitude, radiusMeters = 800 }) => {
+      assertMcpToolAuthorized('query_overpass_transit', actorContext);
       assertValidCoordinates(longitude, latitude);
 
       try {
@@ -596,6 +665,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       },
     },
     async ({ longitude, latitude, maxCloudCoverPercent = 15, maxLookbackDays = 90 }) => {
+      assertMcpToolAuthorized('get_satellite_ndvi', actorContext);
       assertValidCoordinates(longitude, latitude);
 
       try {
