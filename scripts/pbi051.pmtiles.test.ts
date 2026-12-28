@@ -410,6 +410,7 @@ test('T12 build pipeline packs every fetched feature and writes a valid manifest
   try {
     const result = await buildCoctPmtiles({
       outputDir,
+      clearanceApproved: true,
       now: () => new Date('2026-11-04T12:00:00.000Z'),
       dependencies: {
         fetchImpl: fakeFetch as never,
@@ -439,6 +440,45 @@ test('T12 build pipeline packs every fetched feature and writes a valid manifest
     assert.ok(seenArgs[0].includes('--no-feature-limit'));
     assert.ok(seenArgs[0].includes('--no-tile-size-limit'));
     assert.ok(seenArgs[0].includes('properties'));
+  } finally {
+    fs.rmSync(outputDir, { recursive: true, force: true });
+  }
+});
+
+test('T13 buildCoctPmtiles fails closed at startup before querying Property/FeatureServer/0 while COCT_COMMERCIAL_CLEARANCE_APPROVED is false', async () => {
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pbi051-blocked-'));
+  let fetchCalls = 0;
+  let tippecanoeCalls = 0;
+
+  try {
+    await assert.rejects(
+      () =>
+        buildCoctPmtiles({
+          outputDir,
+          dependencies: {
+            fetchImpl: (async () => {
+              fetchCalls += 1;
+              return new Response('{}', { status: 200 });
+            }) as never,
+            probeTippecanoe: () => {
+              tippecanoeCalls += 1;
+              return 'v2.53.0';
+            },
+            runTippecanoe: () => {
+              tippecanoeCalls += 1;
+            },
+            verifyArchive: async () => undefined,
+          },
+        }),
+      (err: unknown) => {
+        const e = err as { code?: string; message?: string };
+        assert.equal(e.code, 'COCT_CLEARANCE_PENDING');
+        assert.match(e.message ?? '', /COCT_COMMERCIAL_CLEARANCE_APPROVED/i);
+        return true;
+      },
+    );
+    assert.equal(fetchCalls, 0, 'must not query Property/FeatureServer/0 when CoCT clearance is pending');
+    assert.equal(tippecanoeCalls, 0, 'must not invoke tippecanoe when CoCT clearance is pending');
   } finally {
     fs.rmSync(outputDir, { recursive: true, force: true });
   }

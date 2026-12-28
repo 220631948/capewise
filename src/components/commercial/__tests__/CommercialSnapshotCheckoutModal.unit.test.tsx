@@ -33,6 +33,9 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created unit test suite covering checkout error recovery, profile-specific
  *     acknowledgement copy, and cancelUrl profile round-trip.
+ *   - 2026-12-28: Added Tier 1 CSG/NSDI fallback mode tests (Tier 2 disabled by default while
+ *     COCT_COMMERCIAL_CLEARANCE_APPROVED === false; CSG/NSDI scope disclosures) while preserving
+ *     cleared Tier 2 checkout tests via coctClearanceApproved: true.
  * ============================================================
  */
 
@@ -182,7 +185,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
       return new Response('{}', { status: 404 });
     }) as typeof fetch;
 
-    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+    await withCheckoutModal({ coctClearanceApproved: true }, mockFetch, async ({ dom, rootNode }) => {
       const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
       const suburbInput = rootNode.querySelector('#checkout-suburb') as HTMLInputElement;
       const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
@@ -320,7 +323,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
 
       const alertEl = rootNode.querySelector('[role="alert"]');
       assert.ok(alertEl, '404 ERF_NOT_FOUND must render inline error alert');
-      assert.match(alertEl.textContent || '', /was not found in the City of Cape Town cadastre/i);
+      assert.match(alertEl.textContent || '', /was not found in the CSG \/ NSDI national cadastre/i);
       assert.strictEqual(findButtonByText(rootNode, 'Try again'), undefined);
       assert.ok(
         rootNode.querySelector('#checkout-erf-number'),
@@ -368,12 +371,12 @@ describe('CommercialSnapshotCheckoutModal', () => {
   it('renders profile-specific acknowledgement copy and matching aria-label without UDZ or tax advice wording', async () => {
     const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
 
-    await withCheckoutModal({}, mockFetch, async ({ rootNode }) => {
+    await withCheckoutModal({ coctClearanceApproved: true }, mockFetch, async ({ rootNode }) => {
       const checkbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
       const label = rootNode.querySelector('label[for="checkout-acknowledge"]') as HTMLLabelElement;
       assert.ok(checkbox && label);
 
-      const tier1Expected = getDossierAcknowledgementCopy('TIER_1_FACTUAL');
+      const tier1Expected = getDossierAcknowledgementCopy('TIER_1_FACTUAL', true);
       assert.strictEqual(label.textContent?.trim(), tier1Expected);
       assert.strictEqual(checkbox.getAttribute('aria-label'), tier1Expected);
       assert.doesNotMatch(tier1Expected, /\bUDZ\b|tax advice|tax practitioner/i);
@@ -385,12 +388,35 @@ describe('CommercialSnapshotCheckoutModal', () => {
         tier2Button.click();
       });
 
-      const tier2Expected = getDossierAcknowledgementCopy('TIER_2_FEASIBILITY');
+      const tier2Expected = getDossierAcknowledgementCopy('TIER_2_FEASIBILITY', true);
       assert.strictEqual(label.textContent?.trim(), tier2Expected);
       assert.strictEqual(checkbox.getAttribute('aria-label'), tier2Expected);
       assert.doesNotMatch(tier2Expected, /\bUDZ\b|tax advice|tax practitioner/i);
       assert.match(tier2Expected, /mathematical pre-feasibility screening/i);
       assert.match(tier2Expected, /independent verification/i);
+    });
+  });
+
+  it('disables Tier 2 and shows CSG/NSDI Tier 1 scope disclosures by default while COCT_COMMERCIAL_CLEARANCE_APPROVED is false', async () => {
+    const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+
+    await withCheckoutModal({ initialProfile: 'TIER_2_FEASIBILITY' }, mockFetch, async ({ rootNode }) => {
+      const tier1Button = findButtonByText(rootNode, 'Tier 1')!;
+      const tier2Button = findButtonByText(rootNode, 'Tier 2')!;
+      assert.ok(tier1Button && tier2Button, 'both tier buttons must render');
+      assert.strictEqual(tier2Button.disabled, true, 'Tier 2 must be disabled while CoCT clearance is pending');
+      assert.strictEqual(tier1Button.getAttribute('aria-pressed'), 'true', 'modal must fall back to Tier 1 when clearance is false');
+
+      const bodyText = rootNode.textContent || '';
+      assert.match(bodyText, /National CSG \/ NSDI Tier 1 Scope/i);
+      assert.match(bodyText, /City of Cape Town zoning, municipal valuation\/rates, heritage overlays, and Tier 2 feasibility dossiers remain paused/i);
+      assert.match(bodyText, /Pending City of Cape Town commercial clearance/i);
+
+      const label = rootNode.querySelector('label[for="checkout-acknowledge"]') as HTMLLabelElement;
+      const tier1FallbackCopy = getDossierAcknowledgementCopy('TIER_1_FACTUAL', false);
+      assert.strictEqual(label.textContent?.trim(), tier1FallbackCopy);
+      assert.match(tier1FallbackCopy, /CSG.*NSDI/i);
+      assert.match(tier1FallbackCopy, /excludes City of Cape Town zoning/i);
     });
   });
 });

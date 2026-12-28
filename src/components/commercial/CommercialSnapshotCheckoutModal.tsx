@@ -74,6 +74,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '@/config/complianceFlags';
 import {
   DOSSIER_TIERS,
   DossierTierComparisonTable,
@@ -101,6 +102,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  /** Optional override for tests; defaults to compile-time COCT_COMMERCIAL_CLEARANCE_APPROVED. */
+  coctClearanceApproved?: boolean;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -129,12 +132,19 @@ const INPUT_EDITABLE_ERROR_CODES = new Set([
   'ERF_NOT_FOUND',
   'ERF_NOT_FOUND_IN_SUBURB',
   'INVALID_BUYER_EMAIL',
+  'COCT_CLEARANCE_PENDING',
 ]);
 
-export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
+export function getDossierAcknowledgementCopy(
+  profile: DossierProfile,
+  coctClearanceApproved: boolean = COCT_COMMERCIAL_CLEARANCE_APPROVED
+): string {
   const tier = DOSSIER_TIERS[profile];
   if (profile === 'TIER_2_FEASIBILITY') {
     return `I acknowledge that ${tier.title} (${tier.shortLabel}) is a mathematical pre-feasibility screening based on indicative municipal data and requires independent verification by a registered town planner, architect, or conveyancer before relying on it for development or investment decisions.`;
+  }
+  if (!coctClearanceApproved) {
+    return `I acknowledge that ${tier.title} (${tier.shortLabel}) is compiled exclusively from cleared Chief Surveyor-General (CSG) and National Spatial Data Infrastructure (NSDI) records and user-supplied inputs, excludes City of Cape Town zoning, valuation, rates, and heritage attributes pending municipal clearance, and should be verified against official Deeds Office and Surveyor-General records.`;
   }
   return `I acknowledge that ${tier.title} (${tier.shortLabel}) is an indicative cadastral and municipal valuation record compiled from public City of Cape Town data and should be verified against the official Deeds Office and Surveyor-General records.`;
 }
@@ -146,14 +156,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   erfNumber: initialErfNumber,
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
+  coctClearanceApproved = COCT_COMMERCIAL_CLEARANCE_APPROVED,
   onComplete,
 }) => {
+  const effectiveInitialProfile: DossierProfile = coctClearanceApproved
+    ? initialProfile
+    : 'TIER_1_FACTUAL';
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
   const isParcelLocked = initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
   const [state, setState] = useState<CheckoutState>('idle');
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
-  const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(effectiveInitialProfile);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
   const [session, setSession] = useState<{
@@ -175,10 +189,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   useEffect(() => {
     setErfNumber(initialErfNumber);
-    setSelectedProfile(initialProfile);
+    setSelectedProfile(effectiveInitialProfile);
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
-  }, [initialErfNumber, initialProfile, suburb, isOpen]);
+  }, [initialErfNumber, effectiveInitialProfile, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
@@ -201,7 +215,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   const handleClose = useCallback(() => {
     setState('idle');
-    setSelectedProfile(initialProfile);
+    setSelectedProfile(effectiveInitialProfile);
     setBuyerEmail('');
     setParcelUnlockedOnError(false);
     setIsLoading(false);
@@ -209,7 +223,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setEntitlement(null);
     setError(null);
     onClose();
-  }, [initialProfile, onClose]);
+  }, [effectiveInitialProfile, onClose]);
 
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
@@ -242,6 +256,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
+          if (response.status === 403 && errorData.code === 'COCT_CLEARANCE_PENDING') {
+            setState('idle');
+            setIsLoading(false);
+            setError({
+              message:
+                errorData.error ||
+                'Tier 2 feasibility dossiers are unavailable while City of Cape Town commercial clearance is pending.',
+              code: 'COCT_CLEARANCE_PENDING',
+              retryable: false,
+            });
+            return;
+          }
           throw new Error(errorData.error || `Checkout failed: ${response.status}`);
         }
 
@@ -300,7 +326,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             const lookupMessage =
               lookupCode === 'ERF_NOT_FOUND_IN_SUBURB'
                 ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
-                : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
+                : coctClearanceApproved
+                  ? `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`
+                  : `Erf ${erfNumber.trim()} was not found in the CSG / NSDI national cadastre. Check the erf number and try again.`;
             setParcelUnlockedOnError(true);
             setState('idle');
             setIsLoading(false);
@@ -343,7 +371,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [erfNumber, selectedSuburb, buyerEmailValid, handleCreateSession]
+    [erfNumber, selectedSuburb, buyerEmailValid, coctClearanceApproved, handleCreateSession]
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)
@@ -425,7 +453,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   if (!isOpen) return null;
 
-  const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
+  const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile, coctClearanceApproved);
   const showTryAgainButton =
     Boolean(error?.retryable) &&
     Boolean(error && !INPUT_EDITABLE_ERROR_CODES.has(error.code));
@@ -550,7 +578,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       htmlFor="checkout-erf-number"
                       className="text-xs font-medium text-fg-secondary"
                     >
-                      City of Cape Town Erf Number
+                      {coctClearanceApproved
+                        ? 'City of Cape Town Erf Number'
+                        : 'National Cadastre Erf Number (CSG / NSDI)'}
                     </label>
                     <input
                       type="text"
@@ -592,7 +622,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <DossierTierComparisonTable
                 variant="full"
                 selectedProfile={selectedProfile}
+                coctClearanceApproved={coctClearanceApproved}
                 onSelectTier={(profile) => {
+                  if (!coctClearanceApproved && profile === 'TIER_2_FEASIBILITY') {
+                    return;
+                  }
                   setSelectedProfile(profile);
                   if (error) clearError();
                 }}

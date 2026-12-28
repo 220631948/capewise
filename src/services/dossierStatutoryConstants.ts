@@ -45,3 +45,13 @@ export const DOSSIER_DATA_LICENSE_ATTRIBUTION =
 
 export const DOSSIER_CADASTRAL_SOURCE =
   'Surveyor-General SG26 Cadastre • CoCT Development Management Scheme (DMS 2015)';
+
+export const CSG_NSDI_TIER1_STATUTORY_DISCLAIMER =
+  'NATIONAL SOURCE PROVENANCE NOTICE: This Tier 1 factual snapshot is compiled exclusively from cleared Chief Surveyor-General (CSG) and National Spatial Data Infrastructure (NSDI) sources (DATA-031, SDI Act 54 of 2003) and user-supplied parcel inputs. City of Cape Town zoning, municipal valuation/rates, heritage, and ArcGIS cadastre attributes are intentionally excluded pending written municipal commercial clearance.';
+
+export const CSG_NSDI_TIER1_LICENSE_ATTRIBUTION =
+  'Cleared national cadastral metadata published by Chief Surveyor-General (DALRRD) / NSDI under the Spatial Data Infrastructure Act 54 of 2003 (DATA-031). Excludes City of Cape Town datasets.';
+
+export const CSG_NSDI_TIER1_CADASTRAL_SOURCE =
+  'Chief Surveyor-General (DALRRD) / National Spatial Data Infrastructure (NSDI) — DATA-031';
+

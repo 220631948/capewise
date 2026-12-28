@@ -170,6 +170,20 @@ else
   done
 fi
 
+# 6b. Dataset licence registry gate (mechanical parity & fail-closed restricted check)
+hdr "6b. Dataset licence registry gate"
+
+LICENCE_GATE="$REPO_ROOT/scripts/quality/licence-gate.mjs"
+if [[ ! -f "$LICENCE_GATE" ]]; then
+  blocked "scripts/quality/licence-gate.mjs is required for this section and was not found"
+else
+  if node "$LICENCE_GATE" >/dev/null 2>&1; then
+    pass "licence-gate.mjs passed (all commercial datasets and declared map layers verified)"
+  else
+    fail "licence-gate.mjs reported a failure — run: node scripts/quality/licence-gate.mjs"
+  fi
+fi
+
 # 7. Human-assessed items — reported, never gated
 hdr "7. Human-assessed items (MANUAL_REQUIRED — not machine decidable, not gated)"
 manual "POPIA: lawful basis, retention limit and data-subject rights for parcel ownership data (needs a DPIA)"

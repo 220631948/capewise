@@ -148,14 +148,24 @@ describe('CommercialCancelPage', () => {
           await new Promise((resolve) => setTimeout(resolve, 50));
         });
 
+        const tier1Button = Array.from(body.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Tier 1')
+        ) as HTMLButtonElement | undefined;
         const tier2Button = Array.from(body.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Tier 2')
-        );
-        assert.ok(tier2Button, 'Tier 2 selector button must render inside retry modal');
+        ) as HTMLButtonElement | undefined;
+        assert.ok(tier1Button && tier2Button, 'Tier 1 and Tier 2 selector buttons must render inside retry modal');
+        // While COCT_COMMERCIAL_CLEARANCE_APPROVED is false, Tier 2 checkout is disabled
+        // and the retry modal safely falls back to cleared CSG/NSDI Tier 1.
         assert.strictEqual(
-          tier2Button.getAttribute('aria-pressed'),
+          tier2Button.disabled,
+          true,
+          'Tier 2 must be disabled in retry modal while CoCT clearance is pending'
+        );
+        assert.strictEqual(
+          tier1Button.getAttribute('aria-pressed'),
           'true',
-          'Tier 2 must be preselected in the retry modal'
+          'Retry modal must fall back to Tier 1 while CoCT clearance is pending'
         );
       }
     );

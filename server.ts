@@ -324,10 +324,19 @@ import {
   isMcpSessionOwner,
   isMcpSessionExpired,
 } from './src/server/mcpSessionOwnership.ts';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from './src/config/complianceFlags.ts';
 import {
-  lookupLiveCoctErf,
   CoctCadastreUnavailableError,
 } from './src/server/commercial/coctErfLookupService.ts';
+import {
+  CsgNsdiCadastreUnavailableError,
+} from './src/server/commercial/csgNsdiCadastreLookupService.ts';
+import {
+  COCT_CLEARANCE_PENDING_CODE,
+  COCT_CLEARANCE_PENDING_MESSAGE,
+  isTier2BlockedByClearance,
+  resolveCommercialParcelLookup,
+} from './src/server/commercial/commercialClearancePolicy.ts';
 import {
   AzureArtifactBlobStore,
   fulfillAndStoreSealedDossier,
@@ -7234,18 +7243,28 @@ async function startServer() {
     });
   };
 
-  // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
-  // Fails closed with 409 when multiple suburbs share the same erf number, and
-  // never falls back to synthetic demo parcels during commercial checkout.
+  // 4a. Pre-payment erf lookup — enforces COCT_COMMERCIAL_CLEARANCE_APPROVED.
+  // When clearance is false, routes exclusively through cleared CSG/NSDI national
+  // cadastre (zero calls to lookupLiveCoctErf) and rejects TIER_2_FEASIBILITY with 403.
+  // Fails closed with 409 on multi-suburb ambiguity and 503 on upstream outage.
   app.get('/api/commercial/lookup/erf', planningLimiter, async (req, res) => {
     try {
       const erfNumber = String(req.query.erfNumber || '').trim().toUpperCase();
       const suburb = String(req.query.suburb || '').trim().toUpperCase();
+      const requestedProfile = String(req.query.profile || '').trim().toUpperCase();
       if (!erfNumber) {
         return res.status(400).json({ error: 'erfNumber is required', code: 'MISSING_ERF_NUMBER' });
       }
+      if (isTier2BlockedByClearance(requestedProfile, COCT_COMMERCIAL_CLEARANCE_APPROVED)) {
+        return res.status(403).json({
+          error: COCT_CLEARANCE_PENDING_MESSAGE,
+          code: COCT_CLEARANCE_PENDING_CODE,
+        });
+      }
 
-      const result = await lookupLiveCoctErf(erfNumber, suburb || undefined);
+      const result = await resolveCommercialParcelLookup(erfNumber, suburb || undefined, {
+        clearanceApproved: COCT_COMMERCIAL_CLEARANCE_APPROVED,
+      });
 
       if (result.status === 'not_found') {
         return res.status(404).json({ error: 'ERF_NOT_FOUND', code: 'ERF_NOT_FOUND' });
@@ -7270,12 +7289,22 @@ async function startServer() {
         suburb: parcel.suburb,
         municipality: parcel.municipality,
         extentM2: parcel.extentM2,
-        zoning: parcel.zoning,
+        zoning: parcel.clearanceMode === 'COCT_CLEARED' ? parcel.zoning : null,
         address: parcel.address,
         coordinates: parcel.coordinates,
         source: parcel.source,
+        clearanceMode: parcel.clearanceMode,
+        ...(parcel.clearanceMode === 'CSG_NSDI_TIER_1_FALLBACK'
+          ? { datasetId: parcel.datasetId, provenanceLabel: parcel.provenanceLabel }
+          : {}),
       });
     } catch (err) {
+      if (err instanceof CsgNsdiCadastreUnavailableError) {
+        return res.status(503).json({
+          error: 'CSG/NSDI national cadastre service is temporarily unavailable. Please try again shortly.',
+          code: err.code,
+        });
+      }
       if (err instanceof CoctCadastreUnavailableError) {
         return res.status(503).json({
           error: 'City of Cape Town cadastre service is temporarily unavailable. Please try again shortly.',
@@ -7294,6 +7323,12 @@ async function startServer() {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
+        });
+      }
+      if (isTier2BlockedByClearance(String(profile), COCT_COMMERCIAL_CLEARANCE_APPROVED)) {
+        return res.status(403).json({
+          error: COCT_CLEARANCE_PENDING_MESSAGE,
+          code: COCT_CLEARANCE_PENDING_CODE,
         });
       }
 
@@ -7432,6 +7467,13 @@ async function startServer() {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
       }
 
+      if (isTier2BlockedByClearance(profile, COCT_COMMERCIAL_CLEARANCE_APPROVED)) {
+        return res.status(403).json({
+          error: COCT_CLEARANCE_PENDING_MESSAGE,
+          code: COCT_CLEARANCE_PENDING_CODE,
+        });
+      }
+
       const db = getDb();
       if (!db) {
         return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
@@ -7466,16 +7508,26 @@ async function startServer() {
         });
       }
 
-      // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
-      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
+      // Resolve parcel metadata through the clearance-gated cadastre adapter.
+      // When COCT_COMMERCIAL_CLEARANCE_APPROVED is false, this uses ONLY CSG/NSDI
+      // and fails closed (HTTP 503) if CSG/NSDI is unavailable.
+      let lookupResult: Awaited<ReturnType<typeof resolveCommercialParcelLookup>> | null = null;
       if (erfNumber) {
         try {
-          liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
-        } catch {
-          liveParcel = null;
+          lookupResult = await resolveCommercialParcelLookup(erfNumber, suburb, {
+            clearanceApproved: COCT_COMMERCIAL_CLEARANCE_APPROVED,
+          });
+        } catch (lookupErr) {
+          if (lookupErr instanceof CsgNsdiCadastreUnavailableError) {
+            return res.status(503).json({
+              error: 'CSG/NSDI national cadastre service is temporarily unavailable. Fulfillment failed closed.',
+              code: lookupErr.code,
+            });
+          }
+          lookupResult = null;
         }
       }
-      const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+      const matchedParcel = lookupResult?.status === 'found' ? lookupResult.parcel : null;
 
       const sealStore = new ReportSealStore({ db });
       const fulfilled = await fulfillAndStoreSealedDossier(
@@ -7485,10 +7537,14 @@ async function startServer() {
           profile,
           sg26Code: matchedParcel?.sg26Code || sg26,
           extentM2: matchedParcel?.extentM2,
-          zoningCode: matchedParcel?.zoning,
+          zoningCode:
+            matchedParcel && matchedParcel.clearanceMode === 'COCT_CLEARED'
+              ? matchedParcel.zoning
+              : undefined,
           address: matchedParcel?.address,
           coordinates: matchedParcel?.coordinates,
           tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
+          clearanceApproved: COCT_COMMERCIAL_CLEARANCE_APPROVED,
         },
         { sealStore, blobStore }
       );
@@ -7565,6 +7621,13 @@ async function startServer() {
         });
       }
 
+      if (isTier2BlockedByClearance(String(profile), COCT_COMMERCIAL_CLEARANCE_APPROVED)) {
+        return res.status(403).json({
+          error: COCT_CLEARANCE_PENDING_MESSAGE,
+          code: COCT_CLEARANCE_PENDING_CODE,
+        });
+      }
+
       const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
@@ -7583,13 +7646,21 @@ async function startServer() {
         });
       }
 
-      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
+      let lookupResult: Awaited<ReturnType<typeof resolveCommercialParcelLookup>> | null = null;
       try {
-        liveParcel = await lookupLiveCoctErf(String(erfNumber), String(suburb));
-      } catch {
-        liveParcel = null;
+        lookupResult = await resolveCommercialParcelLookup(String(erfNumber), String(suburb), {
+          clearanceApproved: COCT_COMMERCIAL_CLEARANCE_APPROVED,
+        });
+      } catch (lookupErr) {
+        if (lookupErr instanceof CsgNsdiCadastreUnavailableError) {
+          return res.status(503).json({
+            error: 'CSG/NSDI national cadastre service is temporarily unavailable. Concierge fulfillment failed closed.',
+            code: lookupErr.code,
+          });
+        }
+        lookupResult = null;
       }
-      const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+      const matchedParcel = lookupResult?.status === 'found' ? lookupResult.parcel : null;
 
       const sealStore = new ReportSealStore({ db });
       const fulfilled = await fulfillAndStoreSealedDossier(
@@ -7599,11 +7670,15 @@ async function startServer() {
           profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
           sg26Code: matchedParcel?.sg26Code,
           extentM2: matchedParcel?.extentM2,
-          zoningCode: matchedParcel?.zoning,
+          zoningCode:
+            matchedParcel && matchedParcel.clearanceMode === 'COCT_CLEARED'
+              ? matchedParcel.zoning
+              : undefined,
           address: matchedParcel?.address,
           coordinates: matchedParcel?.coordinates,
           tenantId: tenantId || 'public',
           generatedByUserId: userId,
+          clearanceApproved: COCT_COMMERCIAL_CLEARANCE_APPROVED,
         },
         { sealStore, blobStore }
       );

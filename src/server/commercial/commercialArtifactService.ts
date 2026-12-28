@@ -45,7 +45,13 @@
  * ============================================================
  */
 
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags.js';
 import { buildDossierPdfFromPayload } from '../../services/dossierPdfService.js';
+import {
+  CSG_NSDI_TIER1_CADASTRAL_SOURCE,
+  CSG_NSDI_TIER1_LICENSE_ATTRIBUTION,
+  CSG_NSDI_TIER1_STATUTORY_DISCLAIMER,
+} from '../../services/dossierStatutoryConstants.js';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -149,6 +155,8 @@ export interface FulfillSealedDossierParams {
   tenantId?: string;
   generatedByUserId?: string;
   fixedTimestamp?: string;
+  /** Optional override for tests; defaults to compile-time COCT_COMMERCIAL_CLEARANCE_APPROVED. */
+  clearanceApproved?: boolean;
 }
 
 export interface FulfillSealedDossierResult {
@@ -192,6 +200,8 @@ export async function fulfillAndStoreSealedDossier(
   const coordinates = resolveSafeCoordinates(params.coordinates);
   const sg26Code =
     params.sg26Code || `C01600000000${erfNumber.replace(/[^0-9]/g, '').padStart(8, '0')}00000`;
+  const clearanceApproved = params.clearanceApproved ?? COCT_COMMERCIAL_CLEARANCE_APPROVED;
+  const isNationalTier1Fallback = !clearanceApproved && params.profile === 'TIER_1_FACTUAL';
 
   const erfRecord: ErfRecord = {
     id: sg26Code,
@@ -200,9 +210,13 @@ export async function fulfillAndStoreSealedDossier(
     suburb,
     allotmentArea: suburb,
     address: params.address || `Erf ${erfNumber}, ${suburb}`,
-    zoning: params.zoningCode || '',
+    // Never include City of Cape Town zoning or valuation in Tier 1 fallback mode
+    zoning: isNationalTier1Fallback ? '' : (params.zoningCode || ''),
     areaSqm: params.extentM2 && params.extentM2 > 0 ? params.extentM2 : 500,
-    lastValuation: params.valuationZar && params.valuationZar > 0 ? params.valuationZar : 0,
+    lastValuation:
+      isNationalTier1Fallback
+        ? 0
+        : (params.valuationZar && params.valuationZar > 0 ? params.valuationZar : 0),
     coordinates,
     geometry: {
       type: 'Point',
@@ -210,8 +224,16 @@ export async function fulfillAndStoreSealedDossier(
     },
     properties: {
       SG26_CODE: sg26Code,
-      PRTY_NMBR: erfNumber,
-      OFC_SBRB_NAME: suburb,
+      ...(isNationalTier1Fallback
+        ? {
+            PARCEL_NO: erfNumber,
+            ALLOTMENT: suburb,
+            SOURCE_DATASET: 'DATA-031',
+          }
+        : {
+            PRTY_NMBR: erfNumber,
+            OFC_SBRB_NAME: suburb,
+          }),
     },
   } as unknown as ErfRecord;
 
@@ -220,6 +242,43 @@ export async function fulfillAndStoreSealedDossier(
     tenantId: params.tenantId || 'public',
     fixedTimestamp: params.fixedTimestamp,
   });
+
+  if (isNationalTier1Fallback) {
+    dossierPayload.property.municipality = 'South Africa (National CSG/NSDI Cadastre)';
+    dossierPayload.zoning = {
+      code: 'EXCLUDED_PENDING_COCT_CLEARANCE',
+      schemeName: 'Excluded — National CSG/NSDI Tier 1 Mode',
+      category: 'OTHER',
+      primaryRights: [],
+      consentUses: [],
+      prohibitedUses: [],
+    };
+    dossierPayload.municipalRates = {
+      valuationStatus: 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED',
+      valuationZar: null,
+      promulgatedModel: {
+        monthlyRatesZar: null,
+        rateFactor: 0,
+        annualRatesZar: null,
+        description: 'Excluded in CSG/NSDI Tier 1 national fallback mode pending CoCT clearance.',
+      },
+      interimUniformModel: {
+        monthlyRatesZar: null,
+        rateFactor: 0,
+        annualRatesZar: null,
+        description: 'Excluded in CSG/NSDI Tier 1 national fallback mode pending CoCT clearance.',
+      },
+      judicialNotice:
+        'City of Cape Town municipal valuation and rates attributes are excluded from CSG/NSDI Tier 1 fallback dossiers pending written municipal clearance.',
+    };
+    dossierPayload.legalAndProvenance = {
+      ...dossierPayload.legalAndProvenance,
+      cadastralSourceMode: 'csg-nsdi-fallback',
+      cadastralSource: CSG_NSDI_TIER1_CADASTRAL_SOURCE,
+      dataLicenseAttribution: CSG_NSDI_TIER1_LICENSE_ATTRIBUTION,
+      statutoryDisclaimer: CSG_NSDI_TIER1_STATUTORY_DISCLAIMER,
+    };
+  }
 
   const pdfBytes = await buildDossierPdfFromPayload(dossierPayload);
   const pdfBinarySha256 = computeArtifactDigest(pdfBytes);

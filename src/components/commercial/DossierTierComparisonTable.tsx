@@ -25,7 +25,10 @@
 
 import React from 'react';
 import { Check, Minus, FileDown, Shield } from 'lucide-react';
-import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
+import {
+  COCT_COMMERCIAL_CLEARANCE_APPROVED,
+  WD_STAT_01_NO_PI_CLEARED,
+} from '@/config/complianceFlags';
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 
@@ -77,6 +80,16 @@ const COMPARISON_ROWS: DossierFeatureRow[] = [
   { label: 'Verification seal (/verify/:sealId)', tier1: true, tier2: true },
 ];
 
+const NATIONAL_FALLBACK_COMPARISON_ROWS: DossierFeatureRow[] = [
+  { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450 (Pending)' },
+  { label: 'National CSG/NSDI SG26 & parcel extent', tier1: true, tier2: true },
+  { label: 'CoCT DMS zoning & GV2025 municipal rates', tier1: false, tier2: true },
+  { label: 'Environmental hazard screening', tier1: false, tier2: true },
+  { label: 'Buildable envelope & setbacks', tier1: false, tier2: true },
+  { label: 'Section 42 departure & blockers', tier1: false, tier2: true },
+  { label: 'Verification seal (/verify/:sealId)', tier1: true, tier2: true },
+];
+
 export const SAMPLE_SEA_POINT_PDF_HREF = '/samples/capewise-sample-sea-point.pdf';
 
 /**
@@ -98,6 +111,8 @@ export interface DossierTierComparisonTableProps {
   onSelectTier?: (profile: DossierProfile) => void;
   variant?: 'full' | 'compact';
   className?: string;
+  /** Defaults to compile-time COCT_COMMERCIAL_CLEARANCE_APPROVED. When false, Tier 2 is disabled and Tier 1 displays CSG/NSDI national scope. */
+  coctClearanceApproved?: boolean;
 }
 
 const renderCellValue = (value: boolean | string, tierLabel: string) => {
@@ -125,9 +140,11 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
   onSelectTier,
   variant = 'full',
   className,
+  coctClearanceApproved = COCT_COMMERCIAL_CLEARANCE_APPROVED,
 }) => {
   const tiers = [DOSSIER_TIERS.TIER_1_FACTUAL, DOSSIER_TIERS.TIER_2_FEASIBILITY];
   const isCompact = variant === 'compact';
+  const rows = coctClearanceApproved ? COMPARISON_ROWS : NATIONAL_FALLBACK_COMPARISON_ROWS;
 
   return (
     <section
@@ -138,25 +155,52 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
         className
       )}
     >
+      {!coctClearanceApproved && (
+        <div
+          className="rounded-lg border border-state-warning/30 bg-state-warning-bg px-3 py-2 text-[11px] leading-relaxed text-state-warning"
+          role="note"
+        >
+          <span className="font-semibold">National CSG / NSDI Tier 1 Scope:</span>{' '}
+          Tier 1 factual snapshots currently draw exclusively from cleared Chief Surveyor-General (CSG) and National Spatial Data Infrastructure (NSDI) sources and user-supplied inputs. City of Cape Town zoning, municipal valuation/rates, heritage overlays, and Tier 2 feasibility dossiers remain paused pending written municipal commercial clearance.
+        </div>
+      )}
+
       {/* Interactive Tier Selector Cards */}
       <div className={cn('grid gap-2', isCompact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
         {tiers.map((tier) => {
-          const isSelected = selectedProfile === tier.id;
+          const isTier2Blocked = !coctClearanceApproved && tier.id === 'TIER_2_FEASIBILITY';
+          const isSelected = !isTier2Blocked && selectedProfile === tier.id;
+          const displaySummary =
+            !coctClearanceApproved && tier.id === 'TIER_1_FACTUAL'
+              ? 'Cleared national CSG/NSDI SG26 parcel identity, boundary extent, EPSG:4326 centroid, provenance disclosure, and verification seal (excludes CoCT zoning, rates, and heritage).'
+              : tier.summary;
+          const displayStatutoryBasis =
+            !coctClearanceApproved && tier.id === 'TIER_1_FACTUAL'
+              ? 'Cleared National Cadastre (CSG / NSDI, Spatial Data Infrastructure Act 54 of 2003)'
+              : tier.statutoryBasis;
+
           const baseCardClass = cn(
             'w-full min-h-[44px] rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
-            isSelected
-              ? 'border-primary-500 bg-primary-500/10'
-              : 'border-surface-300 bg-surface-100 hover:border-primary-500/60'
+            isTier2Blocked
+              ? 'border-surface-200 bg-surface-100/60 opacity-70 cursor-not-allowed'
+              : isSelected
+                ? 'border-primary-500 bg-primary-500/10'
+                : 'border-surface-300 bg-surface-100 hover:border-primary-500/60'
           );
 
           const inner = (
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-surface-900">{tier.title}</p>
-                <p className="text-[11px] text-surface-600 mt-0.5">{tier.summary}</p>
+                <p className="text-[11px] text-surface-600 mt-0.5">{displaySummary}</p>
                 <p className="text-[10px] font-medium text-primary-700 dark:text-primary-300 mt-1">
-                  {tier.statutoryBasis}
+                  {displayStatutoryBasis}
                 </p>
+                {isTier2Blocked && (
+                  <p className="mt-1.5 inline-flex items-center rounded bg-state-warning-bg px-2 py-0.5 text-[10px] font-semibold text-state-warning">
+                    Unavailable — Pending City of Cape Town commercial clearance
+                  </p>
+                )}
               </div>
               <span className="shrink-0 text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
                 R{tier.priceZar}
@@ -169,9 +213,13 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               <button
                 key={tier.id}
                 type="button"
+                disabled={isTier2Blocked}
+                aria-disabled={isTier2Blocked ? 'true' : undefined}
                 aria-pressed={isSelected}
-                onClick={() => onSelectTier(tier.id)}
-                className={cn(baseCardClass, 'cursor-pointer')}
+                onClick={() => {
+                  if (!isTier2Blocked) onSelectTier(tier.id);
+                }}
+                className={cn(baseCardClass, isTier2Blocked ? 'cursor-not-allowed' : 'cursor-pointer')}
               >
                 {inner}
               </button>
@@ -206,7 +254,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
           </tr>
         </thead>
         <tbody className="divide-y divide-surface-200 bg-surface-50">
-          {COMPARISON_ROWS.map((row) => (
+          {rows.map((row) => (
             <tr key={row.label}>
               <TableHead scope="row" className="h-auto py-1.5 px-2.5 font-medium text-surface-700">
                 {row.label}

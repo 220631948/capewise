@@ -153,8 +153,11 @@ function drawPageFooter(
   });
 
   // Statutory notice (small)
+  const isNationalFallback = payload.legalAndProvenance.cadastralSourceMode === 'csg-nsdi-fallback';
   page.drawText(
-    'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
+    isNationalFallback
+      ? 'NATIONAL PROVENANCE NOTICE: Compiled from cleared CSG/NSDI cadastre (SDI Act 54 of 2003). Excludes CoCT zoning, rates & heritage.'
+      : 'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
     {
       x: 36,
       y: footerY + 12,
@@ -211,6 +214,7 @@ export async function buildDossierPdfFromPayload(
   } = palette;
 
   const isProfileA = payload.dossierProfile === 'TIER_1_FACTUAL';
+  const isNationalFallback = payload.legalAndProvenance.cadastralSourceMode === 'csg-nsdi-fallback';
   const pdfDoc = await PDFDocument.create();
 
   const brandName = resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise';
@@ -268,9 +272,11 @@ export async function buildDossierPdfFromPayload(
     }
   );
 
-  const subtitle = isProfileA
-    ? 'VERIFIED PROPERTY & ZONING FACTUAL SNAPSHOT (SCHEDULE 3 DMS 2015)'
-    : 'DEVELOPMENT MANAGEMENT SCHEME FEASIBILITY & ZONING DOSSIER';
+  const subtitle = isNationalFallback
+    ? 'NATIONAL CADASTRE FACTUAL SNAPSHOT (CSG / NSDI TIER 1 MODE)'
+    : isProfileA
+      ? 'VERIFIED PROPERTY & ZONING FACTUAL SNAPSHOT (SCHEDULE 3 DMS 2015)'
+      : 'DEVELOPMENT MANAGEMENT SCHEME FEASIBILITY & ZONING DOSSIER';
 
   page1.drawText(subtitle, {
     x: headerTextX,
@@ -349,7 +355,7 @@ export async function buildDossierPdfFromPayload(
     color: textMuted,
   });
 
-  page1.drawText(`CADASTRE: ${payload.legalAndProvenance.cadastralSource}`, {
+  page1.drawText(sanitizePdfText(`CADASTRE: ${payload.legalAndProvenance.cadastralSource}`).slice(0, 74), {
     x: 280,
     y: currentY - 58,
     size: 7,
@@ -357,7 +363,7 @@ export async function buildDossierPdfFromPayload(
     color: textMuted,
   });
 
-  page1.drawText(`LICENSE: ${payload.legalAndProvenance.dataLicenseAttribution}`, {
+  page1.drawText(sanitizePdfText(`LICENSE: ${payload.legalAndProvenance.dataLicenseAttribution}`).slice(0, 74), {
     x: 280,
     y: currentY - 70,
     size: 7,
@@ -449,224 +455,299 @@ export async function buildDossierPdfFromPayload(
 
   currentY -= mapPlateHeight + 15;
 
-  // 3. DMS 2015 Base Zoning Rights (Two-Column Layout)
-  page1.drawText(`ZONING RIGHTS: ${payload.zoning.code} - ${payload.zoning.schemeName.toUpperCase()}`, {
-    x: 36,
-    y: currentY,
-    size: 10,
-    font: fontBold,
-    color: primaryDark,
-  });
+  if (isNationalFallback) {
+    // 3. National CSG/NSDI Provenance & Scope Disclosure (zero CoCT zoning/rates/heritage)
+    page1.drawText('NATIONAL CADASTRE PROVENANCE & SCOPE DISCLOSURE (CSG / NSDI)', {
+      x: 36,
+      y: currentY,
+      size: 10,
+      font: fontBold,
+      color: primaryDark,
+    });
 
-  currentY -= 8;
-  page1.drawLine({
-    start: { x: 36, y: currentY },
-    end: { x: pageWidth - 36, y: currentY },
-    thickness: 0.5,
-    color: dividerColor,
-  });
+    currentY -= 8;
+    page1.drawLine({
+      start: { x: 36, y: currentY },
+      end: { x: pageWidth - 36, y: currentY },
+      thickness: 0.5,
+      color: dividerColor,
+    });
 
-  currentY -= 14;
+    currentY -= 16;
 
-  // Column headers
-  page1.drawText('PRIMARY PERMITTED USES', {
-    x: 48,
-    y: currentY,
-    size: 8,
-    font: fontBold,
-    color: textDark,
-  });
+    const scopeRows: Array<[string, string]> = [
+      ['CADASTRAL SOURCE', payload.legalAndProvenance.cadastralSource],
+      ['LICENCE BASIS', 'Spatial Data Infrastructure Act 54 of 2003 (CSG / NSDI — DATA-031)'],
+      ['INCLUDED SCOPE', 'National SG26 parcel identifier, erf/allotment identity, geometry extent, EPSG:4326 centroid, and SHA-256 verification seal.'],
+      ['EXCLUDED MUNICIPAL DATA', 'City of Cape Town zoning (DMS), municipal valuation/rates rolls, heritage overlays, and CoCT ArcGIS cadastre attributes are excluded pending written municipal commercial clearance.'],
+    ];
 
-  page1.drawText('CONSENT USES (MPT APPROVAL REQUIRED)', {
-    x: 280,
-    y: currentY,
-    size: 8,
-    font: fontBold,
-    color: textDark,
-  });
-
-  currentY -= 12;
-
-  const maxUsesToShow = 6;
-  const primaryUses = payload.zoning.primaryRights.slice(0, maxUsesToShow);
-  const consentUses = payload.zoning.consentUses.slice(0, maxUsesToShow);
-
-  const linesCount = Math.max(primaryUses.length, consentUses.length);
-  for (let i = 0; i < linesCount; i++) {
-    if (primaryUses[i]) {
-      page1.drawText(`- ${primaryUses[i]}`, {
+    for (const [label, value] of scopeRows) {
+      const wrapped = wrapPdfLines(sanitizePdfText(value), 68);
+      page1.drawText(`${label}:`, {
         x: 48,
-        y: currentY - i * 11,
+        y: currentY,
         size: 7.5,
-        font: fontRegular,
+        font: fontBold,
         color: textDark,
       });
+      wrapped.forEach((line, idx) => {
+        page1.drawText(line, {
+          x: 185,
+          y: currentY - idx * 10.5,
+          size: 7.5,
+          font: fontRegular,
+          color: textMuted,
+        });
+      });
+      currentY -= Math.max(15, wrapped.length * 10.5 + 5);
     }
-    if (consentUses[i]) {
-      page1.drawText(`- ${consentUses[i]}`, {
-        x: 280,
-        y: currentY - i * 11,
-        size: 7.5,
+
+    currentY -= 8;
+
+    const disclaimerLines = wrapPdfLines(
+      sanitizePdfText(payload.legalAndProvenance.statutoryDisclaimer),
+      92
+    );
+    const boxHeight = disclaimerLines.length * 10 + 18;
+    page1.drawRectangle({
+      x: 36,
+      y: currentY - boxHeight,
+      width: pageWidth - 72,
+      height: boxHeight,
+      color: alertAmberBg,
+      borderColor: rgb(0.95, 0.85, 0.65),
+      borderWidth: 0.5,
+    });
+    disclaimerLines.forEach((line, idx) => {
+      page1.drawText(line, {
+        x: 44,
+        y: currentY - 12 - idx * 10,
+        size: 6.8,
+        font: idx === 0 ? fontBold : fontRegular,
+        color: alertAmberText,
+      });
+    });
+  } else {
+    // 3. DMS 2015 Base Zoning Rights (Two-Column Layout)
+    page1.drawText(`ZONING RIGHTS: ${payload.zoning.code} - ${payload.zoning.schemeName.toUpperCase()}`, {
+      x: 36,
+      y: currentY,
+      size: 10,
+      font: fontBold,
+      color: primaryDark,
+    });
+
+    currentY -= 8;
+    page1.drawLine({
+      start: { x: 36, y: currentY },
+      end: { x: pageWidth - 36, y: currentY },
+      thickness: 0.5,
+      color: dividerColor,
+    });
+
+    currentY -= 14;
+
+    // Column headers
+    page1.drawText('PRIMARY PERMITTED USES', {
+      x: 48,
+      y: currentY,
+      size: 8,
+      font: fontBold,
+      color: textDark,
+    });
+
+    page1.drawText('CONSENT USES (MPT APPROVAL REQUIRED)', {
+      x: 280,
+      y: currentY,
+      size: 8,
+      font: fontBold,
+      color: textDark,
+    });
+
+    currentY -= 12;
+
+    const maxUsesToShow = 6;
+    const primaryUses = payload.zoning.primaryRights.slice(0, maxUsesToShow);
+    const consentUses = payload.zoning.consentUses.slice(0, maxUsesToShow);
+
+    const linesCount = Math.max(primaryUses.length, consentUses.length);
+    for (let i = 0; i < linesCount; i++) {
+      if (primaryUses[i]) {
+        page1.drawText(`- ${primaryUses[i]}`, {
+          x: 48,
+          y: currentY - i * 11,
+          size: 7.5,
+          font: fontRegular,
+          color: textDark,
+        });
+      }
+      if (consentUses[i]) {
+        page1.drawText(`- ${consentUses[i]}`, {
+          x: 280,
+          y: currentY - i * 11,
+          size: 7.5,
+          font: fontRegular,
+          color: textMuted,
+        });
+      }
+    }
+
+    currentY -= linesCount * 11 + 15;
+
+    // 4. Municipal Rates & Dual-Model Panel
+    page1.drawText('MUNICIPAL VALUATION & STATUTORY RATES UNDERWRITING', {
+      x: 36,
+      y: currentY,
+      size: 10,
+      font: fontBold,
+      color: primaryDark,
+    });
+
+    currentY -= 8;
+    page1.drawLine({
+      start: { x: 36, y: currentY },
+      end: { x: pageWidth - 36, y: currentY },
+      thickness: 0.5,
+      color: dividerColor,
+    });
+
+    currentY -= 14;
+
+    const valStatusText =
+      payload.municipalRates.valuationStatus === 'VALUED'
+        ? `R ${payload.municipalRates.valuationZar?.toLocaleString()}`
+        : 'R - (Not Assessed on General Roll)';
+
+    page1.drawText(`GENERAL VALUATION ROLL: ${valStatusText}`, {
+      x: 48,
+      y: currentY,
+      size: 8.5,
+      font: fontBold,
+      color: textDark,
+    });
+
+    currentY -= 16;
+
+    // Dual Rate Cards
+    const cardWidth = (pageWidth - 72 - 12) / 2;
+    const cardHeight = 44;
+
+    // Card 1: Promulgated Tariff
+    page1.drawRectangle({
+      x: 36,
+      y: currentY - cardHeight,
+      width: cardWidth,
+      height: cardHeight,
+      color: surfaceLight,
+      borderColor: dividerColor,
+      borderWidth: 0.5,
+    });
+
+    const promMonthly = payload.municipalRates.promulgatedModel.monthlyRatesZar;
+    page1.drawText('MODEL A: PROMULGATED SLIDING TARIFF', {
+      x: 44,
+      y: currentY - 12,
+      size: 6.5,
+      font: fontBold,
+      color: textMuted,
+    });
+
+    page1.drawText(promMonthly ? `R ${Math.round(promMonthly).toLocaleString()} / month` : 'N/A', {
+      x: 44,
+      y: currentY - 26,
+      size: 11,
+      font: fontBold,
+      color: textDark,
+    });
+
+    page1.drawText(
+      payload.municipalRates.promulgatedModel.rateFactor
+        ? `Factor: ${payload.municipalRates.promulgatedModel.rateFactor} (coctFY2025)`
+        : 'Unvalued parcel',
+      {
+        x: 44,
+        y: currentY - 38,
+        size: 6.5,
         font: fontRegular,
         color: textMuted,
-      });
-    }
-  }
+      }
+    );
 
-  currentY -= linesCount * 11 + 15;
+    // Card 2: Interim Uniform Rate
+    const card2X = 36 + cardWidth + 12;
+    page1.drawRectangle({
+      x: card2X,
+      y: currentY - cardHeight,
+      width: cardWidth,
+      height: cardHeight,
+      color: surfaceLight,
+      borderColor: dividerColor,
+      borderWidth: 0.5,
+    });
 
-  // 4. Municipal Rates & Dual-Model Panel
-  page1.drawText('MUNICIPAL VALUATION & STATUTORY RATES UNDERWRITING', {
-    x: 36,
-    y: currentY,
-    size: 10,
-    font: fontBold,
-    color: primaryDark,
-  });
-
-  currentY -= 8;
-  page1.drawLine({
-    start: { x: 36, y: currentY },
-    end: { x: pageWidth - 36, y: currentY },
-    thickness: 0.5,
-    color: dividerColor,
-  });
-
-  currentY -= 14;
-
-  const valStatusText =
-    payload.municipalRates.valuationStatus === 'VALUED'
-      ? `R ${payload.municipalRates.valuationZar?.toLocaleString()}`
-      : 'R - (Not Assessed on General Roll)';
-
-  page1.drawText(`GENERAL VALUATION ROLL: ${valStatusText}`, {
-    x: 48,
-    y: currentY,
-    size: 8.5,
-    font: fontBold,
-    color: textDark,
-  });
-
-  currentY -= 16;
-
-  // Dual Rate Cards
-  const cardWidth = (pageWidth - 72 - 12) / 2;
-  const cardHeight = 44;
-
-  // Card 1: Promulgated Tariff
-  page1.drawRectangle({
-    x: 36,
-    y: currentY - cardHeight,
-    width: cardWidth,
-    height: cardHeight,
-    color: surfaceLight,
-    borderColor: dividerColor,
-    borderWidth: 0.5,
-  });
-
-  const promMonthly = payload.municipalRates.promulgatedModel.monthlyRatesZar;
-  page1.drawText('MODEL A: PROMULGATED SLIDING TARIFF', {
-    x: 44,
-    y: currentY - 12,
-    size: 6.5,
-    font: fontBold,
-    color: textMuted,
-  });
-
-  page1.drawText(promMonthly ? `R ${Math.round(promMonthly).toLocaleString()} / month` : 'N/A', {
-    x: 44,
-    y: currentY - 26,
-    size: 11,
-    font: fontBold,
-    color: textDark,
-  });
-
-  page1.drawText(
-    payload.municipalRates.promulgatedModel.rateFactor
-      ? `Factor: ${payload.municipalRates.promulgatedModel.rateFactor} (coctFY2025)`
-      : 'Unvalued parcel',
-    {
-      x: 44,
-      y: currentY - 38,
-      size: 6.5,
-      font: fontRegular,
-      color: textMuted,
-    }
-  );
-
-  // Card 2: Interim Uniform Rate
-  const card2X = 36 + cardWidth + 12;
-  page1.drawRectangle({
-    x: card2X,
-    y: currentY - cardHeight,
-    width: cardWidth,
-    height: cardHeight,
-    color: surfaceLight,
-    borderColor: dividerColor,
-    borderWidth: 0.5,
-  });
-
-  const interimMonthly = payload.municipalRates.interimUniformModel.monthlyRatesZar;
-  page1.drawText('MODEL B: CITY AMENDED 2026/27 RATES', {
-    x: card2X + 8,
-    y: currentY - 12,
-    size: 6.5,
-    font: fontBold,
-    color: textMuted,
-  });
-
-  page1.drawText(interimMonthly ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A', {
-    x: card2X + 8,
-    y: currentY - 26,
-    size: 11,
-    font: fontBold,
-    color: textDark,
-  });
-
-  page1.drawText(
-    payload.municipalRates.interimUniformModel.rateFactor
-      ? `Factor: ${payload.municipalRates.interimUniformModel.rateFactor} (${(payload.municipalRates.interimUniformModel.rateFactor * 100).toFixed(2)}% Base; R620,000 rates-free residential)`
-      : 'Unvalued parcel',
-    {
+    const interimMonthly = payload.municipalRates.interimUniformModel.monthlyRatesZar;
+    page1.drawText('MODEL B: CITY AMENDED 2026/27 RATES', {
       x: card2X + 8,
-      y: currentY - 38,
+      y: currentY - 12,
       size: 6.5,
-      font: fontRegular,
+      font: fontBold,
       color: textMuted,
-    }
-  );
+    });
 
-  currentY -= cardHeight + 12;
+    page1.drawText(interimMonthly ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A', {
+      x: card2X + 8,
+      y: currentY - 26,
+      size: 11,
+      font: fontBold,
+      color: textDark,
+    });
 
-  // Judicial Notice Banner
-  page1.drawRectangle({
-    x: 36,
-    y: currentY - 26,
-    width: pageWidth - 72,
-    height: 26,
-    color: alertAmberBg,
-    borderColor: rgb(0.95, 0.85, 0.65),
-    borderWidth: 0.5,
-  });
+    page1.drawText(
+      payload.municipalRates.interimUniformModel.rateFactor
+        ? `Factor: ${payload.municipalRates.interimUniformModel.rateFactor} (${(payload.municipalRates.interimUniformModel.rateFactor * 100).toFixed(2)}% Base; R620,000 rates-free residential)`
+        : 'Unvalued parcel',
+      {
+        x: card2X + 8,
+        y: currentY - 38,
+        size: 6.5,
+        font: fontRegular,
+        color: textMuted,
+      }
+    );
 
-  page1.drawText('JUDICIAL NOTICE (SAPOA v CITY OF CAPE TOWN, HIGH COURT 30 APRIL 2026):', {
-    x: 44,
-    y: currentY - 10,
-    size: 6.5,
-    font: fontBold,
-    color: alertAmberText,
-  });
+    currentY -= cardHeight + 12;
 
-  page1.drawText(
-    'Sliding-scale value bands declared unlawful; City tariffs subject to ongoing litigation. Both rates models displayed for transparency.',
-    {
+    // Judicial Notice Banner
+    page1.drawRectangle({
+      x: 36,
+      y: currentY - 26,
+      width: pageWidth - 72,
+      height: 26,
+      color: alertAmberBg,
+      borderColor: rgb(0.95, 0.85, 0.65),
+      borderWidth: 0.5,
+    });
+
+    page1.drawText('JUDICIAL NOTICE (SAPOA v CITY OF CAPE TOWN, HIGH COURT 30 APRIL 2026):', {
       x: 44,
-      y: currentY - 20,
-      size: 6.2,
-      font: fontRegular,
+      y: currentY - 10,
+      size: 6.5,
+      font: fontBold,
       color: alertAmberText,
-    }
-  );
+    });
+
+    page1.drawText(
+      'Sliding-scale value bands declared unlawful; City tariffs subject to ongoing litigation. Both rates models displayed for transparency.',
+      {
+        x: 44,
+        y: currentY - 20,
+        size: 6.2,
+        font: fontRegular,
+        color: alertAmberText,
+      }
+    );
+  }
 
   // =========================================================================
   // PAGE 2 (Profile B Only): 3D Massing, Departures & Scoring

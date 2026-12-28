@@ -19,6 +19,10 @@
  *   - 2026-12-06 (Beyond Limits Cycle 2): Case-normalised status checks and
  *     added mapLayerRegistry.ts <-> 08-licence-registry.json parity check so
  *     every source-backed layer must reference a registered DATA-* row.
+ *   - 2026-12-28 (Tier 1 CSG/NSDI Fallback): Hardened gate to fail closed on
+ *     licence === "restricted" even when status === "REVIEW" (unless explicitly
+ *     marked commercialOutput: false for non-commercial map UI layers), and
+ *     expanded mapLayerRegistry.ts parity check to cover ALL declared layers.
  * AI AGENT NOTES: This is a QA/infrastructure script, not application source.
  *   It does not modify src/**, database schemas, or CI workflows.
  */
@@ -64,6 +68,7 @@ function evaluateDataset(id, entry) {
   const reviewRequired = entry && entry.reviewRequired;
   const licenceNorm = typeof licence === 'string' ? licence.trim().toLowerCase() : '';
   const statusNorm = typeof status === 'string' ? status.trim().toLowerCase() : '';
+  const commercialOutput = entry && entry.commercialOutput !== false;
 
   if (!licence) {
     fail(`${id}: no licence status declared`);
@@ -74,13 +79,18 @@ function evaluateDataset(id, entry) {
     FAIL_STATUSES.has(statusNorm) ||
     licenceNorm === 'unknown' ||
     licenceNorm === 'blocked-pending-review' ||
-    (licenceNorm === 'restricted' && statusNorm !== 'review')
+    (licenceNorm === 'restricted' && commercialOutput)
   ) {
     fail(`${id}: licence="${licence}" status="${status}" — dataset blocked from commercial output`);
     return 'fail';
   }
 
-  if (WARN_STATUSES.has(licenceNorm) || WARN_STATUSES.has(statusNorm) || reviewRequired) {
+  if (
+    licenceNorm === 'restricted' ||
+    WARN_STATUSES.has(licenceNorm) ||
+    WARN_STATUSES.has(statusNorm) ||
+    reviewRequired
+  ) {
     warn(`${id}: licence="${licence}" status="${status}" — review required before commercial use`);
     return 'warn';
   }
@@ -192,13 +202,11 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
     const idMatch = block.match(/\bid:\s*['"]([^'"]+)['"]/);
     if (!idMatch) continue;
     const layerId = idMatch[1];
-    const hasSource = /\b(?:url|tileUrl):/.test(block) || layerId === 'heritage_protection';
-    if (!hasSource) continue;
 
     checkedLayers++;
     const dsMatch = block.match(/\blicenceDatasetId:\s*['"]([^'"]+)['"]/);
     if (!dsMatch) {
-      fail(`mapLayerRegistry layer "${layerId}" defines a source without licenceDatasetId`);
+      fail(`mapLayerRegistry layer "${layerId}" is missing licenceDatasetId`);
       continue;
     }
 
@@ -210,13 +218,19 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
     }
     const statusNorm = typeof entry.status === 'string' ? entry.status.trim().toLowerCase() : '';
     const licenceNorm = typeof entry.licence === 'string' ? entry.licence.trim().toLowerCase() : '';
-    if (FAIL_STATUSES.has(statusNorm) || licenceNorm === 'unknown' || licenceNorm === 'blocked-pending-review') {
+    const commercialOutput = entry.commercialOutput !== false;
+    if (
+      FAIL_STATUSES.has(statusNorm) ||
+      licenceNorm === 'unknown' ||
+      licenceNorm === 'blocked-pending-review' ||
+      (licenceNorm === 'restricted' && commercialOutput)
+    ) {
       fail(`mapLayerRegistry layer "${layerId}" references blocked dataset "${dsId}"`);
     }
   }
 
   if (checkedLayers === 0) {
-    fail(`no source-backed layers found in ${mapRegistryPath}`);
+    fail(`no declared layers found in ${mapRegistryPath}`);
   }
 }
 

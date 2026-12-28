@@ -68,7 +68,17 @@ import {
   isValidCadastreArchiveName,
   parseCadastreArchiveManifest,
 } from '../../src/services/tiles/pmtilesDescriptor';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../src/config/complianceFlags';
 import type { CadastreArchiveManifest } from '../../src/types/pmtiles';
+
+export class CoctPmtilesClearanceError extends Error {
+  public readonly code = 'COCT_CLEARANCE_PENDING';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'CoctPmtilesClearanceError';
+  }
+}
 
 const DEFAULT_ATTRIBUTION = 'City of Cape Town — Corporate GIS Cadastre';
 const DEFAULT_MINZOOM = 8;
@@ -93,6 +103,8 @@ export interface BuildOptions {
   fetchAttempts?: number;
   fetchTimeoutMs?: number;
   retryDelayMs?: number;
+  /** Optional override for unit tests; defaults to compile-time COCT_COMMERCIAL_CLEARANCE_APPROVED. */
+  clearanceApproved?: boolean;
   dependencies?: BuildDependencies;
 }
 
@@ -244,6 +256,13 @@ async function writeInitialPages(args: {
 }
 
 export async function buildCoctPmtiles(options: BuildOptions = {}): Promise<BuildResult> {
+  const clearanceApproved = options.clearanceApproved ?? COCT_COMMERCIAL_CLEARANCE_APPROVED;
+  if (!clearanceApproved) {
+    throw new CoctPmtilesClearanceError(
+      'COCT_CLEARANCE_PENDING: Refusing to bulk-extract City of Cape Town Property/FeatureServer/0 into PMTiles while COCT_COMMERCIAL_CLEARANCE_APPROVED is false.'
+    );
+  }
+
   const dependencies = options.dependencies ?? {};
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   const probe = dependencies.probeTippecanoe ?? probeTippecanoe;

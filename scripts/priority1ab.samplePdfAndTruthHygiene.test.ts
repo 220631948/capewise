@@ -129,6 +129,8 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
     );
     assert.ok(ssrTable.includes('R199'));
     assert.ok(ssrTable.includes('R450'));
+    assert.ok(ssrTable.includes('CSG/NSDI'));
+    assert.ok(ssrTable.includes('R450 (Pending)'));
     assert.ok(ssrTable.includes('/samples/capewise-sample-sea-point.pdf'));
     assert.ok(ssrTable.includes('View Sample PDF (Sea Point Example)'));
     assert.ok(!ssrTable.includes('§'), 'User-facing copy must spell out Section instead of §');
@@ -176,6 +178,7 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
             erfNumber: '1029',
             suburb: 'Sea Point',
             initialProfile: 'TIER_1_FACTUAL',
+            coctClearanceApproved: true,
           })
         );
       });

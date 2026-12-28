@@ -153,6 +153,8 @@ export interface FeasibilityDossierPayload {
     statutoryDisclaimer: string;
     dataLicenseAttribution: string;
     cadastralSource: string;
+    /** Provenance mode distinguishing cleared CoCT data from CSG/NSDI national Tier 1 fallback. */
+    cadastralSourceMode?: 'coct-cleared' | 'csg-nsdi-fallback';
     /** SHA-256 of final PDF artefact bytes (PBI-042). Present when dossier was
      *  sealed after PDF generation; absent when sealed before PDF (pre-PBI-042). */
     pdfBinarySha256?: string;
