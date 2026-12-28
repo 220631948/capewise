@@ -131,23 +131,14 @@ export function resolveAuthoritativeMaxUsers(
 export function createUpgradeOrganizationHandler(
   deps: TenantUpgradeRouteDependencies,
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const resolvedTenantId =
-      getAuthorizedTenantId(res) ||
-      (typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '');
-
-    if (!resolvedTenantId) {
-      return res.status(403).json({
-        error: 'Tenant context required',
-        code: 'TENANT_REQUIRED',
-      });
-    }
+    const resolvedTenantId = getAuthorizedTenantId(res);
 
     const trimmedName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!trimmedName || trimmedName.length > MAX_ORG_NAME_LENGTH) {
