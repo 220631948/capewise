@@ -26,6 +26,7 @@
  *   - Lazy-loaded secondary tab panels, dialogs, dossier PDF export, and ParcelPrintReportController
  *
  * DEPENDENCIES:
+ *   - @/contexts/ParcelDetailContext (ParcelDetailProvider, useParcelDetail)
  *   - @/source_connectors/cctOpenDataClient
  *   - @/services/valuationService
  *   - @/components/risk/PropertyRiskPanel, @/components/ai/InsightPanel
@@ -34,11 +35,15 @@
  *
  * DATA FLOW:
  *   Input:
- *     parcelId route param; live cadastre API response
+ *     parcelId route param; live cadastre API response via ParcelDetailProvider
  *   Output:
- *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
+ *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Wrapped ParcelDetailPage in shared ParcelDetailProvider so child
+ *     panels (RatesServicesScorecard, ComparableSalesPanel) read one strict cadastre
+ *     lookup; removed duplicate FutureValuationMLPanel mount from market tab;
+ *     consolidated competing PDF export buttons into one unified header export control.
  *   - 2026-12-26: Lazy-loaded all 14 secondary-tab, dialog, dossier PDF, and print
  *     report modules on demand so initial /app/parcel/:parcelId visits only download
  *     summary-tab code; extracted ParcelPrintReportController for on-demand printing.
@@ -74,8 +79,14 @@
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
-import { Map as MapIcon, ChevronRight, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Scale, Loader2, FileStack } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '@/components/ui/DropdownMenu';
 import { useToast } from '@/components/ui/useToast';
 import { downloadBlob } from '@/utils/blobDownload';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -86,6 +97,7 @@ import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
+import { ParcelDetailProvider, useParcelDetail } from '@/contexts/ParcelDetailContext';
 import { normalizeCompareParcelRecord } from '@/utils/compareParcelData';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
@@ -185,6 +197,24 @@ export const ParcelDetailPage = ({
   fetchParcelById = getLiveErfRecordById,
 }: ParcelDetailPageProps = {}) => {
   const { parcelId } = useParams();
+
+  return (
+    <ParcelDetailProvider parcelId={parcelId} fetchParcelById={fetchParcelById}>
+      <ParcelDetailPageContent />
+    </ParcelDetailProvider>
+  );
+};
+
+const ParcelDetailPageContent = () => {
+  const {
+    parcel: parcelData,
+    parcelId,
+    isLoading,
+    error,
+    hasInsufficientValuation,
+    officialRollValue,
+    retry,
+  } = useParcelDetail();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState('summary');
@@ -199,14 +229,6 @@ export const ParcelDetailPage = ({
   const [isLoadingProximity, setIsLoadingProximity] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const { bookmarks } = useBookmarks();
-
-  const fetchParcelByIdRef = React.useRef(fetchParcelById);
-  fetchParcelByIdRef.current = fetchParcelById;
-
-  const [parcelData, setParcelData] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [retryTick, setRetryTick] = useState(0);
   const [isStreetViewLoaded, setIsStreetViewLoaded] = useState(false);
 
   const parcelTitleOverride = parcelData?.erfNumber
@@ -242,71 +264,6 @@ export const ParcelDetailPage = ({
     setIsPreparingPrint(false);
     setPrintRequestId(0);
   }, [parcelId]);
-
-  useEffect(() => {
-    // Guard: a rapid route change resolves this fetch after unmount (DEFECT-M2-002).
-    let cancelled = false;
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    // QA-T-009: bound the upstream cadastre lookup to ~10s so an unknown parcel ID
-    // does not sit on a loading skeleton for ~60s (the robustFetch retry ladder
-    // has no overall deadline). Promise.race guarantees the deadline regardless
-    // of AbortSignal support in the proxy chain.
-    if (parcelId) {
-      const isCct = parcelId.startsWith('cct-');
-      const isWcgp = parcelId.startsWith('wcgp-');
-      setParcelData(null);
-
-      const DEADLINE_MS = 10000;
-      const deadline = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(
-          () => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)),
-          DEADLINE_MS
-        );
-      });
-
-      const runLookup = async (lookup: Promise<any | null>) => {
-        try {
-          const data = await Promise.race([lookup, deadline]);
-          if (cancelled) return;
-          if (!data) {
-            setError("The requested parcel record could not be found in the live cadastre registry.");
-          } else {
-            setParcelData(data);
-          }
-        } catch (err: unknown) {
-          if (cancelled) return;
-          const isTimeout = err instanceof Error && err.message.includes('timed out');
-          setError(
-            isTimeout
-              ? "The requested parcel record could not be found in the live cadastre registry."
-              : "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
-          );
-        } finally {
-          if (timeoutId !== undefined) clearTimeout(timeoutId);
-          if (!cancelled) setIsLoading(false);
-        }
-      };
-
-      if (isCct || isWcgp) {
-        const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
-        setIsLoading(true);
-        setError(null);
-        runLookup(fetchParcelByIdRef.current(objectId, { allowFallback: false }));
-      } else {
-        // Just try raw ID if no prefix
-        setIsLoading(true);
-        setError(null);
-        runLookup(fetchParcelByIdRef.current(parcelId, { allowFallback: false }));
-      }
-    } else {
-      setIsLoading(false);
-      setError("No parcel identifier provided.");
-    }
-    return () => {
-      cancelled = true;
-      if (timeoutId !== undefined) clearTimeout(timeoutId);
-    };
-  }, [parcelId, retryTick]);
 
   // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby
   const parcelCenterLat = parcelData?.center?.lat;
@@ -470,8 +427,6 @@ export const ParcelDetailPage = ({
     { id: 'workspace', label: 'Google Workspace' },
   ];
 
-  const officialRollValue = parcelData?.properties?.OFFICIAL_VALUE ?? undefined;
-  const hasInsufficientValuation = !!parcelData && officialRollValue == null;
   // QA-F-001: only a record verified against the municipal source may be
   // presented as live. Tier-2 fixtures and the fallback engine are demo data.
   const isVerifiedRecord = parcelData?.provenance?.verificationStatus === 'verified-source-record';
@@ -570,23 +525,77 @@ export const ParcelDetailPage = ({
               </div>
             </div>
             
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               {!isLoading && parcelData && (
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  onClick={handleExportPdfDossier}
-                  disabled={isPreparingPrint}
-                  className="border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15 font-semibold"
-                >
-                  {isPreparingPrint ? (
-                    <Loader2 className="w-4 h-4 mr-2 text-state-success animate-spin" aria-hidden="true" />
-                  ) : (
-                    <FileStack className="w-4 h-4 mr-2 text-state-success" />
-                  )}
-                  {isPreparingPrint ? 'Preparing PDF...' : 'Export PDF Dossier'}
-                </Button>
+                <div className="inline-flex items-center" role="group" aria-label="PDF dossier export">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => { void handleDownloadFeasibilityDossier(); }}
+                    disabled={isParcelActionDisabled || isDownloadingDossier}
+                    className="rounded-r-none border-r-0 border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15 font-semibold"
+                  >
+                    {isDownloadingDossier ? (
+                      <Loader2 className="w-4 h-4 mr-2 text-state-success animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="w-4 h-4 mr-2 text-state-success" aria-hidden="true" />
+                    )}
+                    {isDownloadingDossier ? 'Generating PDF...' : 'Download Feasibility Dossier'}
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={isParcelActionDisabled || isDownloadingDossier || isPreparingPrint}
+                        aria-label="More PDF export options"
+                        className="rounded-l-none px-2 border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15"
+                      >
+                        <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        disabled={isDownloadingDossier}
+                        onSelect={() => { void handleDownloadFeasibilityDossier(); }}
+                      >
+                        <Download className="w-4 h-4 mr-2" aria-hidden="true" />
+                        Download Feasibility Dossier (PDF)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={isPreparingPrint}
+                        onSelect={handleExportPdfDossier}
+                      >
+                        <Printer className="w-4 h-4 mr-2" aria-hidden="true" />
+                        {isPreparingPrint ? 'Preparing Print View...' : 'Print Parcel Report'}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isParcelActionDisabled}
+                onClick={() => {
+                  if (!parcelData) return;
+                  const erfQuery = parcelData.erfNumber || parcelId;
+                  const qs = new URLSearchParams({ view: '3d', tab: 'massing3d' });
+                  if (erfQuery) {
+                    qs.set('erf', String(erfQuery));
+                  }
+                  navigate(`/app/map?${qs.toString()}`, {
+                    state: buildParcelFocusHandoff({
+                      parcel: parcelData,
+                      viewMode: '3d',
+                      drawerTab: 'massing3d',
+                    }),
+                  });
+                }}
+              >
+                <Globe className="w-4 h-4 mr-2" aria-hidden="true" />
+                View in 3D
+              </Button>
               <Button 
                 variant={isComparing(parcelId!) ? "secondary" : "outline"} 
                 size="sm" 
@@ -672,7 +681,7 @@ export const ParcelDetailPage = ({
               <ErrorState 
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
-                onRetry={() => setRetryTick((n) => n + 1)}
+                onRetry={retry}
               />
             </TabsContent>
           ) : (
@@ -783,19 +792,6 @@ export const ParcelDetailPage = ({
                       <Layers className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
                       Open Rezoning Wizard
                     </Button>
-                    <Button
-                      variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
-                      onClick={() => { void handleDownloadFeasibilityDossier(); }}
-                      disabled={isParcelActionDisabled || isDownloadingDossier}
-                    >
-                      {isDownloadingDossier ? (
-                        <Loader2 className="w-3.5 h-3.5 mr-2 shrink-0 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Download className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
-                      )}
-                      {isDownloadingDossier ? 'Generating PDF...' : 'Download Feasibility Dossier'}
-                    </Button>
                   </div>
                 </div>
 
@@ -902,10 +898,10 @@ export const ParcelDetailPage = ({
                  <div className="md:col-span-2 space-y-6">
                     <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm h-full">
                       <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
-                        <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                        <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                           <AlertTriangle className="w-5 h-5 text-state-warning" />
                           Risk Assessment Breakdown
-                        </h3>
+                        </h2>
                         <div className="flex gap-2">
                           <Badge variant="outline" className="text-[11px] uppercase tracking-tighter">
                             Ref: PR-{parcelId?.slice(-6).toUpperCase()}
@@ -921,7 +917,7 @@ export const ParcelDetailPage = ({
                               <div className={cn("w-1 h-auto rounded-full", display.barClass)} />
                               <div className="flex-1">
                                 <div className="flex justify-between items-center mb-2 gap-2">
-                                  <h4 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h4>
+                                  <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h3>
                                   <span className={cn(
                                     "text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0",
                                     display.badgeClass
@@ -943,9 +939,9 @@ export const ParcelDetailPage = ({
                       </div>
                       
                       <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">
-                        <h4 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
+                        <h3 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
                           <Info className="h-3.5 w-3.5" /> Environmental Outlook
-                        </h4>
+                        </h3>
                         <p className="text-[11px] text-primary-800 leading-relaxed italic">
                            The risk assessment factors in current climate trajectories and topological constraints. Flood hazard classification is based on the 1:100 year flood line projections from municipal datasets. Coastal exposure risk incorporates sea-level rise projections for 2050.
                         </p>
@@ -956,10 +952,10 @@ export const ParcelDetailPage = ({
           </TabsContent>
           <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <div className="flex items-center justify-between border-b border-surface-100 pb-4">
-                 <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                 <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                     <Home className="w-5 h-5 text-state-success" />
                     Valuation & Market Data
-                 </h3>
+                 </h2>
                  <Badge variant="outline" className="bg-surface-50 text-surface-500">
                     {valuation?.confidenceCategory || 'Medium'} Confidence
                  </Badge>
@@ -975,7 +971,7 @@ export const ParcelDetailPage = ({
                  </div>
                  
                  <div className="space-y-4">
-                    <h4 className="text-sm font-bold text-surface-900 uppercase">Valuation Context</h4>
+                    <h3 className="text-sm font-bold text-surface-900 uppercase">Valuation Context</h3>
                     <p className="text-sm text-surface-600">
                       Automated valuation models (AVM) incorporate spatial variables, zoning rights, and proximal market activity to estimate current worth.
                     </p>
@@ -986,7 +982,7 @@ export const ParcelDetailPage = ({
               </div>
 
               <div className="pt-6 border-t border-surface-100">
-                <h4 className="text-sm font-bold text-surface-900 uppercase mb-4">Value Trajectory & Forecast</h4>
+                <h3 className="text-sm font-bold text-surface-900 uppercase mb-4">Value Trajectory & Forecast</h3>
                 <div className="bg-surface-50 p-6 rounded-lg border border-surface-200">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <PriceForecastChart 
@@ -1002,7 +998,7 @@ export const ParcelDetailPage = ({
 
               {/* Municipal Service Charges & Rates Assessment */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h4>
+                <h3 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h3>
                 <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
                   <Suspense fallback={<Skeleton className="h-48 w-full" />}>
                     <RatesServicesScorecard />
@@ -1012,50 +1008,12 @@ export const ParcelDetailPage = ({
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h4>
+                <h3 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h3>
                 <div className="p-1 rounded-xl bg-elevated border border-border-default shadow-sm">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
-                    <ComparableSalesPanel
-                      parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
-                      erfNumber={parcelData?.erfNumber ? String(parcelData.erfNumber) : undefined}
-                      parcelCoordinates={
-                        parcelData?.center &&
-                        typeof parcelData.center.lng === 'number' &&
-                        typeof parcelData.center.lat === 'number'
-                          ? [parcelData.center.lng, parcelData.center.lat]
-                          : Array.isArray(parcelData?.center) && parcelData.center.length >= 2
-                            ? [parcelData.center[0], parcelData.center[1]]
-                            : typeof parcelData?.centroidLng === 'number' &&
-                                typeof parcelData?.centroidLat === 'number'
-                              ? [parcelData.centroidLng, parcelData.centroidLat]
-                              : undefined
-                      }
-                      parcelAreaSqm={
-                        typeof parcelData?.properties?.SHAPE_Area === 'number'
-                          ? parcelData.properties.SHAPE_Area
-                          : typeof parcelData?.areaSqm === 'number'
-                            ? parcelData.areaSqm
-                            : undefined
-                      }
-                      zoning={parcelData?.zoning}
-                      suburb={parcelData?.allotmentArea || parcelData?.suburb}
-                      municipalValuationZar={officialRollValue ?? null}
-                    />
+                    <ComparableSalesPanel />
                   </Suspense>
                 </div>
-              </div>
-
-              {/* Machine Learning Future Valuation Engine Panel */}
-              <div className="pt-6 border-t border-surface-100 space-y-4">
-                <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
-                  <FutureValuationMLPanel
-                    parcelData={parcelData}
-                    currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
-                    zoning={parcelData?.zoning}
-                    suburb={parcelData?.allotmentArea}
-                    areaSqm={parcelData?.properties?.SHAPE_Area}
-                  />
-                </Suspense>
               </div>
           </TabsContent>
           <TabsContent value="future_ml" className="mt-0 space-y-6">

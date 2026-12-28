@@ -86,10 +86,14 @@ const RESOLVE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cj
 export const ALLOWLIST = new Map([
   ['src/db/drizzle.config.ts', 'Drizzle CLI configuration and scripts/pbi043.energySchema.test.ts'],
   ['src/server/functions/seedDatabase.ts', 'CLI-invoked via scripts/seed.ts and scripts/db/run_seed.ts'],
+  [
+    'src/hooks/useSiteReport.ts',
+    'Hardened fail-closed standalone parcel hook retained for external/standalone callers outside ParcelDetailContext and covered by unit tests',
+  ],
 ]);
 
 /**
- * Strictly bounded UI exceptions (2 files): UI modules intentionally retained
+ * Strictly bounded UI exceptions (1 file): UI modules intentionally retained
  * despite not being reachable from production entry points because active
  * static contract tests read them. Never add new entries to silence newly
  * orphaned UI files — wire them in or delete them instead.
@@ -98,10 +102,6 @@ export const UI_ALLOWLIST = new Map([
   [
     'src/components/landing/LiveMvpGisCard.tsx',
     'Static contract test read via readFileSync in WorkspaceOnboardingModal.unit.test.ts and scripts/workspace-onboarding-flow.static.test.ts',
-  ],
-  [
-    'src/components/property/RatesScorecard.tsx',
-    'Static contract test read via readRepoFile in scripts/slice1a.truthAndRoutes.test.ts',
   ],
 ]);
 
