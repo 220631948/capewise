@@ -880,7 +880,10 @@ const emptyPropsSection = buildPlanningSection(
   [18.4135, -33.9215]
 );
 assert(emptyPropsSection.coordValid === true, 'Null properties bag handles safely without throwing');
-assert(emptyPropsSection.developmentRights !== null, 'Null properties bag defaults cleanly to SR1 500m²');
+assert(emptyPropsSection.zoningCode === null, 'Null properties bag does not invent a default zoning code');
+assert(emptyPropsSection.erfAreaSqm === null, 'Null properties bag does not invent a default erf area');
+assert(emptyPropsSection.developmentRights === null, 'Null properties bag fails closed with null developmentRights instead of inventing SR1 500m²');
+assert(emptyPropsSection.heritage !== null, 'Null properties bag still evaluates HPOZ heritage from valid coordinates');
 
 // 4.6 Section 34 NHRA Construction Year Integration via Dossier Model
 const boKaap1952 = buildPlanningSection(
