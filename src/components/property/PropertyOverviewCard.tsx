@@ -87,6 +87,7 @@ import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
+import { extractValidLngLat, NULL_ISLAND_EPSILON_EXACT } from '@/utils/coordinateGuards';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/useToast';
 
@@ -138,46 +139,64 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     return formatSg26Code(feature.erfNumber || feature.id || '0', feature.allotmentArea || (featAny.suburb as string) || '0000');
   }, [rawSg, feature.erfNumber, feature.id, feature.allotmentArea, featAny.suburb]);
 
-  // Coordinates
-  const lng = feature.center?.lng ?? (featAny.centroidLng as number) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : 18.4241);
-  const lat = feature.center?.lat ?? (featAny.centroidLat as number) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : -33.9249);
+  // Coordinates (fail-closed: never fabricate Cape Town CBD fallback coordinates)
+  const validCoords = useMemo<[number, number] | null>(() => {
+    const fromCenter = extractValidLngLat(feature.center, NULL_ISLAND_EPSILON_EXACT);
+    if (fromCenter) return fromCenter;
+
+    if (typeof featAny.centroidLng === 'number' && typeof featAny.centroidLat === 'number') {
+      const fromCentroid = extractValidLngLat(
+        [featAny.centroidLng, featAny.centroidLat],
+        NULL_ISLAND_EPSILON_EXACT,
+      );
+      if (fromCentroid) return fromCentroid;
+    }
+
+    return extractValidLngLat(featAny.lngLat, NULL_ISLAND_EPSILON_EXACT);
+  }, [feature.center, featAny.centroidLng, featAny.centroidLat, featAny.lngLat]);
+
+  const lng = validCoords ? validCoords[0] : null;
+  const lat = validCoords ? validCoords[1] : null;
 
   // WGS84 label: human-readable order is [lat, lng] (EPSG:4326 interchange stays [lng, lat]).
   // Card text and clipboard must bind this single string so they never diverge (MAP-002).
-  const coordsLabel = useMemo(() => `[${lat.toFixed(5)}, ${lng.toFixed(5)}]`, [lat, lng]);
+  const coordsLabel = useMemo(
+    () => (lat !== null && lng !== null ? `[${lat.toFixed(5)}, ${lng.toFixed(5)}]` : null),
+    [lat, lng],
+  );
 
   // UDZ Eligibility
   const udzEligibility = useMemo(() => {
-    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    if (!validCoords) return null;
     try {
-      return UdzTaxService.checkEligibility([lng, lat]);
+      return UdzTaxService.checkEligibility(validCoords);
     } catch {
       return null;
     }
-  }, [lng, lat]);
+  }, [validCoords]);
 
   // Heritage Protection Overlay Status
   const heritageStatus = useMemo(() => {
-    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    if (!validCoords) return null;
     try {
-      return HeritageService.checkHeritageStatus([lng, lat]);
+      return HeritageService.checkHeritageStatus(validCoords);
     } catch {
       return null;
     }
-  }, [lng, lat]);
+  }, [validCoords]);
 
   // Environmental Flood & Coastal Setback Screener Status (PBI-016 / QDR-088)
   const envHazardStatus = useMemo(() => {
-    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
     try {
       if (feature.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
         return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
       }
-      return EnvironmentalHazardService.evaluateCoordinate([lng, lat]);
+      if (!validCoords) return null;
+      return EnvironmentalHazardService.evaluateCoordinate(validCoords);
     } catch {
       return null;
     }
-  }, [lng, lat, feature]);
+  }, [validCoords, feature]);
 
   // === Visual Zone B: Key Metrics ===
 
@@ -204,11 +223,26 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     ? 'Registered Deeds / SG Diagram'
     : (areaSqm != null ? 'Computed CAD Extent' : undefined);
 
-  // 2. Zoning
-  const zoning = String(feature.zoning ?? featAny.zoningCode ?? 'SR1');
-  const zoningCat = String(feature.zoningCategory ?? (zoning.split(' ')[0] || 'Single Residential'));
-  const zoningTier = (feature as { zoningFeature?: unknown }).zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED;
-  const zoningSource = (feature as { zoningFeature?: unknown }).zoningFeature ? 'CCT Zoning Layer' : 'Deterministic DMS 2015';
+  // 2. Zoning (fail-closed: never silently default to SR1 / Single Residential)
+  const rawZoning = feature.zoning ?? (featAny.zoningCode as string | undefined);
+  const zoning = typeof rawZoning === 'string' && rawZoning.trim().length > 0 ? rawZoning.trim() : null;
+  const rawZoningCat = feature.zoningCategory;
+  const zoningCat =
+    typeof rawZoningCat === 'string' && rawZoningCat.trim().length > 0
+      ? rawZoningCat.trim()
+      : zoning
+        ? zoning.split(' ')[0]
+        : null;
+  const zoningTier = !zoning
+    ? DataConfidenceTier.UNAVAILABLE
+    : (feature as { zoningFeature?: unknown }).zoningFeature
+      ? DataConfidenceTier.VERIFIED
+      : DataConfidenceTier.COMPUTED;
+  const zoningSource = !zoning
+    ? undefined
+    : (feature as { zoningFeature?: unknown }).zoningFeature
+      ? 'CCT Zoning Layer'
+      : 'Deterministic DMS 2015';
 
   // 3. Municipal Valuation
   const valZar = Number(
@@ -227,7 +261,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     if (coctRatesResult !== undefined && coctRatesResult !== null) {
       return coctRatesResult;
     }
-    if (valZar <= 0) return null;
+    if (valZar <= 0 || !zoning) return null;
     try {
       return SpatialComputationService.coctFY2025(valZar, zoning);
     } catch {
@@ -253,6 +287,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
   const { toast } = useToast();
 
   const handleCopyCoords = useCallback(async () => {
+    if (!coordsLabel) return;
     try {
       await navigator.clipboard.writeText(coordsLabel);
       setCopiedCoords(true);
@@ -311,7 +346,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                 sg26Code,
                 areaSqm: areaSqm ?? undefined,
                 suburb,
-                zoningCode: zoning,
+                zoningCode: zoning ?? undefined,
               },
             },
           ],
@@ -428,6 +463,14 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                 <ConfidenceBadge tier={DataConfidenceTier.COMPUTED} source="CoCT Open Data" size="sm" />
               </span>
             )}
+            {!validCoords && (
+              <span
+                className="rounded-full border border-border-default bg-muted px-2 py-0.5 text-[10px] font-bold uppercase text-fg-secondary inline-flex items-center gap-1"
+                title="Verified parcel centroid coordinates are unavailable; statutory spatial checks were skipped."
+              >
+                <span>Coordinates unavailable</span>
+              </span>
+            )}
           </div>
 
           {/* SG26 Code with 1-click copy + quick DXF boundary export */}
@@ -520,13 +563,13 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={zoningTier} source={zoningSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-fg-primary break-words leading-tight" title={zoning}>
-              {zoning}
+            <p className="font-mono text-sm sm:text-base font-bold text-fg-primary break-words leading-tight" title={zoning ?? 'Unavailable'}>
+              {zoning ?? 'Unavailable'}
             </p>
           </div>
           <div className="pt-1.5 border-t border-border-default/60">
-            <p className="text-[11px] font-medium text-fg-secondary break-words leading-tight" title={zoningCat}>
-              {zoningCat}
+            <p className="text-[11px] font-medium text-fg-secondary break-words leading-tight" title={zoningCat ?? 'Not available from source'}>
+              {zoningCat ?? 'Not available from source'}
             </p>
           </div>
         </div>
@@ -603,35 +646,47 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               <MapPin className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Location WGS84
             </span>
-            <ConfidenceBadge tier={DataConfidenceTier.VERIFIED} source="EPSG:4326" size="sm" />
+            <ConfidenceBadge
+              tier={coordsLabel ? DataConfidenceTier.VERIFIED : DataConfidenceTier.UNAVAILABLE}
+              source={coordsLabel ? 'EPSG:4326' : undefined}
+              size="sm"
+            />
           </div>
           <div className="my-auto py-1">
             <p className="font-mono text-xs sm:text-sm font-bold text-fg-primary break-words leading-tight">
-              {coordsLabel}
+              {coordsLabel ?? 'Coordinates unavailable'}
             </p>
           </div>
           <div className="pt-1.5 border-t border-border-default/60">
-            <button
-              type="button"
-              onClick={handleCopyCoords}
-              aria-describedby={`${idPrefix}-coords-desc`}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md border border-border-default bg-muted/80 px-2 py-1 text-xs font-semibold text-fg-secondary hover:bg-muted transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer"
-            >
-              {copiedCoords ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-state-success shrink-0" aria-hidden="true" />
-                  <span className="font-semibold text-state-success">Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5 text-fg-secondary shrink-0" aria-hidden="true" />
-                  <span>Copy Coordinates</span>
-                </>
-              )}
-            </button>
-            <span id={`${idPrefix}-coords-desc`} className="sr-only">
-              WGS84 coordinates to clipboard
-            </span>
+            {coordsLabel ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopyCoords}
+                  aria-describedby={`${idPrefix}-coords-desc`}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md border border-border-default bg-muted/80 px-2 py-1 text-xs font-semibold text-fg-secondary hover:bg-muted transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer"
+                >
+                  {copiedCoords ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-state-success shrink-0" aria-hidden="true" />
+                      <span className="font-semibold text-state-success">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-fg-secondary shrink-0" aria-hidden="true" />
+                      <span>Copy Coordinates</span>
+                    </>
+                  )}
+                </button>
+                <span id={`${idPrefix}-coords-desc`} className="sr-only">
+                  WGS84 coordinates to clipboard
+                </span>
+              </>
+            ) : (
+              <p className="text-[11px] font-medium text-fg-secondary leading-tight">
+                Statutory spatial checks skipped
+              </p>
+            )}
           </div>
         </div>
       </div>

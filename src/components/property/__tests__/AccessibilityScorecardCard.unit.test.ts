@@ -63,3 +63,48 @@ test('AccessibilityScorecardCard renders loading skeleton when requested', () =>
 
   assert.ok(html.includes('animate-pulse'));
 });
+
+test('AccessibilityScorecardCard renders explicit unavailable state when scorecard is null', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(AccessibilityScorecardCard, { scorecard: null })
+  );
+
+  assert.ok(html.includes('Unavailable'));
+  assert.ok(html.includes('Accessibility data unavailable'));
+  assert.ok(!html.includes('Walkable Metro'), 'must not render Walkable Metro when unavailable');
+  assert.ok(!html.includes('>74<'), 'must not render hardcoded Walk Score 74');
+  assert.ok(!html.includes('>68<'), 'must not render hardcoded Transit Score 68');
+});
+
+test('AccessibilityScorecardCard renders backend unavailableReason when status is unavailable', () => {
+  const unavailableScorecard: AccessibilityScorecard = {
+    parcelSg26: 'C01600000000045600000',
+    status: 'unavailable',
+    walkScore15Min: null,
+    transitScore15Min: null,
+    amenitiesWithin15MinWalk: {
+      schools: 0,
+      healthcare: 0,
+      groceryRetail: 0,
+      publicParks: 0,
+      mycitiBusStops: 0,
+      railStations: 0,
+    },
+    isochroneContours: null,
+    provenance: {
+      networkVersion: 'OSM_COCT_2026_Q4',
+      evidenceTier: 'unavailable',
+    },
+    unavailableReason: 'Network routing provider is unavailable; no network contour was generated.',
+  };
+
+  const html = renderToStaticMarkup(
+    React.createElement(AccessibilityScorecardCard, { scorecard: unavailableScorecard })
+  );
+
+  assert.ok(html.includes('Unavailable'));
+  assert.ok(html.includes('Network routing provider is unavailable; no network contour was generated.'));
+  assert.ok(!html.includes('Walkable Metro'));
+  assert.ok(!html.includes('74'));
+  assert.ok(!html.includes('68'));
+});

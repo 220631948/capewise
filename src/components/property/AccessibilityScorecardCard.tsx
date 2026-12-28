@@ -67,22 +67,78 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
     );
   }
 
-  const walkScore = scorecard?.walkScore15Min ?? 74;
-  const transitScore = scorecard?.transitScore15Min ?? 68;
-  const amenities = scorecard?.amenitiesWithin15MinWalk || {
-    schools: 3,
-    healthcare: 2,
-    groceryRetail: 5,
-    publicParks: 2,
-    mycitiBusStops: 4,
-    railStations: 1,
-  };
+  const isAvailable =
+    scorecard !== null &&
+    scorecard.status === 'available' &&
+    typeof scorecard.walkScore15Min === 'number' &&
+    Number.isFinite(scorecard.walkScore15Min) &&
+    typeof scorecard.transitScore15Min === 'number' &&
+    Number.isFinite(scorecard.transitScore15Min);
+
+  if (!isAvailable) {
+    const unavailableMessage =
+      scorecard?.unavailableReason?.trim() ||
+      'Live walking and transit accessibility data is currently unavailable for this parcel.';
+
+    return (
+      <div
+        data-testid="accessibility-scorecard-card"
+        className={cn(
+          "p-4 rounded-xl border border-border-default bg-elevated space-y-3.5 transition-colors",
+          className
+        )}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-surface-500/10 text-fg-secondary flex items-center justify-center shrink-0">
+              <Compass className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
+                15-Minute City & Transit Scorecard
+              </h5>
+              <p className="text-[11px] text-fg-secondary">
+                Amenity density & multi-modal catchment
+              </p>
+            </div>
+          </div>
+
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-surface-500/15 text-fg-secondary border border-surface-500/30 shrink-0">
+            Unavailable
+          </span>
+        </div>
+
+        {/* Unavailable Notice */}
+        <div className="p-3 rounded-xl border border-border-default bg-muted/50 space-y-1.5">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-primary">
+            <AlertCircle className="h-4 w-4 text-surface-500 shrink-0" />
+            <span>Accessibility data unavailable</span>
+          </div>
+          <p className="text-xs leading-relaxed text-fg-secondary">
+            {unavailableMessage}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const walkScore = scorecard.walkScore15Min as number;
+  const transitScore = scorecard.transitScore15Min as number;
+  const amenities = scorecard.amenitiesWithin15MinWalk;
 
   const getScoreColor = (score: number) => {
     if (score >= 70) return 'text-state-success bg-state-success/10 border-state-success/20';
     if (score >= 40) return 'text-state-warning bg-state-warning/10 border-state-warning/20';
     return 'text-state-error bg-state-error/10 border-state-error/20';
   };
+
+  const walkabilityBadge =
+    walkScore >= 70
+      ? 'Walkable Metro'
+      : walkScore >= 40
+        ? 'Moderate Access'
+        : 'Car-Dependent';
 
   return (
     <div
@@ -109,7 +165,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
         </div>
 
         <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 shrink-0">
-          Walkable Metro
+          {walkabilityBadge}
         </span>
       </div>
 
@@ -204,7 +260,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
           <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
-          <span>Straight-Line Estimate Notice (SPEC-UPDATE-087)</span>
+          <span>Straight-Line Estimate Notice</span>
         </div>
         <p className="leading-relaxed text-[10px] text-fg-secondary">
           Isochrone radii represent straight-line geodesic distance estimates (~5/10/15 min walking; unrouted). Terrain slope, perimeter walls, and pedestrian access gates may alter actual walking duration.

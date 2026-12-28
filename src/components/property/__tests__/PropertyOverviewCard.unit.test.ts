@@ -154,4 +154,47 @@ describe('PropertyOverviewCard Unit Tests', () => {
     assert.ok(htmlWithPoly.includes('Export DXF'), 'must render Export DXF button when polygon geometry is present');
     assert.ok(htmlWithPoly.includes('Export ERF 1029 boundary as AutoCAD DXF'), 'must include descriptive aria-label');
   });
+
+  test('8. Skips Cape Town CBD fallback and statutory service calls when parcel coordinates are absent', () => {
+    const noCoordsErf = {
+      id: 'C01600070000300100000',
+      erfNumber: '3001',
+      suburb: 'Sea Point',
+      allotmentArea: 'Sea Point',
+      zoning: 'GR4',
+      areaSqm: 720,
+    } as unknown as ParcelRecord;
+
+    const html = renderToStaticMarkup(
+      React.createElement(PropertyOverviewCard, { feature: noCoordsErf })
+    );
+
+    assert.ok(html.includes('Coordinates unavailable'), 'must render coordinate-unavailable state');
+    assert.ok(!html.includes('[-33.92490, 18.42410]'), 'must never render Cape Town CBD fallback coordinates');
+    assert.ok(!html.includes('UDZ Qualified'), 'must skip UDZ eligibility check when coordinates are absent');
+    assert.ok(!html.includes('Outside UDZ'), 'must skip UDZ eligibility check when coordinates are absent');
+    assert.ok(!html.includes('HPOZ:'), 'must skip Heritage check when coordinates are absent');
+    assert.ok(!html.includes('No Mapped Hazard'), 'must skip coordinate-based hazard check when coordinates are absent');
+    assert.ok(!html.includes('Copy Coordinates'), 'must not offer Copy Coordinates when coordinates are absent');
+  });
+
+  test('9. Renders explicit unavailable zoning state instead of silent SR1/Single Residential defaults', () => {
+    const noZoningErf: ParcelRecord = {
+      id: 'C01600070000300200000',
+      erfNumber: '3002',
+      suburb: 'Green Point',
+      allotmentArea: 'Green Point',
+      center: { lng: 18.4071, lat: -33.9082 },
+      areaSqm: 410,
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(PropertyOverviewCard, { feature: noZoningErf })
+    );
+
+    assert.ok(html.includes('Unavailable'), 'must show Unavailable for missing zoning');
+    assert.ok(html.includes('Not available from source'), 'must show Not available from source for missing zoning category');
+    assert.ok(!html.includes('SR1'), 'must not default missing zoning to SR1');
+    assert.ok(!html.includes('Single Residential'), 'must not default missing zoning category to Single Residential');
+  });
 });

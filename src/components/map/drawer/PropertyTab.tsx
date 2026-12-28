@@ -56,7 +56,7 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { 
   Building2, 
   Map, 
@@ -75,6 +75,9 @@ import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { AccessibilityScorecardCard } from '@/components/property/AccessibilityScorecardCard';
+import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
+import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
+import { extractValidLngLat, NULL_ISLAND_EPSILON_EXACT } from '@/utils/coordinateGuards';
 import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
@@ -96,6 +99,78 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
 }) => {
   const { toast } = useToast();
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
+  const featAny = feature as unknown as Record<string, unknown>;
+
+  const parcelCoords = useMemo<[number, number] | null>(() => {
+    const fromCenter = extractValidLngLat(feature?.center, NULL_ISLAND_EPSILON_EXACT);
+    if (fromCenter) return fromCenter;
+
+    if (typeof featAny.centroidLng === 'number' && typeof featAny.centroidLat === 'number') {
+      const fromCentroid = extractValidLngLat(
+        [featAny.centroidLng, featAny.centroidLat],
+        NULL_ISLAND_EPSILON_EXACT,
+      );
+      if (fromCentroid) return fromCentroid;
+    }
+
+    return extractValidLngLat(featAny.lngLat, NULL_ISLAND_EPSILON_EXACT);
+  }, [feature?.center, featAny.centroidLng, featAny.centroidLat, featAny.lngLat]);
+
+  const sg26Code =
+    feature?.sg26 ||
+    (feature?.properties?.sg26 as string | undefined) ||
+    (feature?.properties?.SG26_CODE as string | undefined) ||
+    (featAny.sg26Code as string | undefined) ||
+    (featAny.SG26_CODE as string | undefined) ||
+    feature?.id;
+
+  const accessibilityLng = parcelCoords?.[0];
+  const accessibilityLat = parcelCoords?.[1];
+
+  const { data: accessibilityScorecard, isLoading: isAccessibilityLoading } =
+    useParcelAsyncFetch<AccessibilityScorecard>({
+      parcelKey: String(feature?.id ?? sg26Code ?? ''),
+      enabled: Boolean(parcelCoords && sg26Code),
+      deps: [sg26Code, accessibilityLng, accessibilityLat],
+      fetcher: async (signal) => {
+        if (!parcelCoords || !sg26Code) return null;
+        const res = await fetch('/api/accessibility/scorecard', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            parcelSg26: String(sg26Code),
+            origin: parcelCoords,
+          }),
+          signal,
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as AccessibilityScorecard | null;
+        return data && typeof data === 'object' ? data : null;
+      },
+    });
+
+  const areaRaw =
+    (feature.properties?.['SHAPE.STArea()'] as number | undefined) ??
+    (feature.properties?.SHAPE_Area as number | undefined) ??
+    feature.areaSqm ??
+    (feature.properties?.extentM2 as number | undefined) ??
+    (featAny.extentM2 as number | undefined) ??
+    (featAny.extentSqm as number | undefined) ??
+    null;
+  const resolvedAreaSqm =
+    typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0
+      ? Math.round(areaRaw)
+      : null;
+
+  const rawZoningCode = feature.zoning ?? (featAny.zoningCode as string | undefined);
+  const resolvedZoningCode =
+    typeof rawZoningCode === 'string' && rawZoningCode.trim().length > 0
+      ? rawZoningCode.trim()
+      : null;
+  const resolvedZoningCategory =
+    typeof feature.zoningCategory === 'string' && feature.zoningCategory.trim().length > 0
+      ? feature.zoningCategory.trim()
+      : null;
   return (
     <div className={cn("space-y-4", className)}>
       {/* Enhanced Property Overview Card */}
@@ -127,10 +202,10 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             await generatePropertyPDFReport({
               erfNumber: String(feature.erfNumber || feature.id || "N/A"),
               suburb: String(featAny.suburb || feature.allotmentArea || "Cape Town Metro"),
-              zoningCode: String(feature.zoning || "N/A"),
+              zoningCode: resolvedZoningCode ?? "Unavailable",
               officialValue: feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
-              lngLat: [feature.center?.lng || featAny.centroidLng || 18.4241, feature.center?.lat || featAny.centroidLat || -33.9249],
-              areaSqm: featAny.extentSqm || featAny.areaSqm || null,
+              lngLat: parcelCoords ?? undefined,
+              areaSqm: resolvedAreaSqm,
               properties: feature as Record<string, any>,
             });
             toast({
@@ -216,15 +291,19 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             <Map className="h-3 w-3" /> Area
           </span>
           <p className="tabular-nums font-mono text-xs font-semibold text-fg-primary">
-            {feature.properties?.['SHAPE.STArea()'] ? `${Math.round(feature.properties['SHAPE.STArea()'] as number).toLocaleString()} m²` : 'Not available from source'}
+            {resolvedAreaSqm != null ? `${resolvedAreaSqm.toLocaleString()} m²` : 'Not available from source'}
           </p>
         </div>
         <div className="bg-elevated/80 backdrop-blur-xs p-3 rounded-xl border border-border-default/80">
           <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1.5 mb-1">
             <Tag className="h-3 w-3" /> Zoning DMS
           </span>
-          <p className="tabular-nums font-mono text-xs font-bold text-primary-700 dark:text-primary-300">{feature.zoningCategory || 'Category'}</p>
-          <p className="text-xs font-medium text-fg-secondary truncate" title={feature.zoning || ''}>{feature.zoning || 'Description'}</p>
+          <p className="tabular-nums font-mono text-xs font-bold text-primary-700 dark:text-primary-300">
+            {resolvedZoningCategory ?? 'Unavailable'}
+          </p>
+          <p className="text-xs font-medium text-fg-secondary truncate" title={resolvedZoningCode ?? 'Not available from source'}>
+            {resolvedZoningCode ?? 'Not available from source'}
+          </p>
         </div>
         {elevation !== null && (
           <div className="bg-elevated/80 backdrop-blur-xs p-3 rounded-xl border border-border-default/80 col-span-2 flex items-center justify-between">
@@ -252,7 +331,11 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
 
       {/* PBI-053: 15-Minute City & Transit Accessibility Scorecard */}
-      <AccessibilityScorecardCard scorecard={null} className="mt-3" />
+      <AccessibilityScorecardCard
+        scorecard={accessibilityScorecard}
+        isLoading={isAccessibilityLoading}
+        className="mt-3"
+      />
 
       {/* Raw Source Attributes Expander */}
       <details className="group">

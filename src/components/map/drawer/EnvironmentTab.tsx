@@ -55,6 +55,8 @@ import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
 import { NdviVegetationCard } from '@/components/environmental/NdviVegetationCard';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
+import type { Bbox, NormalizedStacScene } from '@/types/earthObservation';
+import { isValidLngLat, NULL_ISLAND_EPSILON_EXACT } from '@/utils/coordinateGuards';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
@@ -62,6 +64,71 @@ import { AirQualityPanel } from '@/components/env/AirQualityPanel';
 import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
+
+interface NdviStacFetchResult {
+  ndviScore: number | null;
+  sceneDate: string | null;
+  cloudCoverPct: number | null;
+  unavailableReason?: string;
+}
+
+const NDVI_BBOX_PADDING_DEG = 0.001;
+
+function deriveBboxFromGeometry(geometry: unknown): Bbox | null {
+  if (!geometry || typeof geometry !== 'object') return null;
+  const geom = geometry as { type?: unknown; coordinates?: unknown };
+  if (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon') return null;
+
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  let validPointCount = 0;
+
+  const visit = (node: unknown): void => {
+    if (!Array.isArray(node)) return;
+    if (
+      node.length >= 2 &&
+      typeof node[0] === 'number' &&
+      typeof node[1] === 'number'
+    ) {
+      const [lon, lat] = node;
+      if (isValidLngLat(lon, lat, NULL_ISLAND_EPSILON_EXACT)) {
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        validPointCount += 1;
+      }
+      return;
+    }
+    for (const child of node) {
+      visit(child);
+    }
+  };
+
+  visit(geom.coordinates);
+  if (validPointCount === 0) return null;
+
+  if (minLon >= maxLon) {
+    minLon = Math.max(-180, minLon - NDVI_BBOX_PADDING_DEG);
+    maxLon = Math.min(180, maxLon + NDVI_BBOX_PADDING_DEG);
+  }
+  if (minLat >= maxLat) {
+    minLat = Math.max(-90, minLat - NDVI_BBOX_PADDING_DEG);
+    maxLat = Math.min(90, maxLat + NDVI_BBOX_PADDING_DEG);
+  }
+  if (minLon >= maxLon || minLat >= maxLat) return null;
+
+  return [minLon, minLat, maxLon, maxLat];
+}
+
+function buildRecentNdviDateRange(): string {
+  const end = new Date();
+  const start = new Date(end.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const fmt = (d: Date) => d.toISOString().slice(0, 10);
+  return `${fmt(start)}/${fmt(end)}`;
+}
 
 export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   feature,
@@ -145,6 +212,105 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       },
     });
 
+  const ndviBbox = useMemo<Bbox | null>(() => {
+    const fromGeometry = deriveBboxFromGeometry(feature?.geometry);
+    if (fromGeometry) return fromGeometry;
+
+    if (wildfireCoords) {
+      const [lng, lat] = wildfireCoords;
+      const minLon = Math.max(-180, lng - NDVI_BBOX_PADDING_DEG);
+      const minLat = Math.max(-90, lat - NDVI_BBOX_PADDING_DEG);
+      const maxLon = Math.min(180, lng + NDVI_BBOX_PADDING_DEG);
+      const maxLat = Math.min(90, lat + NDVI_BBOX_PADDING_DEG);
+      if (minLon < maxLon && minLat < maxLat) {
+        return [minLon, minLat, maxLon, maxLat];
+      }
+    }
+
+    return null;
+  }, [feature?.geometry, wildfireCoords]);
+
+  const ndviBboxParam = ndviBbox ? ndviBbox.map((v) => v.toFixed(6)).join(',') : null;
+
+  const { data: ndviResult, isLoading: isNdviLoading } =
+    useParcelAsyncFetch<NdviStacFetchResult>({
+      parcelKey: String(feature?.id ?? sg26Code ?? ''),
+      enabled: Boolean(ndviBboxParam),
+      deps: [ndviBboxParam],
+      fetcher: async (signal) => {
+        if (!ndviBboxParam) return null;
+        const params = new URLSearchParams({
+          bbox: ndviBboxParam,
+          date: buildRecentNdviDateRange(),
+          maxCloudCover: '20',
+          expression: '(B08-B04)/(B08+B04)',
+        });
+        const res = await fetch(`/api/raster/stac/ndvi?${params.toString()}`, {
+          method: 'GET',
+          signal,
+        });
+        if (!res.ok) {
+          let backendMessage: string | undefined;
+          try {
+            const errBody = (await res.json()) as { message?: unknown };
+            if (typeof errBody?.message === 'string' && errBody.message.trim()) {
+              backendMessage = errBody.message.trim();
+            }
+          } catch {
+            // Non-JSON error body
+          }
+          return {
+            ndviScore: null,
+            sceneDate: null,
+            cloudCoverPct: null,
+            unavailableReason:
+              backendMessage ??
+              'Satellite vegetation metadata is currently unavailable.',
+          };
+        }
+
+        const payload = (await res.json()) as {
+          scenes?: NormalizedStacScene[];
+          ndviScore?: unknown;
+        } | null;
+
+        const scenes = Array.isArray(payload?.scenes) ? payload.scenes : [];
+        if (scenes.length === 0) {
+          return {
+            ndviScore: null,
+            sceneDate: null,
+            cloudCoverPct: null,
+            unavailableReason:
+              'No recent Sentinel-2 scenes were found for this parcel.',
+          };
+        }
+
+        const latestScene = [...scenes].sort((a, b) =>
+          String(b.acquisitionDate ?? '').localeCompare(String(a.acquisitionDate ?? '')),
+        )[0];
+
+        const rawDate =
+          typeof latestScene?.acquisitionDate === 'string' && latestScene.acquisitionDate.trim()
+            ? latestScene.acquisitionDate.trim().slice(0, 10)
+            : null;
+        const rawCloud =
+          typeof latestScene?.cloudCoverPercent === 'number' &&
+          Number.isFinite(latestScene.cloudCoverPercent)
+            ? latestScene.cloudCoverPercent
+            : null;
+        const rawNdviScore =
+          typeof payload?.ndviScore === 'number' && Number.isFinite(payload.ndviScore)
+            ? payload.ndviScore
+            : null;
+
+        return {
+          ndviScore: rawNdviScore,
+          sceneDate: rawDate,
+          cloudCoverPct: rawCloud,
+        };
+      },
+    });
+
   return (
     <div className={cn("space-y-4", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
@@ -163,7 +329,17 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       />
 
       {/* PBI-054: Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
-      <NdviVegetationCard />
+      <NdviVegetationCard
+        ndviScore={ndviResult?.ndviScore ?? null}
+        sceneDate={ndviResult?.sceneDate ?? null}
+        cloudCoverPct={ndviResult?.cloudCoverPct ?? null}
+        unavailableReason={
+          ndviBboxParam
+            ? ndviResult?.unavailableReason ?? null
+            : 'Parcel coordinates are unavailable for satellite vegetation lookup.'
+        }
+        isLoading={isNdviLoading}
+      />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />

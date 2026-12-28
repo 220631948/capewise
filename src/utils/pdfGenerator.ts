@@ -79,7 +79,7 @@ export interface PropertyPDFData {
   suburb: string;
   zoningCode: string;
   officialValue?: number | null;
-  lngLat: [number, number];
+  lngLat?: [number, number] | null;
   areaSqm?: number | null;
   layerName?: string;
   properties?: Record<string, any>;
@@ -288,13 +288,25 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`WGS84 Lng/Lat: ${data.lngLat[0].toFixed(5)}, ${data.lngLat[1].toFixed(5)}`, {
-    x: col2X,
-    y: cursorY - 52,
-    size: 9,
-    font: fontCourier,
-    color: colorTextDark,
-  });
+  const hasValidLngLat =
+    Array.isArray(data.lngLat) &&
+    data.lngLat.length === 2 &&
+    Number.isFinite(data.lngLat[0]) &&
+    Number.isFinite(data.lngLat[1]) &&
+    !(data.lngLat[0] === 0 && data.lngLat[1] === 0);
+
+  page.drawText(
+    hasValidLngLat && data.lngLat
+      ? `WGS84 Lng/Lat: ${data.lngLat[0].toFixed(5)}, ${data.lngLat[1].toFixed(5)}`
+      : 'WGS84 Lng/Lat: Unavailable',
+    {
+      x: col2X,
+      y: cursorY - 52,
+      size: 9,
+      font: fontCourier,
+      color: colorTextDark,
+    }
+  );
 
   cursorY -= 90;
 
@@ -469,7 +481,8 @@ export async function buildPropertyPDFReportBytes(
   // Null-Island guardrail: reject [0,0] and out-of-range EPSG:4326 before fetch.
   let imageEmbedded = false;
   let staticOverviewUsed = false;
-  const [lng, lat] = data.lngLat;
+  const lng = Array.isArray(data.lngLat) ? data.lngLat[0] : Number.NaN;
+  const lat = Array.isArray(data.lngLat) ? data.lngLat[1] : Number.NaN;
   const coordsValid =
     Number.isFinite(lng) &&
     Number.isFinite(lat) &&
@@ -560,13 +573,18 @@ export async function buildPropertyPDFReportBytes(
       color: colorPrimary,
     });
 
-    page.drawText(`Coordinates: Latitude ${data.lngLat[1].toFixed(6)}°, Longitude ${data.lngLat[0].toFixed(6)}°`, {
-      x: margin + (imgBoxWidth / 2) - 140,
-      y: cursorY - (imgBoxHeight / 2) - 10,
-      size: 9,
-      font: fontCourier,
-      color: colorTextMuted,
-    });
+    page.drawText(
+      coordsValid
+        ? `Coordinates: Latitude ${lat.toFixed(6)}°, Longitude ${lng.toFixed(6)}°`
+        : 'Coordinates: Unavailable',
+      {
+        x: margin + (imgBoxWidth / 2) - 140,
+        y: cursorY - (imgBoxHeight / 2) - 10,
+        size: 9,
+        font: fontCourier,
+        color: colorTextMuted,
+      }
+    );
   }
 
   cursorY -= (imgBoxHeight + 20);

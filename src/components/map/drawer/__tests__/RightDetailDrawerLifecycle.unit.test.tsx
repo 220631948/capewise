@@ -49,11 +49,14 @@ import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TabsContent } from '@/components/ui/Tabs';
+import { MemoryRouter } from 'react-router';
 import { AuthContext } from '@/contexts/AuthContext';
+import { WorkspaceContext } from '@/contexts/WorkspaceContext';
 import { DrawerShell } from '../DrawerShell';
 import { CANONICAL_DRAWER_TABS } from '../DrawerTabBar';
 import { resolveValidDrawerTab, type CanonicalDrawerTab, type DrawerTab } from '../types';
 import { EnvironmentTab } from '../EnvironmentTab';
+import { PropertyTab } from '../PropertyTab';
 import { RightDetailDrawer } from '../../RightDetailDrawer';
 import { CompareProvider } from '@/contexts/CompareContext';
 import type { ParcelRecord } from '@/types/domain';
@@ -515,4 +518,361 @@ test('MapPage wires multi-parcel bulk deal, polygon-filtered assembly handoff, a
     source.includes("useOverlayRegistry.getState().activeMajorOverlay === 'right-drawer'"),
     'handleSetRightDrawerOpen must reset activeMajorOverlay only when right-drawer owns the slot',
   );
+});
+
+test('PropertyTab queries POST /api/accessibility/scorecard, aborts on parcel switch, resolves multi-field area, and avoids literal zoning placeholders', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  const prevFetch = globalThis.fetch;
+  const accessibilitySignals: AbortSignal[] = [];
+  const accessibilityBodies: Array<Record<string, unknown>> = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/api/accessibility/scorecard')) {
+      if (init?.signal) accessibilitySignals.push(init.signal);
+      if (typeof init?.body === 'string') {
+        accessibilityBodies.push(JSON.parse(init.body));
+      }
+      if (accessibilitySignals.length === 1) {
+        return new Response(
+          JSON.stringify({
+            parcelSg26: 'C01600070000100100000',
+            status: 'available',
+            walkScore15Min: 82,
+            transitScore15Min: 64,
+            amenitiesWithin15MinWalk: {
+              schools: 2,
+              healthcare: 1,
+              groceryRetail: 4,
+              publicParks: 1,
+              mycitiBusStops: 3,
+              railStations: 0,
+            },
+            isochroneContours: null,
+            provenance: { networkVersion: 'OSM_COCT_2026_Q4', evidenceTier: 'Tier 0' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          parcelSg26: 'C01600070000100200000',
+          status: 'unavailable',
+          walkScore15Min: null,
+          transitScore15Min: null,
+          amenitiesWithin15MinWalk: {
+            schools: 0,
+            healthcare: 0,
+            groceryRetail: 0,
+            publicParks: 0,
+            mycitiBusStops: 0,
+            railStations: 0,
+          },
+          isochroneContours: null,
+          provenance: { networkVersion: 'OSM_COCT_2026_Q4', evidenceTier: 'unavailable' },
+          unavailableReason: 'Network routing provider is unavailable; no network contour was generated.',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(null, { status: 503 });
+  }) as typeof fetch;
+
+  const makeProps = (feature: Record<string, unknown>) =>
+    ({
+      feature,
+      activeTab: 'overview',
+      setActiveTab: () => {},
+      elevation: null,
+      isElevationLoading: false,
+      featureAnnotations: [],
+      isEditingNote: false,
+      setIsEditingNote: () => {},
+      editingNote: null,
+      setEditingNote: () => {},
+      handleSaveNote: async () => {},
+      startEditNote: () => {},
+      deleteAnnotation: async () => {},
+      getProjectName: () => null,
+      handleCompareClick: () => {},
+      isComparing: () => false,
+      compareItems: [],
+      isAddDealOpen: false,
+      setIsAddDealOpen: () => {},
+      valuationResult: {},
+      coctRatesResult: null,
+      udzEligibility: null,
+      heritageStatus: null,
+      isLowLyingCatchment: false,
+      zoningEnvelope: {
+        zoningCode: 'SR1',
+        floorFactor: 1,
+        maxPermissibleBulkM2: 500,
+        maxHeightM: 10,
+        coveragePct: 50,
+        maxFootprintM2: 250,
+        secondDwellingAllowed: true,
+        streetSetbackM: 3.5,
+        boundarySetbackM: 3,
+        primaryUses: 'Dwelling house',
+        disclaimer: '',
+      },
+      propertyRisk: null,
+      rentalEstimate: null,
+      anomalyResult: null,
+      marketSegment: null,
+      priceForecast: null,
+      memoizedValuationTrends: [],
+      memoizedTransactionHistory: [],
+      bufferResults: [],
+      isAnalyzingBuffer: false,
+      bufferFeature: null,
+      isSavingBuffer: false,
+      assembledParcels: [],
+      is3dEnvelopeActive: false,
+      compRadiusKm: 1,
+      setCompRadiusKm: () => {},
+      compZoningMatchOnly: false,
+      setCompZoningMatchOnly: () => {},
+      compDateWindowMonths: 24,
+      setCompDateWindowMonths: () => {},
+    }) as any;
+
+  const renderPropTab = (feature: Record<string, unknown>) =>
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(
+        AuthContext.Provider,
+        { value: { role: 'standard_user', user: null, tenantId: null } as any },
+        React.createElement(
+          WorkspaceContext.Provider,
+          {
+            value: {
+              activeProject: null,
+              setActiveProjectId: () => {},
+              isLoading: false,
+              exportProjectGeoJSON: () => {},
+              activeTenantId: null,
+              setActiveTenantId: () => {},
+              updateProject: async () => {},
+            },
+          },
+          React.createElement(PropertyTab, makeProps(feature)),
+        ),
+      ),
+    );
+
+  try {
+    // Parcel 1: live scorecard + areaSqm fallback + missing zoning
+    await act(async () => {
+      root.render(
+        renderPropTab({
+          id: 'prop-1',
+          sg26: 'C01600070000100100000',
+          erfNumber: '1001',
+          center: { lng: 18.4241, lat: -33.9249 },
+          areaSqm: 640,
+        }),
+      );
+    });
+    assert.equal(accessibilitySignals.length, 1);
+    assert.deepEqual(accessibilityBodies[0], {
+      parcelSg26: 'C01600070000100100000',
+      origin: [18.4241, -33.9249],
+    });
+    assert.ok(container.textContent?.includes('82'), 'must display live Walk Score');
+    assert.ok(container.textContent?.includes('640 m²'), 'must resolve areaSqm in PropertyTab Area card');
+    assert.ok(!container.textContent?.includes('Category'), 'must never render literal Category placeholder');
+    assert.ok(!container.textContent?.includes('Description'), 'must never render literal Description placeholder');
+
+    // Switch to Parcel 2: unavailable scorecard + extentSqm fallback
+    await act(async () => {
+      root.render(
+        renderPropTab({
+          id: 'prop-2',
+          sg26: 'C01600070000100200000',
+          erfNumber: '1002',
+          center: { lng: 18.431, lat: -33.931 },
+          extentSqm: 915,
+        }),
+      );
+    });
+    assert.equal(accessibilitySignals[0].aborted, true, 'must abort prior accessibility fetch on parcel switch');
+    assert.equal(accessibilitySignals.length, 2);
+    assert.ok(
+      container.textContent?.includes('Network routing provider is unavailable; no network contour was generated.'),
+      'must display backend unavailableReason',
+    );
+    assert.ok(container.textContent?.includes('915 m²'), 'must resolve extentSqm in PropertyTab Area card');
+    assert.ok(!container.textContent?.includes('Walkable Metro'), 'must not display Walkable Metro when unavailable');
+  } finally {
+    globalThis.fetch = prevFetch;
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('EnvironmentTab queries GET /api/raster/stac/ndvi, renders live STAC metadata or backend error, and aborts on parcel switch', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  const prevFetch = globalThis.fetch;
+  const ndviSignals: AbortSignal[] = [];
+  const ndviUrls: string[] = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/api/raster/stac/ndvi')) {
+      if (init?.signal) ndviSignals.push(init.signal);
+      ndviUrls.push(url);
+      if (ndviSignals.length === 1) {
+        return new Response(
+          JSON.stringify({
+            count: 1,
+            scenes: [
+              {
+                id: 'S2A_34HBH_20261210_0_L2A',
+                acquisitionDate: '2026-12-10T08:12:00Z',
+                cloudCoverPercent: 3.2,
+                assets: {},
+                provenance: {
+                  evidenceTier: 1,
+                  provider: 'Element84 Earth Search',
+                  collection: 'sentinel-2-l2a',
+                  attribution: 'Copernicus',
+                  retrievedAt: '2026-12-28T00:00:00Z',
+                  sceneId: 'S2A_34HBH_20261210_0_L2A',
+                  acquisitionDate: '2026-12-10T08:12:00Z',
+                  assetUrls: {},
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ code: 'STAC_UNAVAILABLE', message: 'STAC search is temporarily unavailable.' }),
+        { status: 504, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(null, { status: 503 });
+  }) as typeof fetch;
+
+  const makeProps = (feature: Record<string, unknown>) =>
+    ({
+      feature,
+      activeTab: 'environment',
+      setActiveTab: () => {},
+      elevation: null,
+      isElevationLoading: false,
+      featureAnnotations: [],
+      isEditingNote: false,
+      setIsEditingNote: () => {},
+      editingNote: null,
+      setEditingNote: () => {},
+      handleSaveNote: async () => {},
+      startEditNote: () => {},
+      deleteAnnotation: async () => {},
+      getProjectName: () => null,
+      handleCompareClick: () => {},
+      isComparing: () => false,
+      compareItems: [],
+      isAddDealOpen: false,
+      setIsAddDealOpen: () => {},
+      valuationResult: {},
+      coctRatesResult: null,
+      udzEligibility: null,
+      heritageStatus: null,
+      isLowLyingCatchment: false,
+      zoningEnvelope: {
+        zoningCode: 'SR1',
+        floorFactor: 1,
+        maxPermissibleBulkM2: 500,
+        maxHeightM: 10,
+        coveragePct: 50,
+        maxFootprintM2: 250,
+        secondDwellingAllowed: true,
+        streetSetbackM: 3.5,
+        boundarySetbackM: 3,
+        primaryUses: 'Dwelling house',
+        disclaimer: '',
+      },
+      propertyRisk: null,
+      rentalEstimate: null,
+      anomalyResult: null,
+      marketSegment: null,
+      priceForecast: null,
+      memoizedValuationTrends: [],
+      memoizedTransactionHistory: [],
+      bufferResults: [],
+      isAnalyzingBuffer: false,
+      bufferFeature: null,
+      isSavingBuffer: false,
+      assembledParcels: [],
+      is3dEnvelopeActive: false,
+      compRadiusKm: 1,
+      setCompRadiusKm: () => {},
+      compZoningMatchOnly: false,
+      setCompZoningMatchOnly: () => {},
+      compDateWindowMonths: 24,
+      setCompDateWindowMonths: () => {},
+    }) as any;
+
+  const renderEnvTab = (feature: Record<string, unknown>) =>
+    React.createElement(
+      AuthContext.Provider,
+      { value: { role: 'standard_user', user: null, tenantId: null } as any },
+      React.createElement(EnvironmentTab, makeProps(feature)),
+    );
+
+  try {
+    // Parcel 1: live STAC scene metadata, no synthetic NDVI score
+    await act(async () => {
+      root.render(
+        renderEnvTab({
+          id: 'ndvi-parcel-1',
+          sg26: 'C01600070000100100000',
+          erfNumber: '1001',
+          center: { lng: 18.4241, lat: -33.9249 },
+        }),
+      );
+    });
+    assert.equal(ndviSignals.length, 1);
+    assert.ok(ndviUrls[0].includes('bbox='), 'must pass bbox query parameter to /api/raster/stac/ndvi');
+    assert.ok(container.textContent?.includes('2026-12-10'), 'must display live scene acquisition date');
+    assert.ok(container.textContent?.includes('3.2%'), 'must display live cloud cover percent');
+    assert.ok(!container.textContent?.includes('+0.42'), 'must never render synthetic +0.42 NDVI');
+    assert.ok(!container.textContent?.includes('+0.38'), 'must never render synthetic +0.38 NDVI');
+
+    // Switch to Parcel 2: 504 STAC_UNAVAILABLE -> aborts prior signal and renders backend message
+    await act(async () => {
+      root.render(
+        renderEnvTab({
+          id: 'ndvi-parcel-2',
+          sg26: 'C01600070000100200000',
+          erfNumber: '1002',
+          center: { lng: 18.45, lat: -33.95 },
+        }),
+      );
+    });
+    assert.equal(ndviSignals[0].aborted, true, 'must abort prior NDVI STAC fetch on parcel switch');
+    assert.equal(ndviSignals.length, 2);
+    assert.ok(
+      container.textContent?.includes('STAC search is temporarily unavailable.'),
+      'must display backend unavailable message on 504',
+    );
+    assert.ok(!container.textContent?.includes('STAC L2A'), 'must hide STAC L2A badge when unavailable');
+  } finally {
+    globalThis.fetch = prevFetch;
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
 });
