@@ -556,7 +556,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <Box className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="flex flex-col items-center leading-none sm:items-start">
                   <span className="text-xs font-bold">3D DXF</span>
-                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">_3d.dxf</span>
+                  <span className="hidden font-mono text-caption font-normal opacity-70 sm:inline">_3d.dxf</span>
                 </span>
               </Button>
             )}
@@ -572,7 +572,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <Box className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="flex flex-col items-center leading-none sm:items-start">
                   <span className="text-xs font-bold">glTF</span>
-                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.gltf</span>
+                  <span className="hidden font-mono text-caption font-normal opacity-70 sm:inline">.gltf</span>
                 </span>
               </Button>
             )}
@@ -588,7 +588,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <Box className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="flex flex-col items-center leading-none sm:items-start">
                   <span className="text-xs font-bold">OBJ</span>
-                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.obj</span>
+                  <span className="hidden font-mono text-caption font-normal opacity-70 sm:inline">.obj</span>
                 </span>
               </Button>
             )}
