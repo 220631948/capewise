@@ -82,6 +82,18 @@
         "destination": "/index.html"
       },
       {
+        "source": "/suburbs",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/suburbs/**",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/parcel/**",
+        "destination": "/index.html"
+      },
+      {
         "source": "/app/**",
         "destination": "/index.html"
       },

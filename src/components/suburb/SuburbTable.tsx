@@ -55,6 +55,7 @@ export interface SuburbTableProps {
   onSort: (column: SuburbTableProps['sortBy']) => void;
   searchQuery: string;
   onSearchChange: (query: string) => void;
+  buildSuburbHref?: (suburb: SuburbListItem) => string;
 }
 
 const SORTABLE_COLUMNS: (keyof Pick<SuburbListItem, 'medianValueZar' | 'zarPerSqm' | 'propertyCount'>)[] = [
@@ -84,6 +85,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
   onSort,
   searchQuery,
   onSearchChange,
+  buildSuburbHref,
 }) => {
   const filtered = React.useMemo(() => {
     if (!searchQuery.trim()) return suburbs;
@@ -196,7 +198,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
         </thead>
         <tbody className="divide-y divide-border-default/60">
           {filtered.map((suburb) => (
-            <SuburbRow key={suburb.suburb} suburb={suburb} />
+            <SuburbRow key={suburb.suburb} suburb={suburb} buildSuburbHref={buildSuburbHref} />
           ))}
         </tbody>
       </Table>

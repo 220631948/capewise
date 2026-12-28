@@ -48,6 +48,7 @@ import { toAreaSlug } from '@/utils/areaSlug';
 
 interface SuburbRowProps {
   suburb: SuburbListItem;
+  buildSuburbHref?: (suburb: SuburbListItem) => string;
 }
 
 interface SafeRouterLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
@@ -70,8 +71,10 @@ const SafeRouterLink: React.FC<SafeRouterLinkProps> = ({ to, children, ...rest }
   );
 };
 
-export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
-  const areaHref = `/app/areas/${toAreaSlug(suburb.suburb)}`;
+export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb, buildSuburbHref }) => {
+  const areaHref = buildSuburbHref
+    ? buildSuburbHref(suburb)
+    : `/app/areas/${toAreaSlug(suburb.suburb)}`;
   const mapHref = `/app/map?allotmentArea=${encodeURIComponent(suburb.suburb)}`;
 
   return (

@@ -25,29 +25,35 @@
  * DATA FLOW:
  *   Input: { title, description? } from the calling page. Output: head mutation only.
  * CHANGE NOTES:
+ *   - 2026-12-28: Added optional canonicalPath to RouteMeta so public SEO
+ *     routes (/suburbs, /suburbs/:suburbSlug, /parcel/:parcelId) can upsert
+ *     <link rel="canonical" href="https://capewise.co.za..."> while leaving
+ *     canonical untouched on routes that omit canonicalPath.
  *   - 2026-12-21: Extended RouteMeta so description is optional; /app/* routes pass
  *     { title } only so authenticated tabs satisfy WCAG 2.2 SC 2.4.2 without writing
  *     SEO <meta name="description"> tags. Added useRouteTitleFallback with active-claim
  *     tracking so AppLayout never overwrites a child page's title.
- *   - Only title + optional description are written. og:title / og:description / twitter:* stay
- *     static in index.html: the crawlers that read social cards generally do not execute
- *     JS, so per-route social tags set from React would be decorative at best.
- *   - <link rel="canonical"> is deliberately NOT touched. The canonical origin is
- *     unverified (capewise.co.za did not resolve from the audit machine), so shipping a
- *     per-route canonical could point every page at the wrong host. See 09 §OPT-040.
+ *   - Only title + optional description + optional canonicalPath are written. og:title /
+ *     og:description / twitter:* stay static in index.html: the crawlers that read social
+ *     cards generally do not execute JS, so per-route social tags set from React would be
+ *     decorative at best.
  *   - Values are applied in an effect, so the first paint uses the static index.html
  *     title; the landing route passes the same string to avoid a visible title flip.
  * AI AGENT NOTES:
  *   - Keep copy factual: no ratings, no "approved/compliant", no invented coverage claims.
- *   - Authenticated /app/* routes must pass { title } only (omit description) so private
- *     surfaces remain unoptimized for search indexing.
+ *   - Authenticated /app/* routes must pass { title } only (omit description and canonicalPath)
+ *     so private surfaces remain unoptimized for search indexing.
  * ============================================================
  */
 import { useEffect } from 'react';
 
+export const CANONICAL_ORIGIN = 'https://capewise.co.za';
+
 export interface RouteMeta {
   title: string;
   description?: string;
+  /** Optional root-relative canonical path (e.g. '/suburbs/claremont') for indexable public pages. */
+  canonicalPath?: string;
 }
 
 let activeRouteMetaCount = 0;
@@ -63,7 +69,26 @@ function upsertDescription(content: string): void {
   tag.content = content;
 }
 
-export function useRouteMeta({ title, description }: RouteMeta): void {
+function normalizeCanonicalHref(canonicalPath: string): string {
+  const trimmed = canonicalPath.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return `${CANONICAL_ORIGIN}${normalizedPath}`;
+}
+
+function upsertCanonical(canonicalPath: string): void {
+  let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'canonical';
+    document.head.appendChild(link);
+  }
+  link.href = normalizeCanonicalHref(canonicalPath);
+}
+
+export function useRouteMeta({ title, description, canonicalPath }: RouteMeta): void {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     activeRouteMetaCount += 1;
@@ -79,7 +104,10 @@ export function useRouteMeta({ title, description }: RouteMeta): void {
     if (description !== undefined) {
       upsertDescription(description);
     }
-  }, [title, description]);
+    if (canonicalPath !== undefined) {
+      upsertCanonical(canonicalPath);
+    }
+  }, [title, description, canonicalPath]);
 }
 
 /**

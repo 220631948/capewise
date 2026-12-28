@@ -104,6 +104,37 @@ test('useRouteMeta({ title, description }) updates both title and meta descripti
   assert.strictEqual(meta?.content, 'The requested CapeWise page could not be found.');
 });
 
+test('useRouteMeta({ title, description, canonicalPath }) upserts <link rel="canonical"> only when canonicalPath is provided', async () => {
+  const SuburbPage = () => {
+    useRouteMeta({
+      title: 'Claremont — CapeWise GIS',
+      description: 'Claremont GV2025 valuations.',
+      canonicalPath: '/suburbs/claremont',
+    });
+    return React.createElement('div', null, 'Claremont');
+  };
+
+  await act(async () => {
+    root.render(React.createElement(SuburbPage));
+  });
+
+  const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  assert.ok(canonical, 'Expected <link rel="canonical"> to be created');
+  assert.strictEqual(canonical.href, 'https://capewise.co.za/suburbs/claremont');
+
+  const PrivatePage = () => {
+    useRouteMeta({ title: 'Dashboard — CapeWise GIS' });
+    return React.createElement('div', null, 'Dashboard');
+  };
+
+  await act(async () => {
+    root.render(React.createElement(PrivatePage));
+  });
+
+  // Omitting canonicalPath must not clear or alter an existing canonical tag
+  assert.strictEqual(canonical.href, 'https://capewise.co.za/suburbs/claremont');
+});
+
 test('useRouteTitleFallback clears stale public title while auth-gated or suspended, and never overwrites a child page title', async () => {
   const PublicPage = () => {
     useRouteMeta({
