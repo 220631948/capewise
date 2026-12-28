@@ -4691,8 +4691,8 @@ async function startServer() {
           ]);
         }
       }
-    } catch (err) {
-      // Non-fatal, offline seed data is used
+    } catch {
+      // Non-fatal: falls back cleanly to an empty FeatureCollection until live hydration succeeds
     }
   })();
 

@@ -47,8 +47,50 @@ TENANT_ID = "tenant_capewise_demo"
 SURVEYOR_USER_ID = "user_surveyor_001"
 PACKAGE_UUID = str(uuid.uuid4())
 
+def _generate_synthetic_pilot_parcels(count=10):
+    """Generate deterministic synthetic EPSG:4326 Retreat pilot parcels when no local seed is present."""
+    features = []
+    base_lon = 18.4620
+    base_lat = -34.0600
+    step = 0.0005
+    for idx in range(count):
+        lon0 = base_lon + (idx % 5) * step
+        lat0 = base_lat - (idx // 5) * step
+        lon1 = lon0 + 0.00035
+        lat1 = lat0 - 0.00035
+        erf_no = str(93000 + idx + 1)
+        features.append({
+            "type": "Feature",
+            "properties": {
+                "PRCL_KEY": f"SYNTHETIC_RET_{idx + 1:04d}",
+                "ERF_NO": erf_no,
+                "TAG_VALUE": erf_no,
+                "AREA_M2": 450.0,
+                "CSG_link": "",
+                "PROVENANCE": "SYNTHETIC_PILOT_FALLBACK",
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[
+                    [lon0, lat0],
+                    [lon1, lat0],
+                    [lon1, lat1],
+                    [lon0, lat1],
+                    [lon0, lat0],
+                ]],
+            },
+        })
+    return features
+
+
 def extract_pilot_parcels(count=10):
-    """Extract first N features from WCG provincial cadastre seed."""
+    """Extract first N features from WCG provincial cadastre seed, or fall back to synthetic parcels."""
+    if not os.path.exists(SEED_FILE):
+        print(
+            f"[PACKAGE] Local seed file not found at {SEED_FILE} (DATA-028 unverified seed quarantined); "
+            f"falling back to {count} synthetic pilot parcels."
+        )
+        return _generate_synthetic_pilot_parcels(count)
     with open(SEED_FILE, "r", encoding="utf-8") as f:
         data = json.load(f)
     features = data.get("features", [])[:count]

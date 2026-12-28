@@ -241,7 +241,7 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
       }
     }
   ],
-  license: 'Western Cape Open Data License',
+  license: 'Proprietary (AfriGIS via Western Cape Government) - commercial use unverified',
   attribution: 'Western Cape Government — AfriGIS',
   coverage: 'Western Cape Province',
   isRenderable: true,

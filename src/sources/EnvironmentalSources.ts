@@ -80,7 +80,7 @@ export const EnvironmentalNdviSource: MapSourceContract = {
     }
   ],
   
-  license: 'Open Data',
+  license: 'Copernicus Sentinel-2 Open Data / Google Earth Engine Terms',
   attribution: 'Sentinel-2 / Google Earth Engine',
   coverage: 'South Africa',
   

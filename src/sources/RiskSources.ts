@@ -50,7 +50,7 @@
  *   - Keep the empty 'FeatureCollection' shape; code may assume
  *     sources are mutable
  *   - Attribution is 'City of Cape Town / WCG' (flood) and
- *     'City of Cape Town' (compliance), CC-BY-4.0
+ *     'City of Cape Town' (compliance), City of Cape Town Open Data Terms of Use
  * ============================================================
  */
 import { MapSourceContract } from '../contracts/MapSourceContract';
@@ -63,7 +63,7 @@ export const FloodRiskSource: MapSourceContract = {
   health: 'offline',
   isRenderable: false,
   isQueryable: false,
-  license: 'CC-BY-4.0',
+  license: 'City of Cape Town Open Data Terms of Use',
   attribution: 'City of Cape Town / WCG',
   coverage: 'Western Cape',
   userMessages: [
@@ -104,7 +104,7 @@ export const ComplianceRiskSource: MapSourceContract = {
   health: 'offline',
   isRenderable: false,
   isQueryable: false,
-  license: 'CC-BY-4.0',
+  license: 'City of Cape Town Open Data Terms of Use',
   attribution: 'City of Cape Town',
   coverage: 'Western Cape',
   userMessages: [

@@ -286,7 +286,9 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     },
     description: 'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape (1.2M features)',
     sourceId: 'wcg-provincial-cadastre',
+    rights: 'restricted',
     licenceDatasetId: 'DATA-028',
+    license: 'Western Cape Government Spatial Data Warehouse (DATA-028) — commercial redistribution terms unverified, written confirmation required',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'cadastre' },
   },
   {
@@ -403,14 +405,12 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#3b82f6', fillOpacity: 0.45, lineWidth: 1, outlineColor: '#ffffff', icon: 'layers' },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
     attribution: 'City of Cape Town (DMS)',
-    // The City's Zoning Viewer disclaimer states its data map is all rights
-    // reserved and requires written permission for reproduction or
-    // transmission. Zoning polygons are rendered as published (the fixed
-    // palette below), but user-configured symbology that re-classifies them is
-    // gated off until written permission is on file.
-    rights: 'restricted',
+    // DATA-020: Published via ArcGIS Online item f9fa900cf08d4036a5a8f033a14ff8a0
+    // under City of Cape Town Open Data Terms of Use (permitted-with-attribution,
+    // reviewRequired: false in docs/planning/08-licence-registry.json).
+    rights: 'approved',
     licenceDatasetId: 'DATA-020',
-    license: 'City of Cape Town Zoning Viewer disclaimer — all rights reserved, written permission required',
+    license: 'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data) — ArcGIS Online item f9fa900cf08d4036a5a8f033a14ff8a0 (DATA-020, permitted with attribution)',
     legend: {
       type: 'color',
       items: [
@@ -1116,7 +1116,9 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#ef4444', icon: 'car' },
     tileUrl: resolveApiUrl('/api/tiles/traffic/{z}/{x}/{y}'),
+    rights: 'restricted',
     licenceDatasetId: 'DATA-029',
+    license: 'Google Maps Platform Terms (DATA-029) — paid/licensed service restricted to product UI display, not redistributable',
     attribution: '© Google Traffic',
     legend: { type: 'gradient', items: [{ label: 'Free flow', color: '#22c55e' }, { label: 'Congested', color: '#ef4444' }] },
   },

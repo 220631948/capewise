@@ -409,4 +409,12 @@ describe('Beyond Limits Cycle 2 — Licence-Gate <-> mapLayerRegistry Parity', (
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('passes verify-oss-licenses.mjs across package-lock.json', () => {
+    const res = spawnSync('node', ['scripts/qa/verify-oss-licenses.mjs'], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, `verify-oss-licenses.mjs failed:\n${res.stdout}\n${res.stderr}`);
+  });
 });

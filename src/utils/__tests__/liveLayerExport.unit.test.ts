@@ -287,52 +287,58 @@ describe('liveLayerExport Unit Tests', () => {
     assert.strictEqual((snap.features[0].properties as Record<string, unknown>).NAME, 'Sea Point Library');
   });
 
-  test('4. Blocks rights:restricted layers (zoning_dms) by default and allows export with explicit override', () => {
+  test('4. Blocks rights:restricted layers (wcg-provincial-cadastre) by default and allows export with explicit override', () => {
     const mockMap = createMockMap({
+      'layer-wcg-provincial-cadastre-fill': [
+        {
+          type: 'Feature',
+          id: 'p-1',
+          properties: { ERF_NO: '1001' },
+          geometry: { type: 'Polygon', coordinates: [RING_A] },
+        },
+      ],
       'layer-zoning_dms-fill': [
         {
           type: 'Feature',
           id: 'z-1',
           properties: { ZONING: 'GR4' },
-          geometry: { type: 'Polygon', coordinates: [RING_A] },
-        },
-      ],
-      'layer-heritage_protection-fill': [
-        {
-          type: 'Feature',
-          id: 'h-1',
-          properties: { NAME: 'Heritage Zone' },
           geometry: { type: 'Polygon', coordinates: [RING_B] },
         },
       ],
     });
 
     const snapshots = extractRenderedLayerSnapshots(mockMap, {
-      activeLayerIds: ['zoning_dms', 'heritage_protection'],
+      activeLayerIds: ['wcg-provincial-cadastre', 'zoning_dms'],
       currentZoom: 15,
     });
 
+    const cadastreSnap = snapshots.find((s) => s.id === 'wcg-provincial-cadastre');
+    assert.ok(cadastreSnap);
+    assert.strictEqual(cadastreSnap.rights, 'restricted');
+    assert.strictEqual(cadastreSnap.isRestricted, true);
+    assert.strictEqual(cadastreSnap.featureCount, 1);
+
     const zoningSnap = snapshots.find((s) => s.id === 'zoning_dms');
     assert.ok(zoningSnap);
-    assert.strictEqual(zoningSnap.rights, 'restricted');
-    assert.strictEqual(zoningSnap.isRestricted, true);
+    assert.strictEqual(zoningSnap.rights, 'approved');
+    assert.strictEqual(zoningSnap.isRestricted, false);
     assert.strictEqual(zoningSnap.featureCount, 1);
 
-    // Without override, zoning_dms must be blocked and reported in skippedRestrictedLayers
+    // Without override, wcg-provincial-cadastre must be blocked and reported in skippedRestrictedLayers
     const blocked = buildActiveLayersExportCollection(
       snapshots,
-      ['zoning_dms', 'heritage_protection'],
+      ['wcg-provincial-cadastre', 'zoning_dms'],
       false,
     );
     assert.strictEqual(blocked.exportedLayerCount, 1);
     assert.strictEqual(blocked.totalFeatureCount, 1);
     assert.strictEqual(blocked.skippedRestrictedLayers.length, 1);
-    assert.strictEqual(blocked.skippedRestrictedLayers[0].id, 'zoning_dms');
+    assert.strictEqual(blocked.skippedRestrictedLayers[0].id, 'wcg-provincial-cadastre');
 
-    // With explicit override, zoning_dms exports cleanly
+    // With explicit override, wcg-provincial-cadastre exports cleanly
     const overridden = buildActiveLayersExportCollection(
       snapshots,
-      ['zoning_dms', 'heritage_protection'],
+      ['wcg-provincial-cadastre', 'zoning_dms'],
       true,
     );
     assert.strictEqual(overridden.exportedLayerCount, 2);

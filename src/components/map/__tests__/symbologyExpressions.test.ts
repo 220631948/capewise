@@ -140,8 +140,13 @@ test('split_zoning is whitelisted with its publisher-terms record', () => {
   assert.strictEqual(layerDataRights('split_zoning'), 'approved');
 });
 
-test('zoning is recorded as rights-restricted', () => {
-  assert.strictEqual(layerDataRights('zoning_dms'), 'restricted');
+test('zoning_dms is approved in alignment with DATA-020', () => {
+  assert.strictEqual(layerDataRights('zoning_dms'), 'approved');
+});
+
+test('genuinely restricted layers (wcg-provincial-cadastre, google-traffic) are recorded as restricted', () => {
+  assert.strictEqual(layerDataRights('wcg-provincial-cadastre'), 'restricted');
+  assert.strictEqual(layerDataRights('google-traffic'), 'restricted');
 });
 
 test('an unknown layer id defaults to unverified', () => {
@@ -152,13 +157,15 @@ test('aliases resolve to the canonical layer rights', () => {
   // resolveCanonicalId maps aliases onto the canonical id, so a rights check
   // through an alias must not silently return unverified.
   assert.strictEqual(layerDataRights('cadastre'), 'approved');
-  assert.strictEqual(layerDataRights('zoning'), 'restricted');
+  assert.strictEqual(layerDataRights('zoning'), 'approved');
+  assert.strictEqual(layerDataRights('provincial_cadastre'), 'restricted');
 });
 
 test('the renderer gate permits exactly the approved layers (design doc §4.6)', () => {
   assert.strictEqual(symbologyAllowedForLayer('erf_boundaries'), true);
   assert.strictEqual(symbologyAllowedForLayer('split_zoning'), true);
-  assert.strictEqual(symbologyAllowedForLayer('zoning_dms'), false);
+  assert.strictEqual(symbologyAllowedForLayer('zoning_dms'), true);
+  assert.strictEqual(symbologyAllowedForLayer('wcg-provincial-cadastre'), false);
   assert.strictEqual(symbologyAllowedForLayer('odp_parks'), false);
   assert.strictEqual(symbologyAllowedForLayer('no-such-layer'), false);
 });

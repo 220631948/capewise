@@ -1,0 +1,12 @@
+Proprietary License — All Rights Reserved
+
+Copyright (c) 2026 CapeWise. All rights reserved.
+
+This software and associated documentation files (the "Software") are
+proprietary and confidential. No part of this Software may be copied,
+reproduced, modified, distributed, sublicensed, or used commercially or
+non-commercially without prior written authorization from CapeWise.
+
+Third-party open-source dependencies remain subject to their respective
+licenses as recorded in package-lock.json and verified by
+scripts/qa/verify-oss-licenses.mjs.

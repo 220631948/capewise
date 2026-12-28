@@ -1,6 +1,7 @@
 {
   "name": "capewise",
   "private": true,
+  "license": "UNLICENSED",
   "version": "0.0.0",
   "type": "module",
   "packageManager": "npm@11.14.1",
@@ -200,7 +201,6 @@
     "@types/express": "^5.0.6",
     "@types/geojson": "^7946.0.16",
     "@types/geojson-vt": "^3.2.5",
-    "@types/mapbox__mapbox-gl-draw": "^1.4.9",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",

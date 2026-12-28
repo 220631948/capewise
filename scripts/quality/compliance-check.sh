@@ -150,8 +150,22 @@ else
   FAILURES=$((FAILURES + 1))
 fi
 
-# 6. Documentation gates — mandatory when present; missing tool is BLOCKED, never a silent pass
-hdr "6. Documentation gates"
+# 6. OSS dependency license allowlist
+hdr "6. OSS dependency license allowlist"
+
+OSS_LICENSE_GATE="$REPO_ROOT/scripts/qa/verify-oss-licenses.mjs"
+if [[ ! -f "$OSS_LICENSE_GATE" ]]; then
+  blocked "scripts/qa/verify-oss-licenses.mjs is required for this section and was not found"
+else
+  if node "$OSS_LICENSE_GATE" >/dev/null 2>&1; then
+    pass "verify-oss-licenses passed (package-lock.json compliant with OSI allowlist + documented exceptions)"
+  else
+    fail "verify-oss-licenses reported a failure — run: node scripts/qa/verify-oss-licenses.mjs"
+  fi
+fi
+
+# 7. Documentation gates — mandatory when present; missing tool is BLOCKED, never a silent pass
+hdr "7. Documentation gates"
 
 if [[ "$SKIP_DOCS" == true ]]; then
   emit NOT_APPLICABLE "Documentation gates skipped by --skip-docs"
@@ -170,8 +184,8 @@ else
   done
 fi
 
-# 7. Human-assessed items — reported, never gated
-hdr "7. Human-assessed items (MANUAL_REQUIRED — not machine decidable, not gated)"
+# 8. Human-assessed items — reported, never gated
+hdr "8. Human-assessed items (MANUAL_REQUIRED — not machine decidable, not gated)"
 manual "POPIA: lawful basis, retention limit and data-subject rights for parcel ownership data (needs a DPIA)"
 manual "POPIA: operator agreements with each third-party data provider"
 manual "CoCT rates: current statutory tariff and gazette alignment for the active fiscal year"
