@@ -1552,8 +1552,21 @@ export const MapPage = () => {
       if (prev.some((p) => p.id === parcelId)) return prev;
       const geom = selectedErf.geometry;
       if (!geom) return prev;
+      const selectedProps = (selectedErf.properties || {}) as Record<string, unknown>;
+      const selectedSg26 =
+        (selectedErf as any).sg26Code ||
+        (selectedErf as any).SG26_CODE ||
+        (selectedErf as any).sg26 ||
+        (selectedErf as any).SG26 ||
+        selectedProps.sg26Code ||
+        selectedProps.SG26_CODE ||
+        selectedProps.sg26 ||
+        selectedProps.SG26 ||
+        (selectedErf as any).propertyId ||
+        null;
       const newParcel: AssembledParcel = {
         id: parcelId,
+        sg26: typeof selectedSg26 === 'string' ? selectedSg26 : null,
         erfNumber: selectedErf.erfNumber || String(selectedErf.id),
         suburb: selectedErf.allotmentArea || (selectedErf as any).suburb || "Cape Town",
         municipality: selectedErf.municipality || "City of Cape Town",
@@ -5243,10 +5256,18 @@ export const MapPage = () => {
           computedArea = 0;
         }
       }
+      const propSg26 =
+        props.sg26Code ||
+        props.SG26_CODE ||
+        props.sg26 ||
+        props.SG26 ||
+        props.propertyId ||
+        null;
       validPairs.push({
         feature: f,
         parcel: {
           id: parcelId,
+          sg26: typeof propSg26 === 'string' ? propSg26 : null,
           erfNumber: String(props.ERF_NO || props.erfNumber || f.id || 'N/A'),
           suburb: String(props.SUBURB || props.suburb || props.allotmentArea || 'Cape Town'),
           municipality: String(props.MUNICIPALITY || props.municipality || 'City of Cape Town'),

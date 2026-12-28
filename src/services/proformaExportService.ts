@@ -71,7 +71,10 @@ import type {
 } from '@/services/SpatialComputationService';
 import type {
   AssembledParcel,
+  AssemblyEvaluationResult,
   BulkScenario,
+  ContiguityEvaluationSource,
+  DevelopmentProformaSummary,
   ScenarioComparison,
   StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
@@ -93,6 +96,9 @@ export interface AssemblyExportPayload {
   asIsScenario: BulkScenario;
   proposedScenario: BulkScenario;
   comparison: ScenarioComparison;
+  contiguityEvaluation?: AssemblyEvaluationResult | null;
+  contiguitySource?: ContiguityEvaluationSource;
+  proforma?: DevelopmentProformaSummary | null;
   aiReport?: StatutoryFeasibilityReport | null;
   generatedAt?: string;
 }
@@ -632,7 +638,7 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
       'Zoning Code',
       payload.asIsScenario.zoningCode,
       payload.proposedScenario.zoningCode,
-      '',
+      payload.asIsScenario.blendedFar !== undefined ? `Blended FAR ${payload.asIsScenario.blendedFar}` : '',
       payload.proposedScenario.zoningName,
     ],
     [
@@ -714,6 +720,62 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
     ]);
   }
 
+  if (payload.contiguityEvaluation || payload.contiguitySource) {
+    const evalRes = payload.contiguityEvaluation;
+    const sourceLabel =
+      payload.contiguitySource === 'server_rook'
+        ? 'Authoritative Rook-Contiguity Engine'
+        : 'Local Client Estimate';
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['Contiguity', 'Evaluation Source', sourceLabel, '', '', evalRes?.versionPinned?.engineVersion ?? '']);
+    rows.push([
+      'Contiguity',
+      'Contiguity Verdict',
+      evalRes
+        ? evalRes.isContiguous
+          ? 'CONTIGUOUS'
+          : 'NON-CONTIGUOUS'
+        : payload.asIsScenario.isContiguous
+          ? 'CONTIGUOUS (ESTIMATE)'
+          : 'NON-CONTIGUOUS (ESTIMATE)',
+      evalRes ? `${evalRes.clusterCount} cluster(s)` : '',
+      evalRes ? `${evalRes.internalCommonBoundaryLengthMeters} m internal boundary` : '',
+      evalRes && evalRes.disconnectedParcels.length > 0
+        ? `Disconnected: ${evalRes.disconnectedParcels.join('; ')}`
+        : '',
+    ]);
+    if (evalRes) {
+      for (const advisory of evalRes.advisories) {
+        rows.push([
+          'Contiguity Advisory',
+          advisory.code,
+          advisory.severity,
+          advisory.title,
+          advisory.message,
+          advisory.affectedSg26s?.join('; ') ?? '',
+        ]);
+      }
+    }
+  }
+
+  if (payload.proforma) {
+    const pf = payload.proforma;
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['Proforma', 'Metric', 'Amount / Rate', 'Notes', '', '']);
+    rows.push(['Proforma', 'Land Acquisition Cost (ZAR)', pf.inputs.landAcquisitionCostZar, '', '', '']);
+    rows.push(['Proforma', 'Construction Cost (ZAR)', pf.constructionCostZar, `R${pf.inputs.constructionCostPerSqmZar}/m2`, '', '']);
+    rows.push(['Proforma', 'Professional Fees (ZAR)', pf.professionalFeesZar, `${pf.inputs.professionalFeesPercent}%`, '', '']);
+    rows.push(['Proforma', 'CoCT Development Charges (ZAR)', pf.coctDevelopmentChargesZar, '', '', '']);
+    rows.push(['Proforma', 'Contingency (ZAR)', pf.contingencyZar, `${pf.inputs.contingencyPercent}%`, '', '']);
+    rows.push(['Proforma', 'Finance Carry (ZAR)', pf.financeCarryZar, `${pf.inputs.financeCarryPercent}%`, '', '']);
+    rows.push(['Proforma', 'Total Development Cost (ZAR)', pf.totalDevelopmentCostZar, '', '', '']);
+    rows.push(['Proforma', 'Gross Development Value (ZAR)', pf.grossDevelopmentValueZar, `R${pf.inputs.salesRatePerSqmZar}/m2`, '', '']);
+    rows.push(['Proforma', 'Net Profit (ZAR)', pf.netProfitZar, '', '', '']);
+    rows.push(['Proforma', 'Profit on Cost (%)', pf.profitOnCostPercent, '', '', '']);
+    rows.push(['Proforma', 'Profit on GDV (%)', pf.profitOnGdvPercent, '', '', '']);
+    rows.push(['Proforma', 'Residual Land Value (ZAR)', pf.residualLandValueZar, `Target ${pf.inputs.targetProfitOnCostPercent ?? 20}% PoC`, '', '']);
+  }
+
   if (payload.aiReport) {
     rows.push(['', '', '', '', '', '']);
     rows.push(['AI Audit', 'Feasibility Score', payload.aiReport.overallFeasibilityScore, payload.aiReport.recommendationRating, `${payload.aiReport.estimatedTimelineMonths} months`, payload.aiReport.isOfflineFallback ? 'CoCT Heuristic Model' : 'AI Statutory Review']);
@@ -749,7 +811,7 @@ export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<
   drawKeyValuePairs(ctx, [
     ['Assembled Parcels', `${payload.parcels.length} Erven (${payload.parcels.map((p) => `Erf ${p.erfNumber}`).join(', ')})`],
     ['Combined Site Extent', `${formatNumPdf(Math.round(payload.combinedAreaSqm))} m2 (Perimeter ${formatNumPdf(Math.round(payload.combinedPerimeterMeters))} m)`],
-    ['Baseline (As-Is) Zoning', `${payload.asIsScenario.zoningCode} (FAR ${payload.asIsScenario.far.toFixed(1)}, Max ${payload.asIsScenario.maxHeightMeters}m)`],
+    ['Baseline (As-Is) Zoning', `${payload.asIsScenario.zoningCode}${payload.asIsScenario.blendedFar !== undefined ? ` (Blended FAR ${payload.asIsScenario.blendedFar.toFixed(2)})` : ` (FAR ${payload.asIsScenario.far.toFixed(1)})`}, Max ${payload.asIsScenario.maxHeightMeters}m`],
     ['Proposed Target Zoning', `${payload.proposedScenario.zoningCode} (FAR ${payload.proposedScenario.far.toFixed(1)}, Max ${payload.proposedScenario.maxHeightMeters}m)`],
   ]);
 
@@ -805,6 +867,68 @@ export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<
       formatZarPdf(parcel.currentValuationZar),
     ])
   );
+
+  if (payload.contiguityEvaluation || payload.contiguitySource) {
+    const evalRes = payload.contiguityEvaluation;
+    const sourceLabel =
+      payload.contiguitySource === 'server_rook'
+        ? `Authoritative Rook Engine (${evalRes?.versionPinned?.engineVersion ?? 'v1'})`
+        : 'Local Client Estimate';
+    drawSectionHeading(ctx, 'Rook-Contiguity & Statutory Advisories');
+    drawKeyValuePairs(ctx, [
+      ['Evaluation Source', sourceLabel],
+      [
+        'Contiguity Verdict',
+        evalRes
+          ? evalRes.isContiguous
+            ? `Contiguous (${evalRes.clusterCount} cluster)`
+            : `Non-Contiguous (${evalRes.clusterCount} clusters, ${evalRes.disconnectedParcels.length} disconnected)`
+          : payload.asIsScenario.isContiguous
+            ? 'Contiguous (Local Estimate)'
+            : 'Non-Contiguous (Local Estimate)',
+      ],
+      ...(evalRes
+        ? [
+            [
+              'Internal Common Boundary',
+              `${evalRes.internalCommonBoundaryLengthMeters.toFixed(1)} m dissolved`,
+            ] as [string, string],
+          ]
+        : []),
+    ]);
+
+    if (evalRes && evalRes.advisories.length > 0) {
+      drawTable(
+        ctx,
+        ['Advisory Code', 'Severity', 'Title & Details'],
+        [155, 65, 303],
+        evalRes.advisories.map((adv) => [adv.code, adv.severity, `${adv.title}: ${adv.message}`]),
+      );
+    }
+  }
+
+  if (payload.proforma) {
+    const pf = payload.proforma;
+    drawSectionHeading(ctx, 'Development Proforma & Return Summary');
+    drawTable(
+      ctx,
+      ['Line Item', 'Assumption', 'Amount / Metric'],
+      [205, 165, 153],
+      [
+        ['Gross Development Value (GDV)', `R${formatNumPdf(pf.inputs.salesRatePerSqmZar)}/m2`, formatZarPdf(pf.grossDevelopmentValueZar)],
+        ['Land Acquisition Cost', 'Site acquisition', formatZarPdf(pf.inputs.landAcquisitionCostZar)],
+        ['Construction Cost', `R${formatNumPdf(pf.inputs.constructionCostPerSqmZar)}/m2`, formatZarPdf(pf.constructionCostZar)],
+        ['Professional Fees', `${pf.inputs.professionalFeesPercent}% of build`, formatZarPdf(pf.professionalFeesZar)],
+        ['CoCT Development Charges', 'Bulk services levy', formatZarPdf(pf.coctDevelopmentChargesZar)],
+        ['Contingency', `${pf.inputs.contingencyPercent}% hard+soft`, formatZarPdf(pf.contingencyZar)],
+        ['Finance Carry', `${pf.inputs.financeCarryPercent}% carry`, formatZarPdf(pf.financeCarryZar)],
+        ['Total Development Cost', 'All-in cost', formatZarPdf(pf.totalDevelopmentCostZar)],
+        ['Net Profit', 'GDV less Total Cost', formatZarPdf(pf.netProfitZar)],
+        ['Profit on Cost / Profit on GDV', `${pf.profitOnCostPercent.toFixed(1)}% PoC`, `${pf.profitOnGdvPercent.toFixed(1)}% PoGDV`],
+        ['Residual Land Value (RLV)', `At ${pf.inputs.targetProfitOnCostPercent ?? 20}% target PoC`, formatZarPdf(pf.residualLandValueZar)],
+      ],
+    );
+  }
 
   if (payload.aiReport) {
     drawSectionHeading(ctx, 'AI Statutory Planning Feasibility Review');

@@ -173,6 +173,87 @@ describe('proformaExportService unit suite', () => {
     assert.ok(Buffer.from(pdfBytesWithAi).toString('latin1').startsWith('%PDF-'));
   });
 
+  it('includes blended baseline, Rook-contiguity advisories, and proforma metrics in Assembly CSV and PDF', async () => {
+    const basePayload = makeAssemblyPayload(null);
+    const enrichedPayload: AssemblyExportPayload = {
+      ...basePayload,
+      asIsScenario: {
+        ...basePayload.asIsScenario,
+        zoningCode: 'BLENDED',
+        blendedFar: 1.25,
+        far: 1.25,
+      },
+      contiguitySource: 'server_rook',
+      contiguityEvaluation: {
+        isContiguous: true,
+        totalParcelsSubmitted: 2,
+        clusterCount: 1,
+        clusters: [],
+        primaryCluster: null,
+        disconnectedParcels: [],
+        totalAssembledAreaSqm: 1200,
+        internalCommonBoundaryLengthMeters: 42.5,
+        advisories: [
+          {
+            code: 'CADASTRAL_SLIVER_GAP_HEALED',
+            severity: 'INFO',
+            title: 'Digitised survey sliver treated as a shared boundary',
+            message: '30 mm gap healed.',
+          },
+          {
+            code: 'SPLIT_ZONING_APPLICATION_REQUIRED',
+            severity: 'WARNING',
+            title: 'Split zoning across the assemblage',
+            message: 'Rezoning required.',
+          },
+        ],
+        evaluatedAt: '2026-12-28T10:00:00.000Z',
+        versionPinned: { engineVersion: 'pbi030-1.0.0', dmsVersion: 'DMS 2015' },
+      },
+      proforma: {
+        inputs: {
+          landAcquisitionCostZar: 6_000_000,
+          constructionCostPerSqmZar: 19_500,
+          professionalFeesPercent: 12,
+          coctDevelopmentChargesZar: 500_000,
+          contingencyPercent: 5,
+          financeCarryPercent: 8,
+          salesRatePerSqmZar: 28_500,
+          targetProfitOnCostPercent: 20,
+        },
+        permissibleGlaSqm: 4800,
+        grossDevelopmentValueZar: 136_800_000,
+        constructionCostZar: 93_600_000,
+        professionalFeesZar: 11_232_000,
+        coctDevelopmentChargesZar: 500_000,
+        contingencyZar: 5_241_600,
+        financeCarryZar: 9_325_888,
+        totalDevelopmentCostZar: 125_899_488,
+        netProfitZar: 10_900_512,
+        profitOnCostPercent: 8.66,
+        profitOnGdvPercent: 7.97,
+        residualLandValueZar: -5_018_044,
+      },
+    };
+
+    const csv = buildAssemblyCsv(enrichedPayload);
+    assert.ok(csv.includes('Blended FAR 1.25'), 'CSV must include blended baseline FAR');
+    assert.ok(csv.includes('Authoritative Rook-Contiguity Engine'), 'CSV must include contiguity source');
+    assert.ok(csv.includes('CADASTRAL_SLIVER_GAP_HEALED'), 'CSV must include sliver gap advisory');
+    assert.ok(csv.includes('SPLIT_ZONING_APPLICATION_REQUIRED'), 'CSV must include split zoning advisory');
+    assert.ok(csv.includes('Total Development Cost (ZAR)'), 'CSV must include proforma total cost');
+    assert.ok(csv.includes('Net Profit (ZAR)'), 'CSV must include proforma net profit');
+    assert.ok(csv.includes('Residual Land Value (ZAR)'), 'CSV must include residual land value');
+
+    const basePdf = await buildAssemblyPdf(basePayload);
+    const enrichedPdf = await buildAssemblyPdf(enrichedPayload);
+    assert.ok(Buffer.from(enrichedPdf).toString('latin1').startsWith('%PDF-'));
+    assert.ok(
+      enrichedPdf.length > basePdf.length,
+      'Enriched assembly PDF must render contiguity and proforma sections',
+    );
+  });
+
   it('builds CoCT FY2026/27 Rates CSV and PDF preserving unverified Annexure 6 exclusion notice', async () => {
     const calculation = computeCoctRates({
       marketValueZar: 2_500_000,

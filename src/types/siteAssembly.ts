@@ -49,6 +49,7 @@ import type { Feature, Polygon, MultiPolygon } from 'geojson';
 
 export interface AssembledParcel {
   id: string;
+  sg26?: string | null;
   erfNumber: string;
   suburb: string;
   municipality: string;
@@ -123,9 +124,39 @@ export interface StatutoryFeasibilityReport {
   isOfflineFallback?: boolean;
 }
 
+export type ContiguityEvaluationSource = 'server_rook' | 'local_estimate';
+
+export interface DevelopmentProformaInputs {
+  landAcquisitionCostZar: number;
+  constructionCostPerSqmZar: number;
+  professionalFeesPercent: number;
+  coctDevelopmentChargesZar: number;
+  contingencyPercent: number;
+  financeCarryPercent: number;
+  salesRatePerSqmZar: number;
+  targetProfitOnCostPercent?: number;
+}
+
+export interface DevelopmentProformaSummary {
+  inputs: DevelopmentProformaInputs;
+  permissibleGlaSqm: number;
+  grossDevelopmentValueZar: number;
+  constructionCostZar: number;
+  professionalFeesZar: number;
+  coctDevelopmentChargesZar: number;
+  contingencyZar: number;
+  financeCarryZar: number;
+  totalDevelopmentCostZar: number;
+  netProfitZar: number;
+  profitOnCostPercent: number;
+  profitOnGdvPercent: number;
+  residualLandValueZar: number;
+}
+
 export interface SiteAssemblyProject {
   id: string;
   tenantId: string;
+  ownerUid: string;
   projectId: string | null;
   title: string;
   description?: string;
@@ -136,7 +167,11 @@ export interface SiteAssemblyProject {
   asIsScenario: BulkScenario;
   proposedScenario: BulkScenario;
   comparison: ScenarioComparison;
-  feasibilityReport?: StatutoryFeasibilityReport;
+  contiguityEvaluation?: AssemblyEvaluationResult | null;
+  contiguitySource?: ContiguityEvaluationSource;
+  proformaInputs?: DevelopmentProformaInputs;
+  proformaSummary?: DevelopmentProformaSummary;
+  feasibilityReport?: StatutoryFeasibilityReport | null;
   createdAt: string;
   updatedAt: string;
   createdByUid: string;

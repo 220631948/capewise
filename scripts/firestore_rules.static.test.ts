@@ -475,3 +475,21 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /site_assemblies/{assemblyId} enforces tenant isolation and tenantId immutability', () => {
+  const match = rulesContent.match(/match\s+\/site_assemblies\/\{assemblyId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(match, 'match /site_assemblies/{assemblyId} rule block must exist in firestore.rules');
+  const body = match[1];
+
+  assert.match(body, /allow read:\s*if\s+isDocTenantMember\(\);/);
+  assert.match(body, /allow create:\s*if\s+isRequestOwnerMatch\(\)\s*&&\s*isRequestTenantMatch\(\);/);
+  const updateRule = body.match(/allow update:[^;]+;/)?.[0];
+  assert.ok(updateRule, '/site_assemblies/{assemblyId} must define an explicit allow update rule');
+  assert.ok(updateRule.includes('isDocTenantMember()'), '/site_assemblies update must require isDocTenantMember()');
+  assert.ok(updateRule.includes('isRequestTenantMatch()'), '/site_assemblies update must enforce isRequestTenantMatch()');
+  assert.ok(updateRule.includes('isTenantUnchanged()'), '/site_assemblies update must enforce isTenantUnchanged()');
+  const deleteRule = body.match(/allow delete:[^;]+;/)?.[0];
+  assert.ok(deleteRule, '/site_assemblies/{assemblyId} must define an explicit allow delete rule');
+  assert.ok(deleteRule.includes('isDocTenantMember()'), '/site_assemblies delete must require isDocTenantMember()');
+  assert.ok(!deleteRule.includes('request.resource'), '/site_assemblies delete must never reference request.resource');
+});
+

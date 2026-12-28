@@ -54,12 +54,16 @@ import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
-import type { 
-  AssembledParcel, 
-  BulkScenario, 
-  ScenarioComparison, 
-  StatutoryFeasibilityReport 
+import type {
+  AssembledParcel,
+  AssemblyEvaluationResult,
+  BulkScenario,
+  DevelopmentProformaInputs,
+  DevelopmentProformaSummary,
+  ScenarioComparison,
+  StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
+import { extractParcelSg26 } from '@/services/permitwise/cadastralAssemblyClient';
 
 /**
  * Merges multiple parcel GeoJSON polygon geometries into a single combined boundary.
@@ -281,6 +285,142 @@ export function computeScenarioComparison(
     gdvDeltaZar,
     ratesDeltaZar,
     parkingDeltaBays
+  };
+}
+
+/**
+ * Scopes assembled parcels to the primary connected cluster when an authoritative
+ * Rook-contiguity evaluation reports non-contiguous clusters. Falls back to the
+ * full parcel array when contiguous or when no evaluation is available.
+ */
+export function getPrimaryClusterParcels(
+  parcels: AssembledParcel[],
+  evaluation: AssemblyEvaluationResult | null | undefined,
+): AssembledParcel[] {
+  if (!evaluation || evaluation.isContiguous || !evaluation.primaryCluster) {
+    return parcels;
+  }
+  const primarySet = new Set(
+    evaluation.primaryCluster.parcelSg26s.map((code) => code.trim().toUpperCase()),
+  );
+  const filtered = parcels.filter((parcel) => {
+    const sg26 = extractParcelSg26(parcel);
+    return sg26 !== null && primarySet.has(sg26);
+  });
+  return filtered.length > 0 ? filtered : parcels;
+}
+
+/**
+ * Generates deterministic default development proforma inputs from the assembled
+ * parcels and target zoning scenario.
+ */
+export function createDefaultProformaInputs(
+  parcels: AssembledParcel[],
+  proposedScenario: BulkScenario,
+  asIsScenario: BulkScenario,
+): DevelopmentProformaInputs {
+  const combinedValuation = parcels.reduce(
+    (sum, parcel) => sum + (Number.isFinite(parcel.currentValuationZar) ? Math.max(0, parcel.currentValuationZar) : 0),
+    0,
+  );
+  const combinedArea = parcels.reduce(
+    (sum, parcel) => sum + (Number.isFinite(parcel.areaSqm) ? Math.max(0, parcel.areaSqm) : 0),
+    0,
+  );
+  const landAcquisitionCostZar =
+    combinedValuation > 0 ? Math.round(combinedValuation) : Math.round(combinedArea * 4500);
+
+  const zoningCode = (proposedScenario.zoningCode || '').toUpperCase();
+  const isCommercial = zoningCode.startsWith('GB');
+  const isMixedUse = zoningCode.startsWith('MU');
+
+  const constructionCostPerSqmZar = isCommercial ? 21000 : isMixedUse ? 19500 : 18000;
+  const salesRatePerSqmZar = isCommercial ? 32000 : 28500;
+  const glaDelta = Math.max(0, proposedScenario.permissibleGlaSqm - asIsScenario.permissibleGlaSqm);
+  const coctDevelopmentChargesZar = Math.round(glaDelta * 450);
+
+  return {
+    landAcquisitionCostZar,
+    constructionCostPerSqmZar,
+    professionalFeesPercent: 12,
+    coctDevelopmentChargesZar,
+    contingencyPercent: 5,
+    financeCarryPercent: 8,
+    salesRatePerSqmZar,
+    targetProfitOnCostPercent: 20,
+  };
+}
+
+function clampNonNegative(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * Calculates full development proforma costs, net profit, return margins
+ * (Profit on Cost %, Profit on GDV %), and Residual Land Value (RLV).
+ */
+export function calculateDevelopmentProforma(
+  permissibleGlaSqm: number,
+  rawInputs: DevelopmentProformaInputs,
+): DevelopmentProformaSummary {
+  const safeGla = clampNonNegative(permissibleGlaSqm);
+  const inputs: DevelopmentProformaInputs = {
+    landAcquisitionCostZar: clampNonNegative(rawInputs.landAcquisitionCostZar),
+    constructionCostPerSqmZar: clampNonNegative(rawInputs.constructionCostPerSqmZar),
+    professionalFeesPercent: clampNonNegative(rawInputs.professionalFeesPercent),
+    coctDevelopmentChargesZar: clampNonNegative(rawInputs.coctDevelopmentChargesZar),
+    contingencyPercent: clampNonNegative(rawInputs.contingencyPercent),
+    financeCarryPercent: clampNonNegative(rawInputs.financeCarryPercent),
+    salesRatePerSqmZar: clampNonNegative(rawInputs.salesRatePerSqmZar),
+    targetProfitOnCostPercent: clampNonNegative(rawInputs.targetProfitOnCostPercent ?? 20),
+  };
+
+  const grossDevelopmentValueZar = Math.round(safeGla * inputs.salesRatePerSqmZar);
+  const constructionCostZar = Math.round(safeGla * inputs.constructionCostPerSqmZar);
+  const professionalFeesZar = Math.round(constructionCostZar * (inputs.professionalFeesPercent / 100));
+  const coctDevelopmentChargesZar = Math.round(inputs.coctDevelopmentChargesZar);
+  const contingencyZar = Math.round(
+    (constructionCostZar + professionalFeesZar) * (inputs.contingencyPercent / 100),
+  );
+
+  const nonLandHardAndSoftZar =
+    constructionCostZar + professionalFeesZar + coctDevelopmentChargesZar + contingencyZar;
+  const subtotalBeforeFinanceZar = inputs.landAcquisitionCostZar + nonLandHardAndSoftZar;
+  const financeCarryZar = Math.round(subtotalBeforeFinanceZar * (inputs.financeCarryPercent / 100));
+  const totalDevelopmentCostZar = Math.round(subtotalBeforeFinanceZar + financeCarryZar);
+  const netProfitZar = Math.round(grossDevelopmentValueZar - totalDevelopmentCostZar);
+
+  const profitOnCostPercent =
+    totalDevelopmentCostZar > 0
+      ? Number(((netProfitZar / totalDevelopmentCostZar) * 100).toFixed(2))
+      : 0;
+  const profitOnGdvPercent =
+    grossDevelopmentValueZar > 0
+      ? Number(((netProfitZar / grossDevelopmentValueZar) * 100).toFixed(2))
+      : 0;
+
+  // Residual Land Value: land price that achieves targetProfitOnCostPercent after finance carry.
+  // TotalCost(L) = (L + nonLandHardAndSoft) * (1 + f), target GDV / TotalCost(L) = 1 + targetPoc.
+  const targetPoc = (inputs.targetProfitOnCostPercent ?? 20) / 100;
+  const financeFactor = 1 + inputs.financeCarryPercent / 100;
+  const maxSupportableCostBeforeFinance =
+    grossDevelopmentValueZar > 0 ? grossDevelopmentValueZar / ((1 + targetPoc) * financeFactor) : 0;
+  const residualLandValueZar = Math.round(maxSupportableCostBeforeFinance - nonLandHardAndSoftZar);
+
+  return {
+    inputs,
+    permissibleGlaSqm: safeGla,
+    grossDevelopmentValueZar,
+    constructionCostZar,
+    professionalFeesZar,
+    coctDevelopmentChargesZar,
+    contingencyZar,
+    financeCarryZar,
+    totalDevelopmentCostZar,
+    netProfitZar,
+    profitOnCostPercent,
+    profitOnGdvPercent,
+    residualLandValueZar,
   };
 }
 

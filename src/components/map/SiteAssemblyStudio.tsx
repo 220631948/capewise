@@ -55,39 +55,57 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { 
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
   Building2,
   Layers,
-  TrendingUp, 
-  Download, 
-  Trash2, 
-  AlertTriangle, 
-  ShieldCheck, 
-  FileText, 
-  Box, 
-  Car, 
-  Home, 
-  Coins, 
+  TrendingUp,
+  Download,
+  Trash2,
+  AlertTriangle,
+  ShieldCheck,
+  FileText,
+  Box,
+  Car,
+  Home,
+  Coins,
   RefreshCw,
-  Clock
+  Clock,
+  GitCompareArrows,
 } from 'lucide-react';
-import { 
-  mergeParcelGeometries, 
-  calculateScenarioBulk, 
-  computeScenarioComparison, 
-  generateStatutoryFeasibility 
+import {
+  mergeParcelGeometries,
+  calculateBlendedAsIsBulk,
+  calculateScenarioBulk,
+  computeScenarioComparison,
+  generateStatutoryFeasibility,
+  getPrimaryClusterParcels,
+  createDefaultProformaInputs,
+  calculateDevelopmentProforma,
 } from '@/services/siteAssemblyService';
-import type { 
-  AssembledParcel, 
-  BulkScenario, 
-  StatutoryFeasibilityReport 
+import {
+  evaluateSiteAssemblyRemote,
+  type AssemblyEvaluationFetchOutcome,
+} from '@/services/permitwise/cadastralAssemblyClient';
+import type {
+  AssembledParcel,
+  AssemblyEvaluationResult,
+  BulkScenario,
+  ContiguityEvaluationSource,
+  DevelopmentProformaInputs,
+  SiteAssemblyProject,
+  StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { useSiteAssemblies } from '@/hooks/useSiteAssemblies';
 import { useToast } from '@/components/ui/useToast';
 import { downloadBlob } from '@/utils/blobDownload';
 import { exportAssemblyCsv, exportAssemblyPdf } from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { ContiguityStatusBanner } from '@/components/map/assembly/ContiguityStatusBanner';
+import { ProformaPanel } from '@/components/map/assembly/ProformaPanel';
+import { ScenarioComparisonPanel } from '@/components/map/assembly/ScenarioComparisonPanel';
 
 interface SiteAssemblyStudioProps {
   parcels: AssembledParcel[];
@@ -95,6 +113,15 @@ interface SiteAssemblyStudioProps {
   onClearAssembly: () => void;
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
+  /** Optional injectable evaluator for deterministic component tests. */
+  evaluateRemoteAssembly?: (
+    parcels: AssembledParcel[],
+    signal?: AbortSignal,
+  ) => Promise<AssemblyEvaluationFetchOutcome>;
+  /** Optional pre-populated saved scenarios (used in tests or hydrated drawers). */
+  initialSavedScenarios?: SiteAssemblyProject[];
+  /** Optional override for remote evaluation debounce delay (ms). */
+  evaluationDebounceMs?: number;
 }
 
 const AVAILABLE_ZONING_CODES = ['SR1', 'SR2', 'GR1', 'GR2', 'GR4', 'GB1', 'GB3', 'GB7', 'MU1', 'MU2'];
@@ -104,34 +131,137 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   onRemoveParcel,
   onClearAssembly,
   onToggle3dEnvelope,
-  is3dEnvelopeActive = false
+  is3dEnvelopeActive = false,
+  evaluateRemoteAssembly,
+  initialSavedScenarios,
+  evaluationDebounceMs = 400,
 }) => {
-  const [activeTab, setActiveTab] = useState<'bulk' | 'ai' | 'parcels'>('bulk');
+  const { user = null } = useOptionalAuth() ?? {};
+  const [activeTab, setActiveTab] = useState<'bulk' | 'compare' | 'ai' | 'parcels'>('bulk');
   const [proposedZoning, setProposedZoning] = useState<string>('MU2');
   const [customFar, setCustomFar] = useState<number | null>(null);
   const [customHeight, setCustomHeight] = useState<number | null>(null);
   const [customCoverage, setCustomCoverage] = useState<number | null>(null);
 
+  // Authoritative Rook-contiguity evaluation state
+  const [contiguityEvaluation, setContiguityEvaluation] = useState<AssemblyEvaluationResult | null>(null);
+  const [contiguitySource, setContiguitySource] = useState<ContiguityEvaluationSource>('local_estimate');
+  const [isEvaluatingContiguity, setIsEvaluatingContiguity] = useState<boolean>(false);
+  const [contiguityFallbackNotice, setContiguityFallbackNotice] = useState<string | null>(null);
+
+  // Custom proforma state (null = derive defaults dynamically from current assembly + zoning)
+  const [customProformaInputs, setCustomProformaInputs] = useState<DevelopmentProformaInputs | null>(null);
+
   const [aiReport, setAiReport] = useState<StatutoryFeasibilityReport | null>(null);
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [isSavingScenario, setIsSavingScenario] = useState<boolean>(false);
   const { toast } = useToast();
 
-  // Compute merged spatial properties
+  // Tenant-scoped saved scenarios via useTenantFirestoreCollection
+  const {
+    assemblies: persistedAssemblies,
+    isLoading: isLoadingAssemblies,
+    saveAssemblyScenario,
+    deleteAssemblyScenario,
+    isAuthenticated,
+  } = useSiteAssemblies({ projectId: null, enabled: !initialSavedScenarios });
+
+  const [localSavedScenarios, setLocalSavedScenarios] = useState<SiteAssemblyProject[]>(
+    initialSavedScenarios ?? [],
+  );
+
+  const savedScenarios = initialSavedScenarios ? localSavedScenarios : persistedAssemblies;
+
+  // Stable key for parcel list changes to debounce remote Rook-contiguity evaluation
+  const parcelsKey = useMemo(
+    () =>
+      parcels
+        .map((p) => `${p.id}:${p.sg26 ?? ''}:${p.currentZoning}:${Math.round(p.areaSqm)}`)
+        .join('|'),
+    [parcels],
+  );
+  const latestParcelsRef = useRef(parcels);
+  latestParcelsRef.current = parcels;
+
+  useEffect(() => {
+    const currentParcels = latestParcelsRef.current;
+    if (currentParcels.length < 2) {
+      setContiguityEvaluation(null);
+      setContiguitySource('local_estimate');
+      setContiguityFallbackNotice(null);
+      setIsEvaluatingContiguity(false);
+      return;
+    }
+
+    // If unauthenticated and no test evaluator override is injected, degrade immediately
+    if (!user && !evaluateRemoteAssembly) {
+      setContiguityEvaluation(null);
+      setContiguitySource('local_estimate');
+      setContiguityFallbackNotice(
+        'Sign in to run authoritative Rook-contiguity evaluation. Showing local client estimate.',
+      );
+      setIsEvaluatingContiguity(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsEvaluatingContiguity(true);
+
+    const timer = setTimeout(() => {
+      const runner = evaluateRemoteAssembly
+        ? evaluateRemoteAssembly(currentParcels, controller.signal)
+        : evaluateSiteAssemblyRemote(currentParcels, undefined, { signal: controller.signal });
+
+      void runner
+        .then((outcome) => {
+          if (controller.signal.aborted || outcome.kind === 'aborted') return;
+          if (outcome.kind === 'ok') {
+            setContiguityEvaluation(outcome.result);
+            setContiguitySource('server_rook');
+            setContiguityFallbackNotice(null);
+          } else {
+            setContiguityEvaluation(null);
+            setContiguitySource('local_estimate');
+            setContiguityFallbackNotice(outcome.message);
+          }
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          setContiguityEvaluation(null);
+          setContiguitySource('local_estimate');
+          setContiguityFallbackNotice(
+            'Unable to reach contiguity evaluation service. Showing local client estimate.',
+          );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setIsEvaluatingContiguity(false);
+          }
+        });
+    }, evaluationDebounceMs);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [parcelsKey, user, evaluateRemoteAssembly, evaluationDebounceMs]);
+
+  // Scope bulk calculations to the primary connected cluster when non-contiguous parcels are detected
+  const scopedParcels = useMemo(
+    () => getPrimaryClusterParcels(parcels, contiguityEvaluation),
+    [parcels, contiguityEvaluation],
+  );
+
+  // Compute merged spatial properties (for scoped primary cluster / full assembly)
   const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } = useMemo(() => {
-    return mergeParcelGeometries(parcels);
-  }, [parcels]);
+    return mergeParcelGeometries(scopedParcels);
+  }, [scopedParcels]);
 
-  // Determine dominant base zoning for As-Is baseline
-  const baseZoningCode = useMemo(() => {
-    if (parcels.length === 0) return 'SR1';
-    return parcels[0].currentZoning || 'SR1';
-  }, [parcels]);
-
-  // Compute As-Is Bulk Scenario
+  // Compute Blended As-Is Bulk Scenario across scoped parcels
   const asIsScenario = useMemo(() => {
-    return calculateScenarioBulk(combinedAreaSqm, baseZoningCode);
-  }, [combinedAreaSqm, baseZoningCode]);
+    return calculateBlendedAsIsBulk(scopedParcels);
+  }, [scopedParcels]);
 
   // Compute Proposed Rezoning Scenario
   const proposedScenario = useMemo(() => {
@@ -147,6 +277,17 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     return computeScenarioComparison(asIsScenario, proposedScenario);
   }, [asIsScenario, proposedScenario]);
 
+  // Compute Development Proforma
+  const defaultProformaInputs = useMemo(
+    () => createDefaultProformaInputs(scopedParcels, proposedScenario, asIsScenario),
+    [scopedParcels, proposedScenario, asIsScenario],
+  );
+  const activeProformaInputs = customProformaInputs ?? defaultProformaInputs;
+  const proformaSummary = useMemo(
+    () => calculateDevelopmentProforma(proposedScenario.permissibleGlaSqm, activeProformaInputs),
+    [proposedScenario.permissibleGlaSqm, activeProformaInputs],
+  );
+
   // Notify parent of 3D envelope updates
   useEffect(() => {
     if (onToggle3dEnvelope && is3dEnvelopeActive) {
@@ -154,11 +295,102 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     }
   }, [proposedScenario, is3dEnvelopeActive, onToggle3dEnvelope]);
 
+  // Save current scenario to tenant-scoped Firestore
+  const handleSaveScenario = async (title: string) => {
+    setIsSavingScenario(true);
+    try {
+      const payload = {
+        projectId: null,
+        title,
+        parcels,
+        combinedAreaSqm,
+        combinedPerimeterMeters,
+        mergedGeometry,
+        asIsScenario,
+        proposedScenario,
+        comparison,
+        contiguityEvaluation,
+        contiguitySource,
+        proformaInputs: activeProformaInputs,
+        proformaSummary,
+        feasibilityReport: aiReport,
+      };
+      if (initialSavedScenarios) {
+        const now = new Date().toISOString();
+        const synthetic: SiteAssemblyProject = {
+          ...payload,
+          id: `local-${Date.now()}`,
+          tenantId: user?.tenantId || user?.uid || 'local',
+          ownerUid: user?.uid || 'local',
+          createdByUid: user?.uid || 'local',
+          createdAt: now,
+          updatedAt: now,
+        };
+        setLocalSavedScenarios((prev) => [synthetic, ...prev]);
+      } else {
+        await saveAssemblyScenario(payload);
+      }
+      toast({
+        title: 'Scenario Saved',
+        description: `Saved "${title}" (${proposedScenario.zoningCode}) to workspace scenarios.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'Save Failed',
+        description: err instanceof Error ? err.message : 'Unable to save site assembly scenario.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSavingScenario(false);
+    }
+  };
+
+  const handleDeleteScenario = async (id: string) => {
+    try {
+      if (initialSavedScenarios) {
+        setLocalSavedScenarios((prev) => prev.filter((item) => item.id !== id));
+      } else {
+        await deleteAssemblyScenario(id);
+      }
+      toast({
+        title: 'Scenario Removed',
+        description: 'Deleted saved scenario from workspace.',
+        variant: 'default',
+      });
+    } catch (err) {
+      toast({
+        title: 'Delete Failed',
+        description: err instanceof Error ? err.message : 'Unable to delete scenario.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleLoadScenario = (scenario: SiteAssemblyProject) => {
+    setProposedZoning(scenario.proposedScenario.zoningCode || 'MU2');
+    setCustomFar(scenario.proposedScenario.far);
+    setCustomHeight(scenario.proposedScenario.maxHeightMeters);
+    setCustomCoverage(scenario.proposedScenario.maxCoveragePercent);
+    if (scenario.proformaInputs) {
+      setCustomProformaInputs(scenario.proformaInputs);
+    }
+    if (scenario.feasibilityReport) {
+      setAiReport(scenario.feasibilityReport);
+    }
+    setActiveTab('bulk');
+    toast({
+      title: 'Scenario Loaded',
+      description: `Loaded "${scenario.title}" parameters into Bulk & Proforma.`,
+      variant: 'default',
+    });
+  };
+
   // Trigger AI evaluation
   const handleRunAiEvaluation = async () => {
     setIsAiLoading(true);
     try {
-      const report = await generateStatutoryFeasibility(parcels, asIsScenario, proposedScenario, comparison);
+      const report = await generateStatutoryFeasibility(scopedParcels, asIsScenario, proposedScenario, comparison);
       setAiReport(report);
       setActiveTab('ai');
     } catch (err) {
@@ -186,7 +418,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             proposedGlaSqm: proposedScenario.permissibleGlaSqm,
             glaLiftPercent: comparison.glaPercentageLift,
             estimatedUnits: proposedScenario.estimatedResidentialUnits,
-            projectedGdvZar: proposedScenario.estimatedGdvZar
+            projectedGdvZar: proformaSummary.grossDevelopmentValueZar,
+            netProfitZar: proformaSummary.netProfitZar,
+            contiguitySource,
           }
         },
         ...parcels.map(p => p.geometry)
@@ -207,6 +441,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         asIsScenario,
         proposedScenario,
         comparison,
+        contiguityEvaluation,
+        contiguitySource,
+        proforma: proformaSummary,
         aiReport,
       });
       toast({
@@ -234,6 +471,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         asIsScenario,
         proposedScenario,
         comparison,
+        contiguityEvaluation,
+        contiguitySource,
+        proforma: proformaSummary,
         aiReport,
       });
       toast({
@@ -272,7 +512,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     <div className="flex flex-col h-full bg-surface-50 text-surface-900 overflow-hidden">
       <Tabs
         value={activeTab}
-        onValueChange={(value) => setActiveTab(value as 'bulk' | 'ai' | 'parcels')}
+        onValueChange={(value) => setActiveTab(value as 'bulk' | 'compare' | 'ai' | 'parcels')}
         className="flex flex-col flex-1 min-h-0"
       >
       {/* Studio Header */}
@@ -285,7 +525,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             <div>
               <h3 className="text-sm font-bold tracking-tight">Site Assembly Studio</h3>
               <p className="text-[11px] text-surface-500 dark:text-surface-400">
-                {parcels.length} Erven Combined • {combinedAreaSqm.toLocaleString()} m² Total Area
+                {parcels.length} Erven Combined • {combinedAreaSqm.toLocaleString()} m²{' '}
+                {scopedParcels.length < parcels.length ? 'Primary Cluster' : 'Total Area'}
               </p>
             </div>
           </div>
@@ -307,26 +548,49 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           aria-label="Site assembly studio views"
           className="w-full bg-surface-200/60 rounded-lg"
         >
-          <TabsTrigger variant="segmented" value="bulk" className="flex-1 gap-1.5 px-2 text-xs">
+          <TabsTrigger variant="segmented" value="bulk" className="flex-1 gap-1 px-1.5 text-xs">
             <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Bulk & Rezoning</span>
+            <span>Bulk</span>
           </TabsTrigger>
-          <TabsTrigger variant="segmented" value="ai" className="flex-1 gap-1.5 px-2 text-xs">
+          <TabsTrigger variant="segmented" value="compare" className="flex-1 gap-1 px-1.5 text-xs">
+            <GitCompareArrows className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Compare</span>
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="ai" className="flex-1 gap-1 px-1.5 text-xs">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>AI Planning Audit</span>
+            <span>AI Audit</span>
           </TabsTrigger>
-          <TabsTrigger variant="segmented" value="parcels" className="flex-1 gap-1.5 px-2 text-xs">
+          <TabsTrigger variant="segmented" value="parcels" className="flex-1 gap-1 px-1.5 text-xs">
             <Box className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Parcels ({parcels.length})</span>
+            <span>Erven ({parcels.length})</span>
           </TabsTrigger>
         </TabsList>
       </div>
 
       {/* Main Studio Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {/* TAB 1: BULK & REZONING MODELING */}
+        {/* TAB 1: BULK, CONTIGUITY & PROFORMA MODELING */}
         <TabsContent value="bulk" className="mt-0">
           <div className="space-y-4">
+            <ContiguityStatusBanner
+              evaluation={contiguityEvaluation}
+              source={contiguitySource}
+              isLoading={isEvaluatingContiguity}
+              fallbackNotice={contiguityFallbackNotice}
+              localIsContiguous={asIsScenario.isContiguous ?? true}
+              parcelCount={parcels.length}
+            />
+
+            {/* Blended Baseline Pill */}
+            <div className="px-3 py-2 rounded-lg bg-surface-100/70 border border-surface-200 flex items-center justify-between text-[11px]">
+              <span className="text-surface-600 font-medium">
+                As-Is Baseline ({asIsScenario.zoningCode})
+              </span>
+              <span className="font-semibold text-surface-900">
+                FAR {asIsScenario.far.toFixed(2)} • {asIsScenario.permissibleGlaSqm.toLocaleString()} m² GLA
+              </span>
+            </div>
+
             {/* Quick Metric Highlights */}
             <div className="grid grid-cols-2 gap-2">
               <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
@@ -383,12 +647,12 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 </span>
                 <div className="flex items-baseline gap-1 mt-0.5">
                   <span className="text-lg font-bold text-surface-900">
-                    R{(proposedScenario.estimatedGdvZar / 1000000).toFixed(1)}M
+                    R{(proformaSummary.grossDevelopmentValueZar / 1000000).toFixed(1)}M
                   </span>
                 </div>
                 <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-state-success">
                   <Coins className="w-3 h-3" />
-                  <span>+R{(comparison.gdvDeltaZar / 1000000).toFixed(1)}M Lift</span>
+                  <span>{proformaSummary.profitOnCostPercent.toFixed(1)}% PoC</span>
                 </div>
               </div>
             </div>
@@ -396,7 +660,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             {/* Rezoning Selector Card */}
             <div className="p-4 bg-surface-100/60 rounded-xl border border-surface-200 space-y-3">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-surface-700">
+                <label htmlFor="proposed-zoning-select" className="text-xs font-bold text-surface-700">
                   Proposed Target Zoning
                 </label>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 font-semibold">
@@ -405,6 +669,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
 
               <select
+                id="proposed-zoning-select"
                 value={proposedZoning}
                 onChange={(e) => {
                   setProposedZoning(e.target.value);
@@ -476,9 +741,18 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
             </div>
 
+            {/* Development Financial Proforma */}
+            <ProformaPanel
+              inputs={activeProformaInputs}
+              summary={proformaSummary}
+              onChange={(next) => setCustomProformaInputs(next)}
+              onResetDefaults={() => setCustomProformaInputs(null)}
+            />
+
             {/* 3D Massing & AI Action Bar */}
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => {
                   if (onToggle3dEnvelope) {
                     onToggle3dEnvelope(!is3dEnvelopeActive, proposedScenario);
@@ -495,6 +769,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </button>
 
               <button
+                type="button"
                 onClick={handleRunAiEvaluation}
                 disabled={isAiLoading}
                 className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 shadow-sm transition-colors disabled:opacity-50"
@@ -508,6 +783,20 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </button>
             </div>
           </div>
+        </TabsContent>
+
+        {/* TAB 2: COMPARE SAVED SCENARIOS */}
+        <TabsContent value="compare" className="mt-0">
+          <ScenarioComparisonPanel
+            savedScenarios={savedScenarios}
+            isAuthenticated={Boolean(isAuthenticated || initialSavedScenarios)}
+            isLoading={!initialSavedScenarios && isLoadingAssemblies}
+            isSaving={isSavingScenario}
+            defaultTitle={`${proposedScenario.zoningCode} Scheme (${parcels.length} Erven)`}
+            onSaveCurrent={handleSaveScenario}
+            onDeleteScenario={handleDeleteScenario}
+            onLoadScenario={handleLoadScenario}
+          />
         </TabsContent>
 
         {/* TAB 2: AI STATUTORY PLANNING FEASIBILITY */}
