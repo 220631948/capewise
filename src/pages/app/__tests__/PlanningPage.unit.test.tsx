@@ -23,6 +23,7 @@ import {
 import type { ParcelRecord } from '@/types/domain';
 
 const PLANNING_PAGE_PATH = path.resolve(process.cwd(), 'src/pages/app/PlanningPage.tsx');
+const WORKSPACE_HOOK_PATH = path.resolve(process.cwd(), 'src/hooks/usePlanningWorkspace.ts');
 const COMBOBOX_PATH = path.resolve(process.cwd(), 'src/components/planning/PlanningErfCombobox.tsx');
 
 test('hasValidParcelCoords accepts valid Cape Town EPSG:4326 coordinates and rejects Null Island / invalid coords', () => {
@@ -73,16 +74,19 @@ test('PlanningPage removes hardcoded Retreat CHC catchment and Retreat fallback 
 
 test('PlanningPage wires live Erf search, DEMO badge, URL query sync, dynamic suburbs, and Retry reloadNonce', () => {
   const source = fs.readFileSync(PLANNING_PAGE_PATH, 'utf8');
+  const hookSource = fs.readFileSync(WORKSPACE_HOOK_PATH, 'utf8');
 
   assert.ok(source.includes('PlanningErfCombobox'), 'PlanningPage must render PlanningErfCombobox');
   assert.ok(source.includes('useSuburbDirectory'), 'PlanningPage must load live suburbs via useSuburbDirectory');
-  assert.ok(source.includes('reloadNonce'), 'PlanningPage must track reloadNonce for Retry');
+  assert.ok(source.includes('usePlanningWorkspace'), 'PlanningPage must use unified usePlanningWorkspace hook');
+  assert.ok(source.includes('onClick={retry}'), 'Retry button must invoke retry from usePlanningWorkspace');
+  assert.ok(hookSource.includes('reloadNonce'), 'usePlanningWorkspace must track reloadNonce for Retry');
   assert.ok(
-    source.includes('setReloadNonce((n) => n + 1)'),
-    'Retry button must increment reloadNonce to re-run studio loader effect',
+    hookSource.includes('setReloadNonce((n) => n + 1)'),
+    'Retry trigger must increment reloadNonce to re-run workspace loader effect',
   );
-  assert.ok(source.includes("searchParams.get('erf')"), 'PlanningPage must read ?erf= query param');
-  assert.ok(source.includes("searchParams.get('suburb')"), 'PlanningPage must read ?suburb= query param');
+  assert.ok(hookSource.includes("searchParams.get('erf')"), 'usePlanningWorkspace must read ?erf= query param');
+  assert.ok(hookSource.includes("searchParams.get('suburb')"), 'usePlanningWorkspace must read ?suburb= query param');
   assert.ok(source.includes('isDemoFixtureParcel'), 'PlanningPage must detect fallback DEMO parcels');
   assert.ok(source.includes('parcelProvenance'), 'PlanningPage must render provenance / DEMO badge for active parcel');
 });
