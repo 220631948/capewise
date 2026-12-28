@@ -287,6 +287,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     createAreaSummaryHandler (src/server/routes/areaSummaryRoutes.ts) to
  *     enforce bbox span caps, BigQuery maximumBytesBilled, and fail-closed
  *     daily tenant quotas.
+ *   - 2026-12-28 (Consent status rate limiting): Added consentStatusLimiter
+ *     and mounted it ahead of requireAuth() on GET /api/consent/status.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -813,6 +815,15 @@ const billingLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const consentStatusLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many consent status requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
 // limiter protects the descriptor read without coupling it to authenticated app
 // traffic; the client falls back to /api/tiles on any non-200 response.
@@ -1092,7 +1103,7 @@ async function startServer() {
   };
 
   // Query authenticated subject's active legal consent status before prompting returning users.
-  app.get('/api/consent/status', requireAuth(), async (req, res) => {
+  app.get('/api/consent/status', consentStatusLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({

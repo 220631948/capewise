@@ -37,6 +37,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created route and contract test suite for centralized consent ledger.
+ *   - 2026-12-28: Added regression assertions for GET /api/consent/status rate limiting
+ *     and RequestHandler 3-argument arity on createAutoProvisionWorkspaceHandler.
  * ============================================================
  */
 
@@ -127,6 +129,7 @@ test('POST /api/workspace/auto-provision returns 400 when consent is omitted or 
     getAdminAuth: () => adminAuth as any,
     getConsentLedgerService: () => ledgerService,
   });
+  assert.equal(handler.length, 3, 'RequestHandler implementation must accept (req, res, next)');
 
   // 1. Omitted consent -> 400 CONSENT_REQUIRED
   const missingReq = {
@@ -259,6 +262,11 @@ test('POST /api/commercial/checkout/snapshot rejects missing and outdated consen
     assert.equal(outdatedLeadRes.status, 400);
     const outdatedLeadBody = (await outdatedLeadRes.json()) as { code?: string };
     assert.equal(outdatedLeadBody.code, 'OUTDATED_POLICY_VERSION');
+
+    const consentStatusRes = await fetch(`${base}/api/consent/status`);
+    assert.equal(consentStatusRes.status, 401);
+    assert.equal(consentStatusRes.headers.get('ratelimit-limit'), '120');
+    assert.equal(consentStatusRes.headers.get('ratelimit-remaining'), '119');
   } finally {
     child.kill('SIGTERM');
     if (child.exitCode === null && child.signalCode === null) {
@@ -269,7 +277,10 @@ test('POST /api/commercial/checkout/snapshot rejects missing and outdated consen
 
 test('server.ts and JoinPage.tsx enforce consent contracts across all required endpoints and flows', () => {
   const serverSrc = readFileSync(join(process.cwd(), 'server.ts'), 'utf8');
-  assert.ok(serverSrc.includes("app.get('/api/consent/status'"), 'server must expose GET /api/consent/status');
+  assert.ok(
+    serverSrc.includes("app.get('/api/consent/status', consentStatusLimiter, requireAuth()"),
+    'server must rate-limit GET /api/consent/status ahead of requireAuth()',
+  );
   assert.ok(serverSrc.includes('validateRequiredLegalConsent'), 'server must use validateRequiredLegalConsent');
   assert.ok(serverSrc.includes('validateLeadConsent'), 'server must use validateLeadConsent');
   assert.ok(serverSrc.includes('getConsentLedgerService().recordConsent'), 'server must persist consent records');

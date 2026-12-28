@@ -46,6 +46,9 @@
  *   - 2026-12-24: Preserve existing tenant roles (defaulting to standard_user when
  *     missing) whenever existingTenantId is set so organization members cannot
  *     self-promote to tenant_admin via POST /api/provision-personal-workspace.
+ *   - 2026-12-28: Accept third _next parameter in createAutoProvisionWorkspaceHandler
+ *     so runtime arity matches Express RequestHandler (resolves CodeQL superfluous
+ *     trailing arguments warning in direct handler invocations).
  *
  * AI AGENT NOTES:
  *   - Do not drop requireAuth() or autoProvisionLimiter at the registration site.
@@ -265,7 +268,7 @@ export function createProvisionPersonalWorkspaceHandler(
 export function createAutoProvisionWorkspaceHandler(
   deps: WorkspaceProvisioningDependencies,
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     const adminAuth = deps.getAdminAuth();
     if (!adminAuth || !db) {
