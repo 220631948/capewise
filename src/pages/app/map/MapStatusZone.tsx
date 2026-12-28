@@ -40,6 +40,8 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Forward `isDarkSurface` to OverviewMiniMap so dark basemaps
+ *     and dark-intelligence map themes both select dark overview tiles.
  *    - 2026-11-29 (unslop pass 8): bearing caption moved to sentence case with normal
  *     tracking at 11px (L10). Top-left, mini-map and control-stack wrappers
  *     transition left / right rather than transition-all (L17). The Google Live
@@ -72,6 +74,7 @@ import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
+import type { Viewpoint } from "./capeTownViewpoints";
 
 export interface MapStatusZoneProps {
   viewState: {
@@ -110,6 +113,10 @@ export interface MapStatusZoneProps {
   isTableDrawerOpen?: boolean;
   /** Zoom to the browser's reported location. */
   onLocateUser?: () => void;
+  /** Fly to a curated 3D landmark viewpoint. */
+  onSelectViewpoint?: (viewpoint: Viewpoint) => void;
+  /** Currently active 3D landmark viewpoint name or id. */
+  activeViewpoint?: string | null;
 }
 
 export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
@@ -141,6 +148,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   showGeoprocessing = false,
   isTableDrawerOpen = false,
   onLocateUser,
+  onSelectViewpoint,
+  activeViewpoint = null,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = useOptionalMapWorkspace();
@@ -303,6 +312,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
             onLocate={onLocateUser}
+            onSelectViewpoint={onSelectViewpoint}
+            activeViewpoint={activeViewpoint}
             currentBaseMap={currentBaseMap}
             onSelectBaseMap={onSelectBaseMap}
             activeHeatmap={activeHeatmap}

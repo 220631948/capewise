@@ -30,6 +30,10 @@
  *     Overview map + extent box rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Accept `isDarkSurface` to select `World_Dark_Gray_Base` tiles
+ *     for dark basemaps as well as dark-intelligence themes, and switched the
+ *     coordinate pill to semantic theme tokens (`bg-elevated`, `border-border-default`,
+ *     `text-fg-secondary`) so it stays legible in both light and dark modes.
  *   - 2026-11-11: Removed the debug width×height telemetry span from the header
  *     (`size` state retained for the layout math).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets on minimize/maximize button), micro-labels, and font-mono tabular-nums telemetry coordinates.
