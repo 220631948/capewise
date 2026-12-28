@@ -52,7 +52,7 @@
  *   - Guard Firestore writes on auth state.
  * ============================================================
  */
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { db, auth } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
@@ -138,6 +138,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   const [loading, setLoading] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const popoverId = useId();
   const [popoverPos, setPopoverPos] = useState<{
     top: number;
     left: number;
@@ -337,6 +338,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
       />
       <div
         ref={menuRef}
+        id={popoverId}
         role="dialog"
         aria-label="Map presets"
         data-overlay-id="map-preset-selector"
@@ -468,6 +470,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         id="preset-selector-trigger"
         aria-haspopup="dialog"
         aria-expanded={isOpen}
+        aria-controls={popoverId}
         aria-label="Open map presets"
       >
         <Sliders className="w-3.5 h-3.5 text-primary-500" />

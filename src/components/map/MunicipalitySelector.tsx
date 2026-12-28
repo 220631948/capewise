@@ -37,9 +37,10 @@
  *   - Municipality list should come from a shared reference source.
  * ============================================================
  */
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useId, useCallback } from "react";
 import { Search, X, Check, ChevronDown, MapPin, Loader2 } from "lucide-react";
 import { useMunicipalityFilter } from "../../hooks/useMunicipalityFilter";
+import { usePopupKeyboard } from "../../hooks/usePopupKeyboard";
 import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "../../lib/utils";
 
@@ -56,6 +57,24 @@ export const MunicipalitySelector: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const listboxId = useId();
+  const searchInputId = useId();
+
+  const closePopup = useCallback(() => {
+    setIsOpen(false);
+  }, []);
+
+  const { onKeyDown: handlePopupKeyDown } = usePopupKeyboard({
+    isOpen,
+    onClose: closePopup,
+    containerRef: popupRef,
+    triggerRef,
+    initialFocusRef: searchInputRef,
+    itemSelector: '[role="option"]',
+  });
 
   useEffect(() => {
     fetchMunicipalities();
@@ -88,11 +107,13 @@ export const MunicipalitySelector: React.FC = () => {
         )}
       >
         <button
+          ref={triggerRef}
           type="button"
           className="flex flex-1 items-center justify-between gap-2 px-3 py-2 min-w-0 cursor-pointer text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           onClick={() => setIsOpen(!isOpen)}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
+          aria-controls={listboxId}
         >
           <span className="flex items-center gap-2 truncate text-surface-700">
             <MapPin className="w-4 h-4 text-surface-400 shrink-0" aria-hidden="true" />
@@ -124,12 +145,16 @@ export const MunicipalitySelector: React.FC = () => {
       </div>
 
       {isOpen && (
-        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden motion-enter-pop">
+        <div
+          ref={popupRef}
+          className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden motion-enter-pop"
+        >
           <div className="flex items-center px-2 border-b border-surface-100 bg-surface-50 focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
-            <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
-            <label htmlFor="municipality-search-input" className="sr-only">Search municipality</label>
+            <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" aria-hidden="true" />
+            <label htmlFor={searchInputId} className="sr-only">Search municipality</label>
             <input
-              id="municipality-search-input"
+              ref={searchInputRef}
+              id={searchInputId}
               name="municipality-search"
               type="text"
               aria-label="Search municipality"
@@ -137,23 +162,27 @@ export const MunicipalitySelector: React.FC = () => {
               className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-fg-placeholder placeholder:opacity-100"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setIsOpen(false);
-              }}
+              onKeyDown={handlePopupKeyDown}
             />
           </div>
-          <ul
-            className="max-h-60 overflow-y-auto py-1"
-            role="listbox"
-          >
-            {isLoading ? (
-              <li className="px-3 py-8 flex flex-col items-center justify-center text-surface-500 gap-2">
-                <Loader2 className="w-5 h-5 animate-spin text-state-error" />
-                <span className="text-xs">Fetching municipalities...</span>
-              </li>
-            ) : filteredMuni.length > 0 ? (
-              filteredMuni.map((muni) => (
+          {isLoading ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="px-3 py-8 flex flex-col items-center justify-center text-surface-500 gap-2"
+            >
+              <Loader2 className="w-5 h-5 animate-spin text-state-error" aria-hidden="true" />
+              <span className="text-xs">Fetching municipalities...</span>
+            </div>
+          ) : filteredMuni.length > 0 ? (
+            <ul
+              id={listboxId}
+              className="max-h-60 overflow-y-auto py-1"
+              role="listbox"
+              aria-label="Municipalities"
+              onKeyDown={handlePopupKeyDown}
+            >
+              {filteredMuni.map((muni) => (
                 <li key={muni} role="none">
                   <button
                     type="button"
@@ -179,13 +208,17 @@ export const MunicipalitySelector: React.FC = () => {
                     )}
                   </button>
                 </li>
-              ))
-            ) : (
-              <li className="px-3 py-4 text-center text-surface-500 italic text-xs">
-                No municipalities found.
-              </li>
-            )}
-          </ul>
+              ))}
+            </ul>
+          ) : (
+            <div
+              role="status"
+              aria-live="polite"
+              className="px-3 py-4 text-center text-surface-500 italic text-xs"
+            >
+              No municipalities found.
+            </div>
+          )}
         </div>
       )}
     </div>

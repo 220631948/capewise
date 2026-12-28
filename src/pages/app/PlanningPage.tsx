@@ -227,11 +227,37 @@ export const PlanningPage: React.FC = () => {
   } = useErfSearch();
   const [erfQuery, setErfQuery] = useState<string>('');
   const [isErfDropdownOpen, setIsErfDropdownOpen] = useState<boolean>(false);
+  const [activeIndex, setActiveIndex] = useState<number>(-1);
   const [selectedParcelOverride, setSelectedParcelOverride] = useState<ParcelRecord | null>(
     incomingErf ?? null,
   );
+  const erfComboboxContainerRef = useRef<HTMLDivElement | null>(null);
   const erfSearchTimerRef = useRef<number | null>(null);
   const erfSearchAbortRef = useRef<AbortController | null>(null);
+
+  const visibleErfResults = useMemo(() => erfSearchResults.slice(0, 8), [erfSearchResults]);
+  const isErfListboxOpen = isErfDropdownOpen && visibleErfResults.length > 0;
+  const activeOptionId =
+    isErfListboxOpen && activeIndex >= 0 && activeIndex < visibleErfResults.length
+      ? `planning-erf-option-${visibleErfResults[activeIndex].id}`
+      : undefined;
+
+  useEffect(() => {
+    setActiveIndex(-1);
+  }, [erfSearchResults]);
+
+  useEffect(() => {
+    const container = erfComboboxContainerRef.current;
+    if (!container) return;
+    const handleFocusOut = (event: FocusEvent) => {
+      if (!container.contains(event.relatedTarget as Node | null)) {
+        setIsErfDropdownOpen(false);
+        setActiveIndex(-1);
+      }
+    };
+    container.addEventListener('focusout', handleFocusOut);
+    return () => container.removeEventListener('focusout', handleFocusOut);
+  }, []);
 
   useEffect(() => {
     if (erfSearchTimerRef.current !== null) {
@@ -323,11 +349,58 @@ export const PlanningPage: React.FC = () => {
     setSelectedErfId(record.id, nextSuburb);
     setErfQuery(record.erfNumber ? `Erf ${record.erfNumber} (${nextSuburb})` : record.address || record.id);
     setIsErfDropdownOpen(false);
+    setActiveIndex(-1);
     clearErfResults();
     toast({
       title: 'Parcel Selected',
       description: `Loaded planning workspace for Erf ${record.erfNumber || record.id} in ${nextSuburb}.`,
     });
+  };
+
+  const handleErfInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const count = visibleErfResults.length;
+    if (e.key === 'ArrowDown') {
+      if (count === 0) return;
+      e.preventDefault();
+      if (!isErfDropdownOpen) {
+        setIsErfDropdownOpen(true);
+        setActiveIndex(0);
+      } else {
+        setActiveIndex((prev) => (prev < 0 ? 0 : (prev + 1) % count));
+      }
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      if (count === 0) return;
+      e.preventDefault();
+      if (!isErfDropdownOpen) {
+        setIsErfDropdownOpen(true);
+        setActiveIndex(count - 1);
+      } else {
+        setActiveIndex((prev) => (prev <= 0 ? count - 1 : prev - 1));
+      }
+      return;
+    }
+    if (e.key === 'Home' && isErfListboxOpen) {
+      e.preventDefault();
+      setActiveIndex(0);
+      return;
+    }
+    if (e.key === 'End' && isErfListboxOpen) {
+      e.preventDefault();
+      setActiveIndex(count - 1);
+      return;
+    }
+    if (e.key === 'Enter' && isErfListboxOpen && activeIndex >= 0 && activeIndex < count) {
+      e.preventDefault();
+      handleSelectErf(visibleErfResults[activeIndex]);
+      return;
+    }
+    if (e.key === 'Escape' && isErfDropdownOpen) {
+      e.preventDefault();
+      setIsErfDropdownOpen(false);
+      setActiveIndex(-1);
+    }
   };
 
   const handleClearErf = () => {
@@ -481,7 +554,7 @@ export const PlanningPage: React.FC = () => {
         {/* Live Erf Search Combobox, Dynamic Suburb Selector & Return to Map */}
         <div className="flex flex-wrap items-center gap-3">
           {/* Live Erf Search Combobox */}
-          <div className="relative min-w-[220px] sm:min-w-[260px]">
+          <div ref={erfComboboxContainerRef} className="relative min-w-[220px] sm:min-w-[260px]">
             <label htmlFor="planning-erf-search" className="sr-only">
               Search Cape Town Erf or address
             </label>
@@ -491,17 +564,17 @@ export const PlanningPage: React.FC = () => {
                 id="planning-erf-search"
                 type="text"
                 role="combobox"
-                aria-expanded={isErfDropdownOpen && (erfSearchResults.length > 0 || isSearchingErf)}
+                aria-expanded={isErfListboxOpen}
                 aria-controls="planning-erf-listbox"
                 aria-autocomplete="list"
+                aria-activedescendant={activeOptionId}
                 value={erfQuery}
                 onFocus={() => setIsErfDropdownOpen(true)}
-                onBlur={() => {
-                  window.setTimeout(() => setIsErfDropdownOpen(false), 180);
-                }}
+                onKeyDown={handleErfInputKeyDown}
                 onChange={(e) => {
                   setErfQuery(e.target.value);
                   setIsErfDropdownOpen(true);
+                  setActiveIndex(-1);
                 }}
                 placeholder="Search Cape Town Erf or address…"
                 className="w-full pl-8 pr-8 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated text-xs font-medium text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -518,35 +591,55 @@ export const PlanningPage: React.FC = () => {
               )}
             </div>
 
-            {isErfDropdownOpen && (erfSearchResults.length > 0 || isSearchingErf) && (
+            {isErfDropdownOpen && isSearchingErf && visibleErfResults.length === 0 && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute z-tool-strip mt-1 w-full rounded-xl border border-border-default bg-elevated shadow-lg px-3 py-2.5 text-xs text-surface-500"
+              >
+                Searching Cape Town parcels…
+              </div>
+            )}
+
+            {isErfListboxOpen && (
               <ul
                 id="planning-erf-listbox"
                 role="listbox"
                 aria-label="Erf search suggestions"
                 className="absolute z-tool-strip mt-1 w-full max-h-64 overflow-y-auto rounded-xl border border-border-default bg-elevated shadow-lg divide-y divide-border-default text-xs"
               >
-                {isSearchingErf && erfSearchResults.length === 0 && (
-                  <li className="px-3 py-2.5 text-surface-500">Searching Cape Town parcels…</li>
-                )}
-                {erfSearchResults.slice(0, 8).map((item) => (
-                  <li key={item.id} role="option" aria-selected={selectedErfId === item.id}>
-                    <button
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        handleSelectErf(item);
-                      }}
-                      className="w-full text-left px-3 py-2.5 min-h-[44px] hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex flex-col gap-0.5"
-                    >
-                      <span className="font-semibold text-fg-primary">
-                        Erf {item.erfNumber} {item.suburb ? `— ${item.suburb}` : ''}
-                      </span>
-                      <span className="text-[11px] text-surface-500 truncate">
-                        {item.address || item.allotmentArea || 'City of Cape Town'}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                {visibleErfResults.map((item, idx) => {
+                  const optionId = `planning-erf-option-${item.id}`;
+                  const isActive = idx === activeIndex;
+                  const isSelected = selectedErfId === item.id;
+                  return (
+                    <li key={item.id} role="none">
+                      <button
+                        id={optionId}
+                        type="button"
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={isSelected || isActive}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                        }}
+                        onClick={() => handleSelectErf(item)}
+                        onMouseEnter={() => setActiveIndex(idx)}
+                        className={cn(
+                          'w-full text-left px-3 py-2.5 min-h-[44px] cursor-pointer hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex flex-col gap-0.5',
+                          isActive && 'bg-muted/70 ring-2 ring-inset ring-focus-ring',
+                        )}
+                      >
+                        <span className="font-semibold text-fg-primary">
+                          Erf {item.erfNumber} {item.suburb ? `— ${item.suburb}` : ''}
+                        </span>
+                        <span className="text-[11px] text-surface-500 truncate">
+                          {item.address || item.allotmentArea || 'City of Cape Town'}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

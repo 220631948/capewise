@@ -43,11 +43,12 @@
  * Shows whether Firebase AI Logic SDK (PATH A) or the Gemini proxy
  * (PATH B) is currently selected.  Designed to embed in any AI panel.
  */
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { Cpu, Cloud, Zap, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AiProvider } from '@/lib/firebaseAi';
 import { firebaseAi } from '@/lib/firebaseAi';
+import { usePopupKeyboard } from '@/hooks/usePopupKeyboard';
 
 interface AiProviderBadgeProps {
   /** Currently selected provider. */
@@ -81,6 +82,22 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
   const [open, setOpen] = useState(false);
   const [onDeviceCapable, setOnDeviceCapable] = useState(false);
   const badgeDescId = useId();
+  const listboxId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listboxRef = useRef<HTMLUListElement>(null);
+
+  const handleClose = useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  const { onKeyDown: handleListboxKeyDown } = usePopupKeyboard({
+    isOpen: interactive && open,
+    onClose: handleClose,
+    containerRef: listboxRef,
+    triggerRef,
+    itemSelector: '[role="option"]',
+    initialFocusStrategy: 'selected-or-first',
+  });
 
   useEffect(() => {
     const meta = firebaseAi.getMetadata();
@@ -93,6 +110,7 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
   const badge = (
     <>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => interactive && setOpen((v) => !v)}
         className={cn(
@@ -106,6 +124,7 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
         aria-describedby={badgeDescId}
         aria-haspopup={interactive ? 'listbox' : undefined}
         aria-expanded={interactive ? open : undefined}
+        aria-controls={interactive ? listboxId : undefined}
       >
         {isFirebaseAi ? (
           onDeviceCapable ? (
@@ -143,11 +162,11 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
           />
           {/* Dropdown */}
           <ul
+            ref={listboxRef}
+            id={listboxId}
             role="listbox"
             aria-label="Select AI provider"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setOpen(false);
-            }}
+            onKeyDown={handleListboxKeyDown}
             className={cn(
               'absolute left-0 top-full z-50 mt-1 min-w-[200px] rounded-xl border',
               'border-border-default',

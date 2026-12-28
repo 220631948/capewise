@@ -100,7 +100,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useId } from 'react';
+import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -113,6 +113,7 @@ import { cn } from '@/lib/utils';
 import { auditService } from '@/services/AuditService';
 import { useAppStore } from '@/store/appStore';
 import { useToast } from '@/components/ui/useToast';
+import { usePopupKeyboard } from '@/hooks/usePopupKeyboard';
 
 // Static/default municipal tenants in Cape Town
 const SYSTEM_TENANTS = [
@@ -154,27 +155,26 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   const [fetchedTenants, setFetchedTenants] = useState<Array<{ id: string; name: string; desc?: string }>>([]);
   const [switchError, setSwitchError] = useState<TenantSwitchFailure | null>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const switcherDescId = useId();
+  const listboxId = useId();
+  const platformGroupLabelId = useId();
+  const assignedGroupLabelId = useId();
   const { toast } = useToast();
 
-  /** Escape closes the listbox; arrow keys move focus between tenant options. */
-  const handleListboxKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      setIsOpen(false);
-      return;
-    }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const options = Array.from(listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
-    if (options.length === 0) return;
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    const current = options.indexOf(document.activeElement as HTMLElement);
-    const next = current === -1
-      ? (step === 1 ? 0 : options.length - 1)
-      : (current + step + options.length) % options.length;
-    options[next].focus();
-  };
+  const closeListbox = useCallback(() => {
+    setIsOpen(false);
+  }, []);
+
+  /** Escape closes the listbox and restores focus; Arrow/Home/End move focus between tenant options. */
+  const { onKeyDown: handleListboxKeyDown } = usePopupKeyboard({
+    isOpen,
+    onClose: closeListbox,
+    containerRef: listboxRef,
+    triggerRef,
+    itemSelector: '[role="option"]',
+    initialFocusStrategy: 'selected-or-first',
+  });
 
   // Fetch all tenants from database if super_admin to provide global registry access
   useEffect(() => {
@@ -360,39 +360,42 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
     return (
       <div className="flex flex-col items-center justify-center gap-1.5 p-1">
         <button
+          ref={triggerRef}
           type="button"
           onClick={() => setIsOpen(!isOpen)}
           disabled={isSwitching !== null}
           aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
+          aria-controls={listboxId}
           className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
           title={activeTenant.name}
         >
-          {isSwitching ? <Loader2 className="w-4 h-4 animate-spin text-state-success" /> : <Building2 className="w-5 h-5 text-state-success" />}
+          {isSwitching ? <Loader2 className="w-4 h-4 animate-spin text-state-success" aria-hidden="true" /> : <Building2 className="w-5 h-5 text-state-success" aria-hidden="true" />}
         </button>
         {/* ADM-003: collapsed rail has room for no prose, so the failure is a
             labelled chip that doubles as the retry. Expanding the rail shows the
             full reason. */}
         {switchError && (
-          <button
-            type="button"
-            role="status"
-            onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
-            disabled={isSwitching !== null}
-            aria-label={`Workspace switch to ${switchError.tenantName} failed: ${switchError.message} Retry the switch.`}
-            title={`Switch to ${switchError.tenantName} failed: ${switchError.message} Click to retry.`}
-            className="w-6 h-6 rounded-md bg-state-error/10 border border-state-error/40 text-state-error flex items-center justify-center cursor-pointer hover:bg-state-error/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+          <div role="status">
+            <button
+              type="button"
+              onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
+              disabled={isSwitching !== null}
+              aria-label={`Workspace switch to ${switchError.tenantName} failed: ${switchError.message} Retry the switch.`}
+              title={`Switch to ${switchError.tenantName} failed: ${switchError.message} Click to retry.`}
+              className="w-6 h-6 rounded-md bg-state-error/10 border border-state-error/40 text-state-error flex items-center justify-center cursor-pointer hover:bg-state-error/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
         )}
       </div>
     );
   }
 
   return (
-    <div className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
+    <div className="relative w-full px-1">
       {/* ADM-003: a workspace switch that did not take effect must stay visible.
           A toast is transient and dismissible; this card states which partition is
           authoritative now and offers the retry, so the operator is never left
@@ -435,12 +438,14 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       </div>
 
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         disabled={isSwitching !== null}
         aria-describedby={switcherDescId}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
+        aria-controls={listboxId}
         className={cn(
           "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
           isSwitching ? "opacity-70 cursor-not-allowed" : ""
@@ -480,22 +485,28 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             {/* Dropdown Card */}
             <motion.div
               ref={listboxRef}
+              id={listboxId}
               initial={{ opacity: 0, y: 4, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.98 }}
               transition={{ duration: 0.12 }}
               role="listbox"
               aria-label="Available municipal workspaces"
+              onKeyDown={handleListboxKeyDown}
               className="absolute left-0 right-0 bottom-full mb-2 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.85)] z-50 overflow-hidden p-1 max-h-72 overflow-y-auto"
             >
               {/* Dynamic Categories */}
               {isSuperAdmin && fetchedTenants.length > 0 ? (
-                <>
-                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-error font-bold tracking-wider uppercase font-mono">
-                    <Shield className="w-3.5 h-3.5" />
+                <div role="group" aria-labelledby={platformGroupLabelId}>
+                  <div
+                    id={platformGroupLabelId}
+                    role="presentation"
+                    className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-error font-bold tracking-wider uppercase font-mono"
+                  >
+                    <Shield className="w-3.5 h-3.5" aria-hidden="true" />
                     Platform Tenants (SuperAdmin Only)
                   </div>
-                  <div className="p-1 space-y-0.5">
+                  <div role="presentation" className="p-1 space-y-0.5">
                     {platformTenants.map((ten) => {
                       const isCur = ten.id === activeTenantId;
                       return (
@@ -516,43 +527,49 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                             <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
                             <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
                           </div>
-                          {isCur && <Check className="w-3.5 h-3.5 text-state-error shrink-0" />}
+                          {isCur && <Check className="w-3.5 h-3.5 text-state-error shrink-0" aria-hidden="true" />}
                         </button>
                       );
                     })}
                   </div>
-                </>
+                </div>
               ) : null}
 
-              <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-success font-bold tracking-wider uppercase font-mono mt-1">
-                <UserCheck className="w-3.5 h-3.5" />
-                My Assigned Sub-Workspaces
-              </div>
-              <div className="p-1 space-y-0.5">
-                {myTenants.map((ten) => {
-                  const isCur = ten.id === activeTenantId;
-                  return (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={isCur}
-                      key={ten.id}
-                      onClick={() => handleSwitchTenant(ten.id, ten.name)}
-                      className={cn(
-                        "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                        isCur 
-                          ? "bg-state-success/10 border-state-success/15 font-medium" 
-                          : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
-                      )}
-                    >
-                      <div className="flex flex-col min-w-0">
-                        <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
-                        <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
-                      </div>
-                      {isCur && <Check className="w-3.5 h-3.5 text-state-success shrink-0" />}
-                    </button>
-                  );
-                })}
+              <div role="group" aria-labelledby={assignedGroupLabelId}>
+                <div
+                  id={assignedGroupLabelId}
+                  role="presentation"
+                  className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-success font-bold tracking-wider uppercase font-mono mt-1"
+                >
+                  <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  My Assigned Sub-Workspaces
+                </div>
+                <div role="presentation" className="p-1 space-y-0.5">
+                  {myTenants.map((ten) => {
+                    const isCur = ten.id === activeTenantId;
+                    return (
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={isCur}
+                        key={ten.id}
+                        onClick={() => handleSwitchTenant(ten.id, ten.name)}
+                        className={cn(
+                          "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                          isCur 
+                            ? "bg-state-success/10 border-state-success/15 font-medium" 
+                            : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
+                        )}
+                      >
+                        <div className="flex flex-col min-w-0">
+                          <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
+                          <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
+                        </div>
+                        {isCur && <Check className="w-3.5 h-3.5 text-state-success shrink-0" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </motion.div>
           </>

@@ -372,6 +372,7 @@ import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
 import { executeIntersectCreateDeal, type IntersectDealPayload } from "./map/intersectDealHandler";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
+import { usePopupKeyboard } from "@/hooks/usePopupKeyboard";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
 import { useErfSearch } from "@/hooks/useErfSearch";
@@ -4066,11 +4067,50 @@ export const MapPage = () => {
   const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, [setIsMapLoading, setIsMapReady]);
   const handleViewportIdle = useCallback(() => setIsMapLoading(false), [setIsMapLoading]);
   const handleViewportMouseOut = useCallback(() => { if (mousePosRef.current) setMousePos(null); }, [setMousePos]);
+  const contextMenuContainerRef = useRef<HTMLDivElement>(null);
+
+  const clampContextMenuPosition = useCallback((rawX: number, rawY: number) => {
+    const host =
+      document.getElementById('unified-map-wrapper') ??
+      document.getElementById('map-canvas');
+    const maxWidth =
+      host?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1024);
+    const maxHeight =
+      host?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 768);
+    // Account for w-52 (208px) width and four min-h-[44px] menu items + header + padding.
+    const menuWidth = 216;
+    const menuHeight = 248;
+    const edgePadding = 12;
+    const x = Math.max(
+      edgePadding,
+      Math.min(rawX, Math.max(edgePadding, maxWidth - menuWidth - edgePadding)),
+    );
+    const y = Math.max(
+      edgePadding,
+      Math.min(rawY, Math.max(edgePadding, maxHeight - menuHeight - edgePadding)),
+    );
+    return { x, y };
+  }, []);
+
+  const closeContextMenu = useCallback(() => {
+    setContextMenu(null);
+  }, [setContextMenu]);
+
+  const { onKeyDown: handleContextMenuKeyDown } = usePopupKeyboard({
+    isOpen: Boolean(contextMenu),
+    onClose: closeContextMenu,
+    containerRef: contextMenuContainerRef,
+    itemSelector: '[role="menuitem"]',
+    initialFocusStrategy: 'first',
+    restoreFocus: true,
+  });
+
   const handleViewportContextMenu = useCallback((evt: any) => {
     evt.preventDefault();
     const { lng, lat } = evt.lngLat;
-    setContextMenu({ x: evt.point.x, y: evt.point.y, lng, lat });
-  }, [setContextMenu]);
+    const { x, y } = clampContextMenuPosition(evt.point.x, evt.point.y);
+    setContextMenu({ x, y, lng, lat });
+  }, [clampContextMenuPosition, setContextMenu]);
   const handleViewportError = useCallback((err: any) => {
     const msg = err?.error?.message || String(err?.error || '');
     if (msg.includes('openaerialmap.org')) {
@@ -4342,6 +4382,22 @@ export const MapPage = () => {
       const target = e.target as HTMLElement;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        const mapCanvasEl = document.getElementById('map-canvas');
+        const isMapTarget = Boolean(
+          mapCanvasEl && target && (target === mapCanvasEl || mapCanvasEl.contains(target)),
+        );
+        if (isMapTarget) {
+          e.preventDefault();
+          const center = mapRef.current?.getCenter?.();
+          const lng = typeof center?.lng === 'number' ? center.lng : viewStateRef.current.longitude;
+          const lat = typeof center?.lat === 'number' ? center.lat : viewStateRef.current.latitude;
+          const rect = mapCanvasEl!.getBoundingClientRect();
+          const { x, y } = clampContextMenuPosition(rect.width / 2, rect.height / 2);
+          setContextMenu({ x, y, lng, lat });
+          return;
+        }
+      }
       if (e.key === '1') handleSelectionModeChangeRef.current('single');
       if (e.key === '2') handleSelectionModeChangeRef.current('multi');
       if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
@@ -4375,7 +4431,7 @@ export const MapPage = () => {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
+  }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, clampContextMenuPosition, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
   const handleDeleteDrawing = () => {
     if (selectedDrawingId) {
       handleDeleteRailDrawing(selectedDrawingId);
@@ -7832,6 +7888,10 @@ export const MapPage = () => {
         {contextMenu && (
           <motion.div
             key="custom-context-menu"
+            ref={contextMenuContainerRef}
+            role="menu"
+            aria-label="Map coordinate actions"
+            onKeyDown={handleContextMenuKeyDown}
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
@@ -7845,30 +7905,38 @@ export const MapPage = () => {
             </div>
             
             <button
+              type="button"
+              role="menuitem"
               onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+              <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               <span>Center Here</span>
             </button>
 
             <button
+              type="button"
+              role="menuitem"
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <Copy className="h-4 w-4 text-fg-secondary" />
+              <Copy className="h-4 w-4 text-fg-secondary" aria-hidden="true" />
               <span>Copy Coordinates</span>
             </button>
 
             <button
+              type="button"
+              role="menuitem"
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <FileText className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+              <FileText className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               <span>Create New Annotation</span>
             </button>
 
             <button
+              type="button"
+              role="menuitem"
               onClick={() => {
                 // Canonical buffer entry: route through ParametricBufferPanel
                 // (legacy radius path hidden). EPSG:4326 + Null-Island guards.
@@ -7885,9 +7953,9 @@ export const MapPage = () => {
                 setContextMenu(null);
                 setToastMsg("Center set — adjust distance in Buffer Tools.");
               }}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="w-full min-h-[44px] text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <Disc3 className="h-4 w-4 text-state-error animate-spin" />
+              <Disc3 className="h-4 w-4 text-state-error animate-spin" aria-hidden="true" />
               <span>Start Radius Search</span>
             </button>
           </motion.div>
