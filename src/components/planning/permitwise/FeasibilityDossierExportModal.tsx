@@ -53,7 +53,8 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react';
+import { useReactToPrint } from 'react-to-print';
 import { ErfRecord } from '@/types/spatial';
 import type {
   FeasibilityDossierPayload,
@@ -62,6 +63,7 @@ import type {
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { downloadBlob } from '@/utils/blobDownload';
+import { buildA4PrintPageStyle } from '@/utils/printStyles';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
@@ -129,6 +131,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [sealError, setSealError] = useState<string | null>(null);
   const [isCommercialCheckoutOpen, setIsCommercialCheckoutOpen] = useState(false);
   const [guestEntitledToken, setGuestEntitledToken] = useState<string | null>(null);
+  const printableSheetRef = useRef<HTMLDivElement>(null);
 
   const sg26Code = feature.propertyId || dossier?.property?.sg26Code || '';
   const erfLabel = dossier?.property?.erfNumber || feature.erfNumber || 'Parcel';
@@ -164,6 +167,22 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const formattedPlanLabel = subscriptionPlanId
     ? subscriptionPlanId.charAt(0).toUpperCase() + subscriptionPlanId.slice(1)
     : 'Workspace';
+
+  const printPageStyle = useMemo(
+    () =>
+      buildA4PrintPageStyle({
+        watermarkText: effectiveIsEntitled ? undefined : 'ADVISORY PREVIEW - NOT CERTIFIED',
+      }),
+    [effectiveIsEntitled]
+  );
+
+  const handlePrintDossier = useReactToPrint({
+    contentRef: printableSheetRef,
+    documentTitle: dossier
+      ? `CapeWise_Feasibility_Dossier_Erf_${dossier.property.erfNumber}_${dossier.dossierProfile}`
+      : `CapeWise_Feasibility_Dossier_${erfLabel}`,
+    pageStyle: printPageStyle,
+  });
 
   useEffect(() => {
     setSelectedProfile(initialProfile);
@@ -252,7 +271,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   if (!isOpen) return null;
 
   const handlePrint = () => {
-    window.print();
+    handlePrintDossier();
   };
 
   const handleCopySeal = () => {
@@ -385,10 +404,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       <DialogContent
         size="2xl"
         hideCloseButton
-        className="bg-elevated border-border-default rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden p-0 gap-0"
+        overlayClassName="print:hidden"
+        data-print-modal-content="true"
+        className="bg-elevated border-border-default rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden p-0 gap-0 print:static print:translate-x-0 print:translate-y-0 print:max-h-none print:max-w-none print:w-full print:overflow-visible print:border-0 print:shadow-none"
       >
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-border-default flex items-center justify-between bg-muted/80">
+        <div className="px-6 py-4 border-b border-border-default flex items-center justify-between bg-muted/80 print:hidden">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-primary-600 text-white flex items-center justify-center shadow-sm">
               <FileText className="w-4 h-4" />
@@ -417,9 +438,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-fg-secondary">
+        <div
+          data-print-modal-body="true"
+          className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-fg-secondary print:overflow-visible print:p-0"
+        >
           {/* Dual-Profile Segmented Selector */}
-          <div className="flex rounded-xl bg-surface-200/60 p-1 border border-surface-200">
+          <div className="flex rounded-xl bg-surface-200/60 p-1 border border-surface-200 print:hidden">
             <button
               type="button"
               onClick={() => setSelectedProfile('TIER_1_FACTUAL')}
@@ -467,10 +491,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             />
           ) : (
             <>
-              {/* Print Watermark Style (ADVISORY PREVIEW when unentitled) */}
-              <style>{`
-                @media print {
-                  ${!effectiveIsEntitled ? `
+              {/* Print Watermark Style (ADVISORY PREVIEW when unentitled, direct browser print fallback) */}
+              {!effectiveIsEntitled && (
+                <style data-print-watermark="advisory">{`
+                  @media print {
                     body::before {
                       content: "ADVISORY PREVIEW - NOT CERTIFIED";
                       position: fixed;
@@ -479,16 +503,17 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       transform: translate(-50%, -50%) rotate(-45deg);
                       font-size: 42px;
                       font-weight: 900;
-                      color: rgba(0, 0, 0, 0.08);
+                      color: rgba(15, 23, 42, 0.09);
                       pointer-events: none;
                       z-index: 9999;
                       white-space: nowrap;
                     }
-                  ` : ''}
-                }
-              `}</style>
+                  }
+                `}</style>
+              )}
 
-              {/* Commercial Entitlement Status Banner */}
+              {/* Commercial Entitlement Status Banner (hidden in print output) */}
+              <div className="print:hidden">
               {isEntitlementLoading && !effectiveIsEntitled ? (
                 <div
                   className="p-3 rounded-xl bg-surface-100 border border-surface-200 text-surface-600 flex items-center gap-2.5 text-xs"
@@ -579,9 +604,17 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   )}
                 </div>
               )}
+              </div>
 
+              {/* Isolated Printable Feasibility Dossier Sheet */}
+              <div
+                ref={printableSheetRef}
+                data-print-sheet="feasibility-dossier"
+                data-print-entitled={effectiveIsEntitled ? 'true' : 'false'}
+                className="print-report-root print-exact space-y-5"
+              >
               {/* Dossier Header Card */}
-              <div className="p-4 rounded-xl border border-surface-200 bg-surface-100 space-y-2">
+              <div className="p-4 rounded-xl border border-surface-200 bg-surface-100 space-y-2 print-avoid-break print-exact">
                 <div className="flex justify-between items-start">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600">
@@ -602,7 +635,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <div className="text-right">
                     {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.opportunityScoring ? (
                       <>
-                        <span className="px-2.5 py-1 rounded-full text-xs font-extrabold font-mono bg-primary-500/10 text-primary-600 border border-primary-500/20">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-extrabold font-mono bg-primary-500/10 text-primary-600 border border-primary-500/20 print-exact">
                           Score: {dossier.opportunityScoring.score}/100
                         </span>
                         <span className="text-[10px] text-surface-500 block mt-1">
@@ -611,7 +644,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       </>
                     ) : (
                       <>
-                        <span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20 print:bg-state-success-bg print:border-state-success-border print-exact">
                           Tier 1 (R199)
                         </span>
                         <span className="text-[10px] text-surface-500 block mt-1">
@@ -625,8 +658,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
               {/* 1. Cadastral & Zoning Schedule */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-border-default pb-1">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5">
+                <div className="flex items-center justify-between border-b border-border-default pb-1 print-keep-with-next">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5 print-keep-with-next">
                     <Building2 className="w-3.5 h-3.5 text-primary-600" />
                     1. Statutory Zoning Schedule (DMS 2015)
                   </h4>
@@ -637,26 +670,26 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
                 {/* Profile B: Dimensional Envelope Parameters */}
                 {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.statutoryEnvelope ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 print-avoid-break">
+                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default print-avoid-break print-exact">
                       <span className="text-[10px] text-surface-400 block">Permissible Height</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.permissibleHeightM}m
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
+                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default print-avoid-break print-exact">
                       <span className="text-[10px] text-surface-400 block">Floor Factor</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.floorFactor}
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
+                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default print-avoid-break print-exact">
                       <span className="text-[10px] text-surface-400 block">Max Permissible GFA</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.permissibleGfaM2.toLocaleString()} m²
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
+                    <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default print-avoid-break print-exact">
                       <span className="text-[10px] text-surface-400 block">Max Coverage Footprint</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.maxCoverageFootprintM2.toLocaleString()} m²
@@ -665,7 +698,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   </div>
                 ) : (
                   /* Profile A: Factual Safe-Harbor Display */
-                  <div className="p-3 rounded-lg bg-muted/60 border border-border-default">
+                  <div className="p-3 rounded-lg bg-muted/60 border border-border-default print-avoid-break print-exact">
                     <p className="text-[11px] text-fg-secondary">
                       <span className="font-semibold text-fg-primary">Zoning Designation:</span>{' '}
                       {dossier.zoning.code} ({dossier.zoning.category} • {dossier.zoning.schemeName})
@@ -699,8 +732,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
               {/* 2. Municipal Rates & Dual-Model Judicial Notice */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-border-default pb-1">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5">
+                <div className="flex items-center justify-between border-b border-border-default pb-1 print-keep-with-next">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5 print-keep-with-next">
                     <Scale className="w-3.5 h-3.5 text-primary-600" />
                     2. Municipal Rates Assessment & Judicial Notice
                   </h4>
@@ -709,8 +742,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 print-avoid-break">
+                  <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default print-avoid-break print-exact">
                     <span className="text-[10px] text-surface-500 font-semibold block">
                       Promulgated Tariff (coctFY2025)
                     </span>
@@ -724,7 +757,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     </span>
                   </div>
 
-                  <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
+                  <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default print-avoid-break print-exact">
                     <span className="text-[10px] text-surface-500 font-semibold block">
                       City Amended 2026/27 Rate
                     </span>
@@ -739,7 +772,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   </div>
                 </div>
 
-                <div className="p-2 rounded-lg bg-state-warning/10 border border-state-warning/20 text-[10px] text-state-warning flex items-start gap-1.5">
+                <div className="p-2 rounded-lg bg-state-warning/10 border border-state-warning/20 print:bg-state-warning-bg print:border-state-warning-border text-[10px] text-state-warning flex items-start gap-1.5 print-avoid-break print-exact">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   <p className="leading-tight">{dossier.municipalRates.judicialNotice}</p>
                 </div>
@@ -747,11 +780,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
               {/* 3. Section 42 Departure Variance Status (Profile B Only) */}
               {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.departures ? (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary border-b border-border-default pb-1">
+                <div className="space-y-2 print-avoid-break">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary border-b border-border-default pb-1 print-keep-with-next">
                     3. Section 42 Departure Variance Assessment
                   </h4>
-                  <div className="p-3 rounded-lg bg-muted/50 border border-border-default flex items-center justify-between">
+                  <div className="p-3 rounded-lg bg-muted/50 border border-border-default flex items-center justify-between print-avoid-break print-exact">
                     <div>
                       <span className="font-semibold block text-fg-primary">
                         {dossier.departures.hasDepartures
@@ -766,12 +799,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     </div>
                     <span
                       className={cn(
-                        'px-2 py-0.5 rounded text-[10px] font-bold',
+                        'px-2 py-0.5 rounded text-[10px] font-bold print-exact',
                         dossier.departures.hardBlockersDetected
-                          ? 'bg-state-error/10 text-state-error border border-state-error/20'
+                          ? 'bg-state-error/10 text-state-error border border-state-error/20 print:bg-state-error-bg print:border-state-error-border'
                           : dossier.departures.hasDepartures
-                          ? 'bg-state-warning/10 text-state-warning border border-state-warning/20'
-                          : 'bg-state-success/10 text-state-success border border-state-success/20'
+                          ? 'bg-state-warning/10 text-state-warning border border-state-warning/20 print:bg-state-warning-bg print:border-state-warning-border'
+                          : 'bg-state-success/10 text-state-success border border-state-success/20 print:bg-state-success-bg print:border-state-success-border'
                       )}
                     >
                       {dossier.departures.hardBlockersDetected
@@ -785,7 +818,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               ) : null}
 
               {/* 4. Cryptographic Provenance & Legal Seal */}
-              <div className="p-3.5 rounded-xl border border-border-default bg-muted/50 space-y-2.5">
+              <div className="p-3.5 rounded-xl border border-border-default bg-muted/50 space-y-2.5 print-avoid-break print-exact">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-state-success">
                     <ShieldCheck className="w-4 h-4" />
@@ -794,7 +827,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <button
                     type="button"
                     onClick={handleCopySeal}
-                    className="min-h-6 text-[10px] font-mono text-surface-500 hover:text-fg-secondary flex items-center gap-1 cursor-pointer"
+                    className="min-h-6 text-[10px] font-mono text-surface-500 hover:text-fg-secondary flex items-center gap-1 cursor-pointer print:hidden"
                   >
                     {copiedSeal ? <Check className="w-3 h-3 text-state-success" /> : <Copy className="w-3 h-3" />}
                     <span>{copiedSeal ? 'Copied' : 'Copy Seal'}</span>
@@ -821,7 +854,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       type="button"
                       onClick={() => handleRegisterSeal()}
                       disabled={sealState === 'registering'}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait print:hidden"
                     >
                       {sealState === 'registering' ? (
                         <>
@@ -839,7 +872,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       )}
                     </button>
                   ) : (
-                    <div className="p-2 rounded-lg bg-muted/50 border border-border-default flex items-center justify-between gap-2">
+                    <div className="p-2 rounded-lg bg-muted/50 border border-border-default flex items-center justify-between gap-2 print:hidden">
                       <div className="flex items-center gap-1.5 text-[10px] text-fg-secondary">
                         <AlertCircle className="w-3.5 h-3.5 text-state-warning shrink-0" />
                         <span>Sign in required to anchor seal on server ledger & export institutional PDF.</span>
@@ -848,7 +881,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   )}
 
                   {sealState === 'error' && sealError && (
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 print:hidden">
                       <p className="text-[10px] text-state-error" role="alert">
                         {sealError}
                       </p>
@@ -876,9 +909,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   Promulgated 1:50/1:100yr floodlines and 25/100yr coastal setback risk lines evaluated against City of Cape Town / WCG datasets. Mapped lines do not certify properties flood-free; unmapped micro-catchments, stormwater ponding, or extreme storm surges may apply. Site-specific engineering determination required prior to building plan submission.
                 </div>
               </div>
+              </div>
 
               {pdfError && (
-                <InlineAlert variant="error" className="p-2.5 text-[11px] items-center gap-1.5">
+                <InlineAlert variant="error" className="p-2.5 text-[11px] items-center gap-1.5 print:hidden">
                   <span>{pdfError}</span>
                 </InlineAlert>
               )}
@@ -887,7 +921,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3.5 border-t border-surface-200 flex flex-wrap items-center justify-between gap-2 bg-surface-100">
+        <div className="px-6 py-3.5 border-t border-surface-200 flex flex-wrap items-center justify-between gap-2 bg-surface-100 print:hidden">
           <Button variant="ghost" size="sm" onClick={onClose} className="min-h-[44px] text-xs">
             Close
           </Button>

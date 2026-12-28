@@ -78,6 +78,7 @@ import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
 import { resolveDossierZoningInfo, UNVERIFIED_ZONING_CODE } from '../dealZoningUtils';
+import { A4_PRINT_PAGE_STYLE } from '@/utils/printStyles';
 
 
 import {
@@ -146,6 +147,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const handlePrint = useReactToPrint({
     contentRef: reportRef,
     documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
+    pageStyle: A4_PRINT_PAGE_STYLE,
   });
 
   const dossier = deal?.evidenceDossier;

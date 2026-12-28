@@ -1337,3 +1337,229 @@ body {
   color: var(--fg-placeholder);
   opacity: 1;
 }
+
+/* ============================================================
+   GLOBAL PRINT SYSTEM & MODAL PRINT ISOLATION (2026-12-28)
+   Ensures all browser-printed reports (PropertyPDFReport,
+   DealMemoPDFReport, FeasibilityDossierExportModal) render on
+   A4 paper with white backgrounds, high-contrast light-mode
+   tokens regardless of html.dark, preserved badge/card fills,
+   clean pagination guards, and unclipped modal sheet printing.
+   ============================================================ */
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@utility print-exact {
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+@utility print-avoid-break {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+@utility print-keep-with-next {
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+@media print {
+  :root,
+  html,
+  html.dark,
+  .dark {
+    color-scheme: light !important;
+
+    /* Reset legacy surface ramp to light-mode values on paper */
+    --surface-50: #F8FAFC;
+    --surface-100: #F1F5F9;
+    --surface-200: #E2E8F0;
+    --surface-300: #CBD5E1;
+    --surface-400: #94A3B8;
+    --surface-500: #64748B;
+    --surface-600: #475569;
+    --surface-700: #334155;
+    --surface-800: #1E293B;
+    --surface-900: #0F172A;
+
+    /* Reset Tailwind v4 @theme surface aliases so descendants never inherit .dark literals */
+    --color-surface-50: #F8FAFC;
+    --color-surface-100: #F1F5F9;
+    --color-surface-200: #E2E8F0;
+    --color-surface-300: #CBD5E1;
+    --color-surface-400: #94A3B8;
+    --color-surface-500: #64748B;
+    --color-surface-600: #475569;
+    --color-surface-700: #334155;
+    --color-surface-800: #1E293B;
+    --color-surface-900: #0F172A;
+
+    /* Reset semantic role tokens to light-mode values */
+    --bg-canvas: #FFFFFF;
+    --bg-elevated: #FFFFFF;
+    --bg-muted: #F1F5F9;
+    --bg-inverse: #0F172A;
+    --bg-primary: #004E73;
+    --bg-primary-hover: #0369A1;
+    --fg-primary: #0F172A;
+    --fg-secondary: #475569;
+    --fg-inverse: #F8FAFC;
+    --fg-on-primary: #FFFFFF;
+    --fg-placeholder: #5A677A;
+    --border-default: #CBD5E1;
+    --border-control: #64748B;
+
+    --color-canvas: #FFFFFF;
+    --color-elevated: #FFFFFF;
+    --color-muted: #F1F5F9;
+    --color-inverse: #0F172A;
+    --color-primary-fill: #004E73;
+    --color-primary-fill-hover: #0369A1;
+    --color-fg-primary: #0F172A;
+    --color-fg-secondary: #475569;
+    --color-fg-inverse: #F8FAFC;
+    --color-fg-on-primary: #FFFFFF;
+    --color-fg-placeholder: #5A677A;
+    --color-border-default: #CBD5E1;
+    --color-border-control: #64748B;
+
+    /* Reset brand primary, zoning, and layer ramps to light-mode values */
+    --color-primary-500: #006699;
+    --color-primary-600: #004e73;
+    --color-zoning-residential: #0369a1;
+    --color-zoning-commercial: #b45309;
+    --color-zoning-industrial: #6d28d9;
+    --color-zoning-mixed-use: #7e22ce;
+    --color-zoning-open-space: #15803d;
+    --color-layer-cadastre: #be123c;
+    --color-layer-zoning: #006699;
+    --color-layer-landuse: #4d7c0f;
+    --color-layer-infrastructure: #6d28d9;
+    --color-layer-environment: #0f766e;
+    --color-layer-risk: #b45309;
+    --color-layer-transport: #a21caf;
+
+    /* Reset semantic status tokens (both raw vars and @theme aliases) to light-mode values */
+    --state-success: #15803d;
+    --state-success-bg: #f0fdf4;
+    --state-success-border: #bbf7d0;
+    --state-success-solid: #15803d;
+    --state-success-on-solid: #FFFFFF;
+    --state-warning: #9b5e07;
+    --state-warning-bg: #fffbeb;
+    --state-warning-border: #fde68a;
+    --state-warning-solid: #9b5e07;
+    --state-warning-on-solid: #FFFFFF;
+    --state-error: #b91c1c;
+    --state-error-bg: #fef2f2;
+    --state-error-border: #fecaca;
+    --state-error-solid: #b91c1c;
+    --state-error-on-solid: #FFFFFF;
+    --state-info: #0369a1;
+    --state-info-bg: #f0f9ff;
+    --state-info-border: #bae6fd;
+    --state-info-solid: #0369a1;
+    --state-info-on-solid: #FFFFFF;
+    --focus-ring: #006699;
+
+    --color-state-success: #15803d;
+    --color-state-success-bg: #f0fdf4;
+    --color-state-success-border: #bbf7d0;
+    --color-state-success-solid: #15803d;
+    --color-state-success-on-solid: #FFFFFF;
+    --color-state-warning: #9b5e07;
+    --color-state-warning-bg: #fffbeb;
+    --color-state-warning-border: #fde68a;
+    --color-state-warning-solid: #9b5e07;
+    --color-state-warning-on-solid: #FFFFFF;
+    --color-state-error: #b91c1c;
+    --color-state-error-bg: #fef2f2;
+    --color-state-error-border: #fecaca;
+    --color-state-error-solid: #b91c1c;
+    --color-state-error-on-solid: #FFFFFF;
+    --color-state-info: #0369a1;
+    --color-state-info-bg: #f0f9ff;
+    --color-state-info-border: #bae6fd;
+    --color-state-info-solid: #0369a1;
+    --color-state-info-on-solid: #FFFFFF;
+    --color-focus-ring: #006699;
+
+    --link-prose: #041f33;
+    --link-prose-hover: #004e73;
+
+    --chart-axis: #475569;
+    --chart-grid: #CBD5E1;
+    --chart-tooltip-bg: #0F172A;
+    --chart-tooltip-border: #334155;
+    --chart-tooltip-fg: #F8FAFC;
+    --chart-series-1: #006699;
+    --chart-series-2: #15803D;
+    --chart-series-3: #4F46E5;
+    --chart-series-4: #B45309;
+    --chart-series-5: #BE123C;
+    --chart-series-6: #0F766E;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* Preserve fills for report roots, badges, callouts, valuation cards, and branded headers */
+  .print-report-root,
+  .print-report-root *,
+  .print-exact,
+  [role="status"] {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .print-report-root {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .print-report-root thead {
+    display: table-header-group;
+  }
+
+  .print-report-root tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Modal print isolation fallback when user triggers direct browser print (Ctrl+P) */
+  body:has([data-print-sheet]) #root {
+    display: none !important;
+  }
+
+  [data-print-modal-content="true"] {
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  [data-print-modal-body="true"] {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+}
+

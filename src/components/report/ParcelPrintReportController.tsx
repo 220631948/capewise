@@ -41,6 +41,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { PropertyPDFReport } from '@/components/report/PropertyPDFReport';
+import { A4_PRINT_PAGE_STYLE } from '@/utils/printStyles';
 
 export interface ParcelPrintReportControllerProps {
   requestId: number;
@@ -70,6 +71,7 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
 
   const handlePrint = useReactToPrint({
     contentRef: reportRef,
+    pageStyle: A4_PRINT_PAGE_STYLE,
     onAfterPrint: () => {
       onPrintCompleteRef.current?.();
     },

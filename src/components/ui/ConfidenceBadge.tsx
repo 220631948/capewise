@@ -69,26 +69,30 @@ export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
       case DataConfidenceTier.VERIFIED:
       case 'VERIFIED':
         return {
-          styles: 'border-state-success/30 bg-state-success/10 text-state-success dark:text-state-success',
+          styles:
+            'border-state-success/30 bg-state-success/10 text-state-success print:border-state-success-border print:bg-state-success-bg print:text-state-success',
           icon: ShieldCheck,
         };
       case DataConfidenceTier.COMPUTED:
       case 'COMPUTED':
         return {
-          styles: 'border-state-info/30 bg-state-info/10 text-state-info dark:text-state-info',
+          styles:
+            'border-state-info/30 bg-state-info/10 text-state-info print:border-state-info-border print:bg-state-info-bg print:text-state-info',
           icon: Cpu,
         };
       case DataConfidenceTier.ESTIMATED:
       case 'ESTIMATED':
         return {
-          styles: 'border-state-warning/30 bg-state-warning/10 text-state-warning dark:text-state-warning',
+          styles:
+            'border-state-warning/30 bg-state-warning/10 text-state-warning print:border-state-warning-border print:bg-state-warning-bg print:text-state-warning',
           icon: AlertTriangle,
         };
       case DataConfidenceTier.UNAVAILABLE:
       case 'UNAVAILABLE':
       default:
         return {
-          styles: 'border-border-default bg-muted text-fg-secondary',
+          styles:
+            'border-border-default bg-muted text-fg-secondary print:border-border-default print:bg-muted print:text-fg-secondary',
           icon: HelpCircle,
         };
     }
@@ -108,7 +112,7 @@ export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
       aria-label={`Confidence tier: ${normalizedTier}`}
       title={source ? `Provenance source: ${source} (${normalizedTier})` : `Confidence tier: ${normalizedTier}`}
       className={cn(
-        'inline-flex items-center justify-center rounded-full border font-bold uppercase tracking-wider shadow-xs transition-colors',
+        'inline-flex items-center justify-center rounded-full border font-bold uppercase tracking-wider shadow-xs transition-colors print-exact print:shadow-none',
         config.styles,
         getSizeStyles(size),
         className

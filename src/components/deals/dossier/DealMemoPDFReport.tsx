@@ -152,12 +152,12 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
   return (
     <div
       ref={ref}
-      className="p-8 bg-white text-slate-900 font-sans max-w-[210mm] mx-auto min-h-[297mm] print:p-6 print:m-0 print:max-w-none print:w-full print:bg-white print:text-black leading-normal text-xs"
+      className="print-report-root print-exact p-8 bg-white text-slate-900 font-sans max-w-[210mm] mx-auto min-h-[297mm] print:p-6 print:m-0 print:max-w-none print:w-full print:bg-white print:text-black leading-normal text-xs"
       style={{ boxSizing: 'border-box' }}
     >
       {/* Header with Institutional Branding */}
       <div
-        className="border-b-2 pb-4 mb-6"
+        className="border-b-2 pb-4 mb-6 print-avoid-break print-exact"
         style={{ borderColor: resolvedBranding.primaryColorHex }}
       >
         <div className="flex items-start justify-between">
@@ -172,7 +172,7 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
                 />
               ) : (
                 <span
-                  className="p-1.5 text-white rounded font-bold text-sm tracking-wider uppercase font-mono"
+                  className="p-1.5 text-white rounded font-bold text-sm tracking-wider uppercase font-mono print-exact"
                   style={{ backgroundColor: resolvedBranding.primaryColorHex }}
                 >
                   {resolvedBranding.badgeText}
@@ -198,7 +198,7 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
       </div>
 
       {/* Compliance / Due Diligence Status Banner */}
-      <div className={`p-3 rounded-lg mb-6 border flex items-center justify-between ${
+      <div className={`p-3 rounded-lg mb-6 border flex items-center justify-between print-avoid-break print-exact ${
         isAllVerified
           ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
           : 'bg-amber-50 border-amber-300 text-amber-900'
@@ -229,11 +229,11 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 
       {/* Section 1: Executive Summary & Acquisition Terms */}
       <div className="mb-6">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono print-keep-with-next">
           <Building2 className="w-3.5 h-3.5 text-sky-700" />
           1. Executive Summary & Acquisition Commercial Terms
         </h2>
-        <div className="grid grid-cols-2 gap-4 bg-slate-50 border border-slate-200 p-3 rounded-lg">
+        <div className="grid grid-cols-2 gap-4 bg-slate-50 border border-slate-200 p-3 rounded-lg print-avoid-break print-exact">
           <div className="space-y-1.5">
             <div>
               <span className="text-[10px] text-slate-500 uppercase font-mono block">Project / Asset Name</span>
@@ -276,14 +276,14 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 
       {/* Section 2: Statutory Municipal Rates & Utilities Underwriting */}
       <div className="mb-6">
-        <h2 id="deal-memo-rates-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-rates-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono print-keep-with-next">
           <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
           2. Statutory Rates & Municipal Utility Overhead
         </h2>
-        <div className="border border-slate-200 rounded-lg overflow-hidden">
+        <div className="border border-slate-200 rounded-lg overflow-hidden print-avoid-break">
           <Table disableWrapper aria-labelledby="deal-memo-rates-heading" className="w-full text-[11px] text-left">
-            <thead className="bg-slate-100 text-slate-700 font-mono text-[10px] uppercase border-b border-slate-200">
-              <tr>
+            <thead className="bg-slate-100 text-slate-700 font-mono text-[10px] uppercase border-b border-slate-200 print-exact">
+              <tr className="print-avoid-break">
                 <TableHead className="h-auto p-2 font-bold text-slate-700">Cost Category</TableHead>
                 <TableHead className="h-auto p-2 font-bold text-slate-700">Basis & Statutory Formula</TableHead>
                 <TableHead className="h-auto p-2 font-bold text-slate-700 text-right">Rate / Factor</TableHead>
@@ -291,7 +291,7 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono">
-              <tr>
+              <tr className="print-avoid-break">
                 <td className="p-2 font-semibold">Municipal Property Rates</td>
                 <td className="p-2 text-slate-600 font-sans text-[10px]">
                   Taxable Valuation: {formatZar(ratesData.taxableValuationZar, DEAL_MEMO_ZAR_OPTIONS)} (after {formatZar(ratesData.rebateDeductionZar, DEAL_MEMO_ZAR_OPTIONS)} statutory rebate)
@@ -299,25 +299,25 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
                 <td className="p-2 text-right font-mono">{(ratesData.rateFactor * 100).toFixed(2)}% p.a.</td>
                 <td className="p-2 text-right font-bold text-slate-900">{formatZar(ratesData.monthlyRatesZar, DEAL_MEMO_ZAR_OPTIONS)}</td>
               </tr>
-              <tr>
+              <tr className="print-avoid-break">
                 <td className="p-2 font-semibold">Water Base Service Access</td>
                 <td className="p-2 text-slate-600 font-sans text-[10px]">City of Cape Town bulk infrastructure access tariff</td>
                 <td className="p-2 text-right text-slate-500">Fixed</td>
                 <td className="p-2 text-right text-slate-800">{formatZar(ratesData.waterCharge, DEAL_MEMO_ZAR_OPTIONS)}</td>
               </tr>
-              <tr>
+              <tr className="print-avoid-break">
                 <td className="p-2 font-semibold">Electricity Infrastructure Access</td>
                 <td className="p-2 text-slate-600 font-sans text-[10px]">Standard domestic/business grid connection availability fee</td>
                 <td className="p-2 text-right text-slate-500">Fixed</td>
                 <td className="p-2 text-right text-slate-800">{formatZar(ratesData.electricityCharge, DEAL_MEMO_ZAR_OPTIONS)}</td>
               </tr>
-              <tr>
+              <tr className="print-avoid-break">
                 <td className="p-2 font-semibold">Refuse & Waste Disposal</td>
                 <td className="p-2 text-slate-600 font-sans text-[10px]">City solid waste domestic container removal tariff</td>
                 <td className="p-2 text-right text-slate-500">Fixed</td>
                 <td className="p-2 text-right text-slate-800">{formatZar(ratesData.refuseCharge, DEAL_MEMO_ZAR_OPTIONS)}</td>
               </tr>
-              <tr className="bg-slate-50 font-bold border-t border-slate-300">
+              <tr className="bg-slate-50 font-bold border-t border-slate-300 print-avoid-break print-exact">
                 <td className="p-2 text-slate-950 uppercase" colSpan={2}>
                   Total Monthly Municipal Overhead
                 </td>
@@ -335,12 +335,12 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 
       {/* Section 3: Cadastral Extent & Zoning Development Envelope */}
       <div className="mb-6">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono print-keep-with-next">
           <Building2 className="w-3.5 h-3.5 text-sky-700" />
           3. Cadastral Extent & DMS 2015 Zoning Development Envelope
         </h2>
         {!zoningInfo.isVerified && (
-          <div className="p-2.5 mb-2.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-[10px] flex items-start gap-2">
+          <div className="p-2.5 mb-2.5 rounded border border-amber-300 bg-amber-50 text-amber-900 text-[10px] flex items-start gap-2 print-avoid-break print-exact">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <span className="font-bold uppercase tracking-wide">Unverified Zoning Envelope:</span>{' '}
@@ -348,24 +348,24 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
             </div>
           </div>
         )}
-        <div className="grid grid-cols-4 gap-3 mb-2 font-mono text-[11px]">
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded">
+        <div className="grid grid-cols-4 gap-3 mb-2 font-mono text-[11px] print-avoid-break">
+          <div className="p-2 bg-slate-50 border border-slate-200 rounded print-avoid-break print-exact">
             <span className="text-[9px] text-slate-500 block uppercase">Base Zoning Code</span>
             <span className="font-bold text-slate-900">{zoningInfo.zoningCode}</span>
           </div>
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded">
+          <div className="p-2 bg-slate-50 border border-slate-200 rounded print-avoid-break print-exact">
             <span className="text-[9px] text-slate-500 block uppercase">Floor Factor (FAR)</span>
             <span className="font-bold text-sky-800">
               {zoningInfo.floorFactor != null ? `${zoningInfo.floorFactor} FAR` : 'Unavailable'}
             </span>
           </div>
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded">
+          <div className="p-2 bg-slate-50 border border-slate-200 rounded print-avoid-break print-exact">
             <span className="text-[9px] text-slate-500 block uppercase">Max Height Limit</span>
             <span className="font-bold text-slate-900">
               {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : 'Unavailable'}
             </span>
           </div>
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded">
+          <div className="p-2 bg-slate-50 border border-slate-200 rounded print-avoid-break print-exact">
             <span className="text-[9px] text-slate-500 block uppercase">Max Ground Coverage</span>
             <span className="font-bold text-slate-900">
               {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : 'Unavailable'}
@@ -373,7 +373,7 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
           </div>
         </div>
 
-        <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px]">
+        <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px] print-avoid-break print-exact">
           <span className="font-semibold text-slate-700 block mb-1">Permissible Uses under Scheme Rules:</span>
           {zoningInfo.primaryPermittedUses.length > 0 ? (
             <div className="flex flex-wrap gap-1">
@@ -393,19 +393,19 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 
       {/* Section 4: Spatial Findings & Environmental Constraints */}
       <div className="mb-6">
-        <h2 id="deal-memo-spatial-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-spatial-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono print-keep-with-next">
           <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
           4. Spatial Evidence & Environmental Constraints ({spatialFindings.length})
         </h2>
         {spatialFindings.length === 0 ? (
-          <div className="p-3 bg-slate-50 border border-dashed border-slate-300 rounded text-center text-slate-500 text-[11px]">
+          <div className="p-3 bg-slate-50 border border-dashed border-slate-300 rounded text-center text-slate-500 text-[11px] print-avoid-break">
             No spatial overlay constraints or buffer conflicts recorded at deal capture time.
           </div>
         ) : (
           <div className="border border-slate-200 rounded-lg overflow-hidden">
             <Table disableWrapper aria-labelledby="deal-memo-spatial-heading" className="w-full text-[10px] text-left">
-              <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200">
-                <tr>
+              <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200 print-exact">
+                <tr className="print-avoid-break">
                   <TableHead className="h-auto p-2 font-bold text-slate-700">Finding / Overlay Constraint</TableHead>
                   <TableHead className="h-auto p-2 font-bold text-slate-700">Data Source</TableHead>
                   <TableHead className="h-auto p-2 font-bold text-slate-700 text-center">Confidence</TableHead>
@@ -414,7 +414,7 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {spatialFindings.map((finding) => (
-                  <tr key={finding.id}>
+                  <tr key={finding.id} className="print-avoid-break">
                     <td className="p-2 font-semibold text-slate-900">{finding.title}</td>
                     <td className="p-2 font-mono text-slate-500">{finding.source}</td>
                     <td className="p-2 text-center">
@@ -431,19 +431,19 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 
       {/* Section 5: Due Diligence Audit & Verification Trail */}
       <div className="mb-8">
-        <h2 id="deal-memo-diligence-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+        <h2 id="deal-memo-diligence-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono print-keep-with-next">
           <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
           5. Due Diligence Verification Audit Trail ({verifiedCount}/{dueDiligenceList.length} Verified)
         </h2>
         {dueDiligenceList.length === 0 ? (
-          <div className="p-3 bg-slate-50 border border-dashed border-slate-300 rounded text-center text-slate-500 text-[11px]">
+          <div className="p-3 bg-slate-50 border border-dashed border-slate-300 rounded text-center text-slate-500 text-[11px] print-avoid-break">
             No outstanding due diligence requirements itemized.
           </div>
         ) : (
           <div className="border border-slate-200 rounded-lg overflow-hidden">
             <Table disableWrapper aria-labelledby="deal-memo-diligence-heading" className="w-full text-[10px] text-left">
-              <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200">
-                <tr>
+              <thead className="bg-slate-100 text-slate-700 font-mono uppercase border-b border-slate-200 print-exact">
+                <tr className="print-avoid-break">
                   <TableHead className="h-auto p-2 font-bold text-slate-700">Item Category</TableHead>
                   <TableHead className="h-auto p-2 font-bold text-slate-700">Verification Requirement</TableHead>
                   <TableHead className="h-auto p-2 font-bold text-slate-700 text-center">Status</TableHead>
@@ -452,11 +452,11 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {dueDiligenceList.map((item) => (
-                  <tr key={item.id} className={item.status === 'verified' ? 'bg-emerald-50/30' : ''}>
+                  <tr key={item.id} className={`print-avoid-break ${item.status === 'verified' ? 'bg-emerald-50/30 print-exact' : ''}`}>
                     <td className="p-2 font-mono uppercase text-[9px] text-slate-500">{item.category}</td>
                     <td className="p-2 font-semibold text-slate-800">{item.title}</td>
                     <td className="p-2 text-center">
-                      <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
+                      <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase print-exact ${
                         item.status === 'verified'
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                           : item.status === 'waived'
@@ -476,8 +476,8 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
       </div>
 
       {/* Section 6: Investment Committee Sign-off Block */}
-      <div className="border-t-2 border-slate-900 pt-4 mt-auto">
-        <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-600 font-mono mb-6">
+      <div className="border-t-2 border-slate-900 pt-4 mt-auto print-avoid-break" data-testid="ic-signoff-block">
+        <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-600 font-mono mb-6 print-keep-with-next">
           Investment Committee Review & Final Acquisition Sign-off
         </h3>
         <div className="grid grid-cols-3 gap-6 text-[10px] font-mono">
