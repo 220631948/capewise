@@ -520,6 +520,7 @@ import {
   resolveSavedMapParcel,
 } from "@/components/map/workspace/savedMapRestore";
 import { useMapFilters } from "@/hooks/useMapFilters";
+import { useViewportCadastreHydration } from "@/hooks/useViewportCadastreHydration";
 import {
   MapFilterEngineBridge,
   computeFilterFitBounds,
@@ -1284,6 +1285,11 @@ export const MapPage = () => {
     }, 400); // 400ms debouncing to restrict recalculation overhead on navigation triggers
     return () => clearTimeout(handler);
   }, [throttledCoords.latitude, throttledCoords.longitude, viewState.zoom, setViewportBBox]);
+
+  useViewportCadastreHydration({
+    bbox: viewportBBox,
+    zoom: viewState.zoom,
+  });
 
   // 3. Database Subscriptions & Fetching Hooks
   const {
