@@ -682,10 +682,14 @@ export const FeatureVerificationPage: React.FC = () => {
                   <button 
                     onClick={runImpersonationAudit}
                     disabled={isAuditing}
+                    aria-busy={isAuditing || undefined}
                     className="bg-surface-50 border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
                   >
                     {isAuditing ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        <span className="sr-only">Audit Impersonation Ledger</span>
+                      </>
                     ) : (
                       "Audit Impersonation Ledger"
                     )}
