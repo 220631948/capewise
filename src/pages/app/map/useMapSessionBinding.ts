@@ -59,6 +59,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { getSavedMapSessionState, migrateLegacyLayerId, type MapSessionState } from '@/hooks/useMapSessionPersistence';
 import { detectLighthouseAudit } from './isLighthouseAudit';
+import { findCapeTownViewpoint, type Viewpoint } from './capeTownViewpoints';
 
 const MAX_URL_LAYERS = 5;
 const MAX_MERCATOR_LAT = 85.0511;
@@ -85,6 +86,8 @@ export interface ParsedMapUrlState {
   baseMap?: string;
   workspace?: string | null;
   shareToken?: string | null;
+  view?: '2d' | '3d';
+  viewpoint?: Viewpoint;
 }
 
 export interface MapUrlOverrides {
@@ -101,6 +104,7 @@ export interface SerializableMapUrlState {
   baseMap?: string;
   workspace?: string | null;
   shareToken?: string | null;
+  is3D?: boolean;
 }
 
 function parseFiniteNumber(raw: string | null): number | null {
@@ -171,6 +175,17 @@ export function parseMapUrlState(searchParams: URLSearchParams): ParsedMapUrlSta
     result.shareToken = shareTokenRaw.trim();
   }
 
+  const viewRaw = searchParams.get('view')?.trim().toLowerCase();
+  if (viewRaw === '3d' || viewRaw === '2d') {
+    result.view = viewRaw;
+  }
+
+  const viewpointRaw = searchParams.get('viewpoint');
+  const matchedViewpoint = findCapeTownViewpoint(viewpointRaw);
+  if (matchedViewpoint) {
+    result.viewpoint = matchedViewpoint;
+  }
+
   return result;
 }
 
@@ -236,6 +251,13 @@ export function applyMapStateToSearchParams(
     }
   }
 
+  if (state.is3D === true) {
+    next.set('view', '3d');
+  } else if (state.is3D === false) {
+    next.delete('view');
+    next.delete('viewpoint');
+  }
+
   return next;
 }
 
@@ -259,26 +281,42 @@ export function useMapSessionBinding() {
   // OPT-034 / PERF-005: lazy initialiser, not useRef(expr). `useRef(getSaved…())`
   // re-evaluates the argument on EVERY render (only the value is discarded), so each
   // re-render paid a localStorage read + JSON.parse + legacy layer-key remap.
-  const [{ initialSession, urlOverrides }] = useState<{
-    initialSession: MapSessionState;
+  const [{ initialSession, urlOverrides, initialIs3D, initialViewpoint }] = useState<{
+    initialSession: MapSessionState & { pitch?: number; bearing?: number };
     urlOverrides: MapUrlOverrides;
+    initialIs3D: boolean;
+    initialViewpoint: Viewpoint | null;
   }>(() => {
     const saved = getSavedMapSessionState();
     const fromUrl = parseMapUrlState(searchParams);
-    const merged: MapSessionState = {
+    const is3DFromUrl = fromUrl.view === '3d';
+    const matchedViewpoint = fromUrl.viewpoint ?? null;
+    const seedCenter =
+      fromUrl.center ??
+      (matchedViewpoint ? { lat: matchedViewpoint.lat, lng: matchedViewpoint.lng } : undefined);
+    const seedZoom = fromUrl.zoom ?? matchedViewpoint?.zoom;
+    const seedBaseMap = fromUrl.baseMap ?? (is3DFromUrl ? 'hybrid' : undefined);
+    const merged: MapSessionState & { pitch?: number; bearing?: number } = {
       ...saved,
-      ...(fromUrl.center ? { center: fromUrl.center } : {}),
-      ...(fromUrl.zoom !== undefined ? { zoom: fromUrl.zoom } : {}),
+      ...(seedCenter ? { center: seedCenter } : {}),
+      ...(seedZoom !== undefined ? { zoom: seedZoom } : {}),
       ...(fromUrl.activeLayers ? { activeLayers: fromUrl.activeLayers } : {}),
-      ...(fromUrl.baseMap ? { baseMap: fromUrl.baseMap } : {}),
+      ...(seedBaseMap ? { baseMap: seedBaseMap } : {}),
+      ...(matchedViewpoint
+        ? { pitch: matchedViewpoint.tilt, bearing: matchedViewpoint.heading }
+        : is3DFromUrl
+          ? { pitch: 55, bearing: 30 }
+          : {}),
     };
     return {
       initialSession: merged,
       urlOverrides: {
-        hasCamera: Boolean(fromUrl.center) || fromUrl.zoom !== undefined,
+        hasCamera: Boolean(seedCenter) || seedZoom !== undefined,
         hasLayers: Boolean(fromUrl.activeLayers),
-        hasBaseMap: Boolean(fromUrl.baseMap),
+        hasBaseMap: Boolean(seedBaseMap),
       },
+      initialIs3D: is3DFromUrl,
+      initialViewpoint: matchedViewpoint,
     };
   });
 
@@ -305,6 +343,8 @@ export function useMapSessionBinding() {
     initialSession,
     activeLayers, setActiveLayersRaw,
     urlOverrides,
+    initialIs3D,
+    initialViewpoint,
   };
 }
 
