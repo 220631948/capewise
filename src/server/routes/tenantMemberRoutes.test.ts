@@ -21,7 +21,7 @@
  *   Auto-discovered route integration test suite run via npm run test:discover.
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:http, express
+ *   - node:test, node:assert/strict, node:http, express, express-rate-limit
  *   - ./tenantMemberRoutes.ts, ../middleware/requireAuthorizedTenant.ts
  * ============================================================
  */
@@ -30,6 +30,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
   createUpdateTenantMemberRoleHandler,
   createRemoveTenantMemberHandler,
@@ -230,13 +231,23 @@ async function withMemberServer(
     next();
   });
 
+  const testMemberLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
   app.patch(
     '/api/tenants/members/:uid/role',
+    testMemberLimiter,
     requireMemberTenant,
     createUpdateTenantMemberRoleHandler(deps)
   );
   app.delete(
     '/api/tenants/members/:uid',
+    testMemberLimiter,
     requireMemberTenant,
     createRemoveTenantMemberHandler(deps)
   );
