@@ -313,8 +313,8 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityUtils";
-import { InlineAlert } from "@/components/ui/InlineAlert";
 import { IconButton } from "@/components/ui/IconButton";
+import { InlineAlert } from "@/components/ui/InlineAlert";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
 import {
@@ -411,6 +411,7 @@ import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
+import { HeadingSection, SectionHeading } from "@/components/ui/SectionHeading";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityUtils";
 
@@ -5227,9 +5228,11 @@ export const MapPage = () => {
               onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
             filterContent={
               <div className="p-3 bg-surface-50 dark:bg-surface-100">
-                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
+                <MapErrorBoundary fallbackTitle="Filters unavailable">
+                  <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                    <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
+                  </Suspense>
+                </MapErrorBoundary>
               </div>
             }
             bookmarksContent={
@@ -5423,17 +5426,18 @@ export const MapPage = () => {
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
             <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
               {!webglAvailable ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
-                  <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                    <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
-                      <AlertTriangle className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
+                <HeadingSection>
+                  <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
+                    <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
+                      <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
+                        <AlertTriangle className="h-5 w-5" />
+                      </div>
+                      <SectionHeading className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</SectionHeading>
                     <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
-                    <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-950 overflow-hidden mb-6">
+                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-surface-950 overflow-hidden mb-6">
                       <svg
                         className="w-full h-full"
                         viewBox="0 0 400 240"
@@ -5471,16 +5475,19 @@ export const MapPage = () => {
                       Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable WebGL2
                       hardware acceleration to restore the interactive MapLibre canvas.
                     </p>
-                    <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
-                      <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
-                      <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
-                        <li>Ensure hardware acceleration is enabled in your browser settings.</li>
-                        <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
-                        <li>Open this application in a new tab outside of an iframe view.</li>
-                      </ul>
+                      <HeadingSection>
+                        <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
+                          <SectionHeading className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</SectionHeading>
+                          <ul className="text-[11px] text-surface-600 space-y-1.5 pl-4 list-disc">
+                            <li>Ensure hardware acceleration is enabled in your browser settings.</li>
+                            <li>Use a modern desktop browser (Google Chrome, Apple Safari, Mozilla Firefox, Microsoft Edge).</li>
+                            <li>Open this application in a new tab outside of an iframe view.</li>
+                          </ul>
+                        </div>
+                      </HeadingSection>
                     </div>
                   </div>
-                </div>
+                </HeadingSection>
               ) : (
                 <MapErrorBoundary fallbackTitle="Map canvas unavailable">
                   <UnifiedMapContainer
@@ -5741,7 +5748,7 @@ export const MapPage = () => {
           {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
             <div
               role="status"
-              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-surface-900 dark:text-surface-100 text-xs font-semibold shadow-sm backdrop-blur-sm"
+              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-fg-primary text-xs font-semibold shadow-sm backdrop-blur-sm"
             >
               Simulated Fixture Geometry — Not Official Deeds/CMA Sales
             </div>
@@ -5788,7 +5795,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 dark:text-surface-100 border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              className="min-h-6 bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
               <span>ERF {m.erfNo}</span>
@@ -7270,34 +7277,38 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <InlineAlert
-                 variant="error"
-                 title={<h4 className="text-xs font-bold text-state-error">Google Maps Authorization Issue</h4>}
-                 className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
-               >
-                 <p className="text-[10px] text-state-error mt-1 leading-relaxed">
-                   The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
-                   Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
-                 </p>
-                 <p className="text-[11px] text-state-error mt-1.5 font-mono">
-                   Sandbox Origin: {window.location.origin}
-                 </p>
-                 <div className="flex gap-2 mt-3">
-                   <button 
-                     onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                     className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                   >
-                     Manage Credentials Referrer
-                   </button>
-                   <button 
-                     onClick={() => setMapsAuthError(false)}
-                     aria-label="Dismiss Google Maps authorization warning"
-                     className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                   >
-                     Dismiss
-                   </button>
-                 </div>
-               </InlineAlert>
+               <HeadingSection>
+                 <InlineAlert
+                   variant="error"
+                   title="Google Maps Authorization Issue"
+                   titleAsHeading
+                   titleClassName="text-xs font-bold text-state-error"
+                   className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
+                 >
+                   <p className="text-[10px] text-state-error mt-1 leading-relaxed">
+                     The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
+                     Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
+                   </p>
+                   <p className="text-[11px] text-state-error mt-1.5 font-mono">
+                     Sandbox Origin: {window.location.origin}
+                   </p>
+                   <div className="flex gap-2 mt-3">
+                     <button 
+                       onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
+                       className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       Manage Credentials Referrer
+                     </button>
+                     <button 
+                       onClick={() => setMapsAuthError(false)}
+                       aria-label="Dismiss Google Maps authorization warning"
+                       className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       Dismiss
+                     </button>
+                   </div>
+                 </InlineAlert>
+               </HeadingSection>
              )}
 
               {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
@@ -7381,30 +7392,21 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-elevated rounded-lg shadow-xl pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
+                className="pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)]"
               >
                 <InlineAlert
                   variant="error"
-                  icon={<AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
-                  className="border-state-error-border"
+                  emphasis="solid"
+                  title="Critical Utility Buffer Proximity Alert"
+                  titleClassName="block uppercase tracking-wider text-[11px] font-bold"
+                  icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
+                  onDismiss={() => setProximityAlert(null)}
+                  dismissLabel="Dismiss alert"
+                  className="backdrop-blur shadow-xl ring-2 ring-state-error/20"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
-                      <p className="leading-normal font-medium text-state-error">
-                        Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
-                      </p>
-                    </div>
-                    <IconButton
-                      type="button"
-                      size="compact"
-                      variant="ghost"
-                      icon={X}
-                      onClick={() => setProximityAlert(null)}
-                      className="text-state-error hover:text-state-error hover:bg-state-error/10"
-                      label="Dismiss alert"
-                    />
-                  </div>
+                  <p className="leading-normal font-medium">
+                    Your drawn shape lies within <span className="font-bold">{proximityAlert.distance}m</span> of <span className="font-bold underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                  </p>
                 </InlineAlert>
               </motion.div>
             )}
@@ -7619,35 +7621,35 @@ export const MapPage = () => {
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.12 }}
-            className="absolute rounded-xl bg-surface-50 dark:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-surface-900"
+            className="absolute rounded-xl bg-elevated border border-border-default shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-fg-primary"
             style={{ top: contextMenu.y, left: contextMenu.x }}
           >
-            <div className="px-2 py-1.5 border-b border-surface-200 dark:border-surface-300 mb-1 text-[11px] font-mono text-surface-500 uppercase tracking-widest flex items-center justify-between">
+            <div className="px-2 py-1.5 border-b border-border-default mb-1 text-[11px] font-mono text-fg-secondary uppercase tracking-widest flex items-center justify-between">
               <span>Map Coordinates</span>
               <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </div>
             
             <button
               onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
-              <Compass className="h-4 w-4 text-primary-400" />
+              <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Center Here</span>
             </button>
 
             <button
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
-              <Copy className="h-4 w-4 text-surface-400" />
+              <Copy className="h-4 w-4 text-fg-secondary" />
               <span>Copy Coordinates</span>
             </button>
 
             <button
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
-              <FileText className="h-4 w-4 text-primary-400" />
+              <FileText className="h-4 w-4 text-primary-600 dark:text-primary-400" />
               <span>Create New Annotation</span>
             </button>
 
@@ -7668,7 +7670,7 @@ export const MapPage = () => {
                 setContextMenu(null);
                 setToastMsg("Center set — adjust distance in Buffer Tools.");
               }}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
               <Disc3 className="h-4 w-4 text-state-error animate-spin" />
               <span>Start Radius Search</span>
@@ -7717,18 +7719,18 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
+              className="min-h-6 px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
             >
               Retry
             </button>
-            <button
+            <IconButton
               type="button"
+              size="compact"
+              icon={X}
+              label="Dismiss offline warning"
               onClick={() => setCctServerOffline(false)}
-              className="p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
-              aria-label="Dismiss offline warning"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+              className="text-surface-400 hover:text-white hover:bg-surface-800"
+            />
           </div>
         </div>
       )}

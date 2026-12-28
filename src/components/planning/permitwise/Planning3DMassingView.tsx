@@ -62,14 +62,14 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   return (
     <div className="space-y-4 animate-in fade-in duration-200">
       {/* Header Banner */}
-      <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-4">
+      <div className="bg-elevated border border-border-default rounded-xl p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-primary-500/10 dark:bg-primary-500/20 text-primary-600 dark:text-primary-400 flex items-center justify-center">
               <Box className="w-4 h-4" />
             </div>
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
                 DMS 2015 3D Building Envelope
               </h4>
               <p className="text-[11px] text-surface-500">
@@ -84,7 +84,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* 3D Massing Canvas Simulator */}
-      <div className="rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 bg-surface-900 p-2">
+      <div className="rounded-xl overflow-hidden border border-border-default bg-surface-900 p-2">
         <MassingSimulator
           parcelAreaM2={parcelAreaM2}
           zoningCode={zoningCode}
@@ -94,9 +94,9 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
 
       {/* Statutory Parameters vs Proposal Matrix */}
       <div className="grid grid-cols-2 gap-2 text-xs">
-        <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/50">
+        <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
           <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Permissible Height</span>
-          <span className="text-sm font-extrabold font-mono text-surface-900 dark:text-surface-100">
+          <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.maxPermissibleHeightMeters.toFixed(1)}m
           </span>
           <span className="text-[10px] text-surface-500 block">
@@ -113,9 +113,9 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           )}
         </div>
 
-        <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/50">
+        <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
           <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Permissible Floor Area</span>
-          <span className="text-sm font-extrabold font-mono text-surface-900 dark:text-surface-100">
+          <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.gfaM2.toLocaleString()} m²
           </span>
           <span className="text-[10px] text-surface-500 block">
@@ -132,9 +132,9 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           )}
         </div>
 
-        <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/50">
+        <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
           <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Max Ground Coverage</span>
-          <span className="text-sm font-extrabold font-mono text-surface-900 dark:text-surface-100">
+          <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.maxCoveragePercent}%
           </span>
           <span className="text-[10px] text-surface-500 block">
@@ -142,9 +142,9 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           </span>
         </div>
 
-        <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/50">
+        <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
           <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Building Setbacks</span>
-          <span className="text-sm font-extrabold font-mono text-surface-900 dark:text-surface-100">
+          <span className="text-sm font-extrabold font-mono text-fg-primary">
             {baseParams.setbacks.streetMeters}m / {baseParams.setbacks.commonBoundaryMeters}m
           </span>
           <span className="text-[10px] text-surface-500 block">
@@ -159,7 +159,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           <button
             type="button"
             onClick={onNavigateToDepartures}
-            className="flex-1 min-h-[40px] px-3 py-2 rounded-lg bg-surface-200 dark:bg-surface-800 hover:bg-surface-300 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="flex-1 min-h-[40px] px-3 py-2 rounded-lg bg-muted hover:bg-muted text-fg-primary font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <Building2 className="w-3.5 h-3.5" />
             <span>Simulate Departures</span>
