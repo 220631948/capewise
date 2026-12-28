@@ -648,6 +648,10 @@ import {
 } from './src/server/routes/apiKeysRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
+import {
+  createAdminListWorkspacesHandler,
+  createAdminUpdateWorkspaceSeatsHandler,
+} from './src/server/routes/adminWorkspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
 import {
@@ -2081,6 +2085,19 @@ async function startServer() {
       return sendSafeError(res, err, { message: 'Internal audit log query failure' });
     }
   });
+
+  app.get(
+    '/api/admin/workspaces',
+    adminRequireRole(['tenant_admin', 'super_admin']),
+    createAdminListWorkspacesHandler({ getDb }),
+  );
+
+  app.patch(
+    '/api/admin/workspaces/:tenantId/seats',
+    adminRequireRole(['tenant_admin', 'super_admin']),
+    adminWriteLimiter,
+    createAdminUpdateWorkspaceSeatsHandler({ getDb }),
+  );
 
   app.post('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
