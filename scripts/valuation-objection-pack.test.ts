@@ -8,8 +8,8 @@
  * COVERAGE:
  *   - AC-010-01: Canonical coctFY2025() delegation and R300k rebate
  *   - AC-010-02: Commercial vs residential rates differentiation
- *   - AC-010-03: MPRA Section 49 Form A / Form B payload routing and validation
- *   - AC-010-04: Anomaly scoring and 5-year cycle savings projection
+ *   - AC-010-03: MPRA Section 50 Form A / Form B payload routing and validation
+ *   - AC-010-04: Anomaly scoring and 3-year CoCT cycle savings projection
  *   - AC-010-05: Comparable sales normalization (distance <= 1000m, age <= 365 days)
  *   - AC-010-06: Legal & statutory disclaimers validation
  *   - AC-010-07: Dual-Model rates display and SAPOA v City of Cape Town judicial notice
@@ -22,6 +22,11 @@ import {
   ValuationAppealService,
   SAPOA_LITIGATION_DISCLAIMER
 } from '../src/services/valuationAppealService.ts';
+import {
+  COCT_VALUATION_CYCLE_YEARS,
+  MPRA_OBJECTION_CITATION,
+  isGv2025GeneralObjectionWindowClosed,
+} from '../src/lib/mpraStatutoryRules.ts';
 import { validateObjectorDetails } from '../src/lib/objectorValidation.ts';
 import type {
   ObjectorDetails,
@@ -57,7 +62,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     assert.equal(comm.monthlyRatesZar, Math.round((10000000 * 0.0126) / 12));
   });
 
-  // AC-010-03: MPRA Section 49 Form A / Form B payload routing and validation
+  // AC-010-03: MPRA Section 50 Form A / Form B payload routing and validation
   it('AC-010-03: routes residential to Form A and commercial to Form B in assembled objection payload', () => {
     const resAnalysis = ValuationAppealService.analyzeParcelValuationAnomaly(
       {
@@ -107,7 +112,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   });
 
   // AC-010-04: Anomaly scoring & potential savings projection
-  it('AC-010-04: detects overvaluation anomaly and computes 5-year cycle tax relief', () => {
+  it('AC-010-04: detects overvaluation anomaly, cites MPRA Section 50(1)(c), and computes 3-year CoCT cycle tax relief', () => {
     const analysis = ValuationAppealService.analyzeParcelValuationAnomaly(
       {
         erfNumber: '1042',
@@ -126,9 +131,23 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     assert.equal(analysis.anomalySeverity, 'CRITICAL');
     assert.equal(analysis.appealViability, 'HIGH');
     assert.ok(analysis.potentialMonthlySavingsZar > 0);
-    assert.equal(analysis.potentialFiveYearCycleSavingsZar, analysis.potentialAnnualSavingsZar * 5);
+    assert.equal(analysis.valuationCycleYears, COCT_VALUATION_CYCLE_YEARS);
+    assert.equal(analysis.potentialCycleSavingsZar, analysis.potentialAnnualSavingsZar * 3);
+    assert.equal(analysis.potentialFiveYearCycleSavingsZar, analysis.potentialAnnualSavingsZar * 3);
     assert.ok(analysis.comparableEvidence.length > 0);
     assert.ok(analysis.statutoryGrounds.length >= 3);
+    for (const ground of analysis.statutoryGrounds) {
+      assert.equal(ground.statutoryReference, MPRA_OBJECTION_CITATION);
+      assert.ok(ground.label.includes('Section 50(1)(c)'), `ground label must cite Section 50(1)(c): ${ground.label}`);
+      assert.ok(!/Section 49/i.test(ground.label), `ground label must not cite Section 49: ${ground.label}`);
+    }
+  });
+
+  it('enforces GV2025 general objection window deadline (2026-04-30 SAST)', () => {
+    assert.equal(isGv2025GeneralObjectionWindowClosed('2026-04-30'), false);
+    assert.equal(isGv2025GeneralObjectionWindowClosed(new Date('2026-04-30T23:59:59+02:00')), false);
+    assert.equal(isGv2025GeneralObjectionWindowClosed('2026-05-01'), true);
+    assert.equal(isGv2025GeneralObjectionWindowClosed(new Date('2026-05-01T00:00:00+02:00')), true);
   });
 
   // AC-010-05: Comparable sales normalization
@@ -259,7 +278,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     assert.ok(payload.sapoaLitigationNotice === SAPOA_LITIGATION_DISCLAIMER);
   });
 
-  // Objector Particulars client validation (MPRA Section 49 lodgeability)
+  // Objector Particulars client validation (MPRA Section 50 lodgeability)
   it('validates complete owner and authorized representative objector particulars', () => {
     const ownerResult = validateObjectorDetails({
       fullName: '  Thabo Mokoena  ',

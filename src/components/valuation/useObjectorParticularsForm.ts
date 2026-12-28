@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/components/valuation/useObjectorParticularsForm.ts
  * PURPOSE:
- *   Shared React hook managing MPRA Section 49 objector particulars
+ *   Shared React hook managing MPRA Section 50 objector particulars
  *   form state, signed-in profile autofill, active parcel postal-address
  *   synchronization, touched-field tracking, and memoized validation
  *   for both ValuationAppealStudioDrawer and ValuationAppealsPage.

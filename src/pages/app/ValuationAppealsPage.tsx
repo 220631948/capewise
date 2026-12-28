@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/pages/app/ValuationAppealsPage.tsx
  * PURPOSE:
- *   Statutory Municipal Valuation Appeals & MPRA Section 49 Objection
+ *   Statutory Municipal Valuation Appeals & MPRA Section 50 Objection
  *   Management Console mounted at /app/appeals. Provides City of Cape Town
  *   property owners, property analysts, and tenant administrators with
  *   systematic overvaluation anomaly scoring (GV2022 vs GV2025 roll comparison),
@@ -15,10 +15,10 @@
  *   - Execute statistical valuation roll anomaly analysis (GV2022 vs GV2025 certified rolls)
  *   - Compute monthly and annual statutory municipal property rates per AGENTS.md §5
  *   - Present 0-100 anomaly severity index and objection viability gauge
- *   - Allow interactive selection of MPRA Section 49 statutory objection grounds
- *   - Simulate proposed market valuations with real-time monthly, annual, and 5-year cycle rates savings
+ *   - Allow interactive selection of MPRA Section 50(1)(c) statutory objection grounds
+ *   - Simulate proposed market valuations with real-time monthly, annual, and 3-year CoCT cycle rates savings
  *   - Select and schedule comparable sales market evidence
- *   - Trigger MPRA Section 49 objection dossier packet and PDF downloads
+ *   - Gate general GV2025 objection PDF downloads after 30 April 2026 and direct to MPRA s78
  *   - Link bidirectionally with /app/map GIS Workbench
  *   - Enforce WCAG 2.2 AA accessibility and CapeWise design tokens (surface-50..900)
  *
@@ -52,9 +52,9 @@
  *   - 2026-12-24: Added URL `erf` query parameter support so ParcelDetailPage's
  *     "Request Valuation Audit" action pre-loads the parcel automatically.
  *   - 2026-10-27: Created to remediate DEFECT-M2-001 (orphan /app/appeals quick-jump link).
- *     Provides first-class MPRA Section 49 objection workflow with WCAG 2.2 AA compliance.
+ *     Provides first-class MPRA Section 50 objection workflow with WCAG 2.2 AA compliance.
  *   - 2026-12-21: Added validated Objector Particulars form with useAuth pre-fill and
- *     blocked PDF export until MPRA Section 49 objector details are valid.
+ *     blocked PDF export until MPRA Section 50 objector details are valid.
  *   - 2026-12-24: Refactored objector form state and fieldset JSX to shared
  *     useObjectorParticularsForm hook and ObjectorParticularsFieldset component.
  *
@@ -84,6 +84,16 @@ import { useToast } from '@/components/ui/useToast';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
 import { ValuationAppealService } from '@/services/valuationAppealService';
+import {
+  COCT_S78_ROLL_CODE,
+  COCT_VALUATION_CYCLE_MONTHS,
+  COCT_VALUATION_CYCLE_YEARS,
+  COCT_VALUATIONS_EMAIL,
+  GV2025_OBJECTION_DEADLINE_DISPLAY,
+  MPRA_METRO_MAX_CYCLE_YEARS,
+  MPRA_OBJECTION_CITATION,
+  isGv2025GeneralObjectionWindowClosed,
+} from '@/lib/mpraStatutoryRules';
 import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
@@ -316,7 +326,8 @@ export const ValuationAppealsPage: React.FC = () => {
       ? Math.max(0, analysis.currentRoll.monthlyRatesZar - proposedRates.monthlyRatesZar)
       : 0;
   const annualSavingsZar = monthlySavingsZar * 12;
-  const fiveYearCycleSavingsZar = annualSavingsZar * 5;
+  const cycleSavingsZar = annualSavingsZar * COCT_VALUATION_CYCLE_YEARS;
+  const isGv2025WindowClosed = isGv2025GeneralObjectionWindowClosed();
 
   const handleSelectErf = async (erfNumber: string) => {
     await resolveErf(erfNumber);
@@ -386,6 +397,15 @@ export const ValuationAppealsPage: React.FC = () => {
   };
 
   const handleGeneratePacket = async () => {
+    if (isGv2025WindowClosed) {
+      toast({
+        title: 'GV2025 Objection Window Closed',
+        description: `GV2025 general objections closed on ${GV2025_OBJECTION_DEADLINE_DISPLAY}. Request an MPRA Section 78 supplementary valuation (${COCT_S78_ROLL_CODE}) via ${COCT_VALUATIONS_EMAIL}.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
     if (!analysis || !proposedRates) {
       toast({
         title: 'Certified Roll Valuation Required',
@@ -398,7 +418,7 @@ export const ValuationAppealsPage: React.FC = () => {
     if (!objectorForm.attemptSubmit()) {
       toast({
         title: 'Objector Particulars Incomplete',
-        description: 'Complete all required MPRA Section 49 objector fields before exporting the objection packet.',
+        description: 'Complete all required MPRA Section 50 objector fields before exporting the objection packet.',
         variant: 'destructive',
       });
       return;
@@ -443,12 +463,12 @@ export const ValuationAppealsPage: React.FC = () => {
       const result = await ValuationAppealService.generateMpraObjectionPacket(payload);
       ValuationAppealService.downloadObjectionPdf(
         result.pdfBase64,
-        `MPRA-Section49-Objection-Erf${activeParcel.erfNumber}.pdf`
+        `MPRA-Section50-Objection-Erf${activeParcel.erfNumber}.pdf`
       );
 
       toast({
         title: 'Objection Dossier Saved & Ready',
-        description: `Persisted appeal metadata and synthesized MPRA Section 49 packet for Erf ${activeParcel.erfNumber}.`,
+        description: `Persisted appeal metadata and synthesized MPRA Section 50 packet for Erf ${activeParcel.erfNumber}.`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to synthesize objection dossier.';
@@ -491,7 +511,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 </ol>
               </nav>
               <h1 className="text-xl font-bold tracking-tight text-surface-900 sm:text-2xl">
-                MPRA Section 49 Valuation Appeals & Objection Console
+                MPRA Section 50 Valuation Appeals & Objection Console
               </h1>
             </div>
           </div>
@@ -544,11 +564,17 @@ export const ValuationAppealsPage: React.FC = () => {
               variant="primary"
               size="sm"
               onClick={handleGeneratePacket}
-              disabled={isGeneratingPdf || !objectorForm.isValid || !analysis}
+              disabled={isGv2025WindowClosed || isGeneratingPdf || !objectorForm.isValid || !analysis}
               className="flex items-center gap-1.5"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>{isGeneratingPdf ? 'Generating...' : 'Export Objection PDF'}</span>
+              <span>
+                {isGv2025WindowClosed
+                  ? 'GV2025 Window Closed'
+                  : isGeneratingPdf
+                    ? 'Generating...'
+                    : 'Export Objection PDF'}
+              </span>
             </Button>
           </div>
         </div>
@@ -556,6 +582,34 @@ export const ValuationAppealsPage: React.FC = () => {
 
       {/* Main Content Area */}
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        {/* GV2025 Closed-Window Advisory Banner */}
+        {isGv2025WindowClosed && (
+          <div
+            role="alert"
+            aria-label="GV2025 General Objection Window Closed"
+            className="mb-6 flex items-start gap-3 rounded-xl border border-state-warning-border bg-state-warning-bg p-4 text-sm text-surface-900"
+          >
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-state-warning" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-semibold text-state-warning">
+                GV2025 General Objection Window Closed ({GV2025_OBJECTION_DEADLINE_DISPLAY})
+              </p>
+              <p className="text-xs leading-relaxed text-surface-700">
+                City of Cape Town General Valuation 2025 (GV2025) general objections under {MPRA_OBJECTION_CITATION} closed on{' '}
+                <strong>{GV2025_OBJECTION_DEADLINE_DISPLAY}</strong>. General GV2025 objection PDF generation is disabled. To seek a valuation review outside the general objection window, submit an{' '}
+                <strong>MPRA Section 78 supplementary valuation request ({COCT_S78_ROLL_CODE})</strong> to the City of Cape Town Valuation Services Directorate at{' '}
+                <a
+                  href={`mailto:${COCT_VALUATIONS_EMAIL}`}
+                  className="font-semibold underline text-primary-600 dark:text-primary-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {COCT_VALUATIONS_EMAIL}
+                </a>
+                .
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Statutory Advisory Notice */}
         <div
           role="region"
@@ -568,7 +622,7 @@ export const ValuationAppealsPage: React.FC = () => {
               Statutory Local Government: Municipal Property Rates Act (MPRA Act 6 of 2004) Notice
             </p>
             <p className="mt-1 text-xs leading-relaxed text-surface-600 dark:text-surface-400">
-              City of Cape Town General Valuation 2025 (GV2025) roll objections under Section 49 must be lodged against certified roll entries. CapeWise provides automated statistical overvaluation detection, comparable sales evidence schedules, and standardized Form A (Residential) and Form B (Commercial) documentation synthesis.
+              City of Cape Town General Valuation 2025 (GV2025) roll objections under {MPRA_OBJECTION_CITATION} must be lodged against certified roll entries during an open objection period. CapeWise provides automated statistical overvaluation detection, comparable sales evidence schedules, and standardized Form A (Residential) and Form B (Commercial) documentation synthesis.
             </p>
           </div>
         </div>
@@ -753,17 +807,17 @@ export const ValuationAppealsPage: React.FC = () => {
             </p>
           </div>
 
-          {/* 5-Year Rates Cycle Savings */}
+          {/* 3-Year CoCT Rates Cycle Savings */}
           <div className="rounded-2xl border border-primary-500/30 bg-primary-500/5 p-4 shadow-sm dark:border-primary-500/20 dark:bg-primary-500/10">
             <div className="flex items-center justify-between text-xs text-primary-700 dark:text-primary-300">
-              <span>Potential Cycle Savings</span>
+              <span>Potential {COCT_VALUATION_CYCLE_YEARS}-Year Cycle Savings</span>
               <DollarSign className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
             </div>
             <div className="mt-2 text-2xl font-extrabold tracking-tight text-primary-700 dark:text-primary-300">
-              R {fiveYearCycleSavingsZar.toLocaleString('en-ZA')}
+              R {cycleSavingsZar.toLocaleString('en-ZA')}
             </div>
             <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
-              R {monthlySavingsZar.toLocaleString('en-ZA')} / mo (5-Year Cycle: {fiveYearCycleSavingsZar.toLocaleString('en-ZA')})
+              R {monthlySavingsZar.toLocaleString('en-ZA')} / mo ({COCT_VALUATION_CYCLE_YEARS}-Year CoCT Cycle / {COCT_VALUATION_CYCLE_MONTHS} mo; MPRA s32(1)(b)(i) metro max {MPRA_METRO_MAX_CYCLE_YEARS} yrs)
             </p>
           </div>
         </section>
@@ -801,16 +855,16 @@ export const ValuationAppealsPage: React.FC = () => {
               </div>
             </div>
 
-            {/* MPRA Section 49 Statutory Grounds Checklist */}
+            {/* MPRA Section 50 Statutory Grounds Checklist */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
               <div className="flex items-center justify-between">
                 <h2 id="objection-grounds-heading" className="text-base font-semibold text-surface-900">
-                  Statutory Grounds for Objection (MPRA Section 49)
+                  Statutory Grounds for Objection (MPRA Section 50(1)(c))
                 </h2>
                 <span className="text-xs text-surface-600">Select applicable grounds</span>
               </div>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Pursuant to Section 49(1)(a) of the Municipal Property Rates Act, objections must be formulated on recognized legal grounds.
+                Pursuant to {MPRA_OBJECTION_CITATION}, objections must be formulated on recognized legal grounds.
               </p>
 
               <div className="mt-4 space-y-3">
@@ -953,9 +1007,12 @@ export const ValuationAppealsPage: React.FC = () => {
                       <span>R {monthlySavingsZar.toLocaleString('en-ZA')} / mo</span>
                     </div>
                     <div className="flex justify-between font-bold text-primary-700 dark:text-primary-300">
-                      <span>5-Year General Valuation Savings:</span>
-                      <span>R {fiveYearCycleSavingsZar.toLocaleString('en-ZA')}</span>
+                      <span>{COCT_VALUATION_CYCLE_YEARS}-Year CoCT Valuation Cycle Savings ({COCT_VALUATION_CYCLE_MONTHS} mo):</span>
+                      <span>R {cycleSavingsZar.toLocaleString('en-ZA')}</span>
                     </div>
+                    <p className="text-[11px] text-surface-600 dark:text-surface-400">
+                      Calculated over CoCT&apos;s {COCT_VALUATION_CYCLE_YEARS}-year roll cycle (MPRA s32(1)(b)(i) metropolitan maximum: {MPRA_METRO_MAX_CYCLE_YEARS} years).
+                    </p>
                   </div>
                 </div>
               </div>
@@ -967,7 +1024,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 Objection Dossier Synthesis & Export
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Generates a City of Cape Town MPRA Section 49 objection packet with comparable sales and legal motivations.
+                Generates a City of Cape Town {MPRA_OBJECTION_CITATION} objection packet with comparable sales and legal motivations.
               </p>
 
               <div className="mt-4 space-y-3">
@@ -1030,13 +1087,15 @@ export const ValuationAppealsPage: React.FC = () => {
                     size="lg"
                     className="w-full flex items-center justify-center gap-2 py-3"
                     onClick={handleGeneratePacket}
-                    disabled={isGeneratingPdf || !objectorForm.isValid || !analysis}
+                    disabled={isGv2025WindowClosed || isGeneratingPdf || !objectorForm.isValid || !analysis}
                   >
                     <Download className="h-4 w-4" aria-hidden="true" />
                     <span>
-                      {isGeneratingPdf
-                        ? 'Synthesizing Dossier...'
-                        : 'Download MPRA Objection Packet (PDF)'}
+                      {isGv2025WindowClosed
+                        ? `GV2025 General Objections Closed (${GV2025_OBJECTION_DEADLINE_DISPLAY})`
+                        : isGeneratingPdf
+                          ? 'Synthesizing Dossier...'
+                          : 'Download MPRA Section 50 Objection Packet (PDF)'}
                     </span>
                   </Button>
                 </div>

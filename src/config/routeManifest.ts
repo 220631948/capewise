@@ -354,7 +354,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     canonicalTarget: '/app/appeals',
     disposition: 'nav',
     label: 'Valuation Appeals',
-    description: 'MPRA Section 49 municipal valuation objection dossiers and comparables',
+    description: 'MPRA Section 50 municipal valuation objection dossiers and comparables',
     icon: Scale,
     iconName: 'Scale',
     navGroup: 'spatial',

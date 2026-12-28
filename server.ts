@@ -144,7 +144,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     /api/planning/dossier/generate (SHA-256 attested PDF synthesis via pdf-lib),
  *     and /api/planning/dossier/verify/:sha256 cryptographic verification ledger.
  *   - 2026-09-04 Valuation Appeal Engine: Added /api/valuation/anomaly-scan and
- *     /api/valuation/appeal/generate-packet (CoCT MPRA Section 49 Form A/B
+ *     /api/valuation/appeal/generate-packet (CoCT MPRA Section 50 Form A/B
  *     Objection PDF bundle generation with statutory rates impact schedule).
  *   - 2026-09-04 HMR attachment: Attached Vite HMR WebSocket to node http.Server to
  *     eliminate net::ERR_CONNECTION_REFUSED on dev port 24678.
@@ -7860,7 +7860,7 @@ async function startServer() {
 
       const medianSuburbGrowth = 21.5;
       const anomalies = [];
-      let totalPotentialFiveYearSavingsZar = 0;
+      let totalPotentialCycleSavingsZar = 0;
 
       for (const p of sampleParcels) {
         const changePercent = Number((((p.gv2025 - p.gv2022) / p.gv2022) * 100).toFixed(1));
@@ -7876,8 +7876,8 @@ async function startServer() {
           const proposedMonthlyRates = proposedMatrix.monthlyPropertyRatesZar;
 
           const monthlySavings = Math.max(0, currentMonthlyRates - proposedMonthlyRates);
-          const fiveYearSavings = Math.round(monthlySavings * 12 * 5);
-          totalPotentialFiveYearSavingsZar += fiveYearSavings;
+          const cycleSavings = Math.round(monthlySavings * 12 * 3);
+          totalPotentialCycleSavingsZar += cycleSavings;
 
           anomalies.push({
             erfNumber: p.erfNumber,
@@ -7890,7 +7890,8 @@ async function startServer() {
             percentageChange: changePercent,
             excessOverSuburbMedian: excess,
             anomalySeverity: excess > 20 ? 'CRITICAL' : 'HIGH',
-            potentialFiveYearSavingsZar: fiveYearSavings,
+            potentialCycleSavingsZar: cycleSavings,
+            potentialFiveYearSavingsZar: cycleSavings,
             coordinates: p.coords
           });
         }
@@ -7902,7 +7903,8 @@ async function startServer() {
         scannedParcelsCount: sampleParcels.length,
         medianSuburbGrowthPercent: medianSuburbGrowth,
         anomalousCount: anomalies.length,
-        totalPotentialFiveYearSavingsZar,
+        totalPotentialCycleSavingsZar,
+        totalPotentialFiveYearSavingsZar: totalPotentialCycleSavingsZar,
         anomalies
       });
     } catch (err) {
@@ -7910,7 +7912,7 @@ async function startServer() {
     }
   });
 
-  // 15. MPRA Section 49 Objection Packet Synthesis API
+  // 15. MPRA Section 50 Objection Packet Synthesis API
   const objectionPackEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
     const db = getDb();
     if (!db) {

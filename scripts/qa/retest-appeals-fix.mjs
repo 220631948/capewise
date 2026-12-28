@@ -3,7 +3,7 @@
  * FILE: scripts/qa/retest-appeals-fix.mjs
  * PURPOSE:
  *   Targeted real-browser verification of DEFECT-M2-001 remediation:
- *   Validates that /app/appeals renders the MPRA Section 49 Valuation Appeals
+ *   Validates that /app/appeals renders the MPRA Section 50 Valuation Appeals
  *   console for authenticated users, properly redirects unauthenticated guests
  *   to /sign-in, and that the LeftDiscoveryRail quick-jump link navigates directly.
  * ============================================================
@@ -118,7 +118,7 @@ async function main() {
     await userPage.goto(`${BASE_URL}/app/map`, { waitUntil: 'domcontentloaded', timeout: 25000 });
     await userPage.waitForTimeout(3000); // Allow map to settle
 
-    const appealsLink = userPage.locator('a[aria-label="MPRA Section 49 Valuation Appeals"], a[title="MPRA Section 49 Valuation Appeals"]').first();
+    const appealsLink = userPage.locator('a[aria-label="MPRA Section 50 Valuation Appeals"], a[title="MPRA Section 50 Valuation Appeals"]').first();
     const isVisible = await appealsLink.isVisible();
     console.log(`[TEST 3] Appeals link visible in LeftDiscoveryRail: ${isVisible}`);
     if (!isVisible) {

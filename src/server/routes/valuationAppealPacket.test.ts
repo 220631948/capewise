@@ -40,12 +40,40 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 import express from 'express';
 import type { Server } from 'node:http';
 import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
+
+function extractPdfPrintableText(pdfBase64: string): string {
+  const buf = Buffer.from(pdfBase64, 'base64');
+  const raw = buf.toString('latin1');
+  const chunks: string[] = [raw];
+  let idx = 0;
+  while ((idx = buf.indexOf('stream', idx)) !== -1) {
+    let start = idx + 6;
+    if (buf[start] === 0x0d && buf[start + 1] === 0x0a) start += 2;
+    else if (buf[start] === 0x0a) start += 1;
+    const end = buf.indexOf('endstream', start);
+    if (end === -1) break;
+    try {
+      const inflated = zlib.inflateSync(buf.subarray(start, end)).toString('latin1');
+      chunks.push(inflated);
+      // pdf-lib emits StandardFont text operators as hex strings: <4D505241...> Tj
+      const decodedHex = inflated.replace(/<([0-9A-Fa-f]{4,})>/g, (_m, hex: string) =>
+        Buffer.from(hex, 'hex').toString('latin1')
+      );
+      chunks.push(decodedHex);
+    } catch {
+      // Non-Flate stream; skip
+    }
+    idx = end + 9;
+  }
+  return chunks.join('\n');
+}
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -54,6 +82,7 @@ let baseUrl = '';
 function mount(options?: {
   auth?: { identity?: { uid?: string; tenantId?: string | null; role?: string; isSuperAdmin?: boolean } } | null;
   db?: any;
+  now?: () => Date;
 }) {
   const app = express();
   app.use(express.json());
@@ -91,6 +120,7 @@ function mount(options?: {
           code: err?.code || 'PLANNING_ERROR',
         });
       },
+      now: options?.now ?? (() => new Date('2026-04-15T10:00:00+02:00')),
     })
   );
   return app;
@@ -121,7 +151,7 @@ async function post(body: unknown, extraHeaders: Record<string, string> = {}) {
 
 after(() => server?.close());
 
-test('generate-packet returns a valid PDF and unchanged success shape', async () => {
+test('generate-packet returns a valid Section 50 PDF without Commissioner of Oaths stamp', async () => {
   await start();
   const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
   assert.equal(res.status, 200);
@@ -136,9 +166,18 @@ test('generate-packet returns a valid PDF and unchanged success shape', async ()
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
   assert.ok(pdf.length > 2000, 'PDF must not be empty');
+
+  const pdfText = extractPdfPrintableText(json.pdfBase64);
+  assert.ok(pdfText.includes('MPRA SECTION 50'), 'PDF must cite MPRA Section 50');
+  assert.ok(pdfText.includes('Section 50(1)(c)'), 'PDF grounds must cite Section 50(1)(c)');
+  assert.ok(pdfText.includes('3-YEAR COCT CYCLE SAVINGS'), 'PDF must display 3-year CoCT cycle savings');
+  assert.ok(pdfText.includes('SIGNATURE OF OBJECTOR / AGENT'), 'PDF must retain objector/agent signature line');
+  assert.ok(!/Section 49/i.test(pdfText), 'PDF must not cite Section 49');
+  assert.ok(!/UNDER OATH/i.test(pdfText), 'PDF must not contain UNDER OATH wording');
+  assert.ok(!/COMMISSIONER OF OATHS/i.test(pdfText), 'PDF must not render Commissioner of Oaths stamp');
 });
 
-test('generate-packet delegates statutory rates to coctFY2025', async () => {
+test('generate-packet delegates statutory rates to coctFY2025 and uses 3-year CoCT cycle savings', async () => {
   const current = coctFY2025(4850000, 'Single Residential 1');
   const proposed = coctFY2025(3950000, 'Single Residential 1');
   const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
@@ -148,7 +187,43 @@ test('generate-packet delegates statutory rates to coctFY2025', async () => {
   assert.equal(json.summary.currentRollValuationZar, 4850000);
   assert.equal(json.summary.projectedMonthlySavingsZar, expectedSavings);
   assert.equal(json.summary.projectedAnnualSavingsZar, expectedSavings * 12);
-  assert.equal(json.summary.projectedFiveYearSavingsZar, expectedSavings * 60);
+  assert.equal(json.summary.valuationCycleYears, 3);
+  assert.equal(json.summary.projectedCycleSavingsZar, expectedSavings * 36);
+  assert.equal(json.summary.projectedFiveYearSavingsZar, expectedSavings * 36);
+});
+
+test('generate-packet blocks general GV2025 objections after 2026-04-30 and directs to MPRA s78', async () => {
+  const closedServer = await startServerFor(
+    mount({
+      now: () => new Date('2026-05-01T00:00:01+02:00'),
+    })
+  );
+  try {
+    const blockedRes = await realFetch(`${closedServer.baseUrl}/api/valuation/appeal/generate-packet`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat', rollCycle: 'GV2025' }),
+    });
+    assert.equal(blockedRes.status, 409);
+    const blockedJson: any = await blockedRes.json();
+    assert.equal(blockedJson.success, false);
+    assert.equal(blockedJson.code, 'GV2025_OBJECTION_WINDOW_CLOSED');
+    assert.equal(blockedJson.deadline, '2026-04-30');
+    assert.equal(blockedJson.alternativeRoute?.rollCode, 'SV01/GV2025');
+    assert.equal(blockedJson.alternativeRoute?.contactEmail, 'valuations@capetown.gov.za');
+
+    // Non-GV2025 / supplementary roll packets remain allowed after 2026-04-30
+    const svRes = await realFetch(`${closedServer.baseUrl}/api/valuation/appeal/generate-packet`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat', rollCycle: 'SV01' }),
+    });
+    assert.equal(svRes.status, 200);
+    const svJson: any = await svRes.json();
+    assert.equal(svJson.success, true);
+  } finally {
+    await new Promise<void>((resolve) => closedServer.server.close(() => resolve()));
+  }
 });
 
 test('generate-packet rejects Null Island with the original error contract', async () => {

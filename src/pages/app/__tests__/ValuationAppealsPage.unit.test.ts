@@ -3,14 +3,14 @@
  * FILE: src/pages/app/__tests__/ValuationAppealsPage.unit.test.ts
  * PURPOSE:
  *   Unit and contract test suite for `ValuationAppealsPage` logic,
- *   statutory rates math (AGENTS.md §5), and MPRA Section 49 objection contracts.
+ *   statutory rates math (AGENTS.md §5), and MPRA Section 50 objection contracts.
  *
  * RESPONSIBILITIES:
  *   - Verify residential and commercial statutory rates calculation
  *   - Verify R300,000 rebate deduction for residential properties
  *   - Verify statistical overvaluation anomaly scoring and viability thresholds
- *   - Verify proposed valuation rates relief and 5-year cycle savings calculation
- *   - Verify MPRA Section 49 objection payload formulation
+ *   - Verify proposed valuation rates relief and 3-year CoCT cycle savings calculation
+ *   - Verify MPRA Section 50(1)(c) objection payload formulation
  *   - Verify ValuationAppealsPage exports a valid React component
  *
  * ARCHITECTURE ROLE:
@@ -98,6 +98,15 @@ assert.ok(anomaly.anomalyScore >= 0 && anomaly.anomalyScore <= 100, 'Anomaly sco
 assert.strictEqual(anomaly.currentRoll.marketValueZar, 1850000, 'Current roll valuation must match parcel valuation');
 assert.strictEqual(anomaly.previousRoll.marketValueZar, 1200000, 'Previous roll valuation must match override');
 assert.ok(anomaly.statutoryGrounds.length >= 3, 'Must provide statutory grounds for objection');
+assert.ok(
+  anomaly.statutoryGrounds.every((g) => g.statutoryReference === 'MPRA Act 6 of 2004 Section 50(1)(c)'),
+  'All statutory grounds must cite MPRA Act 6 of 2004 Section 50(1)(c)'
+);
+assert.strictEqual(
+  anomaly.potentialCycleSavingsZar,
+  anomaly.potentialAnnualSavingsZar * 3,
+  'Cycle savings must equal 3 * annual savings (CoCT 3-year valuation cycle)'
+);
 assert.ok(anomaly.comparableEvidence.length > 0, 'Must provide comparable market evidence');
 console.log('✔ Anomaly detection engine computes valid severity score, grounds, and comparables');
 

@@ -3,7 +3,7 @@
  * FILE: src/server/routes/valuationAppealPacket.ts
  * PURPOSE:
  *   Handler factory for POST /api/valuation/appeal/generate-packet (CoCT MPRA
- *   Section 49 Form A / Form B objection packet). Extracted verbatim from
+ *   Section 50 Form A / Form B objection packet). Extracted verbatim from
  *   server.ts as a behavior-preserving modularization slice: validation order,
  *   default values, PDF layout, seal computation, usage tracking, response
  *   shape and error contract are unchanged.
@@ -67,18 +67,30 @@ import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
 } from '../../services/branding/pdfBrandingAdapter.ts';
+import {
+  COCT_S78_ROLL_CODE,
+  COCT_VALUATION_CYCLE_MONTHS,
+  COCT_VALUATION_CYCLE_YEARS,
+  COCT_VALUATIONS_EMAIL,
+  GV2025_OBJECTION_DEADLINE_DISPLAY,
+  GV2025_OBJECTION_DEADLINE_ISO,
+  MPRA_METRO_MAX_CYCLE_YEARS,
+  MPRA_OBJECTION_CITATION,
+  isGv2025GeneralObjectionWindowClosed,
+} from '../../lib/mpraStatutoryRules.ts';
 
 export interface ValuationAppealPacketDependencies {
   getDb: () => any;
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
   planningError: (res: any, err: any) => void;
+  now?: () => Date;
 }
 
 export function createValuationAppealPacketHandler(
   deps: ValuationAppealPacketDependencies
 ): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError } = deps;
+  const { getDb, sanitizeAgentText, clampInt, planningError, now = () => new Date() } = deps;
   return async (req, res) => {
       try {
         const rawTenantId = (req as any).auth?.identity?.tenantId;
@@ -126,6 +138,24 @@ export function createValuationAppealPacketHandler(
           });
         }
 
+        const rollCycle = typeof raw.rollCycle === 'string' && raw.rollCycle.trim()
+          ? raw.rollCycle.trim().toUpperCase()
+          : 'GV2025';
+
+        if (rollCycle === 'GV2025' && isGv2025GeneralObjectionWindowClosed(now())) {
+          return res.status(409).json({
+            success: false,
+            code: 'GV2025_OBJECTION_WINDOW_CLOSED',
+            error: `City of Cape Town GV2025 general objections closed on ${GV2025_OBJECTION_DEADLINE_DISPLAY}. Submit an MPRA Section 78 supplementary valuation request (${COCT_S78_ROLL_CODE}) via ${COCT_VALUATIONS_EMAIL}.`,
+            deadline: GV2025_OBJECTION_DEADLINE_ISO,
+            alternativeRoute: {
+              statute: 'MPRA Act 6 of 2004 Section 78',
+              rollCode: COCT_S78_ROLL_CODE,
+              contactEmail: COCT_VALUATIONS_EMAIL,
+            },
+          });
+        }
+
         const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
         const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
 
@@ -133,7 +163,7 @@ export function createValuationAppealPacketHandler(
         const proposedRatesMonthly = proposedMatrix.monthlyPropertyRatesZar;
         const monthlySavings = Math.max(0, currentRatesMonthly - proposedRatesMonthly);
         const annualSavings = monthlySavings * 12;
-        const fiveYearSavings = annualSavings * 5;
+        const cycleSavings = annualSavings * COCT_VALUATION_CYCLE_YEARS;
         const valuationReduction = Math.max(0, rollValuationZar - proposedValuationZar);
 
         const selectedGrounds: string[] = Array.isArray(raw.selectedGrounds) ? raw.selectedGrounds : [
@@ -141,7 +171,7 @@ export function createValuationAppealPacketHandler(
         ];
         const motivationNarrative = sanitizeAgentText(
           raw.motivationNarrative ||
-          `Objection lodged under Section 49 of the MPRA (Act 6 of 2004). The GV2025 certified market valuation of R ${rollValuationZar.toLocaleString()} overstates the true arm's length market value of the subject property as of 1 July 2025. Verified comparable sales within the immediate catchment confirm fair market value not exceeding R ${proposedValuationZar.toLocaleString()}.`,
+          `Objection lodged under ${MPRA_OBJECTION_CITATION}. The GV2025 certified market valuation of R ${rollValuationZar.toLocaleString()} overstates the true arm's length market value of the subject property as of 1 July 2025. Verified comparable sales within the immediate catchment confirm fair market value not exceeding R ${proposedValuationZar.toLocaleString()}.`,
           2000
         );
 
@@ -205,7 +235,7 @@ export function createValuationAppealPacketHandler(
         }
         drawTextOnPage(page1, 'CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE', p1HeaderX, pageHeight - 24, 11, rgb(1, 1, 1), fontBold);
         drawTextOnPage(page1, 'LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)', p1HeaderX, pageHeight - 38, 7.5, rgb(0.9, 0.96, 1), fontBold);
-        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`, p1HeaderX, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
+        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (MPRA SECTION 50)`, p1HeaderX, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
         if (resolvedBranding.isWhiteLabeled) {
           drawTextOnPage(page1, `PREPARED BY: ${resolvedBranding.displayNameUpper.slice(0, 32)}`, pageWidth - margin - 170, pageHeight - 22, 6.5, rgb(1, 1, 1), fontBold);
         }
@@ -302,7 +332,7 @@ export function createValuationAppealPacketHandler(
         drawTextOnPage(page1, `PROPOSED MONTHLY RATES: R ${proposedRatesMonthly.toLocaleString()} / mo`, margin + 180, p1Cursor - 52, 7.5, successColor, fontBold);
         drawTextOnPage(page1, `MONTHLY SAVINGS: R ${monthlySavings.toLocaleString()} / mo`, margin + 350, p1Cursor - 52, 7.5, primaryDark, fontBold);
 
-        drawTextOnPage(page1, `PROJECTED 5-YEAR VALUATION CYCLE SAVINGS: R ${fiveYearSavings.toLocaleString()} ZAR (CUMULATIVE TAX RELIEF)`, margin + 12, p1Cursor - 68, 8, primaryDark, fontBold);
+        drawTextOnPage(page1, `PROJECTED ${COCT_VALUATION_CYCLE_YEARS}-YEAR COCT CYCLE SAVINGS (${COCT_VALUATION_CYCLE_MONTHS} MO): R ${cycleSavings.toLocaleString()} ZAR (MPRA s32(1)(b)(i) MAX ${MPRA_METRO_MAX_CYCLE_YEARS} YRS)`, margin + 12, p1Cursor - 68, 7.5, primaryDark, fontBold);
 
         // Page 1 Footer
         const footerBrandPrefix = resolvedBranding.isWhiteLabeled
@@ -322,16 +352,16 @@ export function createValuationAppealPacketHandler(
         let p2Cursor = pageHeight - 64;
 
         // Section 5: Statutory Grounds
-        drawTextOnPage(page2, '5. FORMAL STATUTORY GROUNDS OF OBJECTION (MPRA SECTION 49)', margin, p2Cursor, 9, surface900, fontBold);
+        drawTextOnPage(page2, '5. FORMAL STATUTORY GROUNDS OF OBJECTION (MPRA SECTION 50(1)(c))', margin, p2Cursor, 9, surface900, fontBold);
         p2Cursor -= 6;
         page2.drawLine({ start: { x: margin, y: p2Cursor }, end: { x: pageWidth - margin, y: p2Cursor }, color: border, thickness: 1 });
         p2Cursor -= 14;
 
         const groundsList = [
-          { code: 'OVERSTATED_MARKET_VALUE', ref: 'Section 49(1)(a)', title: 'Valuation Substantially Exceeds True Market Value' },
-          { code: 'INCORRECT_CATEGORY', ref: 'Section 49(1)(b)', title: 'Incorrect Rating Category / Unauthorized Commercial Surcharge' },
-          { code: 'EXTENT_MISMATCH', ref: 'Section 49(1)(c)', title: 'Extent and Boundary Dimensions Disagree with Surveyor-General Diagram' },
-          { code: 'ADVERSE_ENCUMBRANCE', ref: 'Section 49(1)(d)', title: 'Unaccounted Adverse Spatial Encumbrances (Servitude / Slope / Flood Line)' }
+          { code: 'OVERSTATED_MARKET_VALUE', ref: MPRA_OBJECTION_CITATION, title: 'Valuation Substantially Exceeds True Market Value' },
+          { code: 'INCORRECT_CATEGORY', ref: MPRA_OBJECTION_CITATION, title: 'Incorrect Rating Category / Unauthorized Commercial Surcharge' },
+          { code: 'EXTENT_MISMATCH', ref: MPRA_OBJECTION_CITATION, title: 'Extent and Boundary Dimensions Disagree with Surveyor-General Diagram' },
+          { code: 'ADVERSE_ENCUMBRANCE', ref: MPRA_OBJECTION_CITATION, title: 'Unaccounted Adverse Spatial Encumbrances (Servitude / Slope / Flood Line)' }
         ];
 
         groundsList.forEach((g) => {
@@ -406,27 +436,24 @@ export function createValuationAppealPacketHandler(
         });
         p2Cursor -= 10;
 
-        // Section 8: Statutory Declaration & Signature
-        drawTextOnPage(page2, '8. STATUTORY DECLARATION UNDER OATH (SECTION 50)', margin, p2Cursor, 9, surface900, fontBold);
+        // Section 8: Objector Declaration & Signature
+        drawTextOnPage(page2, '8. OBJECTOR DECLARATION & SIGNATURE (MPRA SECTION 50)', margin, p2Cursor, 9, surface900, fontBold);
         p2Cursor -= 6;
         page2.drawLine({ start: { x: margin, y: p2Cursor }, end: { x: pageWidth - margin, y: p2Cursor }, color: border, thickness: 1 });
         p2Cursor -= 14;
 
-        const decText = 'I, the undersigned objector / authorized representative, hereby declare under oath that the particulars provided in this objection are to the best of my knowledge and belief true, correct, and supported by empirical Deeds Office records. I request that the City of Cape Town Municipal Valuer review and adjust the valuation entry in accordance with Section 51 of the MPRA (Act 6 of 2004).';
+        const decText = 'I, the undersigned objector / authorized representative, hereby declare that the particulars provided in this objection are to the best of my knowledge and belief true, correct, and supported by empirical Deeds Office records. I request that the City of Cape Town Municipal Valuer review and adjust the valuation entry in accordance with Section 51 of the MPRA (Act 6 of 2004).';
         drawTextOnPage(page2, decText.slice(0, 115), margin, p2Cursor, 6, surface500);
         drawTextOnPage(page2, decText.slice(115, 230), margin, p2Cursor - 8, 6, surface500);
         drawTextOnPage(page2, decText.slice(230), margin, p2Cursor - 16, 6, surface500);
         p2Cursor -= 32;
 
-        // Signature Blocks
-        page2.drawLine({ start: { x: margin, y: p2Cursor }, end: { x: margin + 180, y: p2Cursor }, color: surface900, thickness: 1 });
+        // Signature Blocks (objector / agent signature and date only)
+        page2.drawLine({ start: { x: margin, y: p2Cursor }, end: { x: margin + 240, y: p2Cursor }, color: surface900, thickness: 1 });
         drawTextOnPage(page2, 'SIGNATURE OF OBJECTOR / AGENT', margin, p2Cursor - 10, 6, surface500, fontBold);
 
-        page2.drawLine({ start: { x: margin + 220, y: p2Cursor }, end: { x: margin + 340, y: p2Cursor }, color: surface900, thickness: 1 });
-        drawTextOnPage(page2, `DATE: ${timestamp.split('T')[0]}`, margin + 220, p2Cursor - 10, 6, surface500, fontBold);
-
-        page2.drawLine({ start: { x: margin + 370, y: p2Cursor }, end: { x: pageWidth - margin, y: p2Cursor }, color: surface900, thickness: 1 });
-        drawTextOnPage(page2, 'COMMISSIONER OF OATHS STAMP', margin + 370, p2Cursor - 10, 6, surface500, fontBold);
+        page2.drawLine({ start: { x: margin + 300, y: p2Cursor }, end: { x: pageWidth - margin, y: p2Cursor }, color: surface900, thickness: 1 });
+        drawTextOnPage(page2, `DATE: ${timestamp.split('T')[0]}`, margin + 300, p2Cursor - 10, 6, surface500, fontBold);
 
         if (resolvedBranding.customDisclaimer) {
           drawTextOnPage(page2, resolvedBranding.customDisclaimer.slice(0, 115), margin, 30, 5.5, surface500);
@@ -511,7 +538,9 @@ export function createValuationAppealPacketHandler(
             valuationReductionZar: valuationReduction,
             projectedMonthlySavingsZar: monthlySavings,
             projectedAnnualSavingsZar: annualSavings,
-            projectedFiveYearSavingsZar: fiveYearSavings,
+            valuationCycleYears: COCT_VALUATION_CYCLE_YEARS,
+            projectedCycleSavingsZar: cycleSavings,
+            projectedFiveYearSavingsZar: cycleSavings,
             groundsCount: selectedGrounds.length,
             comparablesCount: compRows.length
           },

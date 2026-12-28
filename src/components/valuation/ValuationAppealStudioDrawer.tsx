@@ -5,18 +5,18 @@
  *   Interactive floating and dockable studio drawer for CapeWise WebGIS
  *   providing municipal valuation roll discrepancy detection (GV2022 vs GV2025),
  *   overvaluation anomaly scoring, and automated City of Cape Town MPRA
- *   Section 49 Objection Dossier preparation and certified PDF generation.
+ *   Section 50 Objection Dossier preparation and certified PDF generation.
  *
  * RESPONSIBILITIES:
  *   - Render a floating, responsive drawer above MapLibre viewport
  *   - Present dual-roll comparison cards (GV2022 vs GV2025) with percentage spike
  *   - Display 0-100 Anomaly Severity Gauge and appeal viability indicator
- *   - Calculate real-time CoCT statutory rates savings (monthly, annual, 5-year cycle)
- *   - Allow interactive selection of MPRA Section 49 statutory grounds
+ *   - Calculate real-time CoCT statutory rates savings (monthly, annual, 3-year cycle)
+ *   - Allow interactive selection of MPRA Section 50(1)(c) statutory grounds
  *   - Provide interactive proposed valuation adjustment with dynamic rate updates
  *   - Select and toggle verified comparable sales evidence schedules
  *   - Collect objector particulars (Owner / Authorized Representative)
- *   - Request certified 2-page MPRA Objection PDF generation from Express backend
+ *   - Gate general GV2025 objection PDF generation after 30 April 2026 and direct to MPRA s78
  *   - Trigger instant PDF download via HTML5 Blob API
  *
  * ARCHITECTURE ROLE:
@@ -25,8 +25,8 @@
  *
  * KEY ELEMENTS:
  *   - ValuationAppealStudioDrawer component
- *   - Anomaly Radar tab (dual-roll cards, severity gauge, 5-year savings)
- *   - Grounds & Evidence tab (Section 49 checkboxes, interactive value slider, comps table)
+ *   - Anomaly Radar tab (dual-roll cards, severity gauge, 3-year cycle savings)
+ *   - Grounds & Evidence tab (Section 50(1)(c) checkboxes, interactive value slider, comps table)
  *   - Generate & Sign tab (objector details, Form A/B selector, PDF synthesis)
  *
  * DEPENDENCIES:
@@ -48,7 +48,7 @@
  *   - Strictly utilizes surface-* and primary-* design tokens from index.css.
  *   - Adheres to zero raw alerts policy via useToast.
  *   - 2026-12-21: Removed placeholder objector defaults, added useAuth pre-fill,
- *     explicit label bindings, and shared MPRA Section 49 validation guards.
+ *     explicit label bindings, and shared MPRA Section 50 validation guards.
  *   - 2026-12-24: Refactored objector form state and fieldset JSX to shared
  *     useObjectorParticularsForm hook and ObjectorParticularsFieldset component.
  *
@@ -80,6 +80,16 @@ import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorPart
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import {
+  COCT_S78_ROLL_CODE,
+  COCT_VALUATION_CYCLE_MONTHS,
+  COCT_VALUATION_CYCLE_YEARS,
+  COCT_VALUATIONS_EMAIL,
+  GV2025_OBJECTION_DEADLINE_DISPLAY,
+  MPRA_METRO_MAX_CYCLE_YEARS,
+  MPRA_OBJECTION_CITATION,
+  isGv2025GeneralObjectionWindowClosed,
+} from '@/lib/mpraStatutoryRules';
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
@@ -122,6 +132,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   const [comparables, setComparables] = useState<ComparableAppealEvidence[]>([]);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [generatedPacket, setGeneratedPacket] = useState<MpraObjectionPacketResponse | null>(null);
+  const isGv2025WindowClosed = isGv2025GeneralObjectionWindowClosed();
 
   const objectorForm = useObjectorParticularsForm({
     parcelAddress: selectedParcel?.address,
@@ -166,7 +177,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         currentAnalysis.statutoryGrounds.filter(g => g.selected).map(g => g.code)
       );
       setMotivationText(
-        `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${currentAnalysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${currentAnalysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
+        `Formal Objection under ${MPRA_OBJECTION_CITATION}. The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${currentAnalysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${currentAnalysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
       );
       // Auto-set commercial form if zoning is commercial
       if (currentAnalysis.currentRoll.isCommercial) {
@@ -190,11 +201,19 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   };
 
   const handleGeneratePacket = async () => {
+    if (isGv2025WindowClosed) {
+      toast({
+        title: 'GV2025 Objection Window Closed',
+        description: `GV2025 general objections closed on ${GV2025_OBJECTION_DEADLINE_DISPLAY}. Request an MPRA Section 78 supplementary valuation (${COCT_S78_ROLL_CODE}) via ${COCT_VALUATIONS_EMAIL}.`,
+        variant: 'destructive'
+      });
+      return;
+    }
     if (!analysis || !selectedParcel) return;
     if (!objectorForm.attemptSubmit()) {
       toast({
         title: 'Objector Particulars Incomplete',
-        description: 'Complete all required MPRA Section 49 objector fields before generating the packet.',
+        description: 'Complete all required MPRA Section 50 objector fields before generating the packet.',
         variant: 'destructive'
       });
       return;
@@ -234,7 +253,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
       toast({
         title: 'MPRA Objection Packet Assembled',
-        description: `Ref: ${result.objectionNumber} · Projected 5-yr savings: R ${result.summary.projectedFiveYearSavingsZar.toLocaleString()}`,
+        description: `Ref: ${result.objectionNumber} · Projected ${COCT_VALUATION_CYCLE_YEARS}-yr cycle savings: R ${(result.summary.projectedCycleSavingsZar ?? result.summary.projectedFiveYearSavingsZar).toLocaleString()}`,
         variant: 'default'
       });
     } catch (err: any) {
@@ -282,7 +301,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
               <h2 className="text-sm font-semibold tracking-tight text-fg-primary flex items-center gap-1.5">
                 Valuation Anomaly & Appeal Studio
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900/40 text-primary-600 dark:text-primary-300 font-bold">
-                  MPRA §49
+                  MPRA §50
                 </span>
               </h2>
               <p className="text-xs text-fg-secondary">
@@ -330,6 +349,29 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
           {/* Drawer Body */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {isGv2025WindowClosed && (
+              <div
+                role="alert"
+                aria-label="GV2025 General Objection Window Closed"
+                className="p-3 rounded-xl border border-state-warning-border bg-state-warning-bg text-xs space-y-1"
+              >
+                <div className="flex items-center gap-1.5 font-semibold text-state-warning">
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>GV2025 Objections Closed ({GV2025_OBJECTION_DEADLINE_DISPLAY})</span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-fg-secondary">
+                  General GV2025 objections under {MPRA_OBJECTION_CITATION} closed on {GV2025_OBJECTION_DEADLINE_DISPLAY}. Request an{' '}
+                  <strong className="text-fg-primary">MPRA Section 78 supplementary valuation ({COCT_S78_ROLL_CODE})</strong> via{' '}
+                  <a
+                    href={`mailto:${COCT_VALUATIONS_EMAIL}`}
+                    className="font-semibold underline text-primary-600 dark:text-primary-400"
+                  >
+                    {COCT_VALUATIONS_EMAIL}
+                  </a>
+                  .
+                </p>
+              </div>
+            )}
             {!analysis ? (
               <TabsContent value={activeTab} className="mt-0">
                 <div className="flex flex-col items-center justify-center h-64 text-center text-surface-500">
@@ -420,10 +462,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </div>
 
                     <div className="text-2xl font-bold text-state-success mt-1">
-                      R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()} ZAR
+                      R {analysis.potentialCycleSavingsZar.toLocaleString()} ZAR
                     </div>
                     <div className="text-xs text-state-success font-medium mt-0.5">
-                      Cumulative 5-Year General Valuation Cycle Savings
+                      Cumulative {COCT_VALUATION_CYCLE_YEARS}-Year CoCT Valuation Cycle Savings ({COCT_VALUATION_CYCLE_MONTHS} mo · MPRA s32(1)(b)(i) max {MPRA_METRO_MAX_CYCLE_YEARS} yrs)
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-state-success/60 dark:border-state-success-border text-xs">
@@ -509,7 +551,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   {/* Statutory Grounds Checkboxes */}
                   <div className="space-y-2">
                     <span className="text-xs font-semibold text-fg-primary block">
-                      Select MPRA Section 49 Grounds
+                      Select MPRA Section 50(1)(c) Grounds
                     </span>
                     {analysis.statutoryGrounds.map((ground) => {
                       const isChecked = selectedGrounds.includes(ground.code);
@@ -620,7 +662,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   {/* Form Type Selector */}
                   <div className="p-3 rounded-lg border border-border-default bg-muted/40">
                     <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block mb-2">
-                      Statutory Form Category (MPRA Section 49 / 50)
+                      Statutory Form Category (MPRA Section 50)
                     </span>
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -662,8 +704,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       <span className="text-state-success">R {(proposedValueInput || analysis.fairMarketEstimateZar).toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between font-semibold">
-                      <span>Projected 5-Yr Tax Relief:</span>
-                      <span className="text-state-success">R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()}</span>
+                      <span>Projected {COCT_VALUATION_CYCLE_YEARS}-Yr Cycle Relief ({COCT_VALUATION_CYCLE_MONTHS} mo):</span>
+                      <span className="text-state-success">R {analysis.potentialCycleSavingsZar.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between text-surface-500 text-[11px]">
                       <span>Evidence Attached:</span>
@@ -671,19 +713,24 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </div>
                   </div>
 
-                  {!objectorForm.isValid && (
+                  {!objectorForm.isValid && !isGv2025WindowClosed && (
                     <p className="text-[11px] text-fg-secondary">
-                      Complete all required objector particulars above before assembling the Section 49 packet.
+                      Complete all required objector particulars above before assembling the Section 50 packet.
                     </p>
                   )}
 
                   <Button
                     variant="default"
-                    className="w-full py-2.5 flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-white font-medium"
+                    className="w-full py-2.5 flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-surface-50 font-medium"
                     onClick={handleGeneratePacket}
-                    disabled={isGenerating || !objectorForm.isValid}
+                    disabled={isGv2025WindowClosed || isGenerating || !objectorForm.isValid}
                   >
-                    {isGenerating ? (
+                    {isGv2025WindowClosed ? (
+                      <>
+                        <AlertTriangle className="w-4 h-4" />
+                        <span>GV2025 Objections Closed ({GV2025_OBJECTION_DEADLINE_DISPLAY})</span>
+                      </>
+                    ) : isGenerating ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin" />
                         <span>Synthesizing Certified MPRA PDF...</span>
@@ -691,7 +738,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     ) : (
                       <>
                         <FileCheck2 className="w-4 h-4" />
-                        <span>Assemble Official Section 49 Packet (PDF)</span>
+                        <span>Assemble Official Section 50 Packet (PDF)</span>
                       </>
                     )}
                   </Button>
@@ -714,7 +761,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       </div>
 
                       <p className="text-[11px] text-state-success/90 dark:text-state-success">
-                        2-page certified MPRA Section 49 Objection notice generated with comparative sales schedule, statutory ground citations, and signature schedule.
+                        2-page certified {MPRA_OBJECTION_CITATION} objection notice generated with comparative sales schedule, statutory ground citations, and signature schedule.
                       </p>
 
                       <Button

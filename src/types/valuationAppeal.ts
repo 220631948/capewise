@@ -5,13 +5,13 @@
  *   Domain interfaces and contracts for statutory municipal valuation
  *   roll comparisons (GV2022 vs GV2025), algorithmic overvaluation anomaly
  *   detection, and automated Local Government: Municipal Property Rates Act
- *   (MPRA Act 6 of 2004) Section 49 objection packets.
+ *   (MPRA Act 6 of 2004) Section 50 objection packets.
  *
  * RESPONSIBILITIES:
  *   - Define valuation roll cycle types (GV2018, GV2022, GV2025, Supplementary)
  *   - Structure valuation roll records with statutory tax calculations
  *   - Formulate anomaly classifications, severity scores, and potential savings
- *   - Specify MPRA Section 49 / Section 50 Form A (Residential) and Form B
+ *   - Specify MPRA Section 50 Form A (Residential) and Form B
  *     (Commercial) objection request payloads and PDF packet responses
  *   - Enforce EPSG:4326 coordinate representation standard
  *
@@ -90,7 +90,7 @@ export interface ValuationRollRecord {
 export interface StatutoryGroundItem {
   code: 'OVERSTATED_MARKET_VALUE' | 'INCORRECT_CATEGORY' | 'EXTENT_MISMATCH' | 'ADVERSE_ENCUMBRANCE';
   label: string;
-  statutoryReference: string; // e.g. "MPRA Section 49(1)(a)"
+  statutoryReference: string; // e.g. "MPRA Act 6 of 2004 Section 50(1)(c)"
   description: string;
   strength: 'STRONG' | 'MODERATE' | 'EVIDENTIARY';
   recommendedEvidence: string;
@@ -130,6 +130,11 @@ export interface ValuationAnomalyAnalysis {
   fairMarketEstimateZar: number;
   potentialMonthlySavingsZar: number;
   potentialAnnualSavingsZar: number;
+  /** CoCT general valuation cycle length in years (3 years; MPRA s32(1)(b)(i) metro max 4 years). */
+  valuationCycleYears?: number;
+  /** Cumulative rates relief over CoCT's 3-year valuation cycle (36 months). */
+  potentialCycleSavingsZar: number;
+  /** @deprecated Backwards-compatible alias for `potentialCycleSavingsZar` (3-year CoCT cycle). */
   potentialFiveYearCycleSavingsZar: number;
   statutoryGrounds: StatutoryGroundItem[];
   comparableEvidence: ComparableAppealEvidence[];
@@ -165,6 +170,8 @@ export interface ObjectorDetails {
 
 export interface MpraObjectionPayload {
   formType: MpraObjectionFormType;
+  /** Target valuation roll cycle (defaults to 'GV2025' on the server). */
+  rollCycle?: ValuationRollCycle;
   erfNumber: string;
   suburb: string;
   allotmentArea?: string;
@@ -208,6 +215,11 @@ export interface MpraObjectionPacketResponse {
     valuationReductionZar: number;
     projectedMonthlySavingsZar: number;
     projectedAnnualSavingsZar: number;
+    /** CoCT general valuation cycle length in years (3 years; MPRA s32(1)(b)(i) metro max 4 years). */
+    valuationCycleYears?: number;
+    /** Cumulative rates relief over CoCT's 3-year valuation cycle (36 months). */
+    projectedCycleSavingsZar: number;
+    /** @deprecated Backwards-compatible alias for `projectedCycleSavingsZar` (3-year CoCT cycle). */
     projectedFiveYearSavingsZar: number;
     groundsCount: number;
     comparablesCount: number;
@@ -225,6 +237,9 @@ export interface SuburbAnomalyScanItem {
   percentageChange: number;
   excessOverSuburbMedian: number;
   anomalySeverity: AnomalySeverity;
+  /** Cumulative rates relief over CoCT's 3-year valuation cycle (36 months). */
+  potentialCycleSavingsZar?: number;
+  /** @deprecated Backwards-compatible alias for `potentialCycleSavingsZar` (3-year CoCT cycle). */
   potentialFiveYearSavingsZar: number;
   coordinates: [number, number];
 }
@@ -234,6 +249,9 @@ export interface SuburbAnomalyScanResult {
   scannedParcelsCount: number;
   medianSuburbGrowthPercent: number;
   anomalousCount: number;
+  /** Cumulative rates relief over CoCT's 3-year valuation cycle (36 months). */
+  totalPotentialCycleSavingsZar?: number;
+  /** @deprecated Backwards-compatible alias for `totalPotentialCycleSavingsZar` (3-year CoCT cycle). */
   totalPotentialFiveYearSavingsZar: number;
   anomalies: SuburbAnomalyScanItem[];
 }
