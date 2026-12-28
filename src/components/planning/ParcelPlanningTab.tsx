@@ -121,6 +121,12 @@ const FeasibilityDossierExportModal = lazy(() =>
   }))
 );
 
+const Section82NoticeDrawer = lazy(() =>
+  import('./permitwise/Section82NoticeDrawer').then((m) => ({
+    default: m.Section82NoticeDrawer,
+  }))
+);
+
 const SubViewLoadingFallback: React.FC = () => (
   <div
     className="flex flex-col gap-3"
@@ -151,8 +157,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 }) => {
   const navigate = useNavigate();
 
-  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
+  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029 / Section 82)
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'section_82' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Construction Year state for Section 34 NHRA Screener
@@ -281,7 +287,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         value={activeSubView}
         onValueChange={(value) =>
           setActiveSubView(
-            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'
+            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'section_82' | 'feasibility_dossier'
           )
         }
         className="space-y-4"
@@ -289,7 +295,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         <TabsList
           variant="segmented"
           aria-label="Planning intelligence sub-views"
-          className="w-full"
+          className="w-full flex-wrap"
         >
           <TabsTrigger
             variant="segmented"
@@ -318,6 +324,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
           >
             3D Massing
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="section_82"
+            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+          >
+            MPBL s82
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
@@ -354,6 +367,36 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               feature={feature}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
+            />
+          </Suspense>
+        </TabsContent>
+
+        {/* Sub-View 5: MPBL Section 82 Buffer & Notice Pack */}
+        <TabsContent value="section_82" className="mt-0">
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <Section82NoticeDrawer
+              subject={{
+                id: feature.id,
+                sg26: String(
+                  (feature.properties as Record<string, unknown> | undefined)?.sg26Code ??
+                    (feature.properties as Record<string, unknown> | undefined)?.SG26 ??
+                    ''
+                ) || undefined,
+                erfNumber: feature.erfNumber || feature.id,
+                suburb: feature.suburb || feature.allotmentArea || 'Cape Town',
+                streetAddress: feature.address,
+                zoningCode: feature.zoning || feature.zoningCategory,
+                extentM2: feature.areaSqm,
+                center:
+                  feature.center &&
+                  Number.isFinite(feature.center.lng) &&
+                  Number.isFinite(feature.center.lat)
+                    ? [feature.center.lng, feature.center.lat]
+                    : undefined,
+                geometry:
+                  (feature as unknown as { geometry?: GeoJSON.Polygon | GeoJSON.MultiPolygon | GeoJSON.Point | null })
+                    .geometry ?? null,
+              }}
             />
           </Suspense>
         </TabsContent>

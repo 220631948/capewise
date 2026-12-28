@@ -22,7 +22,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useContext, useId } from 'react';
+import React, { lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   Compass,
@@ -36,8 +36,10 @@ import {
   Save,
   Download,
   FolderOpen,
+  MapPin,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { useToast } from '@/components/ui/useToast';
 import {
   calculateStatutoryBulk,
@@ -55,6 +57,31 @@ import {
 } from '@/services/statutoryDossierClient';
 import type { StatutoryDossierRecord, StatutoryParcelSource } from '@/types/statutoryDossier';
 import { downloadPdfBytes } from '@/utils/blobDownload';
+import { REZONING_STATUTORY_DISCLAIMER } from '@/services/permitwise/statutoryDisclaimers';
+import type {
+  Section82BufferMode,
+  Section82ComputationResult,
+  Section82DataProvenance,
+} from '@/services/permitwise/Section82NotificationService';
+
+export { REZONING_STATUTORY_DISCLAIMER };
+
+const Section82NoticeDrawer = lazy(() =>
+  import('@/components/planning/permitwise/Section82NoticeDrawer').then((m) => ({
+    default: m.Section82NoticeDrawer,
+  }))
+);
+
+export interface Section82WizardSummary {
+  mode: Section82BufferMode;
+  bufferRadiusMeters: number;
+  totalAffected: number;
+  abuttingCount: number;
+  acrossStreetCount: number;
+  withinRadiusCount: number;
+  provenance: Section82DataProvenance;
+  computedAt: string;
+}
 
 export interface WizardState {
   erfNumber: string;
@@ -78,11 +105,9 @@ export interface WizardState {
     resilience: string;
     goodAdministration: string;
   };
+  section82Summary?: Section82WizardSummary | null;
   aiDraftedMotivation?: string;
 }
-
-export const REZONING_STATUTORY_DISCLAIMER =
-  'STATUTORY ADVISORY: This tool is an automated spatial planning pre-screening engine. It does NOT constitute a formal Land Use Planning Application under Section 42 of the City of Cape Town Municipal Planning By-law (MPBL 2015). Statutory applications must be compiled and submitted by an accredited SACPLAN Professional Planner.';
 
 export function compileRezoningSummaryText(
   state: Pick<
@@ -185,9 +210,69 @@ export const RezoningWizard: React.FC = () => {
       sustainability: 'Higher density reduces urban sprawl onto agricultural fringe land.',
       efficiency: 'Optimizes existing municipal water, sewage, and electrical feeder lines.',
       resilience: 'Compact building envelope incorporates permeable surfaces and solar orientation.',
-      goodAdministration: 'Complies with procedural notice requirements under MPBL Section 82.',
+      goodAdministration:
+        'Pending MPBL Section 82 notification buffer calculation — run Step 4 (Section 82 Notices) to populate verified buffer parameters, affected-parcel counts, and notice pack provenance.',
     },
+    section82Summary: null,
   });
+
+  const handleSection82PackComputed = useCallback((result: Section82ComputationResult) => {
+    const summaryText =
+      `MPBL Section 82 notification buffer computed (${result.mode}, ${result.bufferRadiusMeters}m): ` +
+      `${result.counts.total} affected erven identified around Erf ${result.subject.erfNumber} (${result.subject.suburb}) ` +
+      `[${result.counts.abutting} abutting, ${result.counts.acrossStreet} across-street, ${result.counts.withinRadius} within radius]. ` +
+      `POPIA-scrubbed register, 30-day notice letter template, A1 notice board spec, and locality map generated ` +
+      `(source: ${result.provenance}; advisory pre-screening pending SACPLAN verification).`;
+
+    setState((prev) => {
+      const nextSummary: Section82WizardSummary = {
+        mode: result.mode,
+        bufferRadiusMeters: result.bufferRadiusMeters,
+        totalAffected: result.counts.total,
+        abuttingCount: result.counts.abutting,
+        acrossStreetCount: result.counts.acrossStreet,
+        withinRadiusCount: result.counts.withinRadius,
+        provenance: result.provenance,
+        computedAt: result.computedAt,
+      };
+      if (
+        prev.splumaAlignment.goodAdministration === summaryText &&
+        prev.section82Summary?.mode === nextSummary.mode &&
+        prev.section82Summary?.totalAffected === nextSummary.totalAffected
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        section82Summary: nextSummary,
+        splumaAlignment: {
+          ...prev.splumaAlignment,
+          goodAdministration: summaryText,
+        },
+      };
+    });
+  }, []);
+
+  const section82Subject = useMemo(
+    () => ({
+      id: state.parcelId,
+      erfNumber: state.erfNumber,
+      suburb: state.suburb,
+      zoningCode: state.currentZoning,
+      extentM2: state.extentM2,
+      center: state.coordinates,
+      provenance: state.parcelProvenance,
+    }),
+    [
+      state.parcelId,
+      state.erfNumber,
+      state.suburb,
+      state.currentZoning,
+      state.extentM2,
+      state.coordinates,
+      state.parcelProvenance,
+    ]
+  );
 
   useEffect(() => {
     if (!urlProjectId && workspace?.activeProject?.id) {
@@ -412,6 +497,21 @@ export const RezoningWizard: React.FC = () => {
               { label: 'Good Administration', value: state.splumaAlignment.goodAdministration },
             ],
           },
+          ...(state.section82Summary
+            ? [
+                {
+                  heading: 'MPBL Section 82 Public Participation Buffer',
+                  rows: [
+                    { label: 'Buffer Mode', value: `${state.section82Summary.mode} (${state.section82Summary.bufferRadiusMeters}m)` },
+                    {
+                      label: 'Affected Erven Count',
+                      value: `${state.section82Summary.totalAffected} total (${state.section82Summary.abuttingCount} abutting, ${state.section82Summary.acrossStreetCount} across-street, ${state.section82Summary.withinRadiusCount} within radius)`,
+                    },
+                    { label: 'Cadastre Provenance', value: state.section82Summary.provenance },
+                  ],
+                },
+              ]
+            : []),
         ],
         narrative: state.aiDraftedMotivation || null,
         disclaimer: REZONING_STATUTORY_DISCLAIMER,
@@ -520,7 +620,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             </h1>
           </div>
           <p className="text-sm text-fg-secondary">
-            Guided 5-step departure evaluation under the City of Cape Town MPBL 2015 and SPLUMA Act 16 of 2013.
+            Guided 6-step departure and MPBL Section 82 notification workflow under the City of Cape Town MPBL 2015 and SPLUMA Act 16 of 2013.
           </p>
         </div>
 
@@ -619,8 +719,9 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           { num: 1, label: 'Cadastre & Baseline' },
           { num: 2, label: 'Proposed Rights' },
           { num: 3, label: 'Departure Analysis' },
-          { num: 4, label: 'SPLUMA Principles' },
-          { num: 5, label: 'AI Motivation Draft' },
+          { num: 4, label: 'Section 82 Notices' },
+          { num: 5, label: 'SPLUMA Principles' },
+          { num: 6, label: 'AI Motivation Draft' },
         ].map((s) => (
           <button
             key={s.num}
@@ -868,12 +969,45 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
         </div>
       )}
 
-      {/* Step 4: SPLUMA Principles */}
+      {/* Step 4: MPBL Section 82 Buffer & Notice Pack */}
       {currentStep === 4 && (
         <div className="p-6 rounded-2xl border border-border-default bg-elevated space-y-5">
           <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
+            <MapPin className="w-5 h-5 text-primary-600" aria-hidden="true" />
+            Step 4: MPBL Section 82 Public Participation &amp; Notice Pack
+          </h2>
+          <p className="text-xs text-fg-secondary">
+            Compute affected abutting, across-street, or surrounding erven to populate the SPLUMA
+            Section 7 Good Administration record with verified buffer parameters and export your
+            POPIA-safe notice pack alongside this rezoning dossier.
+          </p>
+
+          <Suspense
+            fallback={
+              <div className="space-y-3" role="status" aria-busy="true" aria-label="Loading Section 82 notice pack">
+                <SkeletonBlock className="h-14 w-full rounded-lg" />
+                <SkeletonBlock className="h-28 w-full rounded-lg" />
+              </div>
+            }
+          >
+            <Section82NoticeDrawer
+              subject={section82Subject}
+              initialMode="radius_50m"
+              applicationType={`Section 42(a) Rezoning (${state.currentZoning} to ${state.proposedZoning}) & Section 42(b) Departures`}
+              proposedZoning={state.proposedZoning}
+              proposedDescription={`Proposed rezoning of Erf ${state.erfNumber}, ${state.suburb} from ${state.currentZoning} to ${state.proposedZoning} (height ${state.proposedHeightMeters}m, coverage ${state.proposedCoveragePercent}%, common boundary setback ${state.commonBoundarySetbackMeters}m).`}
+              onPackComputed={handleSection82PackComputed}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Step 5: SPLUMA Principles */}
+      {currentStep === 5 && (
+        <div className="p-6 rounded-2xl border border-border-default bg-elevated space-y-5">
+          <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
             <Scale className="w-5 h-5 text-primary-600" aria-hidden="true" />
-            Step 4: SPLUMA Act 16 of 2013 Alignment Principles
+            Step 5: SPLUMA Act 16 of 2013 Alignment Principles
           </h2>
 
           <div className="space-y-4">
@@ -899,13 +1033,13 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
         </div>
       )}
 
-      {/* Step 5: AI Motivation Draft */}
-      {currentStep === 5 && (
+      {/* Step 6: AI Motivation Draft */}
+      {currentStep === 6 && (
         <div className="p-6 rounded-2xl border border-border-default bg-elevated space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-primary-600" aria-hidden="true" />
-              Step 5: Non-Authoritative Planning Motivation Draft
+              Step 6: Non-Authoritative Planning Motivation Draft
             </h2>
             <Button
               type="button"
@@ -957,11 +1091,11 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           <ArrowLeft className="w-4 h-4 mr-1.5" aria-hidden="true" /> Previous
         </Button>
 
-        {currentStep < 5 ? (
+        {currentStep < 6 ? (
           <Button
             type="button"
             variant="default"
-            onClick={() => setCurrentStep((prev) => Math.min(5, prev + 1))}
+            onClick={() => setCurrentStep((prev) => Math.min(6, prev + 1))}
             className="min-h-[44px] text-xs font-semibold cursor-pointer"
           >
             Next <ArrowRight className="w-4 h-4 ml-1.5" aria-hidden="true" />

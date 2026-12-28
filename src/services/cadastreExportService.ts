@@ -205,7 +205,7 @@ function resolveLngLat(center: CadastreExportRecord['center']): { lng: number; l
   return { lng: 18.4241, lat: -33.9249 };
 }
 
-function escapeCsvCell(value: unknown): string {
+export function escapeCsvCell(value: unknown): string {
   if (value == null) return '';
   const raw = String(value);
   const needsQuote = /[",\n\r]/.test(raw) || raw.includes(',');
@@ -213,7 +213,7 @@ function escapeCsvCell(value: unknown): string {
   return raw;
 }
 
-function escapeCsvCellAlwaysQuotedString(value: unknown): string {
+export function escapeCsvCellAlwaysQuotedString(value: unknown): string {
   if (value == null) return '""';
   return `"${String(value).replace(/"/g, '""')}"`;
 }
