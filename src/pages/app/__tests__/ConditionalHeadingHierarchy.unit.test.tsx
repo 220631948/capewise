@@ -28,6 +28,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Created mounted DOM heading hierarchy tests for all 7 conditional branches.
+ *   - 2026-12-28: Updated Map3DPage redirect assertion to expect theme-respecting `/app/map?view=3d` (no forced `base=hybrid`).
  * ============================================================
  */
 
@@ -397,7 +398,7 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
     });
   });
 
-  it('2. Map3DPage non-SuperAdmin redirects cleanly to unified /app/map?view=3d&base=hybrid', async () => {
+  it('2. Map3DPage non-SuperAdmin redirects cleanly to unified /app/map?view=3d', async () => {
     await withFullDom('http://localhost/app/map3d', async ({ container, mount }) => {
       const { MemoryRouter, Routes, Route, useLocation } = await import('react-router');
       const { AuthContext } = await import('@/contexts/AuthContext');
@@ -447,7 +448,7 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
 
       const headings = assertValidDomHeadingHierarchy(container, 'Map3DPage (redirect to /app/map?view=3d)');
       assert.strictEqual(headings[0]?.tagName, 'h1');
-      assert.strictEqual(headings[0]?.text, '/app/map?view=3d&base=hybrid');
+      assert.strictEqual(headings[0]?.text, '/app/map?view=3d');
     });
   });
 
