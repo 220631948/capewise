@@ -159,7 +159,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   value={projectId || ''} 
                   onChange={(e) => setProjectId(e.target.value || null)}
                   aria-label="Associate with Project"
-                  className="w-full h-12 px-4 text-sm bg-surface-50 border border-surface-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-medium appearance-none"
+                  className="w-full h-12 px-4 text-sm bg-surface-50 border border-border-control rounded-xl outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-medium appearance-none"
                 >
                   <option value="">No Project (Loose Drawing)</option>
                   <option value="new">+ Create New Project...</option>

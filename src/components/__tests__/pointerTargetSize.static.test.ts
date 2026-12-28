@@ -12,24 +12,52 @@
  *   - Assert @utility target-min-24 defines centered ::after with 24x24px min size
  *   - Assert all five LayerPanel toggles use the shared Switch primitive
  *   - Assert PropertyWorkspacePanel card color swatches enforce 24x24px hit areas and meet_attach uses Checkbox
- *   - Assert audited compact icon buttons, links, and checkboxes meet 24px minimums
+ *   - Assert zero WCAG 2.2 SC 2.5.8 target-size violations across all production src/**\/*.tsx files
+ *   - Assert migrated compact icon buttons, marker pills, and checkboxes use shared 24px primitives
  *
  * ARCHITECTURE ROLE:
  *   Auto-discovered CI-safe static unit test (npm run test:discover).
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:path
+ *   - node:test, node:assert/strict, node:fs, node:path, node:module
+ *   - eslint, @typescript-eslint/parser, eslint-rules/no-undersized-custom-controls.cjs
  * ============================================================
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { Linter } from 'eslint';
+import tsParser from '@typescript-eslint/parser';
+
+const require = createRequire(import.meta.url);
+const noUndersizedCustomControlsRule = require('../../../eslint-rules/no-undersized-custom-controls.cjs');
 
 const REPO_ROOT = path.resolve(process.cwd());
 
 function readSource(relPath: string): string {
   return fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+}
+
+function collectProductionTsxFiles(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === '__tests__' || entry.name === 'node_modules') {
+        continue;
+      }
+      collectProductionTsxFiles(fullPath, out);
+    } else if (
+      entry.isFile() &&
+      entry.name.endsWith('.tsx') &&
+      !entry.name.endsWith('.test.tsx') &&
+      !entry.name.endsWith('.spec.tsx')
+    ) {
+      out.push(fullPath);
+    }
+  }
+  return out;
 }
 
 test('src/index.css defines @utility target-min-24 with centered 24x24px ::after pseudo-element', () => {
@@ -78,55 +106,100 @@ test('PropertyWorkspacePanel color swatches enforce 24x24px hit areas and meet_a
   assert.match(meetSnippet, /<Checkbox\b[\s\S]*?id="meet_attach"/, 'Expected shared <Checkbox> for meet_attach');
 });
 
-test('Audited compact icon buttons and links enforce 24px minimum target sizes', () => {
-  const iconButtonChecks: Array<{ file: string; anchor: string }> = [
-    { file: 'src/pages/app/TenantSettingsPage.tsx', anchor: 'title="Copy API Key"' },
-    { file: 'src/pages/app/TenantSettingsPage.tsx', anchor: 'Reveal API Key' },
-    { file: 'src/components/map/LayerAttributionBar.tsx', anchor: 'Remove ${layer.title} layer' },
-    { file: 'src/pages/app/MapPage.tsx', anchor: 'label="Dismiss alert"' },
+test('Repo-wide static check: all production src/**/*.tsx files pass no-undersized-custom-controls', () => {
+  const srcDir = path.join(REPO_ROOT, 'src');
+  const tsxFiles = collectProductionTsxFiles(srcDir);
+  assert.ok(tsxFiles.length > 50, `Expected >50 production .tsx files under src/, found ${tsxFiles.length}`);
+
+  const linter = new Linter({ configType: 'flat' });
+  const config = [
+    {
+      files: ['**/*.tsx'],
+      languageOptions: {
+        parser: tsParser,
+        parserOptions: {
+          ecmaFeatures: { jsx: true },
+        },
+      },
+      plugins: {
+        'custom-rules': {
+          rules: {
+            'no-undersized-custom-controls': noUndersizedCustomControlsRule,
+          },
+        },
+      },
+      rules: {
+        'custom-rules/no-undersized-custom-controls': 'error' as const,
+      },
+    },
   ];
 
-  for (const { file, anchor } of iconButtonChecks) {
-    const src = readSource(file);
-    const idx = src.indexOf(anchor);
-    assert.ok(idx !== -1, `Expected anchor "${anchor}" in ${file}`);
-    const snippet = src.slice(Math.max(0, idx - 600), Math.min(src.length, idx + 200));
-    assert.match(snippet, /<IconButton\b/, `Expected <IconButton> near "${anchor}" in ${file}`);
-    assert.match(snippet, /size="compact"/, `Expected size="compact" on <IconButton> near "${anchor}" in ${file}`);
+  const violations: string[] = [];
+  for (const filePath of tsxFiles) {
+    const relPath = path.relative(REPO_ROOT, filePath);
+    const code = fs.readFileSync(filePath, 'utf8');
+    const messages = linter.verify(code, config, filePath);
+    for (const msg of messages) {
+      if (msg.ruleId === 'custom-rules/no-undersized-custom-controls') {
+        violations.push(`${relPath}:${msg.line}:${msg.column} — ${msg.message}`);
+      }
+    }
   }
 
-  const targetMin24Checks: Array<{ file: string; anchor: string }> = [
-    { file: 'src/components/search/OmniSearchPalette.tsx', anchor: 'onClick={clearAllRecentSearches}' },
-    { file: 'src/pages/PrivacyPage.tsx', anchor: '<LinkIcon className="w-3 h-3" /> Home' },
-  ];
-
-  for (const { file, anchor } of targetMin24Checks) {
-    const src = readSource(file);
-    const idx = src.indexOf(anchor);
-    assert.ok(idx !== -1, `Expected anchor "${anchor}" in ${file}`);
-    const snippet = src.slice(Math.max(0, idx - 300), Math.min(src.length, idx + 300));
-    assert.match(snippet, /min-h-6/, `Expected min-h-6 near "${anchor}" in ${file}`);
-    assert.match(snippet, /target-min-24/, `Expected target-min-24 near "${anchor}" in ${file}`);
-  }
+  assert.equal(
+    violations.length,
+    0,
+    `Expected 0 WCAG 2.2 SC 2.5.8 target-size violations across ${tsxFiles.length} production .tsx files, found ${violations.length}:\n${violations.join('\n')}`
+  );
 });
 
-test('Audited checkboxes use the shared Checkbox primitive (24x24px)', () => {
-  const symbology = readSource('src/components/map/SymbologyPanel.tsx');
-  assert.match(symbology, /<Checkbox\b[\s\S]*?aria-label=\{`Toggle category \$\{cat\.label \|\| i \+ 1\}`\}/);
-  assert.match(symbology, /<Checkbox\b[\s\S]*?id="symbology-reverse-colours"/);
+test('MapPage proximity alert uses InlineAlert with 24x24px dismiss target', () => {
+  const mapPageSrc = readSource('src/pages/app/MapPage.tsx');
+  const dismissIdx = mapPageSrc.indexOf('dismissLabel="Dismiss alert"');
+  assert.ok(dismissIdx !== -1, 'Expected InlineAlert with dismissLabel="Dismiss alert" in src/pages/app/MapPage.tsx');
+  const mapAlertSnippet = mapPageSrc.slice(Math.max(0, dismissIdx - 600), Math.min(mapPageSrc.length, dismissIdx + 120));
+  assert.match(mapAlertSnippet, /<InlineAlert\b/, 'Expected shared <InlineAlert> for proximity alert in MapPage.tsx');
 
-  const deals = readSource('src/pages/app/DealsPage.tsx');
-  assert.match(deals, /<Checkbox\b[\s\S]*?id=\{`deals-col-\$\{key\}`\}/);
-  assert.match(deals, /<Checkbox\b[\s\S]*?aria-label="Select all deals in current view"/);
-  assert.match(deals, /<Checkbox\b[\s\S]*?aria-label=\{`Select deal \$\{deal\.projectName\}`\}/);
+  const inlineAlertSrc = readSource('src/components/ui/InlineAlert.tsx');
+  const dismissBtnIdx = inlineAlertSrc.indexOf('aria-label={dismissLabel}');
+  assert.ok(dismissBtnIdx !== -1, 'Expected dismiss button with aria-label={dismissLabel} in InlineAlert.tsx');
+  const dismissBtnSnippet = inlineAlertSrc.slice(dismissBtnIdx, Math.min(inlineAlertSrc.length, dismissBtnIdx + 300));
+  assert.match(dismissBtnSnippet, /min-h-6/, 'Expected min-h-6 on InlineAlert dismiss button');
+  assert.match(dismissBtnSnippet, /min-w-6/, 'Expected min-w-6 on InlineAlert dismiss button');
+});
 
-  const cadastre = readSource('src/components/map/CadastreDataTableModal.tsx');
-  assert.match(cadastre, /<Checkbox\b[\s\S]*?id=\{`cadastre-col-\$\{colKey\}`\}/);
+test('Migrated compact icon buttons, parcel marker pills, and checkboxes use 24px primitives', () => {
+  const municipalitySrc = readSource('src/components/map/MunicipalitySelector.tsx');
+  assert.match(
+    municipalitySrc,
+    /<IconButton[\s\S]*?size="compact"[\s\S]*?label="Clear municipality filter"/,
+    'Expected MunicipalitySelector clear control to use <IconButton size="compact">'
+  );
 
-  const neighborhood = readSource('src/components/neighborhood/NeighborhoodProfile.tsx');
-  assert.match(neighborhood, /<Checkbox\b[\s\S]*?id="neighborhood-fixture-mode"/);
+  const mapPageSrc = readSource('src/pages/app/MapPage.tsx');
+  assert.match(
+    mapPageSrc,
+    /<IconButton[\s\S]*?size="compact"[\s\S]*?label="Dismiss offline warning"/,
+    'Expected MapPage offline warning dismiss to use <IconButton size="compact">'
+  );
+  const similarPillIdx = mapPageSrc.indexOf('similar-marker-');
+  assert.ok(similarPillIdx !== -1, 'Expected clustered parcel marker pill in MapPage.tsx');
+  const similarPillSnippet = mapPageSrc.slice(similarPillIdx, similarPillIdx + 600);
+  assert.match(similarPillSnippet, /\bmin-h-6\b/, 'Expected clustered parcel marker pill to enforce min-h-6');
 
-  const permitwise = readSource('src/components/planning/permitwise/OpportunityScoreCard.tsx');
-  const permitwiseMatches = permitwise.match(/<Checkbox\b[\s\S]*?id="opp-sim-/g) || [];
-  assert.equal(permitwiseMatches.length, 4, 'Expected all 4 OpportunityScoreCard constraints to use shared <Checkbox>');
+  const importSrc = readSource('src/pages/app/ImportPage.tsx');
+  assert.match(importSrc, /<Checkbox\b[\s\S]*?id="import-watchlist-alerts"/);
+  assert.match(importSrc, /<Checkbox\b[\s\S]*?aria-label=\{`Select row \$\{item\.row\} for retry`\}/);
+
+  const simulatorSrc = readSource('src/components/planning/permitwise/DepartureDeltaSimulator.tsx');
+  const simulatorMatches = simulatorSrc.match(/<Checkbox\b[\s\S]*?id="departure-sim-/g) || [];
+  assert.equal(
+    simulatorMatches.length,
+    4,
+    'Expected all 4 DepartureDeltaSimulator toggles to use shared <Checkbox>'
+  );
+
+  const profileSrc = readSource('src/pages/app/ProfilePage.tsx');
+  assert.match(profileSrc, /<Checkbox\b[\s\S]*?id=\{`layer-pref-\$\{source\.sourceId\}`\}/);
+  assert.match(profileSrc, /<Checkbox\b[\s\S]*?id=\{`layer-pref-\$\{layerId\}`\}/);
 });
