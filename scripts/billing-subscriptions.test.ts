@@ -341,14 +341,17 @@ describe('Billing & Invites — Permissions, Onboarding Email & Static Contracts
 
   test('Static contract verification: no 503 billing portal stub, no placeholder user creation, and UI surfaces wired', () => {
     const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const billingRoutesSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/server/routes/billingRoutes.ts'), 'utf8');
     const tenancySrc = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/tenancy.ts'), 'utf8');
     const settingsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/app/TenantSettingsPage.tsx'), 'utf8');
     const addUserSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/app/TenantAddUserPage.tsx'), 'utf8');
     const supportSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/SupportPage.tsx'), 'utf8');
 
     assert.ok(!serverSrc.includes('PORTAL_NOT_CONFIGURED'), 'server.ts must not contain hardcoded 503 PORTAL_NOT_CONFIGURED stub');
-    assert.ok(serverSrc.includes('"/api/billing/invoices"'), 'server.ts must expose GET /api/billing/invoices');
-    assert.ok(serverSrc.includes('"/api/billing/subscription/cancel"'), 'server.ts must expose POST /api/billing/subscription/cancel');
+    assert.ok(!billingRoutesSrc.includes('PORTAL_NOT_CONFIGURED'), 'billingRoutes.ts must not contain hardcoded 503 PORTAL_NOT_CONFIGURED stub');
+    assert.ok(serverSrc.includes('createBillingRouter'), 'server.ts must mount createBillingRouter');
+    assert.ok(billingRoutesSrc.includes("'/api/billing/invoices'"), 'billingRoutes.ts must expose GET /api/billing/invoices');
+    assert.ok(billingRoutesSrc.includes("'/api/billing/subscription/cancel'"), 'billingRoutes.ts must expose POST /api/billing/subscription/cancel');
     assert.ok(serverSrc.includes("'/api/tenants/invites'"), 'server.ts must expose POST /api/tenants/invites');
     assert.ok(serverSrc.includes('SEAT_LIMIT_REACHED'), 'server.ts must return structured SEAT_LIMIT_REACHED error');
 

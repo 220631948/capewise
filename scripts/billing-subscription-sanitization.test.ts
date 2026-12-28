@@ -227,20 +227,28 @@ describe('SubscriptionStore lifecycle + sanitizeSubscriptionForClient integratio
   });
 });
 
-describe('Billing route handlers in server.ts — sanitization regression contract', () => {
+describe('Billing route handlers in billingRoutes.ts — sanitization regression contract', () => {
   const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const billingRoutesSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/routes/billingRoutes.ts'),
+    'utf8',
+  );
 
   function extractRouteBlock(routeLiteral: string): string {
-    const start = serverSrc.indexOf(routeLiteral);
-    assert.notStrictEqual(start, -1, `server.ts must contain route ${routeLiteral}`);
-    const nextRoute = serverSrc.indexOf('\n  app.', start + routeLiteral.length);
-    return serverSrc.slice(start, nextRoute === -1 ? undefined : nextRoute);
+    const start = billingRoutesSrc.indexOf(routeLiteral);
+    assert.notStrictEqual(start, -1, `billingRoutes.ts must contain route ${routeLiteral}`);
+    const nextRoute = billingRoutesSrc.indexOf('\n  router.', start + routeLiteral.length);
+    return billingRoutesSrc.slice(start, nextRoute === -1 ? undefined : nextRoute);
   }
 
-  test('server.ts imports sanitizeSubscriptionForClient and removes the inline duplicate sanitizer', () => {
+  test('billingRoutes.ts imports sanitizeSubscriptionForClient and server.ts removes the inline duplicate sanitizer', () => {
     assert.ok(
-      serverSrc.includes('sanitizeSubscriptionForClient'),
-      'server.ts must import and use sanitizeSubscriptionForClient'
+      billingRoutesSrc.includes('sanitizeSubscriptionForClient'),
+      'billingRoutes.ts must import and use sanitizeSubscriptionForClient'
+    );
+    assert.ok(
+      serverSrc.includes('createBillingRouter'),
+      'server.ts must mount createBillingRouter'
     );
     assert.strictEqual(
       serverSrc.includes('const sanitizeSubscription ='),
@@ -249,8 +257,8 @@ describe('Billing route handlers in server.ts — sanitization regression contra
     );
   });
 
-  test('route "/api/billing/subscription" sanitizes storedSub via sanitizeSubscriptionForClient', () => {
-    const block = extractRouteBlock('"/api/billing/subscription"');
+  test("route '/api/billing/subscription' sanitizes storedSub via sanitizeSubscriptionForClient", () => {
+    const block = extractRouteBlock("'/api/billing/subscription'");
     assert.match(
       block,
       /const\s+subscription\s*=\s*storedSub\s*\?\s*sanitizeSubscriptionForClient\(/,
@@ -263,10 +271,10 @@ describe('Billing route handlers in server.ts — sanitization regression contra
   });
 
   for (const routePath of [
-    '"/api/billing/subscription/cancel"',
-    '"/api/billing/subscription/resume"',
-    '"/api/billing/subscription/change-plan"',
-    '"/api/billing/create-customer-portal"',
+    "'/api/billing/subscription/cancel'",
+    "'/api/billing/subscription/resume'",
+    "'/api/billing/subscription/change-plan'",
+    "'/api/billing/create-customer-portal'",
   ]) {
     test(`route ${routePath} sanitizes subscription payload before calling res.json`, () => {
       const block = extractRouteBlock(routePath);

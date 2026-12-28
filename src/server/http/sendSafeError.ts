@@ -17,7 +17,7 @@
  *   res.status(500).json({ error: safeErrorMessage(err), features: [] });
  * ============================================================
  */
-import type { Response } from 'express';
+import type { ErrorRequestHandler, NextFunction, Request, Response } from 'express';
 import { captureServerException } from '../sentry';
 
 export interface SafeErrorOptions {
@@ -72,4 +72,32 @@ export function sendSafeError(res: Response, err: unknown, opts: SafeErrorOption
     error: safeErrorMessage(err, opts),
     ...(code !== undefined ? { code } : {}),
   });
+}
+
+/**
+ * Centralized Express error-handling middleware.
+ * Maps body-parser failures to HTTP 413 (`payload_too_large`) or 400
+ * (`invalid_json`) and redacts 5xx messages when NODE_ENV === 'production'.
+ */
+export function createExpressErrorMiddleware(
+  getEnv: () => NodeJS.ProcessEnv = () => process.env,
+): ErrorRequestHandler {
+  return (err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
+    const isProd = getEnv().NODE_ENV === 'production';
+
+    if (isBodyParserError(err)) {
+      const tooLarge = (err as { type?: string }).type === 'entity.too.large';
+      return res.status(tooLarge ? 413 : 400).json({
+        error: tooLarge ? 'payload_too_large' : 'invalid_json',
+        detail: tooLarge ? 'Request body exceeds the size limit.' : 'Request body is not valid JSON.',
+      });
+    }
+
+    const status =
+      (err as { status?: number; statusCode?: number }).status ||
+      (err as { status?: number; statusCode?: number }).statusCode ||
+      500;
+    return res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
+  };
 }

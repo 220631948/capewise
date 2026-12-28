@@ -67,7 +67,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const CLIENT_PATH = join(
   here, '..', 'src', 'components', 'commercial', 'CommercialSnapshotCheckoutModal.tsx',
 );
-const SERVER_PATH = join(here, '..', 'server.ts');
+const SERVER_PATH = join(here, '..', 'src', 'server', 'routes', 'commercialRoutes.ts');
 const MOUNT_PATHS = [
   join(here, '..', 'src', 'components', 'map', 'RightDetailDrawer.tsx'),
   join(here, '..', 'src', 'components', 'planning', 'permitwise', 'FeasibilityDossierExportModal.tsx'),

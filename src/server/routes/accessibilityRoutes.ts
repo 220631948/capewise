@@ -19,6 +19,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService';
+import { ValidationError } from '../../services/spatial-validation.service';
 import type { AccessibilityAmenity } from '../../types/accessibilityScorecard';
 import type { Wgs84Coord } from '../../types/spatial';
 
@@ -41,8 +42,17 @@ export function createAccessibilityRouter(
       );
       res.status(200).json(scorecard);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Invalid accessibility request.';
-      res.status(400).json({ code: 'invalid-accessibility-request', message });
+      if (error instanceof ValidationError) {
+        res.status(400).json({
+          code: 'invalid-accessibility-request',
+          message: error.message,
+        });
+        return;
+      }
+      res.status(500).json({
+        code: 'accessibility-scorecard-error',
+        message: 'Failed to compute accessibility scorecard.',
+      });
     }
   };
 
