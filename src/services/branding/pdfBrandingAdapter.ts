@@ -20,7 +20,7 @@
  * KEY ELEMENTS:
  *   - CANONICAL_CAPEWISE_BRANDING, THEME_ACCENT_HEX_MAP, MAX_BRANDING_LOGO_BYTES
  *   - resolveAccentColorHex, hexToRgbRatio, resolvePdfBranding
- *   - tryFetchLogoPngBytes, embedBrandingLogoInPdf, buildBrandedFilename
+ *   - tryFetchLogoPngBytes, invalidateLogoPngCache, embedBrandingLogoInPdf, buildBrandedFilename
  *
  * DEPENDENCIES:
  *   - ./types.js (BrandingResolutionInput, BrandingResolvedColors, ResolvedPdfBranding)
@@ -29,6 +29,8 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created unified branding resolver & PDF adapter across all six
  *     client and server report surfaces.
+ *   - 2026-12-27: Added bounded LRU TTL (5m, 64 entries, 8 MiB) and single-flight
+ *     coalescing cache for remote logo PNG fetches plus invalidateLogoPngCache.
  * ============================================================
  */
 
@@ -58,6 +60,77 @@ export const THEME_ACCENT_HEX_MAP: Readonly<Record<string, string>> = {
 
 const HEX_COLOR_RE = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
+const LOGO_PNG_CACHE_TTL_MS = 5 * 60 * 1000;
+const LOGO_PNG_CACHE_MAX_ENTRIES = 64;
+const LOGO_PNG_CACHE_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+
+interface LogoPngCacheEntry {
+  bytes: Uint8Array;
+  fetchedAt: number;
+  byteLength: number;
+}
+
+const logoPngCache = new Map<string, LogoPngCacheEntry>();
+const logoPngInflight = new Map<string, Promise<Uint8Array | null>>();
+let logoPngCacheTotalBytes = 0;
+
+function deleteLogoCacheEntry(key: string): void {
+  const existing = logoPngCache.get(key);
+  if (!existing) return;
+  logoPngCache.delete(key);
+  logoPngCacheTotalBytes = Math.max(0, logoPngCacheTotalBytes - existing.byteLength);
+}
+
+function getCachedLogoPngBytes(url: string, now: number): Uint8Array | null {
+  const entry = logoPngCache.get(url);
+  if (!entry) return null;
+  if (now - entry.fetchedAt >= LOGO_PNG_CACHE_TTL_MS) {
+    deleteLogoCacheEntry(url);
+    return null;
+  }
+  // Refresh LRU recency
+  logoPngCache.delete(url);
+  logoPngCache.set(url, entry);
+  return entry.bytes;
+}
+
+function setCachedLogoPngBytes(url: string, bytes: Uint8Array, now: number): void {
+  const byteLength = bytes.byteLength;
+  if (byteLength === 0 || byteLength > LOGO_PNG_CACHE_MAX_TOTAL_BYTES) {
+    return;
+  }
+
+  deleteLogoCacheEntry(url);
+
+  // Evict least-recently-used entries until both entry count and total byte caps are satisfied
+  while (
+    logoPngCache.size >= LOGO_PNG_CACHE_MAX_ENTRIES ||
+    logoPngCacheTotalBytes + byteLength > LOGO_PNG_CACHE_MAX_TOTAL_BYTES
+  ) {
+    const oldestKey = logoPngCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    deleteLogoCacheEntry(oldestKey);
+  }
+
+  logoPngCache.set(url, { bytes, fetchedAt: now, byteLength });
+  logoPngCacheTotalBytes += byteLength;
+}
+
+export function invalidateLogoPngCache(logoUrl?: string): void {
+  if (logoUrl === undefined) {
+    logoPngCache.clear();
+    logoPngCacheTotalBytes = 0;
+    logoPngInflight.clear();
+    return;
+  }
+  const trimmed = logoUrl.trim();
+  if (!trimmed) {
+    return;
+  }
+  deleteLogoCacheEntry(trimmed);
+  logoPngInflight.delete(trimmed);
+}
 
 export function normalizeHexColor(value?: string | null): string | null {
   if (typeof value !== 'string') return null;
@@ -268,40 +341,61 @@ export async function tryFetchLogoPngBytes(
     }
   }
 
+  const cached = getCachedLogoPngBytes(trimmed, Date.now());
+  if (cached) {
+    return cached;
+  }
+
+  const existingInflight = logoPngInflight.get(trimmed);
+  if (existingInflight) {
+    return existingInflight;
+  }
+
   const fetchFn = options?.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
   if (!fetchFn) {
     return null;
   }
 
   const timeoutMs = options?.timeoutMs ?? 4000;
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  const fetchPromise: Promise<Uint8Array | null> = (async (): Promise<Uint8Array | null> => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
-  try {
-    const res = await fetchFn(trimmed, {
-      method: 'GET',
-      ...(controller ? { signal: controller.signal } : {}),
-    });
-    if (!res.ok) {
+    try {
+      const res = await fetchFn(trimmed, {
+        method: 'GET',
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (!res.ok) {
+        return null;
+      }
+      const contentLengthHeader = res.headers?.get?.('content-length');
+      if (contentLengthHeader && Number(contentLengthHeader) > MAX_BRANDING_LOGO_BYTES) {
+        return null;
+      }
+      const arrayBuffer = await res.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_BRANDING_LOGO_BYTES || !isPngBytes(bytes)) {
+        return null;
+      }
+      if (logoPngInflight.get(trimmed) === fetchPromise) {
+        setCachedLogoPngBytes(trimmed, bytes, Date.now());
+      }
+      return bytes;
+    } catch {
       return null;
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+      if (logoPngInflight.get(trimmed) === fetchPromise) {
+        logoPngInflight.delete(trimmed);
+      }
     }
-    const contentLengthHeader = res.headers?.get?.('content-length');
-    if (contentLengthHeader && Number(contentLengthHeader) > MAX_BRANDING_LOGO_BYTES) {
-      return null;
-    }
-    const arrayBuffer = await res.arrayBuffer();
-    const bytes = new Uint8Array(arrayBuffer);
-    if (bytes.byteLength === 0 || bytes.byteLength > MAX_BRANDING_LOGO_BYTES || !isPngBytes(bytes)) {
-      return null;
-    }
-    return bytes;
-  } catch {
-    return null;
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
+  })();
+
+  logoPngInflight.set(trimmed, fetchPromise);
+  return fetchPromise;
 }
 
 export async function embedBrandingLogoInPdf(

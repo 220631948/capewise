@@ -32,17 +32,22 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created unified tenant branding API endpoints.
+ *   - 2026-12-27: Added server branding and logo PNG cache invalidation after PUT save.
  * ============================================================
  */
 
 import type { RequestHandler } from 'express';
 import { TenantBrandingStore } from '../../services/branding/TenantBrandingStore.ts';
 import {
+  invalidateLogoPngCache,
   isValidBrandingLogoUrl,
   normalizeHexColor,
   resolveAccentColorHex,
 } from '../../services/branding/pdfBrandingAdapter.ts';
-import { isTenantEnterpriseEligible } from '../../services/branding/enterpriseEligibility.ts';
+import {
+  invalidateServerTenantBrandingCache,
+  isTenantEnterpriseEligible,
+} from '../../services/branding/enterpriseEligibility.ts';
 import type { TenantBrandingConfig } from '../../services/branding/types.ts';
 
 export interface TenantBrandingRouteDeps {
@@ -215,6 +220,14 @@ export function createSaveTenantBrandingHandler(
 
       const store = new TenantBrandingStore({ db });
       await store.saveBranding(brandingConfig);
+
+      const previousLogoUrl = invalidateServerTenantBrandingCache(tenantId, db);
+      if (previousLogoUrl) {
+        invalidateLogoPngCache(previousLogoUrl);
+      }
+      if (rawLogoUrl) {
+        invalidateLogoPngCache(rawLogoUrl);
+      }
 
       // Keep parent /tenants/{tenantId} document synchronized with branding fields
       try {

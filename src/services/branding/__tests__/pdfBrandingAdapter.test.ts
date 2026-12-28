@@ -17,6 +17,7 @@ import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
   CANONICAL_CAPEWISE_BRANDING,
   buildBrandedFilename,
+  invalidateLogoPngCache,
   resolveAccentColorHex,
   resolvePdfBranding,
   tryFetchLogoPngBytes,
@@ -451,5 +452,171 @@ describe('Shared PDF Branding Adapter', () => {
       run2.sealRecord.pdfBinarySha256,
       'Sealed branded solar dossier must remain deterministic'
     );
+  });
+
+  it('caches remote logo PNG bytes within TTL, expires after 5 minutes, and supports explicit invalidation', async () => {
+    invalidateLogoPngCache();
+    const realDateNow = Date.now;
+    let fakeNow = 1_700_000_000_000;
+    Date.now = () => fakeNow;
+
+    try {
+      let fetchCalls = 0;
+      const logoUrl = 'https://cdn.example.com/cache-ttl-logo.png';
+      const fetchImpl = (async () => {
+        fetchCalls += 1;
+        return new Response(VALID_1X1_PNG_BYTES, { status: 200 });
+      }) as typeof fetch;
+
+      // Initial fetch populates cache
+      const first = await tryFetchLogoPngBytes(logoUrl, { fetchImpl });
+      assert.ok(first && first.byteLength === VALID_1X1_PNG_BYTES.byteLength);
+      assert.equal(fetchCalls, 1);
+
+      // Within 5-minute TTL -> cache hit (no new fetch)
+      fakeNow += 4 * 60 * 1000;
+      const second = await tryFetchLogoPngBytes(logoUrl, { fetchImpl });
+      assert.ok(second && second.byteLength === VALID_1X1_PNG_BYTES.byteLength);
+      assert.equal(fetchCalls, 1);
+
+      // Explicit single-URL invalidation forces re-fetch; empty string is a no-op
+      invalidateLogoPngCache('');
+      const stillCached = await tryFetchLogoPngBytes(logoUrl, { fetchImpl });
+      assert.ok(stillCached);
+      assert.equal(fetchCalls, 1);
+
+      invalidateLogoPngCache(logoUrl);
+      const afterInvalidate = await tryFetchLogoPngBytes(logoUrl, { fetchImpl });
+      assert.ok(afterInvalidate);
+      assert.equal(fetchCalls, 2);
+
+      // After 5-minute TTL expires -> re-fetches
+      fakeNow += 5 * 60 * 1000 + 1;
+      const afterExpiry = await tryFetchLogoPngBytes(logoUrl, { fetchImpl });
+      assert.ok(afterExpiry);
+      assert.equal(fetchCalls, 3);
+    } finally {
+      Date.now = realDateNow;
+      invalidateLogoPngCache();
+    }
+  });
+
+  it('coalesces 10 concurrent logo fetches into 1 HTTP call and does not cache failed fetches or data URLs', async () => {
+    invalidateLogoPngCache();
+
+    try {
+      let fetchCalls = 0;
+      const url = 'https://cdn.example.com/concurrent-logo.png';
+      const fetchImpl = (async () => {
+        fetchCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return new Response(VALID_1X1_PNG_BYTES, { status: 200 });
+      }) as typeof fetch;
+
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () => tryFetchLogoPngBytes(url, { fetchImpl }))
+      );
+      assert.equal(fetchCalls, 1, '10 concurrent calls for the same logo URL must coalesce into 1 fetch');
+      for (const res of results) {
+        assert.ok(res && res.byteLength === VALID_1X1_PNG_BYTES.byteLength);
+      }
+
+      // Transient failed fetch must NOT be cached so the next call recovers
+      let transientCalls = 0;
+      const flakyUrl = 'https://cdn.example.com/flaky-logo.png';
+      const flakyFetch = (async () => {
+        transientCalls += 1;
+        if (transientCalls === 1) {
+          return new Response('temporary error', { status: 503 });
+        }
+        return new Response(VALID_1X1_PNG_BYTES, { status: 200 });
+      }) as typeof fetch;
+
+      const firstAttempt = await tryFetchLogoPngBytes(flakyUrl, { fetchImpl: flakyFetch });
+      assert.equal(firstAttempt, null);
+      const secondAttempt = await tryFetchLogoPngBytes(flakyUrl, { fetchImpl: flakyFetch });
+      assert.ok(secondAttempt && secondAttempt.byteLength === VALID_1X1_PNG_BYTES.byteLength);
+      assert.equal(transientCalls, 2);
+
+      // data:image/png;base64, URLs decode inline without using the HTTP cache or fetchImpl
+      let dataUrlFetchCalls = 0;
+      const decoded1 = await tryFetchLogoPngBytes(VALID_PNG_DATA_URL, {
+        fetchImpl: (async () => {
+          dataUrlFetchCalls += 1;
+          return new Response(VALID_1X1_PNG_BYTES, { status: 200 });
+        }) as typeof fetch,
+      });
+      const decoded2 = await tryFetchLogoPngBytes(VALID_PNG_DATA_URL);
+      assert.ok(decoded1 && decoded2);
+      assert.notEqual(decoded1, decoded2, 'Inline data URLs should be decoded fresh rather than cached');
+      assert.equal(dataUrlFetchCalls, 0);
+    } finally {
+      invalidateLogoPngCache();
+    }
+  });
+
+  it('enforces LRU eviction on both the 64-entry cap and the 8 MiB total byte cap', async () => {
+    invalidateLogoPngCache();
+
+    try {
+      // 1. Entry count LRU cap (64 entries): fill 64 entries, touch entry 0, insert entry 64 -> entry 1 evicted, entry 0 kept
+      const callsByUrl = new Map<string, number>();
+      const countingFetch = (async (input: string | URL | Request) => {
+        const key = String(input);
+        callsByUrl.set(key, (callsByUrl.get(key) ?? 0) + 1);
+        return new Response(VALID_1X1_PNG_BYTES, { status: 200 });
+      }) as typeof fetch;
+
+      for (let i = 0; i < 64; i += 1) {
+        await tryFetchLogoPngBytes(`https://cdn.example.com/lru-${i}.png`, {
+          fetchImpl: countingFetch,
+        });
+      }
+      // Refresh entry 0 so entry 1 becomes least-recently-used
+      await tryFetchLogoPngBytes('https://cdn.example.com/lru-0.png', {
+        fetchImpl: countingFetch,
+      });
+      assert.equal(callsByUrl.get('https://cdn.example.com/lru-0.png'), 1);
+
+      // Inserting 65th unique URL evicts lru-1 (oldest), keeping lru-0
+      await tryFetchLogoPngBytes('https://cdn.example.com/lru-64.png', {
+        fetchImpl: countingFetch,
+      });
+      await tryFetchLogoPngBytes('https://cdn.example.com/lru-0.png', {
+        fetchImpl: countingFetch,
+      });
+      await tryFetchLogoPngBytes('https://cdn.example.com/lru-1.png', {
+        fetchImpl: countingFetch,
+      });
+      assert.equal(callsByUrl.get('https://cdn.example.com/lru-0.png'), 1, 'Recently accessed entry should stay cached');
+      assert.equal(callsByUrl.get('https://cdn.example.com/lru-1.png'), 2, 'Least-recently-used entry should be evicted at 64-entry cap');
+
+      // 2. Total byte cap (8 MiB): 45 entries x 195 KiB = ~8.57 MiB > 8 MiB, so earliest entries must evict before 64-entry cap
+      invalidateLogoPngCache();
+      const largePng = new Uint8Array(195 * 1024);
+      largePng.set(VALID_1X1_PNG_BYTES, 0);
+      const largeCalls = new Map<string, number>();
+      const largeFetch = (async (input: string | URL | Request) => {
+        const key = String(input);
+        largeCalls.set(key, (largeCalls.get(key) ?? 0) + 1);
+        return new Response(largePng, { status: 200 });
+      }) as typeof fetch;
+
+      for (let i = 0; i < 45; i += 1) {
+        await tryFetchLogoPngBytes(`https://cdn.example.com/large-${i}.png`, {
+          fetchImpl: largeFetch,
+        });
+      }
+      await tryFetchLogoPngBytes('https://cdn.example.com/large-0.png', {
+        fetchImpl: largeFetch,
+      });
+      await tryFetchLogoPngBytes('https://cdn.example.com/large-44.png', {
+        fetchImpl: largeFetch,
+      });
+      assert.equal(largeCalls.get('https://cdn.example.com/large-0.png'), 2, 'Oldest large logo should be evicted when 8 MiB byte cap is exceeded');
+      assert.equal(largeCalls.get('https://cdn.example.com/large-44.png'), 1, 'Most recent large logo should remain cached');
+    } finally {
+      invalidateLogoPngCache();
+    }
   });
 });
