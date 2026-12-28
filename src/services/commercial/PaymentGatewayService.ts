@@ -31,6 +31,12 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27 (shared entitlement & pricing gateway): added `getPriorPaidAmountZar`
+ *     and `getParcelPriceQuote` for server-side R251 Tier 2 upgrade credit lookup,
+ *     added `buyerEmail` fallback in `checkEntitlement` to recover legacy `uid: null`
+ *     guest purchases without cross-user leakage, forwarded verified `uid` via PayFast
+ *     `custom_str5` and best-effort `commercial_checkout_sessions` persistence, and
+ *     normalized `buyerEmail` in `processWebhookPayment`.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -101,6 +107,14 @@ export interface CheckoutSessionResult {
   profile: DossierProfile;
   isUpgrade: boolean;
   isMock?: boolean;
+}
+
+export interface ParcelPriceQuote {
+  profile: DossierProfile;
+  baseAmountZar: number;
+  priorPaidAmountZar: number;
+  amountZar: number;
+  isUpgrade: boolean;
 }
 
 export interface WebhookPayload {
@@ -200,11 +214,13 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    uid?: string;
   };
   subscription?: PaymentSessionSubscriptionOptions;
 }
@@ -619,11 +635,13 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 = params.customStr5 ?? params.customFields?.uid;
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5;
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -881,6 +899,143 @@ export class PaymentGatewayService {
   }
 
   /**
+   * Shared server-side lookup of prior paid Tier 1 orders for a parcel so both
+   * checkout routes and the pricing quote gateway compute upgrade credits from
+   * verified database records rather than client-supplied fields.
+   */
+  public async getPriorPaidAmountZar(params: {
+    profile: DossierProfile;
+    uid?: string;
+    buyerEmail?: string;
+    sg26?: string;
+    erfNumber?: string;
+    suburb?: string;
+  }): Promise<number> {
+    if (params.profile !== 'TIER_2_FEASIBILITY' || !this.db) {
+      return 0;
+    }
+
+    const normalizedUid = typeof params.uid === 'string' ? params.uid.trim() : '';
+    const normalizedEmail =
+      typeof params.buyerEmail === 'string' ? params.buyerEmail.toLowerCase().trim() : '';
+    const normalizedSg26 = typeof params.sg26 === 'string' ? params.sg26.trim().toUpperCase() : '';
+    const normalizedErf =
+      typeof params.erfNumber === 'string' ? params.erfNumber.trim().toUpperCase() : '';
+    const normalizedSuburb =
+      typeof params.suburb === 'string' ? params.suburb.trim().toLowerCase() : '';
+
+    if (!normalizedUid && !normalizedEmail) {
+      return 0;
+    }
+    if (!normalizedSg26 && !normalizedErf) {
+      return 0;
+    }
+
+    const matchesParcel = (data: Record<string, unknown>): boolean => {
+      const docSg26 = typeof data.sg26 === 'string' ? data.sg26.trim().toUpperCase() : '';
+      if (normalizedSg26 && docSg26) {
+        return docSg26 === normalizedSg26;
+      }
+      const docErf =
+        typeof data.erfNumber === 'string' ? data.erfNumber.trim().toUpperCase() : '';
+      if (!normalizedErf || !docErf || docErf !== normalizedErf) {
+        return false;
+      }
+      if (!normalizedSuburb) {
+        return true;
+      }
+      const docSuburb =
+        typeof data.suburb === 'string' ? data.suburb.trim().toLowerCase() : '';
+      return !docSuburb || docSuburb === normalizedSuburb;
+    };
+
+    const extractMaxPriorPaid = (
+      snapshot: { empty?: boolean; docs?: Array<{ data?: () => Record<string, unknown> }> } | null | undefined,
+      allowOnlyMatchingOrUnownedUid: boolean
+    ): number => {
+      if (!snapshot || snapshot.empty || !Array.isArray(snapshot.docs)) {
+        return 0;
+      }
+      let maxPaid = 0;
+      for (const doc of snapshot.docs) {
+        const data = typeof doc.data === 'function' ? doc.data() : (doc as Record<string, unknown>);
+        if (!data || data.status !== 'PAID' || data.profile !== 'TIER_1_FACTUAL') {
+          continue;
+        }
+        if (allowOnlyMatchingOrUnownedUid && normalizedUid) {
+          const docUid = typeof data.uid === 'string' ? data.uid.trim() : '';
+          if (docUid && docUid !== normalizedUid) {
+            continue;
+          }
+        }
+        if (!matchesParcel(data)) {
+          continue;
+        }
+        const paid = Number(data.amountZar);
+        if (Number.isFinite(paid) && paid > maxPaid) {
+          maxPaid = paid;
+        }
+      }
+      return maxPaid;
+    };
+
+    try {
+      const col = this.db.collection('commercial_transactions');
+      if (typeof col.where !== 'function') {
+        return 0;
+      }
+
+      let bestCredit = 0;
+
+      if (normalizedUid) {
+        const uidSnap = await col
+          .where('uid', '==', normalizedUid)
+          .where('profile', '==', 'TIER_1_FACTUAL')
+          .where('status', '==', 'PAID')
+          .get();
+        bestCredit = Math.max(bestCredit, extractMaxPriorPaid(uidSnap, false));
+      }
+
+      if (bestCredit === 0 && normalizedEmail) {
+        const emailSnap = await col
+          .where('buyerEmail', '==', normalizedEmail)
+          .where('profile', '==', 'TIER_1_FACTUAL')
+          .where('status', '==', 'PAID')
+          .get();
+        bestCredit = Math.max(bestCredit, extractMaxPriorPaid(emailSnap, true));
+      }
+
+      return bestCredit;
+    } catch (err) {
+      console.warn('[PaymentGatewayService] getPriorPaidAmountZar query error:', err);
+      return 0;
+    }
+  }
+
+  /**
+   * Compute a server-verified parcel price quote including any prior Tier 1 credit.
+   */
+  public async getParcelPriceQuote(params: {
+    profile: DossierProfile;
+    uid?: string;
+    buyerEmail?: string;
+    sg26?: string;
+    erfNumber?: string;
+    suburb?: string;
+  }): Promise<ParcelPriceQuote> {
+    const baseAmountZar = params.profile === 'TIER_1_FACTUAL' ? 199 : 450;
+    const priorPaidAmountZar = await this.getPriorPaidAmountZar(params);
+    const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, priorPaidAmountZar);
+    return {
+      profile: params.profile,
+      baseAmountZar,
+      priorPaidAmountZar,
+      amountZar,
+      isUpgrade,
+    };
+  }
+
+  /**
    * Issue a cryptographic HMAC-SHA256 signed entitlement token.
    */
   public issueEntitlementToken(params: {
@@ -1008,8 +1163,45 @@ export class PaymentGatewayService {
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        uid: params.uid,
       },
     });
+
+    // Best-effort persistence of server-verified checkout session identity so
+    // webhook fulfillment can recover verified uid even if a PSP payload omits it.
+    if (this.db && session.sessionId) {
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const sessionRef = this.db
+          .collection('commercial_checkout_sessions')
+          .doc(session.sessionId);
+        if (sessionRef && typeof sessionRef.set === 'function') {
+          await Promise.race([
+            sessionRef.set({
+              sessionId: session.sessionId,
+              reference,
+              uid: params.uid || null,
+              buyerEmail: params.buyerEmail.toLowerCase().trim(),
+              erfNumber: params.erfNumber,
+              suburb: params.suburb,
+              profile: params.profile,
+              sg26: params.sg26 || null,
+              amountZar,
+              priorPaidAmountZar: params.priorPaidAmountZar ?? 0,
+              isUpgrade,
+              createdAt: new Date().toISOString(),
+            }),
+            new Promise<void>((resolve) => {
+              timeoutId = setTimeout(resolve, 1500);
+            }),
+          ]);
+        }
+      } catch (sessionErr) {
+        console.warn('[PaymentGatewayService] Failed to persist checkout session metadata:', sessionErr);
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
+    }
 
     return {
       sessionId: session.sessionId,
@@ -1117,7 +1309,7 @@ export class PaymentGatewayService {
         pspReference: payload.pspReference,
         sessionId: payload.sessionId,
         amountZar: payload.amountZar,
-        buyerEmail: payload.buyerEmail,
+        buyerEmail: payload.buyerEmail.toLowerCase().trim(),
         uid: payload.uid || null,
         sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
@@ -1144,6 +1336,8 @@ export class PaymentGatewayService {
 
   /**
    * Check if user has an active 24-hour entitlement for a given parcel & profile.
+   * When signed in (uid present), queries by uid first and falls back to buyerEmail
+   * for legacy unauthenticated (uid: null) orders matching the verified email.
    */
   async checkEntitlement(params: {
     uid?: string;
@@ -1153,32 +1347,73 @@ export class PaymentGatewayService {
   }): Promise<{ entitled: boolean; token?: string; expiresAt?: string; orderId?: string }> {
     if (!this.db) return { entitled: false };
 
+    const normalizedUid = typeof params.uid === 'string' ? params.uid.trim() : '';
+    const normalizedEmail =
+      typeof params.buyerEmail === 'string' ? params.buyerEmail.toLowerCase().trim() : '';
+    if (!normalizedUid && !normalizedEmail) return { entitled: false };
+
+    const findActiveMatch = (
+      snapshot: { empty?: boolean; docs?: Array<{ id?: string; data: () => Record<string, unknown> }> } | null | undefined,
+      requireUnownedOrSameUid: boolean
+    ): { entitled: boolean; token?: string; expiresAt?: string; orderId?: string } | null => {
+      if (!snapshot || snapshot.empty || !Array.isArray(snapshot.docs)) {
+        return null;
+      }
+      const nowIso = new Date().toISOString();
+      for (const doc of snapshot.docs) {
+        const data = doc.data();
+        if (requireUnownedOrSameUid && normalizedUid) {
+          const docUid = typeof data.uid === 'string' ? data.uid.trim() : '';
+          if (docUid && docUid !== normalizedUid) {
+            continue;
+          }
+        }
+        if (
+          typeof data.expiresAt === 'string' &&
+          data.expiresAt > nowIso &&
+          typeof data.entitlementToken === 'string' &&
+          data.entitlementToken
+        ) {
+          return {
+            entitled: true,
+            token: data.entitlementToken,
+            expiresAt: data.expiresAt,
+            orderId:
+              (typeof data.pspReference === 'string' && data.pspReference) || doc.id,
+          };
+        }
+      }
+      return null;
+    };
+
     try {
       const col = this.db.collection('commercial_transactions');
-      if (typeof (col as any).where === 'function') {
-        const queryField = params.uid ? 'uid' : 'buyerEmail';
-        const queryVal = params.uid || (params.buyerEmail ? params.buyerEmail.toLowerCase().trim() : '');
-        if (!queryVal) return { entitled: false };
+      if (typeof col.where === 'function') {
+        if (normalizedUid) {
+          const uidSnapshot = await col
+            .where('uid', '==', normalizedUid)
+            .where('sg26', '==', params.sg26)
+            .where('profile', '==', params.profile)
+            .where('status', '==', 'PAID')
+            .get();
 
-        const snapshot = await (col as any)
-          .where(queryField, '==', queryVal)
-          .where('sg26', '==', params.sg26)
-          .where('profile', '==', params.profile)
-          .where('status', '==', 'PAID')
-          .get();
+          const uidMatch = findActiveMatch(uidSnapshot, false);
+          if (uidMatch) {
+            return uidMatch;
+          }
+        }
 
-        if (snapshot && !snapshot.empty) {
-          const nowIso = new Date().toISOString();
-          for (const doc of snapshot.docs) {
-            const data = doc.data();
-            if (data.expiresAt && data.expiresAt > nowIso && data.entitlementToken) {
-              return {
-                entitled: true,
-                token: data.entitlementToken,
-                expiresAt: data.expiresAt,
-                orderId: data.pspReference || doc.id,
-              };
-            }
+        if (normalizedEmail) {
+          const emailSnapshot = await col
+            .where('buyerEmail', '==', normalizedEmail)
+            .where('sg26', '==', params.sg26)
+            .where('profile', '==', params.profile)
+            .where('status', '==', 'PAID')
+            .get();
+
+          const emailMatch = findActiveMatch(emailSnapshot, Boolean(normalizedUid));
+          if (emailMatch) {
+            return emailMatch;
           }
         }
       }

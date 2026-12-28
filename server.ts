@@ -3009,6 +3009,30 @@ async function startServer() {
           code: 'PSP_NOT_CONFIGURED',
         });
       }
+      let priorPaidAmountZar = 0;
+      if (profile === 'TIER_2_FEASIBILITY') {
+        let lookupTimeoutId: ReturnType<typeof setTimeout> | undefined;
+        try {
+          priorPaidAmountZar = await Promise.race([
+            paymentService.getPriorPaidAmountZar({
+              profile: profile as DossierProfile,
+              uid,
+              buyerEmail,
+              sg26: sg26 ? String(sg26) : undefined,
+              erfNumber: String(erfNumber),
+              suburb: String(suburb),
+            }),
+            new Promise<number>((resolve) => {
+              lookupTimeoutId = setTimeout(() => resolve(0), 2500);
+            }),
+          ]);
+        } catch {
+          priorPaidAmountZar = 0;
+        } finally {
+          if (lookupTimeoutId) clearTimeout(lookupTimeoutId);
+        }
+      }
+
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -3016,6 +3040,7 @@ async function startServer() {
         buyerEmail,
         uid,
         sg26: sg26 ? String(sg26) : undefined,
+        priorPaidAmountZar,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
@@ -3124,12 +3149,39 @@ async function startServer() {
       }
 
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
+      const sessionId = String(
+        payload.sessionId || (payload.m_payment_id ? `pf_${payload.m_payment_id}` : pspReference)
+      ).trim();
       const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
       const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
-      const custom_str1 = payload.custom_str1 || payload.uid;
-      const custom_str2 = payload.custom_str2 || payload.sg26;
-      const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
+
+      let checkoutSessionData: Record<string, unknown> | null = null;
+      if (sessionId) {
+        try {
+          const sessionSnap = await db.collection('commercial_checkout_sessions').doc(sessionId).get();
+          if (sessionSnap?.exists) {
+            checkoutSessionData = (sessionSnap.data() as Record<string, unknown>) || null;
+          }
+        } catch {
+          checkoutSessionData = null;
+        }
+      }
+
+      const resolvedUid =
+        (typeof checkoutSessionData?.uid === 'string' && checkoutSessionData.uid.trim()) ||
+        (typeof payload.custom_str5 === 'string' && payload.custom_str5.trim()) ||
+        payload.uid ||
+        payload.custom_str1 ||
+        undefined;
+      const resolvedSg26 =
+        (typeof checkoutSessionData?.sg26 === 'string' && checkoutSessionData.sg26.trim()) ||
+        (typeof payload.custom_str4 === 'string' && payload.custom_str4.trim()) ||
+        payload.sg26 ||
+        payload.custom_str2 ||
+        undefined;
+      const custom_str3 =
+        checkoutSessionData?.profile || payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
 
       // A Firestore transaction never rejects when the backend is unreachable — it
       // never settles, so the webhook would hang with no response at all. Bound
@@ -3137,14 +3189,14 @@ async function startServer() {
       const result = await Promise.race([
         paymentService.processWebhookPayment({
           pspReference,
-          sessionId: payload.sessionId || pspReference,
+          sessionId,
           amountZar,
           status: status as any,
           buyerEmail,
-          uid: custom_str1,
-          sg26: custom_str2,
-          erfNumber: payload.item_name || 'Parcel',
-          suburb: 'Cape Town',
+          uid: resolvedUid,
+          sg26: resolvedSg26,
+          erfNumber: String(checkoutSessionData?.erfNumber || payload.item_name || 'Parcel'),
+          suburb: String(checkoutSessionData?.suburb || 'Cape Town'),
           profile: custom_str3 as DossierProfile,
         }),
         new Promise<never>((_, reject) =>
@@ -3178,10 +3230,14 @@ async function startServer() {
     const isSuperAdmin = Boolean(
       authReq.auth?.identity?.isSuperAdmin || authReq.auth?.identity?.role === 'super_admin'
     );
-    const sg26 = String(req.query.sg26 || '');
-    const profile = (req.query.profile as DossierProfile) || 'TIER_1_FACTUAL';
+    const sg26 = String(req.query.sg26 || '').trim();
+    const erfNumber = String(req.query.erfNumber || '').trim();
+    const suburb = String(req.query.suburb || '').trim();
+    const scope = String(req.query.scope || '').trim();
+    const profile: DossierProfile =
+      req.query.profile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL';
 
-    if (!sg26) {
+    if (!sg26 && !erfNumber && scope !== 'workspace') {
       return res.status(400).json({ error: "sg26 query parameter is required" });
     }
 
@@ -3221,12 +3277,44 @@ async function startServer() {
         buyerEmail,
         tenantId,
         isSuperAdmin,
-        sg26,
+        sg26: sg26 || undefined,
         profile,
         token,
       });
 
-      return res.json(result);
+      let quote: {
+        profile: DossierProfile;
+        baseAmountZar: number;
+        priorPaidAmountZar: number;
+        amountZar: number;
+        isUpgrade: boolean;
+      };
+      try {
+        quote = await withFirestoreTimeout(
+          paymentService.getParcelPriceQuote({
+            profile,
+            uid,
+            buyerEmail,
+            sg26: sg26 || undefined,
+            erfNumber: erfNumber || undefined,
+            suburb: suburb || undefined,
+          })
+        );
+      } catch {
+        const baseAmountZar = profile === 'TIER_1_FACTUAL' ? 199 : 450;
+        quote = {
+          profile,
+          baseAmountZar,
+          priorPaidAmountZar: 0,
+          amountZar: baseAmountZar,
+          isUpgrade: false,
+        };
+      }
+
+      return res.json({
+        ...result,
+        quote,
+      });
     } catch (err) {
       if (err?.message === 'FIRESTORE_TIMEOUT') {
         return res.status(503).json({
@@ -7267,13 +7355,66 @@ async function startServer() {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
+      // Optional authenticated attribution: verify Firebase Bearer token when
+      // present so signed-in purchases attach verified uid while keeping guests unblocked.
+      // Never trust client-supplied uid or priorPaidAmountZar from req.body.
+      let verifiedUid: string | undefined;
+      let verifiedEmail: string | undefined;
+      const authHeader = req.headers.authorization;
+      const adminAuth = getAdminAuth();
+      if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ') && adminAuth) {
+        try {
+          const decoded = await adminAuth.verifyIdToken(authHeader.slice(7).trim());
+          if (decoded?.uid) {
+            verifiedUid = String(decoded.uid);
+          }
+          if (decoded?.email) {
+            verifiedEmail = String(decoded.email);
+          }
+        } catch {
+          // Guest-reachable endpoint: ignore invalid/expired bearer tokens.
+          verifiedUid = undefined;
+          verifiedEmail = undefined;
+        }
+      }
+
+      const resolvedProfile: DossierProfile =
+        profile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL';
+      const normalizedBuyerEmail = String(buyerEmail).trim();
+
+      let priorPaidAmountZar = 0;
+      if (resolvedProfile === 'TIER_2_FEASIBILITY') {
+        let lookupTimeoutId: ReturnType<typeof setTimeout> | undefined;
+        try {
+          priorPaidAmountZar = await Promise.race([
+            gateway.getPriorPaidAmountZar({
+              profile: resolvedProfile,
+              uid: verifiedUid,
+              buyerEmail: verifiedEmail || normalizedBuyerEmail,
+              sg26: sg26 ? String(sg26) : undefined,
+              erfNumber: String(erfNumber),
+              suburb: String(suburb),
+            }),
+            new Promise<number>((resolve) => {
+              lookupTimeoutId = setTimeout(() => resolve(0), 2500);
+            }),
+          ]);
+        } catch {
+          priorPaidAmountZar = 0;
+        } finally {
+          if (lookupTimeoutId) clearTimeout(lookupTimeoutId);
+        }
+      }
+
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
       const session = await gateway.createCheckoutSession({
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+        profile: resolvedProfile,
         erfNumber: String(erfNumber),
         suburb: String(suburb),
-        buyerEmail: String(buyerEmail),
+        buyerEmail: normalizedBuyerEmail,
+        uid: verifiedUid,
+        priorPaidAmountZar,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
@@ -7426,6 +7567,31 @@ async function startServer() {
       }
       const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
 
+      // Recover server-verified uid from checkout session metadata or PayFast custom_str5
+      let checkoutSessionUid: string | undefined;
+      if (sessionId) {
+        try {
+          const sessionSnap = await db
+            .collection('commercial_checkout_sessions')
+            .doc(sessionId)
+            .get();
+          const sessionData = sessionSnap?.exists
+            ? (sessionSnap.data() as Record<string, unknown>)
+            : null;
+          if (typeof sessionData?.uid === 'string' && sessionData.uid.trim()) {
+            checkoutSessionUid = sessionData.uid.trim();
+          }
+        } catch {
+          checkoutSessionUid = undefined;
+        }
+      }
+      const verifiedUid =
+        checkoutSessionUid ||
+        (typeof rawBody.custom_str5 === 'string' && rawBody.custom_str5.trim()
+          ? rawBody.custom_str5.trim()
+          : undefined) ||
+        (typeof rawBody.uid === 'string' && rawBody.uid.trim() ? rawBody.uid.trim() : undefined);
+
       const sealStore = new ReportSealStore({ db });
       const fulfilled = await fulfillAndStoreSealedDossier(
         {
@@ -7437,7 +7603,7 @@ async function startServer() {
           zoningCode: matchedParcel?.zoning,
           address: matchedParcel?.address,
           coordinates: matchedParcel?.coordinates,
-          tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
+          tenantId: verifiedUid ? `tenant_${verifiedUid}` : 'public',
         },
         { sealStore, blobStore }
       );
@@ -7451,7 +7617,7 @@ async function startServer() {
         erfNumber: fulfilled.sealRecord.erfNumber,
         suburb: fulfilled.sealRecord.allotmentArea,
         profile,
-        uid: rawBody.uid,
+        uid: verifiedUid,
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
         metadata: rawBody?.metadata,

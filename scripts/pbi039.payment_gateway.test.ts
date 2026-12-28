@@ -806,4 +806,157 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken(''), false);
     });
   });
+
+  describe('Shared Entitlement Fallback, Prior Tier 1 Upgrade Lookup & Checkout Session Identity', () => {
+    test('26. checkEntitlement falls back to buyerEmail for legacy uid:null guest orders without cross-user leakage', async () => {
+      const sg26 = 'C01600010000777700000';
+      const legacyEmail = 'legacy.buyer@example.com';
+
+      // Guest purchase saved with uid: null
+      await gateway.processWebhookPayment({
+        pspReference: 'pf_legacy_guest_order_1',
+        sessionId: 'sess_legacy_guest_1',
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: legacyEmail,
+        sg26,
+        erfNumber: '7777',
+        suburb: 'Sea Point',
+        profile: 'TIER_1_FACTUAL',
+      });
+
+      // Signed-in user with matching verified email recovers the legacy guest purchase
+      const recovered = await gateway.checkEntitlement({
+        uid: 'signed_in_uid_777',
+        buyerEmail: 'LEGACY.BUYER@EXAMPLE.COM',
+        sg26,
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(recovered.entitled, true);
+      assert.equal(recovered.orderId, 'pf_legacy_guest_order_1');
+
+      // A purchase owned by a different uid must NOT be returned via email fallback
+      const ownedSg26 = 'C01600010000888800000';
+      await gateway.processWebhookPayment({
+        pspReference: 'pf_other_uid_order_1',
+        sessionId: 'sess_other_uid_1',
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: 'shared@example.com',
+        uid: 'owner_uid_A',
+        sg26: ownedSg26,
+        erfNumber: '8888',
+        suburb: 'Claremont',
+        profile: 'TIER_1_FACTUAL',
+      });
+
+      const leaked = await gateway.checkEntitlement({
+        uid: 'different_uid_B',
+        buyerEmail: 'shared@example.com',
+        sg26: ownedSg26,
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(leaked.entitled, false);
+    });
+
+    test('27. getPriorPaidAmountZar and getParcelPriceQuote compute R251 Tier 2 upgrade credit from prior paid Tier 1 orders', async () => {
+      const sg26 = 'C01600010000999900000';
+      const uid = 'upgrade_user_1';
+      const email = 'upgrader@example.com';
+
+      // Before Tier 1 payment: full R450 price
+      const beforeQuote = await gateway.getParcelPriceQuote({
+        profile: 'TIER_2_FEASIBILITY',
+        uid,
+        buyerEmail: email,
+        sg26,
+        erfNumber: '9999',
+        suburb: 'Green Point',
+      });
+      assert.equal(beforeQuote.amountZar, 450);
+      assert.equal(beforeQuote.priorPaidAmountZar, 0);
+      assert.equal(beforeQuote.isUpgrade, false);
+
+      // Complete Tier 1 payment (R199)
+      await gateway.processWebhookPayment({
+        pspReference: 'pf_tier1_for_upgrade',
+        sessionId: 'sess_tier1_for_upgrade',
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: email,
+        uid,
+        sg26,
+        erfNumber: '9999',
+        suburb: 'Green Point',
+        profile: 'TIER_1_FACTUAL',
+      });
+
+      // After Tier 1 payment: R251 upgrade quote
+      const afterQuote = await gateway.getParcelPriceQuote({
+        profile: 'TIER_2_FEASIBILITY',
+        uid,
+        buyerEmail: email,
+        sg26,
+        erfNumber: '9999',
+        suburb: 'Green Point',
+      });
+      assert.equal(afterQuote.baseAmountZar, 450);
+      assert.equal(afterQuote.priorPaidAmountZar, 199);
+      assert.equal(afterQuote.amountZar, 251);
+      assert.equal(afterQuote.isUpgrade, true);
+
+      // Different parcel still gets full R450
+      const otherParcelQuote = await gateway.getParcelPriceQuote({
+        profile: 'TIER_2_FEASIBILITY',
+        uid,
+        buyerEmail: email,
+        sg26: 'C01600010000111100000',
+        erfNumber: '1111',
+        suburb: 'Rondebosch',
+      });
+      assert.equal(otherParcelQuote.amountZar, 450);
+      assert.equal(otherParcelQuote.isUpgrade, false);
+    });
+
+    test('28. createCheckoutSession propagates uid via PayFast custom_str5 and persists commercial_checkout_sessions metadata', async () => {
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase: 'test_passphrase_secret',
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb,
+        secretKey: 'test-hmac-secret-key-for-pbi039',
+      });
+
+      const session = await pfGateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '9999',
+        suburb: 'Green Point',
+        buyerEmail: 'Upgrader@Example.com',
+        uid: 'verified_uid_999',
+        sg26: 'C01600010000999900000',
+        priorPaidAmountZar: 199,
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      assert.equal(session.amountZar, 251);
+      assert.equal(session.isUpgrade, true);
+
+      const checkoutUrl = new URL(session.checkoutUrl);
+      assert.equal(checkoutUrl.searchParams.get('amount'), '251.00');
+      assert.equal(checkoutUrl.searchParams.get('custom_str5'), 'verified_uid_999');
+
+      const storedSession = mockDbState[`commercial_checkout_sessions/${session.sessionId}`];
+      assert.ok(storedSession, 'checkout session metadata must be persisted');
+      assert.equal(storedSession.uid, 'verified_uid_999');
+      assert.equal(storedSession.buyerEmail, 'upgrader@example.com');
+      assert.equal(storedSession.amountZar, 251);
+      assert.equal(storedSession.priorPaidAmountZar, 199);
+      assert.equal(storedSession.isUpgrade, true);
+    });
+  });
 });

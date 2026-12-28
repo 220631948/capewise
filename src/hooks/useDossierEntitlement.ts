@@ -41,6 +41,7 @@ import {
   useBillingEntitlementCore,
   type BillingCheckoutUrls,
   type BillingMockCompleteSession,
+  type BillingPriceQuote,
   type EntitlementSource,
 } from '@/hooks/useBillingEntitlementCore';
 import type { DossierProfile } from '@/services/permitwise/FeasibilityDossierService';
@@ -61,6 +62,7 @@ export interface DossierEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  quote: BillingPriceQuote | null;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
@@ -98,10 +100,17 @@ export function useDossierEntitlement({
     [sg26, erfNumber, suburb, profile]
   );
 
+  const statusParams = new URLSearchParams({
+    sg26,
+    profile,
+  });
+  if (erfNumber) statusParams.set('erfNumber', erfNumber);
+  if (suburb) statusParams.set('suburb', suburb);
+
   return useBillingEntitlementCore({
     requestKey: `${sg26}::${profile}`,
     hasRequiredKeys: Boolean(sg26),
-    statusQuery: `sg26=${encodeURIComponent(sg26)}&profile=${encodeURIComponent(profile)}`,
+    statusQuery: statusParams.toString(),
     buildCheckoutPayload,
     buildMockCompletePayload,
     popupName: 'payfast_checkout',

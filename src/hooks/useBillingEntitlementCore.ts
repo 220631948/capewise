@@ -74,6 +74,14 @@ export interface UseBillingEntitlementCoreOptions {
 
 export type EntitlementSource = 'per_parcel_token' | 'subscription';
 
+export interface BillingPriceQuote {
+  profile: string;
+  baseAmountZar: number;
+  priorPaidAmountZar: number;
+  amountZar: number;
+  isUpgrade: boolean;
+}
+
 export interface BillingEntitlementState {
   isEntitled: boolean;
   entitlementSource: EntitlementSource | null;
@@ -83,6 +91,7 @@ export interface BillingEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  quote: BillingPriceQuote | null;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
@@ -110,6 +119,7 @@ export function useBillingEntitlementCore({
   const [exportsUsed, setExportsUsed] = useState<number | null>(null);
   const [exportQuota, setExportQuota] = useState<number | null>(null);
   const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const [quote, setQuote] = useState<BillingPriceQuote | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -155,6 +165,7 @@ export function useBillingEntitlementCore({
       exportQuota?: number | null;
       quotaExhausted?: boolean;
       entitlementSource?: EntitlementSource | null;
+      quote?: BillingPriceQuote | null;
     }): boolean => {
       if (!isCurrent()) return false;
       setIsEntitled(false);
@@ -165,6 +176,7 @@ export function useBillingEntitlementCore({
       setExportsUsed(subscriptionMeta?.exportsUsed ?? null);
       setExportQuota(subscriptionMeta?.exportQuota ?? null);
       setQuotaExhausted(Boolean(subscriptionMeta?.quotaExhausted));
+      setQuote(subscriptionMeta?.quote ?? null);
       return false;
     };
 
@@ -212,6 +224,19 @@ export function useBillingEntitlementCore({
         data.reason === 'QUOTA_EXHAUSTED' ||
         (parsedExportsUsed !== null && parsedExportQuota !== null && parsedExportsUsed >= parsedExportQuota);
 
+      const parsedQuote: BillingPriceQuote | null =
+        data?.quote &&
+        typeof data.quote === 'object' &&
+        typeof data.quote.amountZar === 'number'
+          ? {
+              profile: String(data.quote.profile || ''),
+              baseAmountZar: Number(data.quote.baseAmountZar ?? data.quote.amountZar),
+              priorPaidAmountZar: Number(data.quote.priorPaidAmountZar ?? 0),
+              amountZar: Number(data.quote.amountZar),
+              isUpgrade: Boolean(data.quote.isUpgrade),
+            }
+          : null;
+
       if (data.entitled && (source === 'subscription' || Boolean(data.token))) {
         setIsEntitled(true);
         setEntitlementSource(source);
@@ -221,6 +246,7 @@ export function useBillingEntitlementCore({
         setExportsUsed(parsedExportsUsed);
         setExportQuota(parsedExportQuota);
         setQuotaExhausted(false);
+        setQuote(parsedQuote);
         return true;
       }
       if (source === 'subscription' && isQuotaExhausted) {
@@ -230,9 +256,10 @@ export function useBillingEntitlementCore({
           exportsUsed: parsedExportsUsed,
           exportQuota: parsedExportQuota,
           quotaExhausted: true,
+          quote: parsedQuote,
         });
       }
-      return applyDenied();
+      return applyDenied({ quote: parsedQuote });
     } catch (err) {
       console.warn(`[${logTag}] checkStatus error:`, err);
       setIsLoading(false);
@@ -380,6 +407,7 @@ export function useBillingEntitlementCore({
     exportsUsed,
     exportQuota,
     quotaExhausted,
+    quote,
     isLoading,
     isCheckingOut,
     checkoutError,

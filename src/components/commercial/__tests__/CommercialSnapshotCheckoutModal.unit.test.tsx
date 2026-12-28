@@ -393,4 +393,207 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /independent verification/i);
     });
   });
+
+  it('shows Export with Workspace Plan for active subscribers with remaining quota and exports without PayFast checkout', async () => {
+    let statusAuthHeader: string | null = null;
+    let generateAuthHeader: string | null = null;
+    let checkoutCalled = false;
+    let completedResult: { sealId: string; shortCode: string } | null = null;
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      if (url.includes('/api/billing/entitlements/status')) {
+        statusAuthHeader = headers.get('authorization');
+        return new Response(
+          JSON.stringify({
+            entitled: true,
+            entitlementSource: 'subscription',
+            planId: 'pro',
+            exportsUsed: 3,
+            exportQuota: 25,
+            quotaExhausted: false,
+            quote: {
+              profile: 'TIER_1_FACTUAL',
+              baseAmountZar: 199,
+              priorPaidAmountZar: 0,
+              amountZar: 199,
+              isUpgrade: false,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/planning/dossier/generate')) {
+        generateAuthHeader = headers.get('authorization');
+        return new Response(
+          JSON.stringify({
+            success: true,
+            dossierId: 'dossier-quota-1',
+            sha256Digest: 'abcdef1234567890abcdef1234567890',
+            filename: 'CapeWise-Dossier-Erf1029.pdf',
+            certificate: { payloadFingerprint: 'abcdef1234567890' },
+            pdfBase64: '',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        checkoutCalled = true;
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal(
+      {
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        sg26: 'C01600010000102900000',
+        user: {
+          uid: 'subscriber-uid-1',
+          email: 'pro@capewise.test',
+          getIdToken: async () => 'signed-in-subscriber-bearer',
+        },
+        onComplete: (res) => {
+          completedResult = { sealId: res.sealId, shortCode: res.shortCode };
+        },
+      },
+      mockFetch,
+      async ({ rootNode }) => {
+        // Wait for entitlement pre-check microtasks to flush
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+        });
+
+        assert.strictEqual(statusAuthHeader, 'Bearer signed-in-subscriber-bearer');
+        const quotaPanel = rootNode.querySelector('[data-testid="workspace-quota-panel"]');
+        assert.ok(quotaPanel, 'workspace quota panel must render for active subscriber');
+        assert.match(quotaPanel.textContent || '', /Pro Plan Active/i);
+        assert.match(quotaPanel.textContent || '', /22 of 25 monthly exports remaining/i);
+        assert.strictEqual(
+          findButtonByText(rootNode, 'Create Checkout Session'),
+          undefined,
+          'PayFast checkout CTA must be hidden when workspace quota covers the export'
+        );
+
+        const exportBtn = findButtonByText(rootNode, 'Export with Workspace Plan')!;
+        assert.ok(exportBtn, 'Export with Workspace Plan button must be rendered');
+        assert.strictEqual(exportBtn.disabled, false);
+
+        await act(async () => {
+          exportBtn.click();
+          await new Promise((r) => setTimeout(r, 10));
+        });
+
+        assert.strictEqual(generateAuthHeader, 'Bearer signed-in-subscriber-bearer');
+        assert.strictEqual(checkoutCalled, false, 'PayFast checkout must not be invoked');
+        assert.ok(completedResult, 'onComplete callback must fire after quota export');
+        assert.strictEqual(completedResult.sealId, 'abcdef1234567890abcdef1234567890');
+        assert.match(rootNode.textContent || '', /Dossier Downloaded/i);
+      }
+    );
+  });
+
+  it('displays R251 Tier 2 upgrade quote for returning Tier 1 buyers and attaches Firebase Bearer token on snapshot checkout', async () => {
+    let capturedCheckoutAuth: string | null = null;
+    let capturedCheckoutBody: Record<string, unknown> | null = null;
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      if (url.includes('/api/billing/entitlements/status')) {
+        return new Response(
+          JSON.stringify({
+            entitled: false,
+            reason: 'SUBSCRIPTION_REQUIRED',
+            quote: {
+              profile: 'TIER_2_FEASIBILITY',
+              baseAmountZar: 450,
+              priorPaidAmountZar: 199,
+              amountZar: 251,
+              isUpgrade: true,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            found: true,
+            erfNumber: '1029',
+            suburb: 'Sea Point',
+            sg26Code: 'C01600010000102900000',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        capturedCheckoutAuth = headers.get('authorization');
+        capturedCheckoutBody = JSON.parse(String(init?.body ?? '{}'));
+        return new Response(
+          JSON.stringify({
+            sessionId: 'sess-upgrade-251',
+            checkoutUrl: '#upgrade-payment',
+            amountZar: 251,
+            profile: 'TIER_2_FEASIBILITY',
+            isUpgrade: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal(
+      {
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        sg26: 'C01600010000102900000',
+        initialProfile: 'TIER_2_FEASIBILITY',
+        user: {
+          uid: 'returning-buyer-uid',
+          email: 'returning@capewise.test',
+          getIdToken: async () => 'signed-in-buyer-bearer',
+        },
+      },
+      mockFetch,
+      async ({ rootNode }) => {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+        });
+
+        const upgradeBanner = rootNode.querySelector('[data-testid="tier2-upgrade-quote-banner"]');
+        assert.ok(upgradeBanner, 'R251 upgrade quote banner must render before checkout');
+        assert.match(upgradeBanner.textContent || '', /Tier 1 Credit Applied \(-R199\)/i);
+        assert.match(upgradeBanner.textContent || '', /R251/);
+
+        const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+        assert.ok(ackCheckbox);
+        await act(async () => {
+          ackCheckbox.click();
+        });
+
+        const upgradeBtn = findButtonByText(rootNode, 'Upgrade to Tier 2 (R251)')!;
+        assert.ok(upgradeBtn, 'Upgrade CTA must display verified R251 quote');
+        assert.strictEqual(upgradeBtn.disabled, false);
+
+        await act(async () => {
+          upgradeBtn.click();
+          await new Promise((r) => setTimeout(r, 10));
+        });
+
+        assert.strictEqual(capturedCheckoutAuth, 'Bearer signed-in-buyer-bearer');
+        assert.ok(capturedCheckoutBody);
+        assert.strictEqual(capturedCheckoutBody.profile, 'TIER_2_FEASIBILITY');
+        assert.strictEqual(capturedCheckoutBody.buyerEmail, 'returning@capewise.test');
+        assert.strictEqual(capturedCheckoutBody.uid, undefined, 'client must not supply untrusted uid in body');
+        assert.strictEqual(
+          capturedCheckoutBody.priorPaidAmountZar,
+          undefined,
+          'client must not supply untrusted priorPaidAmountZar in body'
+        );
+      }
+    );
+  });
 });

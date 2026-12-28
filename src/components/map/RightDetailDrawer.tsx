@@ -1133,6 +1133,26 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             user={auth.currentUser}
             erfNumber={String(feature.erfNumber || feature.id || '')}
             suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
+            sg26={
+              String(
+                feature.propertyId ||
+                  (feature as { sg26Code?: string }).sg26Code ||
+                  ''
+              ) || undefined
+            }
+            parcelMetadata={{
+              zoningCode: feature.zoning || undefined,
+              extentM2:
+                Number(
+                  feature.areaSqm ||
+                    (feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()'] ||
+                    0
+                ) || undefined,
+              valuationZar: Number(feature.valuation || 0) || undefined,
+              coordinates: feature.center
+                ? [feature.center.lng, feature.center.lat]
+                : undefined,
+            }}
             initialProfile={commercialInitialProfile}
             onComplete={(result) => {
               setIsCommercialModalOpen(false);

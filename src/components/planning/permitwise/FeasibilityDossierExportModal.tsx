@@ -143,6 +143,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     exportsUsed: subscriptionExportsUsed,
     exportQuota: subscriptionExportQuota,
     quotaExhausted: subscriptionQuotaExhausted,
+    quote: pricingQuote,
     isLoading: isEntitlementLoading,
     isCheckingOut,
     checkoutError,
@@ -940,7 +941,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <>
                     <CreditCard className="w-3.5 h-3.5" />
                     <span>
-                      Unlock PDF with PayFast (R{DOSSIER_TIERS[selectedProfile].priceZar})
+                      {pricingQuote?.isUpgrade
+                        ? `Upgrade to Tier 2 with PayFast (R${pricingQuote.amountZar})`
+                        : `Unlock PDF with PayFast (R${pricingQuote?.amountZar ?? DOSSIER_TIERS[selectedProfile].priceZar})`}
                     </span>
                   </>
                 )}
@@ -983,6 +986,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             user={auth.currentUser}
             erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
             suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
+            sg26={sg26Code || undefined}
             initialProfile={selectedProfile}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);

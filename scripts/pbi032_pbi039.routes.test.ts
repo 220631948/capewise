@@ -38,7 +38,21 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
   const secretKey = 'test-secret-key-for-commercial-tokens';
   const mockDbState: Record<string, any> = {};
 
-  // Lightweight mock Firestore DB for transactional idempotency testing
+  // Lightweight mock Firestore DB for transactional idempotency & query testing
+  const makeQuery = (colName: string, filters: Array<[string, any]> = []) => ({
+    where: (field: string, _op: string, val: any) => makeQuery(colName, [...filters, [field, val]]),
+    get: async () => {
+      const prefix = `${colName}/`;
+      const matches = Object.entries(mockDbState)
+        .filter(([key, doc]) => {
+          if (!key.startsWith(prefix)) return false;
+          return filters.every(([f, v]) => doc?.[f] === v);
+        })
+        .map(([key, doc]) => ({ id: key.slice(prefix.length), data: () => doc }));
+      return { empty: matches.length === 0, docs: matches };
+    },
+  });
+
   const mockDb = {
     collection: (colName: string) => ({
       doc: (docId: string) => ({
@@ -50,6 +64,7 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
           mockDbState[`${colName}/${docId}`] = data;
         },
       }),
+      where: (field: string, op: string, val: any) => makeQuery(colName, [[field, val]]),
     }),
     runTransaction: async (updateFunction: (transaction: any) => Promise<any>) => {
       const transaction = {
@@ -414,5 +429,90 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
     const short = deriveShortCode(full);
     assert.equal(short.startsWith('CW-'), true);
     assert.equal(short.length, 11); // CW- + 8 chars
+  });
+
+  test('4o. Shared Upgrade Pricing & Auth Wiring: both checkout routes compute priorPaidAmountZar server-side and snapshot route verifies Bearer auth', async () => {
+    const { readFileSync } = await import('node:fs');
+    const serverSrc = readFileSync(new URL('../server.ts', import.meta.url), 'utf-8');
+
+    const billingStart = serverSrc.indexOf('"/api/billing/create-checkout-session"');
+    const billingEnd = serverSrc.indexOf('app.post("/api/billing/webhook"', billingStart);
+    assert.ok(billingStart > 0 && billingEnd > billingStart, 'billing checkout route must exist');
+    const billingRoute = serverSrc.slice(billingStart, billingEnd);
+    assert.match(billingRoute, /paymentService\.getPriorPaidAmountZar\(/);
+    assert.match(billingRoute, /priorPaidAmountZar,/);
+    assert.doesNotMatch(billingRoute, /body\.priorPaidAmountZar/);
+
+    const snapshotStart = serverSrc.indexOf("app.post('/api/commercial/checkout/snapshot'");
+    const snapshotEnd = serverSrc.indexOf("app.get('/api/commercial/orders/:reference/status'", snapshotStart);
+    assert.ok(snapshotStart > 0 && snapshotEnd > snapshotStart, 'snapshot checkout route must exist');
+    const snapshotRoute = serverSrc.slice(snapshotStart, snapshotEnd);
+    assert.match(snapshotRoute, /adminAuth\.verifyIdToken\(/);
+    assert.match(snapshotRoute, /gateway\.getPriorPaidAmountZar\(/);
+    assert.match(snapshotRoute, /uid:\s*verifiedUid/);
+    assert.match(snapshotRoute, /priorPaidAmountZar,/);
+    assert.doesNotMatch(snapshotRoute, /req\.body\.uid/);
+    assert.doesNotMatch(snapshotRoute, /req\.body\.priorPaidAmountZar/);
+
+    const webhookStart = serverSrc.indexOf("app.post('/api/commercial/webhook/payment'");
+    const webhookEnd = serverSrc.indexOf("app.post('/api/commercial/admin/fulfill-concierge'", webhookStart);
+    assert.ok(webhookStart > 0 && webhookEnd > webhookStart, 'commercial webhook route must exist');
+    const webhookRoute = serverSrc.slice(webhookStart, webhookEnd);
+    assert.match(webhookRoute, /commercial_checkout_sessions/);
+    assert.match(webhookRoute, /custom_str5/);
+    assert.match(webhookRoute, /uid:\s*verifiedUid/);
+
+    const statusStart = serverSrc.indexOf("app.get(\"/api/billing/entitlements/status\"");
+    const statusEnd = serverSrc.indexOf("if (isMockPaymentCompleteEnabled())", statusStart);
+    assert.ok(statusStart > 0 && statusEnd > statusStart, 'entitlement status route must exist');
+    const statusRoute = serverSrc.slice(statusStart, statusEnd);
+    assert.match(statusRoute, /paymentService\.getParcelPriceQuote\(/);
+    assert.match(statusRoute, /quote/);
+  });
+
+  test('4p. End-to-end Tier 1 purchase -> Tier 2 upgrade credit lookup produces R251 checkout session', async () => {
+    const sg26 = 'C01600010000444400000';
+    const uid = 'route_buyer_444';
+    const email = 'route.buyer@example.com';
+
+    // 1. User completes Tier 1 purchase (R199)
+    await gateway.processWebhookPayment({
+      pspReference: 'pf_route_tier1_444',
+      sessionId: 'sess_route_tier1_444',
+      amountZar: 199,
+      status: 'COMPLETE',
+      buyerEmail: email,
+      uid,
+      sg26,
+      erfNumber: '4444',
+      suburb: 'Sea Point',
+      profile: 'TIER_1_FACTUAL',
+    });
+
+    // 2. Server looks up prior paid Tier 1 amount and creates Tier 2 session
+    const priorPaidAmountZar = await gateway.getPriorPaidAmountZar({
+      profile: 'TIER_2_FEASIBILITY',
+      uid,
+      buyerEmail: email,
+      sg26,
+      erfNumber: '4444',
+      suburb: 'Sea Point',
+    });
+    assert.equal(priorPaidAmountZar, 199);
+
+    const upgradeSession = await gateway.createCheckoutSession({
+      profile: 'TIER_2_FEASIBILITY',
+      erfNumber: '4444',
+      suburb: 'Sea Point',
+      buyerEmail: email,
+      uid,
+      sg26,
+      priorPaidAmountZar,
+      returnUrl: 'https://capewise.co.za/commercial/success',
+      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
+
+    assert.equal(upgradeSession.amountZar, 251);
+    assert.equal(upgradeSession.isUpgrade, true);
   });
 });
