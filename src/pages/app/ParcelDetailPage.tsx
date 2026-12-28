@@ -79,7 +79,7 @@
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
-import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, Share2, Code2, Link2 } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
   DropdownMenu,
@@ -111,12 +111,18 @@ import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { buildPublicParcelScorecardUrl } from '@/utils/publicShareLinks';
 
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
 );
 const PriceForecastChart = lazy(() =>
   import('@/components/charts/PriceForecastChart').then((m) => ({ default: m.PriceForecastChart }))
+);
+const ParcelEmbedSnippetDialog = lazy(() =>
+  import('@/components/property/ParcelEmbedSnippetDialog').then((m) => ({
+    default: m.ParcelEmbedSnippetDialog,
+  }))
 );
 const RatesServicesScorecard = lazy(() =>
   import('@/components/property/RatesServicesScorecard').then((m) => ({ default: m.RatesServicesScorecard }))
@@ -219,6 +225,7 @@ const ParcelDetailPageContent = () => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState('summary');
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
+  const [embedDialogOpen, setEmbedDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
@@ -568,6 +575,82 @@ const ParcelDetailPageContent = () => {
                       >
                         <Printer className="w-4 h-4 mr-2" aria-hidden="true" />
                         {isPreparingPrint ? 'Preparing Print View...' : 'Print Parcel Report'}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )}
+              {!isLoading && parcelData && (
+                <div className="inline-flex items-center" role="group" aria-label="Share and embed parcel">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isParcelActionDisabled}
+                    onClick={() => {
+                      const sg26Id = String(parcelData.sg26Code || parcelData.id || parcelId || '').trim();
+                      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                      const publicUrl = buildPublicParcelScorecardUrl(origin, sg26Id);
+                      if (navigator?.clipboard?.writeText) {
+                        void navigator.clipboard
+                          .writeText(publicUrl)
+                          .then(() => {
+                            toast({
+                              title: 'Public scorecard link copied',
+                              description: 'Recipients can open this read-only scorecard without signing in.',
+                              variant: 'success',
+                            });
+                          })
+                          .catch(() => {
+                            toast({
+                              title: 'Could not copy link',
+                              description: publicUrl,
+                              variant: 'destructive',
+                            });
+                          });
+                      } else {
+                        setEmbedDialogOpen(true);
+                      }
+                    }}
+                    className="rounded-r-none border-r-0"
+                  >
+                    <Share2 className="w-4 h-4 mr-2" aria-hidden="true" />
+                    Share Scorecard
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={isParcelActionDisabled}
+                        aria-label="More share and embed options"
+                        className="rounded-l-none px-2"
+                      >
+                        <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          const sg26Id = String(parcelData.sg26Code || parcelData.id || parcelId || '').trim();
+                          const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                          const publicUrl = buildPublicParcelScorecardUrl(origin, sg26Id);
+                          if (navigator?.clipboard?.writeText) {
+                            void navigator.clipboard.writeText(publicUrl).then(() => {
+                              toast({
+                                title: 'Public scorecard link copied',
+                                description: 'Ready to share via WhatsApp or email.',
+                                variant: 'success',
+                              });
+                            });
+                          }
+                        }}
+                      >
+                        <Link2 className="w-4 h-4 mr-2" aria-hidden="true" />
+                        Copy Public Scorecard Link (/p/...)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setEmbedDialogOpen(true)}>
+                        <Code2 className="w-4 h-4 mr-2" aria-hidden="true" />
+                        Embed Agency Badge Snippet
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -1180,6 +1263,21 @@ const ParcelDetailPageContent = () => {
             isOpen={bookmarkDialogOpen} 
             onClose={() => setBookmarkDialogOpen(false)} 
             currentFeatureId={parcelId || ''}
+          />
+        </Suspense>
+      )}
+
+      {embedDialogOpen && parcelData && (
+        <Suspense fallback={null}>
+          <ParcelEmbedSnippetDialog
+            isOpen={embedDialogOpen}
+            onClose={() => setEmbedDialogOpen(false)}
+            sg26={String(parcelData.sg26Code || parcelData.id || parcelId || '')}
+            parcelLabel={
+              parcelData.erfNumber
+                ? `Erf ${parcelData.erfNumber}${parcelData.allotmentArea ? `, ${parcelData.allotmentArea}` : ''}`
+                : `Parcel ${parcelId || ''}`
+            }
           />
         </Suspense>
       )}

@@ -138,6 +138,15 @@ const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default:
 const JoinPage = lazy(() => import('@/pages/JoinPage').then(m => ({ default: m.JoinPage })));
 const RegisterTenantPage = lazy(() => import('@/pages/RegisterTenantPage').then(m => ({ default: m.RegisterTenantPage })));
 const SourcesPage = lazy(() => import('@/pages/SourcesPage').then(m => ({ default: m.SourcesPage })));
+const PublicParcelScorecardPage = lazy(() =>
+  import('@/pages/PublicParcelScorecardPage').then(m => ({ default: m.PublicParcelScorecardPage }))
+);
+const PublicCompareSnapshotPage = lazy(() =>
+  import('@/pages/PublicCompareSnapshotPage').then(m => ({ default: m.PublicCompareSnapshotPage }))
+);
+const EmbedParcelBadgePage = lazy(() =>
+  import('@/pages/EmbedParcelBadgePage').then(m => ({ default: m.EmbedParcelBadgePage }))
+);
 const SourceDetailPage = lazy(() => import('@/pages/SourceDetailPage').then(m => ({ default: m.SourceDetailPage })));
 const VerifyReportPage = lazy(() =>
   import('@/pages/VerifyReportPage').then(m => ({ default: m.VerifyReportPage }))
@@ -411,10 +420,16 @@ export default function App() {
                     <Route path="/commercial/success" element={<CommercialSuccessPage />} />
                     <Route path="/commercial/cancel" element={<CommercialCancelPage />} />
                     <Route path="/pilot" element={<PilotInterestPage />} />
+                    {/* Public read-only parcel scorecards & shared comparison snapshots */}
+                    <Route path="/p/:sg26" element={<PublicParcelScorecardPage />} />
+                    <Route path="/share/compare/:token" element={<PublicCompareSnapshotPage />} />
                     {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                         404 instead of silently redirecting to the landing page. */}
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>
+
+                  {/* Standalone embeddable agency badge widget (framable via dedicated embed CSP) */}
+                  <Route path="/embed/parcel/:sg26" element={<EmbedParcelBadgePage />} />
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}
                   <Route path="/app" element={<AppRouteShell />}>

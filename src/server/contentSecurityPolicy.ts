@@ -47,9 +47,35 @@ export const PRODUCTION_CONTENT_SECURITY_POLICY =
   "base-uri 'self'; " +
   "report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;";
 
+/**
+ * Dedicated Content-Security-Policy exclusively for `/embed/parcel/:sg26`
+ * agency badge widgets. Preserves every production directive except
+ * `frame-ancestors`, which allows third-party HTTPS listing pages and
+ * same-origin previews to embed the compact read-only badge.
+ */
+export const EMBED_CONTENT_SECURITY_POLICY = PRODUCTION_CONTENT_SECURITY_POLICY.replace(
+  "frame-ancestors 'none';",
+  "frame-ancestors 'self' https:;",
+);
+
 // Dev-only additions layered on top of the production contract.
 // Local Firebase/Firestore/Auth emulators reachable only on loopback in development.
 const DEV_CONNECT_ORIGINS = " http://127.0.0.1:18080 http://127.0.0.1:9099";
+
+function applyDevCspOverrides(basePolicy: string, nonce?: string): string {
+  if (!nonce) {
+    throw new Error('Development CSP requires a nonce');
+  }
+
+  return basePolicy
+    // Nonce covers Vite's React-refresh preamble and dev-injected <style>.
+    .replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`)
+    .replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}'`)
+    // Emulator origins reachable only on loopback in development.
+    .replace("https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; ", `https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net${DEV_CONNECT_ORIGINS}; `)
+    // Dev violations must not POST to the production report endpoint.
+    .replace(" report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;", ";");
+}
 
 export function contentSecurityPolicyForMode(
   mode: string | undefined,
@@ -61,18 +87,22 @@ export function contentSecurityPolicyForMode(
     return PRODUCTION_CONTENT_SECURITY_POLICY;
   }
 
-  if (!nonce) {
-    throw new Error('Development CSP requires a nonce');
+  return applyDevCspOverrides(PRODUCTION_CONTENT_SECURITY_POLICY, nonce);
+}
+
+export function embedContentSecurityPolicyForMode(
+  mode: string | undefined,
+  nonce?: string,
+): string {
+  const isProduction = mode === 'production';
+
+  if (isProduction) {
+    return EMBED_CONTENT_SECURITY_POLICY;
   }
 
-  const dev = PRODUCTION_CONTENT_SECURITY_POLICY
-    // Nonce covers Vite's React-refresh preamble and dev-injected <style>.
-    .replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`)
-    .replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}'`)
-    // Emulator origins reachable only on loopback in development.
-    .replace("https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; ", `https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net${DEV_CONNECT_ORIGINS}; `)
-    // Dev violations must not POST to the production report endpoint.
-    .replace(" report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;", ";");
+  return applyDevCspOverrides(EMBED_CONTENT_SECURITY_POLICY, nonce);
+}
 
-  return dev;
+export function isEmbedParcelPath(pathname: string): boolean {
+  return pathname === '/embed/parcel' || pathname.startsWith('/embed/parcel/');
 }

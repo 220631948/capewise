@@ -48,7 +48,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import {
   PRODUCTION_CONTENT_SECURITY_POLICY,
+  EMBED_CONTENT_SECURITY_POLICY,
   contentSecurityPolicyForMode,
+  embedContentSecurityPolicyForMode,
+  isEmbedParcelPath,
 } from '../../src/server/contentSecurityPolicy.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -264,4 +267,36 @@ test('index.html loads the boot shell and theme seed from external files', () =>
   for (const asset of ['boot-shell.css', 'theme-init.js']) {
     assert.ok(existsSync(resolve(ROOT, 'public', asset)), `public/${asset} is missing`);
   }
+});
+
+test('embed parcel route defines a dedicated HTTPS-framable CSP without weakening standard routes', () => {
+  const config = JSON.parse(readFileSync(resolve(ROOT, 'firebase.json'), 'utf8'));
+  const embedHeader = config.hosting.headers
+    .find((entry) => entry.source === '/embed/parcel/**')
+    ?.headers.find((h) => h.key === 'Content-Security-Policy')?.value;
+
+  assert.ok(embedHeader, 'firebase.json must define a dedicated CSP header for /embed/parcel/**');
+  assert.deepEqual(directives(embedHeader), directives(EMBED_CONTENT_SECURITY_POLICY));
+
+  const embedDirectives = directives(EMBED_CONTENT_SECURITY_POLICY);
+  assert.deepEqual(embedDirectives.get('frame-ancestors'), ["'self'", 'https:']);
+  assert.equal(embedDirectives.get('object-src')?.[0], "'none'");
+  assert.ok(!embedDirectives.get('script-src')?.includes("'unsafe-inline'"));
+  assert.ok(!embedDirectives.get('style-src')?.includes("'unsafe-inline'"));
+
+  // Standard policy must still reject framing everywhere else
+  assert.equal(directives(PRODUCTION_CONTENT_SECURITY_POLICY).get('frame-ancestors')?.[0], "'none'");
+
+  // Dev embed policy requires nonce and keeps frame-ancestors 'self' https:
+  const devEmbed = embedContentSecurityPolicyForMode('development', 'embed-test-nonce');
+  assert.deepEqual(directives(devEmbed).get('frame-ancestors'), ["'self'", 'https:']);
+  assert.ok(directives(devEmbed).get('script-src')?.includes("'nonce-embed-test-nonce'"));
+
+  // Path helper must scope strictly to /embed/parcel*
+  assert.equal(isEmbedParcelPath('/embed/parcel/C01600070001234500000'), true);
+  assert.equal(isEmbedParcelPath('/embed/parcel'), true);
+  assert.equal(isEmbedParcelPath('/app/map'), false);
+  assert.equal(isEmbedParcelPath('/app/compare'), false);
+  assert.equal(isEmbedParcelPath('/p/C01600070001234500000'), false);
+  assert.equal(isEmbedParcelPath('/share/compare/abc123456789'), false);
 });

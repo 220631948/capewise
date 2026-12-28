@@ -310,3 +310,117 @@ export async function lookupLiveCoctErf(
     },
   };
 }
+
+const VALID_SG26_PATTERN = /^[A-Z0-9\-_]{1,40}$/i;
+
+export type CoctSg26LookupResult =
+  | { status: 'found'; parcel: LiveCoctParcelRecord }
+  | { status: 'not_found' };
+
+/**
+ * Queries live City of Cape Town ArcGIS Property & Zoning FeatureServers by SG26 code
+ * (with SL_LAND_PRCL_KEY / PRTY_NMBR fallback for direct parcel identifiers).
+ * Never falls back to synthetic demo fixtures.
+ */
+export async function lookupLiveCoctParcelBySg26(
+  rawSg26: string,
+  options?: CoctLookupOptions
+): Promise<CoctSg26LookupResult> {
+  const sg26 = String(rawSg26 || '').trim().toUpperCase();
+  if (!sg26 || !VALID_SG26_PATTERN.test(sg26)) {
+    return { status: 'not_found' };
+  }
+
+  const fetchFn = options?.fetchFn ?? globalThis.fetch;
+  const timeoutMs = options?.timeoutMs ?? 12000;
+  const escaped = escapeSqlLiteral(sg26);
+
+  const isNumericOnly = /^\d+$/.test(sg26);
+  const whereClause = isNumericOnly
+    ? `SG26_CODE = '${escaped}' OR SL_LAND_PRCL_KEY = ${Number(sg26)} OR PRTY_NMBR = '${escaped}'`
+    : `SG26_CODE = '${escaped}' OR PRTY_NMBR = '${escaped}'`;
+
+  const queryParams = new URLSearchParams({
+    f: 'geojson',
+    where: whereClause,
+    outFields:
+      'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area',
+    returnGeometry: 'true',
+    outSR: '4326',
+    resultRecordCount: '5',
+  });
+
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${queryParams.toString()}`;
+
+  let response: Response;
+  try {
+    response = await fetchFn(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err: any) {
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre service unreachable: ${err?.message || 'network error'}`
+    );
+  }
+
+  if (!response.ok) {
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre service returned HTTP ${response.status}`
+    );
+  }
+
+  let data: any;
+  try {
+    data = await response.json();
+  } catch {
+    throw new CoctCadastreUnavailableError('City of Cape Town cadastre service returned invalid JSON');
+  }
+
+  if (data?.error) {
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre query error: ${data.error.message || 'upstream error'}`
+    );
+  }
+
+  const features: any[] = Array.isArray(data?.features) ? data.features : [];
+  if (features.length === 0) {
+    return { status: 'not_found' };
+  }
+
+  const matchedFeature =
+    features.find((f) => String(f?.properties?.SG26_CODE || '').trim().toUpperCase() === sg26) ??
+    features[0];
+  const props = matchedFeature.properties || {};
+  const coordinates = extractCentroidFromGeometry(matchedFeature.geometry);
+  const landParcelKey = props.SL_LAND_PRCL_KEY ? String(props.SL_LAND_PRCL_KEY).trim() : undefined;
+
+  let zoning = String(props.ZONING || '').trim();
+  if (!zoning) {
+    zoning = await fetchZoningForParcel({ landParcelKey, coordinates }, fetchFn, Math.min(timeoutMs, 8000));
+  }
+
+  const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()'] ?? props.AREA_SQM);
+  const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+
+  const resolvedSg26 = String(
+    props.SG26_CODE || props.SL_LAND_PRCL_KEY || sg26
+  ).trim();
+  const resolvedSuburb = normalizeSuburb(props) || 'Cape Town';
+
+  return {
+    status: 'found',
+    parcel: {
+      sg26Code: resolvedSg26,
+      erfNumber: String(props.PRTY_NMBR || '').trim(),
+      suburb: resolvedSuburb,
+      municipality: 'City of Cape Town',
+      extentM2,
+      zoning,
+      address: buildAddress(props),
+      coordinates,
+      landParcelKey,
+      wardName: props.WARD_NAME ? String(props.WARD_NAME).trim() : undefined,
+      source: 'coct-property-featureserver',
+    },
+  };
+}

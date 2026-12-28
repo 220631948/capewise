@@ -73,6 +73,7 @@ import {
   ShieldCheck,
   Info,
   Link2,
+  Share2,
   Download,
   Loader2,
   RefreshCw,
@@ -103,6 +104,8 @@ import {
 } from '@/services/comparisonDossierService';
 import { generateComparisonDossierPDF } from '@/utils/pdfGenerator';
 import { normalizeAreaSlug } from '@/utils/areaSlug';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { buildPublicCompareSnapshotUrl } from '@/utils/publicShareLinks';
 
 const WEIGHT_PARAM_KEYS = {
   extent: 'w_extent',
@@ -265,6 +268,7 @@ export const ComparePage = () => {
     parseCompareWeightsParam(searchParams)
   );
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [isCreatingSnapshot, setIsCreatingSnapshot] = useState(false);
   const [activeExportFormat, setActiveExportFormat] = useState<CompareExportFormat | null>(null);
   const hasHydratedErfsRef = useRef(false);
   const skipNextSyncRef = useRef(false);
@@ -431,6 +435,83 @@ export const ComparePage = () => {
     [compareItems, dossierEntries, weights]
   );
 
+  const handleSharePublicSnapshot = useCallback(async () => {
+    const publicItems = dossier.entries
+      .filter((entry) => entry.type === 'parcel' || entry.type === 'area')
+      .map((entry) => ({
+        id: entry.id,
+        type: entry.type,
+        label: entry.title,
+        suburb: entry.suburb || 'Cape Town',
+        erfNumber: entry.erfNumber ?? null,
+        sg26Code: null,
+        extentM2: entry.extentM2 ?? null,
+        zoning: entry.zoningCode ?? entry.dmsRules?.code ?? null,
+        zoningCategory: entry.zoningCategory ?? entry.dmsRules?.category ?? null,
+        maxFloorFactor: entry.dmsRules?.maxFloorFactor ?? null,
+        maxCoveragePct: entry.dmsRules?.maxCoveragePct ?? null,
+        maxHeightM: entry.dmsRules?.maxHeightM ?? null,
+        sourceName: entry.provenance.sourceName,
+        verificationStatus: entry.provenance.verificationStatus,
+      }));
+
+    if (publicItems.length === 0) {
+      toast({
+        title: 'Nothing eligible to share publicly',
+        description: 'Public comparison snapshots include parcels and suburbs only (private bookmarks are excluded).',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsCreatingSnapshot(true);
+    try {
+      const response = await fetchWithAuthRetry('/api/public/compare/snapshots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title:
+            publicItems.length === 1
+              ? `Property Comparison: ${publicItems[0].label}`
+              : `Property Comparison (${publicItems.length} sites)`,
+          weights,
+          items: publicItems,
+          scores: dossier.scores,
+        }),
+      });
+      if (!response.ok) {
+        const errBody = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(errBody?.error || 'Could not create public comparison snapshot.');
+      }
+      const created = (await response.json()) as { token: string };
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const publicUrl = buildPublicCompareSnapshotUrl(origin, created.token);
+
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(publicUrl);
+        toast({
+          title: 'Public snapshot link copied',
+          description: 'Anyone with this read-only link can view the frozen comparison without signing in.',
+          variant: 'success',
+        });
+      } else {
+        toast({
+          title: 'Public snapshot created',
+          description: publicUrl,
+          variant: 'success',
+        });
+      }
+    } catch (err) {
+      toast({
+        title: 'Could not share snapshot',
+        description: err instanceof Error ? err.message : 'Please try again shortly.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsCreatingSnapshot(false);
+    }
+  }, [dossier.entries, dossier.scores, weights, toast]);
+
   const scores = dossier.scores;
   const leader = scores.length > 0 ? scores[0] : null;
   const entryById = useMemo(
@@ -566,10 +647,24 @@ export const ComparePage = () => {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={handleCopyCompareLink}
-                  aria-label="Copy comparison link"
+                  onClick={() => { void handleSharePublicSnapshot(); }}
+                  disabled={isCreatingSnapshot}
+                  aria-label="Share read-only comparison snapshot"
                 >
-                  <Link2 className="w-4 h-4 mr-2" /> Copy Link
+                  {isCreatingSnapshot ? (
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Share2 className="w-4 h-4 mr-2" aria-hidden="true" />
+                  )}
+                  {isCreatingSnapshot ? 'Creating Snapshot…' : 'Share Snapshot'}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCopyCompareLink}
+                  aria-label="Copy workspace comparison link"
+                >
+                  <Link2 className="w-4 h-4 mr-2" aria-hidden="true" /> Copy Workspace Link
                 </Button>
                 <Button
                   variant="outline"

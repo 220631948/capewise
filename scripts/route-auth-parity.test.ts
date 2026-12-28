@@ -207,6 +207,8 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
     { method: 'get', path: '/api/context/air-quality' },
     { method: 'post', path: '/api/support/tickets' },
     { method: 'get', path: '/api/invite/preview' },
+    { method: 'get', path: '/api/public/parcel/:sg26' },
+    { method: 'get', path: '/api/public/compare/:token' },
   ];
 
   for (const ep of publicEndpoints) {
@@ -221,6 +223,35 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
       `Public route ${ep.method.toUpperCase()} ${ep.path} must not require authentication. Got middleware chain: ${middlewareChain.trim()}`
     );
   }
+});
+
+test('Public share endpoints must be rate-limited and compare snapshot creation must require auth', () => {
+  for (const ep of [
+    { method: 'get', path: '/api/public/parcel/:sg26' },
+    { method: 'get', path: '/api/public/compare/:token' },
+  ]) {
+    const middlewareChain = extractRouteRegistration(ep.method, ep.path);
+    assert.ok(middlewareChain !== null, `Route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`);
+    assert.ok(
+      middlewareChain.includes('publicShareLimiter'),
+      `Public route ${ep.method.toUpperCase()} ${ep.path} must mount publicShareLimiter. Got: ${middlewareChain.trim()}`
+    );
+    assert.ok(
+      !middlewareChain.includes('requireAuth(') && !middlewareChain.includes('adminRequireRole('),
+      `Public route ${ep.method.toUpperCase()} ${ep.path} must remain guest-reachable. Got: ${middlewareChain.trim()}`
+    );
+  }
+
+  const postSnapshotChain = extractRouteRegistration('post', '/api/public/compare/snapshots');
+  assert.ok(postSnapshotChain !== null, 'Route POST /api/public/compare/snapshots must exist in server.ts');
+  assert.ok(
+    postSnapshotChain.includes('publicShareLimiter'),
+    `POST /api/public/compare/snapshots must mount publicShareLimiter. Got: ${postSnapshotChain.trim()}`
+  );
+  assert.ok(
+    postSnapshotChain.includes('requireAuth('),
+    `POST /api/public/compare/snapshots must require authentication. Got: ${postSnapshotChain.trim()}`
+  );
 });
 
 test('Public support ticket intake must remain guest-reachable and rate-limited', () => {

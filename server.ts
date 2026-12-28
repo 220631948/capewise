@@ -301,7 +301,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
-import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
+import {
+  contentSecurityPolicyForMode,
+  embedContentSecurityPolicyForMode,
+  isEmbedParcelPath,
+} from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
   createMockPaymentCompleteHandler,
@@ -588,6 +592,13 @@ import {
   registerProductionMapSsrRoute,
   registerProductionSpaFallbackRoute,
 } from './src/server/routes/productionSpaRoutes.ts';
+import { createCompareSnapshotStore } from './src/server/publicShare/compareSnapshotStore.ts';
+import {
+  createPublicParcelTeaserHandler,
+  createPublicCompareSnapshotGetHandler,
+  createPublicCompareSnapshotPostHandler,
+  registerPublicSocialMetaRoutes,
+} from './src/server/routes/publicShareRoutes.ts';
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
@@ -836,22 +847,28 @@ async function startServer() {
   const isProduction = process.env.NODE_ENV === 'production';
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
+  let embedContentSecurityPolicy: string;
   if (isProduction) {
     contentSecurityPolicy = contentSecurityPolicyForMode("production");
+    embedContentSecurityPolicy = embedContentSecurityPolicyForMode("production");
   } else {
     // Vite 8 propagates this nonce to its React-refresh preamble and dev CSS tags.
     cspNonce = crypto.randomBytes(16).toString('base64');
     contentSecurityPolicy = contentSecurityPolicyForMode('development', cspNonce);
+    embedContentSecurityPolicy = embedContentSecurityPolicyForMode('development', cspNonce);
   }
   const solarSiteService = new SolarSiteService();
   const httpServer = http.createServer(app);
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    const isEmbed = isEmbedParcelPath(req.path);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    if (!isEmbed) {
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    }
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
-    res.setHeader('Content-Security-Policy', contentSecurityPolicy);
+    res.setHeader('Content-Security-Policy', isEmbed ? embedContentSecurityPolicy : contentSecurityPolicy);
     next();
   });
   // HTTP compression FIRST among response middleware (before static + API
@@ -5625,6 +5642,31 @@ async function startServer() {
     validate: { trustProxy: false, forwardedHeader: false }
   });
 
+  const publicShareLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 120,
+    message: { error: 'Too many public scorecard requests, please try again shortly.', code: 'RATE_LIMITED' },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  const compareSnapshotStore = createCompareSnapshotStore({
+    getDb: () => getDb(),
+  });
+
+  const publicParcelTeaserHandler = createPublicParcelTeaserHandler();
+  const publicCompareSnapshotGetHandler = createPublicCompareSnapshotGetHandler(compareSnapshotStore);
+  const publicCompareSnapshotPostHandler = createPublicCompareSnapshotPostHandler(compareSnapshotStore);
+
+  app.get('/api/public/parcel/:sg26', publicShareLimiter, (req, res, next) =>
+    publicParcelTeaserHandler(req, res, next),
+  );
+  app.get('/api/public/compare/:token', publicShareLimiter, (req, res, next) =>
+    publicCompareSnapshotGetHandler(req, res, next),
+  );
+  app.post('/api/public/compare/snapshots', publicShareLimiter, requireAuth(), (req, res, next) =>
+    publicCompareSnapshotPostHandler(req, res, next),
+  );
+
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
   const assertPlanningId = (id: string) => {
     if (!id || typeof id !== 'string' || id.length > 128 || !PLANNING_ID_RE.test(id)) {
@@ -9014,6 +9056,19 @@ async function startServer() {
     // /api/health is already registered above startServer's dev/prod branch,
     // so it matches before vite.middlewares and is not swallowed by the SPA
     // fallback in dev mode.
+    const getDevIndexHtml = async (req: express.Request): Promise<string | null> => {
+      try {
+        const rawHtml = await fs.promises.readFile(path.resolve(process.cwd(), 'index.html'), 'utf8');
+        return await vite.transformIndexHtml(req.originalUrl, rawHtml);
+      } catch {
+        return null;
+      }
+    };
+    registerPublicSocialMetaRoutes(app, {
+      limiter: publicShareLimiter,
+      getBaseHtml: getDevIndexHtml,
+      store: compareSnapshotStore,
+    });
     app.use(vite.middlewares);
   } else {
     // Production: Serve static assets from 'dist'
@@ -9069,7 +9124,16 @@ async function startServer() {
       res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
     });
 
-    // Middleware 5: SPA Fallback - Serve the preloaded index.html Buffer for all other non-api routes
+    // Middleware 5: SSR OpenGraph & Twitter meta HTML for public share routes
+    const getProdIndexHtml = async (): Promise<string | null> =>
+      cachedIndexHtml !== null ? cachedIndexHtml.toString('utf8') : null;
+    registerPublicSocialMetaRoutes(app, {
+      limiter: publicShareLimiter,
+      getBaseHtml: getProdIndexHtml,
+      store: compareSnapshotStore,
+    });
+
+    // Middleware 6: SPA Fallback - Serve the preloaded index.html Buffer for all other non-api routes
     registerProductionSpaFallbackRoute(app, { cachedIndexHtml });
   }
 
