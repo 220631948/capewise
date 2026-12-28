@@ -35,6 +35,8 @@
  *   Output: Exported types consumed by tab components and RightDetailDrawer
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added optional selectedUnitId and onSelectUnit to DrawerTabContext
+ *     for controlled sectional unit selection lifted to MapPage.
  *   - 2026-12-25: Added resolveValidDrawerTab to validate activeTab against the
  *     rendered tabs list synchronously and fall back to 'overview'.
  *   - 2026-11-11 (Drawer tabs): Added optional short label to DrawerTab so the tab bar
@@ -175,6 +177,10 @@ export interface DrawerTabContext {
   /** Active / inert state for pausing expensive subscribers when drawer is in background */
   isActive?: boolean;
   isInert?: boolean;
+
+  /** Controlled selected sectional unit ID (lifted to MapPage) */
+  selectedUnitId?: string | null;
+  onSelectUnit?: (unitId: string | null) => void;
 
   /** Elevation data */
   elevation: number | null;

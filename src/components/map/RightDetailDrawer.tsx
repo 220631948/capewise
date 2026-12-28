@@ -188,6 +188,8 @@ export interface RightDetailDrawerProps {
   is3dEnvelopeActive?: boolean;
   activeTab?: RightDetailDrawerTab;
   onTabChange?: (tab: RightDetailDrawerTab) => void;
+  selectedUnitId?: string | null;
+  onSelectUnit?: (unitId: string | null) => void;
   onOpenRatesCalculator?: (prefill?: {
     valuationZar?: number;
     category?: 'residential' | 'commercial' | 'industrial';
@@ -224,6 +226,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   is3dEnvelopeActive = false,
   activeTab: externalActiveTab,
   onTabChange,
+  selectedUnitId,
+  onSelectUnit,
   onOpenRatesCalculator,
   isActive = true,
   isInert = false,
@@ -739,6 +743,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     },
     isActive,
     isInert,
+    selectedUnitId,
+    onSelectUnit,
   };
 
   return (

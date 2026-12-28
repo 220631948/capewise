@@ -303,4 +303,152 @@ describe('SectionalUnitsTab', () => {
       dom.window.close();
     }
   });
+
+  it('Pro tier: renders unit detail immediately on initial mount when controlled selectedUnitId is provided', () => {
+    const html = norm(
+      renderToStaticMarkup(
+        React.createElement(
+          AuthContext.Provider,
+          { value: { role: 'tenant_admin' } as any },
+          React.createElement(SectionalUnitsTab, {
+            feature: featureWithScheme(),
+            selectedUnitId: 'sec-1',
+          } as any),
+        ),
+      ),
+    );
+
+    assert.ok(html.includes('Back to roster'), 'must render unit detail immediately');
+    assert.ok(html.includes('Section 1'), 'must show selected section heading');
+    assert.ok(html.includes('P12 (parking)'), 'must show selected unit EUAs');
+  });
+
+  it('Pro tier: falls back to roster table when controlled selectedUnitId is not in scheme.sections', () => {
+    const html = norm(
+      renderToStaticMarkup(
+        React.createElement(
+          AuthContext.Provider,
+          { value: { role: 'tenant_admin' } as any },
+          React.createElement(SectionalUnitsTab, {
+            feature: featureWithScheme(),
+            selectedUnitId: 'non-existent-unit',
+          } as any),
+        ),
+      ),
+    );
+
+    assert.ok(!html.includes('Back to roster'), 'must not render detail view for missing unit');
+    assert.ok(html.includes('Sea Point Gardens Sectional Scheme'), 'must show scheme header');
+    assert.ok(html.includes('101'), 'must fall back to roster table');
+  });
+
+  it('FREE tier: stays on upgrade teaser even when controlled selectedUnitId is provided', () => {
+    const html = norm(
+      renderToStaticMarkup(
+        React.createElement(
+          AuthContext.Provider,
+          { value: { role: 'standard_user' } as any },
+          React.createElement(SectionalUnitsTab, {
+            feature: featureWithScheme(),
+            selectedUnitId: 'sec-1',
+          } as any),
+        ),
+      ),
+    );
+
+    assert.ok(html.includes('Upgrade to Pro to view roster'), 'free user must stay on upgrade teaser');
+    assert.ok(!html.includes('Back to roster'), 'free user must never see unit detail');
+    assert.ok(!html.includes('101'), 'door number must remain hidden in free tier');
+    assert.ok(!html.includes('2.38%'), 'PQ must remain hidden in free tier');
+  });
+
+  it('Pro tier: receives bubbling capewise:unit-selected dispatched on a map container child and notifies onSelectUnit on parcel switch', async () => {
+    const dom = new JSDOM(
+      '<!doctype html><html><body><div id="map-container"></div><div id="app"></div></body></html>',
+      { url: 'http://localhost/app/map' },
+    );
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const mapContainer = dom.window.document.getElementById('map-container')!;
+    const root = createRoot(container);
+
+    const onSelectCalls: Array<string | null> = [];
+    const featureA = featureWithScheme();
+    const featureB = {
+      ...featureWithScheme(),
+      id: 'erf-2048',
+      erfNumber: '2048',
+    } as unknown as ParcelRecord;
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureA,
+              onSelectUnit: (id: string | null) => onSelectCalls.push(id),
+            } as any),
+          ),
+        );
+      });
+
+      // Dispatch bubbling event on a child element (simulating mapInstance.getContainer())
+      await act(async () => {
+        mapContainer.dispatchEvent(
+          new dom.window.CustomEvent('capewise:unit-selected', {
+            bubbles: true,
+            detail: { unit: { id: 'sec-1' } },
+          }),
+        );
+      });
+
+      assert.ok(
+        container.textContent?.includes('Back to roster'),
+        'bubbling capewise:unit-selected must open unit detail view',
+      );
+      assert.deepStrictEqual(onSelectCalls, ['sec-1']);
+
+      // Switching parcel clears controlled/uncontrolled selection and notifies parent
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureB,
+              onSelectUnit: (id: string | null) => onSelectCalls.push(id),
+            } as any),
+          ),
+        );
+      });
+
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'parcel switch must exit unit detail view',
+      );
+      assert.deepStrictEqual(onSelectCalls, ['sec-1', null]);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
 });

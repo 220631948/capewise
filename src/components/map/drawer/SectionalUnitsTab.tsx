@@ -45,6 +45,9 @@
  *   Output: roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Support controlled selectedUnitId/onSelectUnit props from
+ *     MapPage with local state fallback, and guard unit detail rendering on
+ *     tier.kind === 'pro' with roster fallback for missing unit IDs.
  *   - 2026-12-25: Reset selectedUnitId and searchQuery whenever feature.id changes
  *     and documented the per-parcel reset convention for drawer tabs.
  *   - 2026-11-30: Created SectionalUnitsTab as the 'Scheme Units' tab.
@@ -56,7 +59,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -145,18 +148,38 @@ interface SectionalUnitsTabProps extends DrawerTabComponentProps {
 
 export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   feature,
+  selectedUnitId: controlledSelectedUnitId,
+  onSelectUnit,
   className,
 }) => {
-  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [localSelectedUnitId, setLocalSelectedUnitId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const prevFeatureIdRef = useRef(feature.id);
+
+  const isControlled = controlledSelectedUnitId !== undefined;
+  const selectedUnitId = isControlled ? controlledSelectedUnitId : localSelectedUnitId;
+
+  const updateSelectedUnitId = useCallback(
+    (unitId: string | null) => {
+      if (!isControlled) {
+        setLocalSelectedUnitId(unitId);
+      }
+      onSelectUnit?.(unitId);
+    },
+    [isControlled, onSelectUnit],
+  );
 
   // Per-parcel reset convention: drawer tabs remain mounted across parcel
   // switches (RightDetailDrawerContent has no feature.id key), so any local
   // tab state must reset explicitly in a useEffect keyed on feature.id.
   useEffect(() => {
-    setSelectedUnitId(null);
+    setLocalSelectedUnitId(null);
     setSearchQuery('');
-  }, [feature.id]);
+    if (prevFeatureIdRef.current !== feature.id) {
+      prevFeatureIdRef.current = feature.id;
+      onSelectUnit?.(null);
+    }
+  }, [feature.id, onSelectUnit]);
 
   // Map integration: SectionalUnitsLayer dispatches 'capewise:unit-selected'
   // on marker click. Mirror the selected unit so the map click opens this
@@ -167,11 +190,11 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ unit?: { id?: string } }>).detail;
       const unitId = detail?.unit?.id;
-      if (unitId) setSelectedUnitId(unitId);
+      if (unitId) updateSelectedUnitId(unitId);
     };
     window.addEventListener('capewise:unit-selected', handler);
     return () => window.removeEventListener('capewise:unit-selected', handler);
-  }, []);
+  }, [updateSelectedUnitId]);
 
   // No AuthProvider (e.g. standalone render): fail-closed to standard_user.
   const auth = useOptionalAuth();
@@ -370,7 +393,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                         type="button"
                         aria-pressed={isSelected}
                         aria-label={`Select section ${unit.sectionNumber}`}
-                        onClick={() => setSelectedUnitId(unit.id)}
+                        onClick={() => updateSelectedUnitId(unit.id)}
                         className="min-h-6 text-left font-mono font-semibold text-fg-primary hover:text-primary-500 cursor-pointer rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         {unit.sectionNumber}
@@ -416,7 +439,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                         aria-label={`View details for section ${unit.sectionNumber}`}
                         onClick={(ev) => {
                           ev.stopPropagation();
-                          setSelectedUnitId(unit.id);
+                          updateSelectedUnitId(unit.id);
                         }}
                         className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
@@ -444,7 +467,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         )}
       </section>
     );
-  }, [sections, filteredSections, searchQuery, selectedUnitId, feature.zoning, ratesUnavailable]);
+  }, [sections, filteredSections, searchQuery, selectedUnitId, updateSelectedUnitId, feature.zoning, ratesUnavailable]);
 
   const unitDetail = useMemo(() => {
     if (!selectedUnitId) return null;
@@ -456,7 +479,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         <div className="flex items-center justify-between mb-3">
           <button
             type="button"
-            onClick={() => setSelectedUnitId(null)}
+            onClick={() => updateSelectedUnitId(null)}
             className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-fg-primary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Back to roster — sectional units"
           >
@@ -528,9 +551,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </dl>
       </section>
     );
-  }, [selectedUnitId, sections, ratesUnavailable, feature.zoning]);
+  }, [selectedUnitId, sections, ratesUnavailable, feature.zoning, updateSelectedUnitId]);
 
-  const rosterOrDetail = selectedUnitId ? unitDetail : (
+  const rosterOrDetail = tier.kind === 'pro' && unitDetail ? unitDetail : (
     <>
       {schemeHeader}
       {tier.kind === 'free' ? freeTeaser() : rosterTable()}
