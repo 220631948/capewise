@@ -366,7 +366,11 @@ import {
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
-import { createMapRefBridge } from "@/components/map/mapRefBridge";
+import {
+  createMapRefBridge,
+  clampPitch,
+  normalizeBearing,
+} from "@/components/map/mapRefBridge";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
@@ -2380,12 +2384,20 @@ export const MapPage = () => {
     });
   }, [spatialSelection.selectedFeatures]);
 
+  const cameraOrientationRef = useRef({
+    bearing: viewState.bearing ?? 0,
+    pitch: viewState.pitch ?? 0,
+  });
+  cameraOrientationRef.current.bearing = viewState.bearing ?? 0;
+  cameraOrientationRef.current.pitch = viewState.pitch ?? 0;
+
   // Animated camera transition for 2D vs 3D map views
   const handleToggle3D = useCallback(() => {
     setIs3DMap(prev => {
       const next = !prev;
       if (mapRef.current) {
         if (next) {
+          cameraOrientationRef.current = { bearing: 30, pitch: 55 };
           mapRef.current.flyTo({
             pitch: 55,
             bearing: 30,
@@ -2394,6 +2406,7 @@ export const MapPage = () => {
           });
           setViewState(vs => ({ ...vs, pitch: 55, bearing: 30 }));
         } else {
+          cameraOrientationRef.current = { bearing: 0, pitch: 0 };
           mapRef.current.flyTo({
             pitch: 0,
             bearing: 0,
@@ -2413,6 +2426,7 @@ export const MapPage = () => {
   const handleSelectViewpoint = useCallback((vp: Viewpoint) => {
     setIs3DMap(true);
     setActiveViewpoint(vp.name);
+    cameraOrientationRef.current = { bearing: vp.heading, pitch: vp.tilt };
     if (mapRef.current) {
       mapRef.current.flyTo({
         center: [vp.lng, vp.lat],
@@ -2434,16 +2448,58 @@ export const MapPage = () => {
   }, [isMotionReduced, setIs3DMap, setViewState]);
 
   const handleResetNorth = useCallback(() => {
+    cameraOrientationRef.current = { bearing: 0, pitch: 0 };
     if (mapRef.current) {
       mapRef.current.flyTo({
         pitch: 0,
         bearing: 0,
-        duration: 1000,
+        duration: isMotionReduced ? 0 : 1000,
         essential: true
       });
       setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
     }
-  }, [setViewState]);
+    setIs3DMap(false);
+    setActiveViewpoint(null);
+  }, [isMotionReduced, setIs3DMap, setViewState]);
+
+  const handlePanBy = useCallback((offset: [number, number]) => {
+    if (mapRef.current) {
+      mapRef.current.panBy(offset, {
+        duration: isMotionReduced ? 0 : 250,
+        essential: true,
+      });
+    }
+  }, [isMotionReduced]);
+
+  const handleRotateBy = useCallback((deltaDegrees: number) => {
+    const nextBearing = normalizeBearing(cameraOrientationRef.current.bearing + deltaDegrees);
+    cameraOrientationRef.current.bearing = nextBearing;
+    if (mapRef.current) {
+      mapRef.current.easeTo({
+        bearing: nextBearing,
+        duration: isMotionReduced ? 0 : 250,
+        essential: true,
+      });
+    }
+    setViewState((vs) => ({ ...vs, bearing: nextBearing }));
+  }, [isMotionReduced, setViewState]);
+
+  const handlePitchBy = useCallback((deltaDegrees: number) => {
+    const nextPitch = clampPitch(cameraOrientationRef.current.pitch + deltaDegrees);
+    cameraOrientationRef.current.pitch = nextPitch;
+    if (mapRef.current) {
+      mapRef.current.easeTo({
+        pitch: nextPitch,
+        duration: isMotionReduced ? 0 : 250,
+        essential: true,
+      });
+    }
+    setViewState((vs) => ({ ...vs, pitch: nextPitch }));
+    setIs3DMap(nextPitch > 0);
+    if (nextPitch === 0) {
+      setActiveViewpoint(null);
+    }
+  }, [isMotionReduced, setIs3DMap, setViewState]);
 
   const handleJumpToLocation = useCallback((center: { lat: number; lng: number }, zoom = 15) => {
     if (mapRef.current) {
@@ -7149,6 +7205,9 @@ export const MapPage = () => {
               is3D={is3DMap}
               onToggle3D={handleToggle3D}
               onResetNorth={handleResetNorth}
+              onPanBy={handlePanBy}
+              onRotateBy={handleRotateBy}
+              onPitchBy={handlePitchBy}
               isMapFullscreen={isMapFullscreen}
               setIsMapFullscreen={setIsMapFullscreen}
               showCrosshair={showCrosshair}
