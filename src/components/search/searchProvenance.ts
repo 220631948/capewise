@@ -44,6 +44,7 @@ export interface SearchHitProvenanceInput {
   id?: string;
   status?: string;
   provenance?: string | { confidenceTier?: DataConfidenceTier; verificationStatus?: string };
+  recordProvenance?: string;
   _isGooglePlace?: boolean;
   _isInstantCadastre?: boolean;
   isOffline?: boolean;
@@ -56,6 +57,7 @@ export interface SearchHitProvenanceInput {
     isOfflineCadastre?: boolean;
     isSynthetic?: boolean;
     isStale?: boolean;
+    recordProvenance?: string;
     syncedAt?: number;
     updatedAt?: string;
   };
@@ -68,7 +70,10 @@ export function isOfflineCachedSearchHit(hit: SearchHitProvenanceInput | null | 
       hit.isOffline ||
       hit.provenance === 'offline_cadastre' ||
       hit.status === 'offline_cached' ||
-      hit.properties?.isOfflineCadastre
+      hit.status === 'cached_offline' ||
+      hit.recordProvenance === 'live_synced_cache' ||
+      hit.properties?.isOfflineCadastre ||
+      hit.properties?.recordProvenance === 'live_synced_cache'
   );
 }
 
@@ -78,6 +83,8 @@ export function isSyntheticSearchHit(hit: SearchHitProvenanceInput | null | unde
     hit.isSynthetic ||
       hit.properties?.isSynthetic ||
       hit.provenance === 'synthetic_seed_fixture' ||
+      hit.recordProvenance === 'synthetic_seed' ||
+      hit.properties?.recordProvenance === 'synthetic_seed' ||
       hit.status === 'demo' ||
       hit.status === 'synthetic_erf' ||
       hit.id?.startsWith?.('erf-direct-')

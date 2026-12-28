@@ -70,22 +70,32 @@ export interface CadastreCandidate {
   lng?: number;
   lat?: number;
   coordinates?: number[][][] | number[][][][];
+  recordProvenance?: 'synthetic_seed' | 'live_synced_cache';
+  syncedAt?: number;
   [key: string]: unknown;
 }
 
 export interface WorkerHydrateMessage {
   type: 'HYDRATE_BATCH';
   payload: {
+    requestId?: string;
     shardKey: string;
     suburb: string;
     records: CadastreCandidate[];
+    recordProvenance?: 'synthetic_seed' | 'live_synced_cache';
+    syncedAt?: number;
+    maxRecords?: number;
   };
 }
 
 export interface WorkerValidateMessage {
   type: 'VALIDATE_RECORDS';
   payload: {
+    requestId?: string;
     records: CadastreCandidate[];
+    recordProvenance?: 'synthetic_seed' | 'live_synced_cache';
+    syncedAt?: number;
+    maxRecords?: number;
   };
 }
 
@@ -449,9 +459,23 @@ export function handleWorkerMessage(
   try {
     switch (data.type) {
       case 'HYDRATE_BATCH': {
-        const { shardKey, suburb, records } = data.payload;
+        const {
+          requestId,
+          shardKey,
+          suburb,
+          records,
+          recordProvenance,
+          syncedAt,
+          maxRecords,
+        } = data.payload;
         let validCount = 0;
         const validRecords: CadastreCandidate[] = [];
+        const limit =
+          typeof maxRecords === 'number' && Number.isFinite(maxRecords) && maxRecords > 0
+            ? Math.floor(maxRecords)
+            : Number.POSITIVE_INFINITY;
+        const batchSyncedAt =
+          typeof syncedAt === 'number' && Number.isFinite(syncedAt) ? syncedAt : undefined;
 
         for (let i = 0; i < records.length; i++) {
           const rec = records[i];
@@ -461,14 +485,27 @@ export function handleWorkerMessage(
           const centerValid = typeof lng === 'number' && typeof lat === 'number' && isValidLngLat(lng, lat);
           const geomValid = arePolygonCoordinatesValid(rec.coordinates);
 
-          if (centerValid && geomValid) {
-            validRecords.push(rec);
+          if (centerValid && geomValid && validRecords.length < limit) {
+            const normalizedRec: CadastreCandidate =
+              recordProvenance !== undefined || batchSyncedAt !== undefined
+                ? {
+                    ...rec,
+                    ...(recordProvenance !== undefined
+                      ? { recordProvenance: rec.recordProvenance ?? recordProvenance }
+                      : {}),
+                    ...(batchSyncedAt !== undefined
+                      ? { syncedAt: typeof rec.syncedAt === 'number' ? rec.syncedAt : batchSyncedAt }
+                      : {}),
+                  }
+                : rec;
+            validRecords.push(normalizedRec);
             validCount++;
           }
 
           if (i % 50 === 0 || i === records.length - 1) {
             post({
               type: 'HYDRATION_PROGRESS',
+              requestId,
               shardKey,
               suburb,
               current: i + 1,
@@ -480,6 +517,7 @@ export function handleWorkerMessage(
 
         post({
           type: 'HYDRATION_COMPLETE',
+          requestId,
           shardKey,
           suburb,
           total: records.length,
@@ -490,15 +528,44 @@ export function handleWorkerMessage(
       }
 
       case 'VALIDATE_RECORDS': {
-        const { records } = data.payload;
-        const validated = records.filter(r => {
+        const { requestId, records, recordProvenance, syncedAt, maxRecords } = data.payload;
+        const limit =
+          typeof maxRecords === 'number' && Number.isFinite(maxRecords) && maxRecords > 0
+            ? Math.floor(maxRecords)
+            : Number.POSITIVE_INFINITY;
+        const batchSyncedAt =
+          typeof syncedAt === 'number' && Number.isFinite(syncedAt) ? syncedAt : undefined;
+        const validated: CadastreCandidate[] = [];
+
+        for (const r of records) {
+          if (validated.length >= limit) break;
           const lng = r.center?.lng ?? r.lng;
           const lat = r.center?.lat ?? r.lat;
-          return typeof lng === 'number' && typeof lat === 'number' && isValidLngLat(lng, lat) && arePolygonCoordinatesValid(r.coordinates);
-        });
+          if (
+            typeof lng === 'number' &&
+            typeof lat === 'number' &&
+            isValidLngLat(lng, lat) &&
+            arePolygonCoordinatesValid(r.coordinates)
+          ) {
+            validated.push(
+              recordProvenance !== undefined || batchSyncedAt !== undefined
+                ? {
+                    ...r,
+                    ...(recordProvenance !== undefined
+                      ? { recordProvenance: r.recordProvenance ?? recordProvenance }
+                      : {}),
+                    ...(batchSyncedAt !== undefined
+                      ? { syncedAt: typeof r.syncedAt === 'number' ? r.syncedAt : batchSyncedAt }
+                      : {}),
+                  }
+                : r
+            );
+          }
+        }
 
         post({
           type: 'VALIDATION_COMPLETE',
+          requestId,
           total: records.length,
           validCount: validated.length,
           records: validated,
@@ -527,8 +594,10 @@ export function handleWorkerMessage(
     }
   } catch (error: unknown) {
     const errorMsg = error instanceof Error ? error.message : 'Worker error occurred during cadastre hydration';
+    const requestId = (data as { payload?: { requestId?: string } })?.payload?.requestId;
     post({
       type: 'ERROR',
+      requestId,
       error: errorMsg,
     });
   }
