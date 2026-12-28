@@ -68,6 +68,7 @@ import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
 
+import { apiFetch } from '@/lib/apiClient';
 export const DEFAULT_GIS_POLL_INTERVAL_MS = 3000;
 export const DEFAULT_GIS_POLL_TIMEOUT_MS = 120_000;
 export const DEFAULT_GIS_MAX_POLL_ERRORS = 5;
@@ -161,7 +162,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
     setIsProcessing(true);
     setSubmitError(null);
     try {
-      const response = await fetch('/api/gisAgent', {
+      const response = await apiFetch('/api/gisAgent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

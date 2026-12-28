@@ -94,6 +94,7 @@ import { auth, db } from '@/lib/firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+import { apiFetch } from '@/lib/apiClient';
 // 1. Bitmask Permission definition
 const PERMISSION_BITS = [
   { bit: 0, value: 1, name: 'READ_MAP', label: 'Read Map Layout', desc: 'Base 2D/3D map viewport rendering' },
@@ -255,7 +256,7 @@ export const FeatureVerificationPage: React.FC = () => {
         const idToken = await auth.currentUser?.getIdToken().catch(() => null);
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-        const res = await fetch('/api/audit/impersonation-logs', { headers });
+        const res = await apiFetch('/api/audit/impersonation-logs', { headers });
         if (res.ok) {
           const data = await res.json();
           const logs = Array.isArray(data.logs || data.auditLogs || data) ? (data.logs || data.auditLogs || data) : [];
@@ -304,7 +305,7 @@ export const FeatureVerificationPage: React.FC = () => {
       const idToken = await auth.currentUser?.getIdToken().catch(() => null);
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-      const response = await fetch('/api/gemini', {
+      const response = await apiFetch('/api/gemini', {
         method: 'POST',
         headers,
         body: JSON.stringify({

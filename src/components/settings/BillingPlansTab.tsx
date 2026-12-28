@@ -75,6 +75,7 @@ import {
 import type { PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
 
+import { apiFetch } from '@/lib/apiClient';
 const BILLING_ZAR_OPTIONS = {
   spaceAfterSymbol: false,
   maximumFractionDigits: 2,
@@ -207,7 +208,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     setInvoicesError(null);
     try {
       const headers = prefetchedHeaders ?? (await resolveAuthHeaders());
-      const invRes = await fetch('/api/billing/invoices', { headers });
+      const invRes = await apiFetch('/api/billing/invoices', { headers });
       const invPayload = await invRes.json().catch(() => ({}));
       if (!invRes.ok) {
         throw new Error(invPayload?.error || `Failed to load payment history (HTTP ${invRes.status}).`);
@@ -234,7 +235,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     try {
       const headers = await resolveAuthHeaders();
 
-      const subRes = await fetch('/api/billing/subscription', { headers });
+      const subRes = await apiFetch('/api/billing/subscription', { headers });
       const subPayload = await subRes.json().catch(() => ({}));
       if (!subRes.ok) {
         throw new Error(subPayload?.error || 'Failed to load workspace subscription.');
@@ -254,7 +255,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       }
 
       if (canManageBilling) {
-        const invRes = await fetch('/api/billing/invoices', { headers });
+        const invRes = await apiFetch('/api/billing/invoices', { headers });
         if (invRes.ok) {
           const invPayload = await invRes.json().catch(() => ({}));
           setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
@@ -295,7 +296,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         ? '/api/billing/subscription/change-plan'
         : '/api/billing/create-checkout-session';
 
-      const res = await fetch(endpoint, {
+      const res = await apiFetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -355,7 +356,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         throw new Error('Authentication required to resume subscription.');
       }
       const idToken = await currentUser.getIdToken();
-      const res = await fetch('/api/billing/subscription/resume', {
+      const res = await apiFetch('/api/billing/subscription/resume', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -392,7 +393,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         throw new Error('Authentication required to cancel subscription.');
       }
       const idToken = await currentUser.getIdToken();
-      const res = await fetch('/api/billing/subscription/cancel', {
+      const res = await apiFetch('/api/billing/subscription/cancel', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -106,7 +106,6 @@
 import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
@@ -152,6 +151,7 @@ import { searchMunicipalAreas } from '@/utils/capeTownMunicipalSearch';
 import type { SuburbListItem } from '@/types/suburb';
 import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 
+import { apiFetch } from '@/lib/apiClient';
 export { OmniSearchErrorBoundary };
 
 export type FilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
@@ -435,7 +435,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           search: clean,
           pageSize: '5',
         });
-        const res = await fetch(`/api/suburbs?${params.toString()}`);
+        const res = await apiFetch(`/api/suburbs?${params.toString()}`);
         if (!cancelled && res.ok) {
           const data = await res.json();
           if (Array.isArray(data?.suburbs) && data.suburbs.length > 0) {
@@ -730,7 +730,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     // Google Place needs detail fetch
     if (hit._isGooglePlace && hit._placePrediction) {
       try {
-        const res = await fetchWithAuthRetry(`/api/maps/places/${hit._placePrediction.placeId}`);
+        const res = await apiFetch(`/api/maps/places/${hit._placePrediction.placeId}`);
         if (res.ok) {
           const details = await res.json();
           const loc = details.location || details.geometry?.location || details?.places?.[0]?.location;

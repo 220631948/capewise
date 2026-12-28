@@ -11,7 +11,7 @@
  *
  * RESPONSIBILITIES:
  *   - Upload GeoJSON, KML, KMZ, and zipped Shapefile overlays via
- *     authenticated multipart FormData (`fetchWithAuthRetry`).
+ *     authenticated multipart FormData (`apiFetch`).
  *   - Surface structured validation results, CRS reprojection metadata,
  *     and optional background CoCT enrichment job IDs.
  *
@@ -24,7 +24,7 @@
  *   - useTenantData(), importGeoJSON(file, tenantId, options)
  *
  * DEPENDENCIES:
- *   - @/utils/apiConfig (fetchWithAuthRetry)
+ *   - @/utils/apiConfig (apiFetch)
  *
  * DATA FLOW:
  *   Input:
@@ -44,8 +44,8 @@
  * ============================================================
  */
 import { useState, useCallback } from 'react';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface TenantLayer {
   id: string;
   name: string;
@@ -126,7 +126,7 @@ export function useTenantData() {
           formData.append('enrichWithCoct', 'true');
         }
 
-        const res = await fetchWithAuthRetry('/api/import/gis/normalize', {
+        const res = await apiFetch('/api/import/gis/normalize', {
           method: 'POST',
           body: formData,
         });

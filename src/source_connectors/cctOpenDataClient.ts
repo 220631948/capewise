@@ -32,7 +32,7 @@
  * DEPENDENCIES:
  *   - @turf/helpers (point), @turf/buffer, @turf/centroid, @turf/rewind,
  *     @turf/clean-coords (modular; never the @turf/turf barrel)
- *   - ../lib/robustFetch (fetchJson with retry/backoff)
+ *   - ../lib/apiFetch (apiJson with retry/backoff)
  *
  * DATA FLOW:
  *   Input:
@@ -94,7 +94,7 @@ import rewind from '@turf/rewind';
 import cleanCoords from '@turf/clean-coords';
 
 const turf = { point, buffer, centroid, rewind, cleanCoords };
-import { fetchJson } from '../lib/robustFetch';
+import { apiJson } from '@/lib/apiClient';
 import { getApiBaseUrl } from '../utils/apiConfig';
 import {
   hydrateLiveCadastreRecords,
@@ -495,7 +495,7 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   }
 
   try {
-    return await fetchJson(targetUrl, options);
+    return await apiJson(targetUrl, options);
   } catch (error) {
     // Propagate aborts so a bounded deadline (AbortSignal.timeout) actually
     // stops the lookup instead of being masked as an empty result.

@@ -49,6 +49,7 @@ import type { OpenDatasetItem, OpenDatasetFeaturePayload, OpenDatasetCategory } 
 import type { Feature } from 'geojson';
 import { downloadBlob } from '@/utils/blobDownload';
 
+import { apiFetch } from '@/lib/apiClient';
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
   {
     id: 'cct-land-parcels',
@@ -393,7 +394,7 @@ export async function queryOpenDatasetGeoJson(
   const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
 
   try {
-    const res = await fetch(proxyUrl);
+    const res = await apiFetch(proxyUrl);
     if (!res.ok) {
       throw new Error(`Proxy error ${res.status}: ${res.statusText}`);
     }
@@ -466,7 +467,7 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
     const catalogEndpoint = 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services?f=json';
     const proxyUrl = `/api/proxy?url=${encodeURIComponent(catalogEndpoint)}`;
 
-    const res = await fetch(proxyUrl);
+    const res = await apiFetch(proxyUrl);
     if (!res.ok) return [];
 
     const data = await res.json();

@@ -51,8 +51,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { resolveApiUrl } from '@/utils/apiConfig';
 
+import { apiFetch } from '@/lib/apiClient';
 type RecoveryStatus = 'idle' | 'submitting' | 'submitted' | 'error';
 
 const DEFAULT_CONFIRMATION_MESSAGE =
@@ -85,7 +85,7 @@ export const ReportRecoveryPage: React.FC = () => {
     setMessage('');
 
     try {
-      const response = await fetch(resolveApiUrl('/api/commercial/recovery/request'), {
+      const response = await apiFetch('/api/commercial/recovery/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

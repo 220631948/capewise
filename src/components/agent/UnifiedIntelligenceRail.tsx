@@ -93,6 +93,7 @@ import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import type { Feature, FeatureCollection } from 'geojson';
 import type { AgentPlan, AgentStreamEvent, EvidenceItem } from '@/agent-core/types';
 
+import { apiFetch } from '@/lib/apiClient';
 interface UnifiedIntelligenceRailProps {
   isOpen: boolean;
   onClose: () => void;
@@ -272,7 +273,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
     setRunStatus('canceled');
 
     if (runIdToCancel) {
-      void fetch('/api/agent/stream/cancel', {
+      void apiFetch('/api/agent/stream/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ runId: runIdToCancel }),
@@ -337,7 +338,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           requestPayload.lastEventId = lastEventIdRef.current;
         }
 
-        const response = await fetch('/api/agent/stream', {
+        const response = await apiFetch('/api/agent/stream', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

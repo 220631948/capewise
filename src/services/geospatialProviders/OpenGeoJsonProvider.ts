@@ -55,6 +55,7 @@ import type {
 import type { FeatureCollection, Feature, Geometry } from 'geojson';
 import { filterDiscoveredLayers } from './providerLayerHelpers';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface GeoJsonValidationResult {
   valid: boolean;
   error?: string;
@@ -246,7 +247,7 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
     attribution?: string
   ): Promise<{ layer: DiscoveredGeospatialLayer; collection: FeatureCollection }> {
     const proxyUrl = `/api/proxy?url=${encodeURIComponent(url)}`;
-    const res = await fetch(proxyUrl);
+    const res = await apiFetch(proxyUrl);
     if (!res.ok) {
       throw new Error(`Failed to fetch GeoJSON from ${url}: HTTP ${res.status}`);
     }

@@ -132,3 +132,64 @@ test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejec
   );
   assert.equal(isInviteJoinReturnDestination(null), false);
 });
+
+test('resolveInternalReturnDestination restores validated ?returnTo= deep links including query and hash', () => {
+  const encoded = encodeURIComponent('/app/parcel/12345?erf=987&tab=details#zoning');
+  assert.deepEqual(
+    resolveInternalReturnDestination(undefined, '/app/map', `?returnTo=${encoded}`),
+    {
+      pathname: '/app/parcel/12345',
+      search: '?erf=987&tab=details',
+      hash: '#zoning',
+    },
+  );
+
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=%2Fapp%2Fprojects'),
+    '/app/projects',
+  );
+});
+
+test('resolveInternalReturnDestination prefers location.state.from over ?returnTo=', () => {
+  const result = resolveInternalReturnDestination(
+    { pathname: '/app/watchlists', search: '?filter=active', hash: '' },
+    '/app/map',
+    '?returnTo=%2Fapp%2Fprojects',
+  );
+  assert.deepEqual(result, {
+    pathname: '/app/watchlists',
+    search: '?filter=active',
+    hash: '',
+  });
+});
+
+test('resolveInternalReturnDestination rejects open-redirect ?returnTo= values and falls back to /app/map', () => {
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=%2F%2Fevil.com%2Fphish'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(
+      undefined,
+      '/app/map',
+      `?returnTo=${encodeURIComponent('https://evil.com/steal')}`,
+    ),
+    '/app/map',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(
+      undefined,
+      '/app/map',
+      `?returnTo=${encodeURIComponent('/\\evil.com/steal')}`,
+    ),
+    '/app/map',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(
+      undefined,
+      '/app/map',
+      `?returnTo=${encodeURIComponent('javascript:alert(1)')}`,
+    ),
+    '/app/map',
+  );
+});

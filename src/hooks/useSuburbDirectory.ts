@@ -42,6 +42,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { SuburbListItem } from '@/types/suburb';
 
+import { apiFetch } from '@/lib/apiClient';
 export type SuburbSortKey =
   | 'suburb'
   | 'medianValueZar'
@@ -140,8 +141,9 @@ export function useSuburbDirectory(
           page: String(currentPage),
           pageSize: String(pageSize),
         });
-        const response = await fetch(`/api/suburbs?${params.toString()}`, {
+        const response = await apiFetch(`/api/suburbs?${params.toString()}`, {
           signal: controller.signal,
+          silentAuthProbe: true,
         });
         if (!response.ok) {
           throw new Error(`Failed to load suburbs (HTTP ${response.status})`);

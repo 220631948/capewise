@@ -47,6 +47,7 @@ import { auth } from '@/lib/firebase';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 
+import { apiFetch } from '@/lib/apiClient';
 interface AIZoningPanelProps {
   zoningCode: string;
   zoningCategory: string;
@@ -73,7 +74,7 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
       const idToken = await auth.currentUser?.getIdToken().catch(() => null);
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-      const response = await fetch('/api/gemini', {
+      const response = await apiFetch('/api/gemini', {
         method: 'POST',
         headers,
         body: JSON.stringify({

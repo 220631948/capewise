@@ -42,6 +42,7 @@
 
 import { useEffect, useState } from 'react';
 
+import { apiFetch } from '@/lib/apiClient';
 export type MapsMediaScope = 'streetview:static' | 'maps:tiles' | 'maps:places:photo';
 
 interface CachedMediaToken {
@@ -71,7 +72,7 @@ export async function getMapsMediaToken(scope: MapsMediaScope): Promise<string |
 
   const request = (async (): Promise<string | null> => {
     try {
-      const response = await fetch('/api/maps/media-token', {
+      const response = await apiFetch('/api/maps/media-token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scope }),

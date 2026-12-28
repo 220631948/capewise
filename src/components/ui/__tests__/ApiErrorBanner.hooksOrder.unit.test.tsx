@@ -154,9 +154,9 @@ describe('ApiErrorBanner hook order (React #310 / CAPEWISE-D regression)', () =>
         });
         assert.strictEqual(container.innerHTML, '', 'clicking dismiss clears 403 banner');
 
-        // Transition: null -> 503 Partial failure
+        // Transition: null -> 503 Partial failure (with replayable onRetry handler)
         await act(async () => {
-          useApiErrorStore.getState().setApiError(new ApiError('Upstream partial failure', 503));
+          useApiErrorStore.getState().setApiError(new ApiError('Upstream partial failure', 503), () => {});
         });
         assert.ok(
           container.textContent?.includes('Some data unavailable'),
@@ -164,7 +164,7 @@ describe('ApiErrorBanner hook order (React #310 / CAPEWISE-D regression)', () =>
         );
         assert.ok(
           container.textContent?.includes('Retry'),
-          'partial failure banner should render Retry action'
+          'partial failure banner should render Retry action when onRetry is present'
         );
 
         // Click the dismiss (X) button — the second button in the partial-failure banner

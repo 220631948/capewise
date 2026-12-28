@@ -21,7 +21,7 @@
  *   - geocodeAddress(address): POST /api/geocode/forward.
  *
  * DEPENDENCIES:
- *   - ../lib/robustFetch (fetchJson)
+ *   - ../lib/apiFetch (apiJson)
  *   - The Express /api/geocode/* routes (server-side OPENCAGE_API_KEY).
  *
  * DATA FLOW:
@@ -41,8 +41,7 @@
  *   - Keep User-Agent concerns server-side (Nominatim policy handled in route).
  */
 
-import { fetchJson } from '../lib/robustFetch';
-
+import { apiJson } from '@/lib/apiClient';
 export interface GeocodeResult {
   address: string;
   lat: number;
@@ -61,7 +60,7 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult[]> 
   }
 
   try {
-    const data = await fetchJson<{ results: GeocodeResult[]; source?: string; cached?: boolean }>(
+    const data = await apiJson<{ results: GeocodeResult[]; source?: string; cached?: boolean }>(
       '/api/geocode/forward',
       {
         method: 'POST',

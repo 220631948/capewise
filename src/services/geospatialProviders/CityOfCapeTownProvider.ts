@@ -63,6 +63,7 @@ import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
 
+import { apiFetch } from '@/lib/apiClient';
 export class CityOfCapeTownProvider implements GeospatialDataProvider {
   readonly id = 'cct-arcgis-provider';
   readonly name = 'City of Cape Town Open Data';
@@ -131,7 +132,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       const testUrl =
         'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json';
       const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
-      const res = await fetch(proxyUrl);
+      const res = await apiFetch(proxyUrl);
       const latencyMs = Date.now() - startTime;
 
       if (!res.ok) {

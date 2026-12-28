@@ -27,7 +27,7 @@
  * DEPENDENCIES:
  *   - react
  *   - lucide-react
- *   - `fetchWithAuthRetry` from '@/utils/apiConfig'
+ *   - `apiFetch` from '@/utils/apiConfig'
  *   - `useProfile`, `ConfirmDialog` from '@/components/ui/...'
  *
  * DATA FLOW:
@@ -68,11 +68,11 @@ import {
   Users, 
   Lock
 } from 'lucide-react';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useProfile } from '@/contexts/useProfile';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface UserMismatchItem {
   id: string;
   type: 'LEGACY_NON_AUTH_UID' | 'MISSING_IN_AUTH' | 'MISSING_IN_SQL' | 'EMAIL_MISMATCH' | 'ORPHANED_FIRESTORE_PROFILE';
@@ -139,7 +139,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
     setInternalLoading(true);
     setError(null);
     try {
-      const res = await fetchWithAuthRetry('/api/admin/user-mismatch-report');
+      const res = await apiFetch('/api/admin/user-mismatch-report');
 
       const data = await res.json();
       if (!res.ok) {
@@ -174,7 +174,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
         setError(null);
         setFixResults(null);
         try {
-          const res = await fetchWithAuthRetry('/api/admin/fix-user-mismatch', {
+          const res = await apiFetch('/api/admin/fix-user-mismatch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' }
           });

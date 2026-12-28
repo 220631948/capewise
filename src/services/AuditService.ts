@@ -51,6 +51,7 @@
  */
 import { auth } from '@/lib/firebase';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface AuditLogPayload {
   actorId: string;
   actorRole: string;
@@ -82,7 +83,7 @@ async function postAuditLog(entry: {
     throw new Error('[AuditService] audit log skipped: no authenticated session');
   }
 
-  const response = await fetch('/api/admin/audit-log', {
+  const response = await apiFetch('/api/admin/audit-log', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

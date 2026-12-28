@@ -85,6 +85,7 @@ import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
 import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
 
+import { apiFetch } from '@/lib/apiClient';
 const SUBURB_FETCH_TIMEOUT_MS = 4000;
 
 const STATIC_CAPE_TOWN_SUBURBS: readonly string[] = Array.from(
@@ -260,7 +261,7 @@ export const WatchlistsPage = ({
         } catch {
           combinedSignal = controller.signal;
         }
-        const response = await fetch('/api/suburbs?pageSize=500', {
+        const response = await apiFetch('/api/suburbs?pageSize=500', {
           signal: combinedSignal,
         });
         if (!response.ok) return;

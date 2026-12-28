@@ -61,6 +61,7 @@ import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
 
+import { apiFetch } from '@/lib/apiClient';
 export class WesternCapeProvider implements GeospatialDataProvider {
   readonly id = 'western-cape-spatial-provider';
   readonly name = 'Western Cape Spatial Data Warehouse';
@@ -176,7 +177,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
     try {
       const testUrl = 'https://gis.westerncape.gov.za/server/rest/services?f=json';
       const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
-      const res = await fetch(proxyUrl);
+      const res = await apiFetch(proxyUrl);
       const latencyMs = Date.now() - startTime;
 
       if (!res.ok) {

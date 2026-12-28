@@ -44,8 +44,8 @@
 import React, { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Sun, Battery, Zap } from 'lucide-react';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
+import { apiFetch } from '@/lib/apiClient';
 interface SolarPotentialPanelProps {
   center: { lat: number; lng: number };
 }
@@ -82,7 +82,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
           setUnavailable('Invalid location: Null-Island coordinates rejected.');
           return;
         }
-        const res = await fetchWithAuthRetry('/api/maps/solar', {
+        const res = await apiFetch('/api/maps/solar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(center)

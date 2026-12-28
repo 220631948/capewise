@@ -64,8 +64,8 @@ import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { appendMediaToken, getMapsMediaToken } from '@/utils/mapsMediaAuth';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
+import { apiFetch } from '@/lib/apiClient';
 interface StreetViewCardProps {
   lat: number;
   lng: number;
@@ -112,7 +112,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
       setLoading(true);
       setError(null);
       try {
-        const res = await fetchWithAuthRetry(`/api/property/streetview-availability?lat=${lat}&lng=${lng}`);
+        const res = await apiFetch(`/api/property/streetview-availability?lat=${lat}&lng=${lng}`);
         if (cancelled) return;
         if (!res.ok) throw new Error('Availability check failed');
         const data = await res.json();

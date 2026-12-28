@@ -102,7 +102,6 @@ import { useTransactionAnomalies } from '@/hooks/useTransactionAnomalies';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
@@ -134,6 +133,7 @@ import {
 } from './drawer/types';
 import { DrawerTabSection } from './drawer/sections';
 
+import { apiFetch } from '@/lib/apiClient';
 const AddDealDialog = lazy(() =>
   import('@/components/deals/AddDealDialog').then((m) => ({ default: m.AddDealDialog }))
 );
@@ -356,7 +356,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     enabled: hasValidCenter,
     deps: [centerLat, centerLng],
     fetcher: async (signal) => {
-      const res = await fetchWithAuthRetry(`/api/maps/elevation?lat=${centerLat}&lng=${centerLng}`, { signal });
+      const res = await apiFetch(`/api/maps/elevation?lat=${centerLat}&lng=${centerLng}`, { signal });
       if (!res.ok) return null;
       const data = await res.json();
       const value = data?.results?.[0]?.elevation;

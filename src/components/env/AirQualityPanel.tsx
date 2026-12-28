@@ -42,6 +42,7 @@ import React, { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Wind, AlertCircle } from 'lucide-react';
 
+import { apiFetch } from '@/lib/apiClient';
 interface AirQualityPanelProps {
   center: { lat: number; lng: number };
 }
@@ -65,7 +66,7 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/context/air-quality?lat=${centerLat}&lon=${centerLng}`);
+        const res = await apiFetch(`/api/context/air-quality?lat=${centerLat}&lon=${centerLng}`);
         const json = await res.json().catch(() => null);
         if (cancelled) return;
         if (!res.ok || json?.status === 'unavailable') {

@@ -100,6 +100,7 @@ import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatZar } from '@/utils/formatters';
 
+import { apiFetch } from '@/lib/apiClient';
 // Custom Type Definitions for Market Analytics
 export const renderZoningPieShape = (props: PieSectorShapeProps) => (
   <Sector {...props} fill={props.payload?.color ?? props.fill} />
@@ -938,7 +939,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     setBqError(null);
     setBqFeedback(null);
     try {
-      const response = await fetch('/api/analytics/bigquery', {
+      const response = await apiFetch('/api/analytics/bigquery', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

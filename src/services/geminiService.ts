@@ -82,6 +82,7 @@ import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
 
+import { apiFetch } from '@/lib/apiClient';
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
 
 /**
@@ -245,7 +246,7 @@ export const geminiService = {
    */
   async parseSpatialQuery(query: string): Promise<SpatialQueryFilters | null> {
     try {
-      const response = await fetch('/api/gemini', {
+      const response = await apiFetch('/api/gemini', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -328,7 +329,7 @@ export const geminiService = {
       return;
     }
     try {
-      const response = await fetch('/api/gemini', {
+      const response = await apiFetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
         signal,
@@ -379,7 +380,7 @@ export const geminiService = {
     const idToken = await resolveIdToken();
     if (!idToken || signal?.aborted) return null;
     try {
-      const response = await fetch('/api/gemini', {
+      const response = await apiFetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
         signal,
@@ -411,7 +412,7 @@ export const geminiService = {
     const idToken = await resolveIdToken();
     if (!idToken) return null;
     try {
-      const response = await fetch('/api/gemini', {
+      const response = await apiFetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
         body: JSON.stringify({
@@ -537,7 +538,7 @@ Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
     // PATH B — /api/gemini server proxy (with graceful local heuristic fallback)
     try {
       const idToken = await resolveIdToken();
-      const response = await fetch('/api/gemini', {
+      const response = await apiFetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
         body: JSON.stringify({

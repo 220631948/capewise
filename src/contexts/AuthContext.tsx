@@ -109,6 +109,12 @@ import {
   CLAIMS_REFRESH_INTERVAL_MS,
 } from '@/contexts/authRefreshController';
 import { areAuthClaimsEqual } from '@/contexts/authClaimSync';
+import {
+  clearCachedIdToken,
+  refreshIdTokenSingleFlight,
+  setCachedIdToken,
+} from '@/utils/apiConfig';
+import { apiFetch } from '@/lib/apiClient';
 
 function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
   try {
@@ -277,21 +283,44 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, []);
 
-  // Listen for auth-required events dispatched by safeFirestore to proactively refresh token
+  // Listen for auth-required events (safeFirestore) and auth-token-refreshed events (apiClient)
+  // so HTTP callers and Firestore share one coalesced token refresh and synced claims state.
   useEffect(() => {
-    const handler = async () => {
+    const handleAuthRequired = async () => {
+      try {
+        await refreshIdTokenSingleFlight();
+      } catch {
+        // Token refresh failure ignored on unauthenticated transitions
+      }
+    };
+    const handleTokenRefreshed = async () => {
       const loaded = getLoadedFirebaseModule();
-      if (loaded?.auth.currentUser) {
-        try {
-          await loaded.auth.currentUser.getIdToken(true);
-        } catch {
-          // Token refresh failure ignored on unauthenticated transitions
+      const currentUser = loaded?.auth.currentUser;
+      if (!currentUser || !isMountedRef.current) return;
+      try {
+        const tokenResult = await currentUser.getIdTokenResult(false);
+        const tokenClaims: Record<string, any> = tokenResult.claims || {};
+        if (!isMountedRef.current || areEffectiveAuthClaimsEqual(claimsRef.current, tokenClaims)) {
+          return;
         }
+        (currentUser as any).tenantId = tokenClaims.tenantId || null;
+        (currentUser as any).role = tokenClaims.role || null;
+        (currentUser as any).superadmin = tokenClaims.superadmin || false;
+        writeCachedClaimsToStorage(tokenClaims);
+        claimsRef.current = tokenClaims;
+        setClaims(tokenClaims);
+        useAppStore.getState().setAuth(currentUser, googleAccessTokenRef.current);
+      } catch {
+        // Leave existing claims untouched on sync failure.
       }
     };
     if (typeof window !== 'undefined') {
-      window.addEventListener('auth-required', handler as EventListener);
-      return () => window.removeEventListener('auth-required', handler as EventListener);
+      window.addEventListener('auth-required', handleAuthRequired as EventListener);
+      window.addEventListener('auth-token-refreshed', handleTokenRefreshed as EventListener);
+      return () => {
+        window.removeEventListener('auth-required', handleAuthRequired as EventListener);
+        window.removeEventListener('auth-token-refreshed', handleTokenRefreshed as EventListener);
+      };
     }
   }, []);
 
@@ -457,6 +486,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             }
 
             currentToken = getCachedGoogleAccessToken();
+            try {
+              const latestIdToken = await currentUser.getIdToken(false);
+              setCachedIdToken(latestIdToken);
+            } catch {
+              // Non-fatal: apiClient will lazily resolve on next call.
+            }
+          } else {
+            clearCachedIdToken();
           }
           const tokenChanged = googleAccessTokenRef.current !== currentToken;
           if (tokenChanged) {
@@ -670,12 +707,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
 
       const idToken = await targetUser.getIdToken();
-      const response = await fetch('/api/workspace/auto-provision', {
+      const response = await apiFetch('/api/workspace/auto-provision', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
+        silentAuthProbe: true,
       });
 
       const data = await response.json().catch(() => ({}));
@@ -849,6 +887,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
       purgeCapewiseStorage(storages);
     }
+    clearCachedIdToken();
     const { signOutUser } = await loadFirebaseModule();
     await signOutUser();
     userRef.current = null;

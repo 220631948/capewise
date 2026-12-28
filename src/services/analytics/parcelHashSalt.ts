@@ -54,8 +54,8 @@ import {
   PARCEL_SALT_CACHE_KEY,
   PARCEL_SALT_ENDPOINT,
 } from '../../types/analytics';
-import { resolveApiUrl } from '../../utils/apiConfig';
 
+import { apiFetch } from '@/lib/apiClient';
 const QUARTER_PATTERN = /^\d{4}-Q[1-4]$/;
 
 /** Current calendar quarter id, e.g. "2026-Q3". */
@@ -133,7 +133,7 @@ export async function fetchParcelSalt(
       const token = await getIdToken();
       if (token) headers.Authorization = `Bearer ${token}`;
     }
-    const response = await fetch(resolveApiUrl(PARCEL_SALT_ENDPOINT), {
+    const response = await apiFetch(PARCEL_SALT_ENDPOINT, {
       method: 'GET',
       headers,
       signal,

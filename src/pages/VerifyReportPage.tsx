@@ -45,6 +45,7 @@ import type { SanitizedPublicVerification } from '@/services/reports/ReportVerif
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 
+import { apiFetch } from '@/lib/apiClient';
 export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
   if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
     return null;
@@ -103,7 +104,7 @@ export const VerifyReportPage: React.FC = () => {
           ? `/api/reports/verify/${encodeURIComponent(identifier.trim())}?artifactSha256=${encodeURIComponent(artifactSha)}`
           : `/api/reports/verify/${encodeURIComponent(identifier.trim())}`;
 
-        const res = await fetch(url);
+        const res = await apiFetch(url);
         const data = await res.json();
 
         if (!res.ok) {
@@ -191,7 +192,7 @@ export const VerifyReportPage: React.FC = () => {
       // Verify against current report seal or search query
       const targetId = verification?.shortCode || verification?.sealId || searchQuery.trim();
       if (targetId) {
-        const postRes = await fetch(`/api/reports/verify/${encodeURIComponent(targetId)}/artifact`, {
+        const postRes = await apiFetch(`/api/reports/verify/${encodeURIComponent(targetId)}/artifact`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ artifactSha256: hashHex }),

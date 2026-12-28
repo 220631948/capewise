@@ -110,8 +110,8 @@ import { usePropertyRisk } from '@/hooks/usePropertyRisk';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
+import { apiFetch } from '@/lib/apiClient';
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
 );
@@ -279,7 +279,7 @@ const ParcelDetailPageContent = () => {
     const fetchProximity = async () => {
       setIsLoadingProximity(true);
       try {
-        const response = await fetchWithAuthRetry('/api/maps/placesNearby', {
+        const response = await apiFetch('/api/maps/placesNearby', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

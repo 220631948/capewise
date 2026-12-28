@@ -34,7 +34,7 @@
  *     ZAR/m² bug) replaced by a call to enrichSuburbStats. Dead helpers removed:
  *     fetchParcelsBySuburb built a URL then fetched a different one and was never called,
  *     COCT_BASE_URL is unused, and `cachedSuburbs` was a const always null so no caching
- *     ever happened. fetchJson now has a 8s AbortController timeout and non-OK responses
+ *     ever happened. apiJson now has a 8s AbortController timeout and non-OK responses
  *     throw a typed error so the route can map it to a 5xx.
  *   - 2026-12-24: Added explicit 5-field projection (`VALUATION_OUT_FIELDS`) and
  *     `returnGeometry=false` on VALUATION_QUERY_URL, plus a bounded singleton in-memory

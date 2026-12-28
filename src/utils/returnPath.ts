@@ -60,15 +60,30 @@ export function isSafeInternalPath(pathname: unknown): pathname is string {
   );
 }
 
+function parseReturnPathString(raw: string): ResolvedReturnDestination | null {
+  if (!isSafeInternalPath(raw)) return null;
+  const hashIndex = raw.indexOf('#');
+  const beforeHash = hashIndex >= 0 ? raw.slice(0, hashIndex) : raw;
+  const hash = hashIndex >= 0 ? raw.slice(hashIndex) : '';
+  const searchIndex = beforeHash.indexOf('?');
+  const pathname = searchIndex >= 0 ? beforeHash.slice(0, searchIndex) : beforeHash;
+  const search = searchIndex >= 0 ? beforeHash.slice(searchIndex) : '';
+
+  if (!isSafeInternalPath(pathname)) return null;
+  if (!search && !hash) return pathname;
+  return { pathname, search, hash };
+}
+
 export function resolveInternalReturnDestination(
   from: unknown,
   fallback = '/app/map',
+  search?: string,
 ): ResolvedReturnDestination {
   if (typeof from === 'string') {
-    return isSafeInternalPath(from) ? from : fallback;
-  }
-
-  if (from && typeof from === 'object') {
+    if (isSafeInternalPath(from)) {
+      return from;
+    }
+  } else if (from && typeof from === 'object') {
     const candidate = from as ReturnLocationLike;
     if (isSafeInternalPath(candidate.pathname)) {
       return {
@@ -76,6 +91,16 @@ export function resolveInternalReturnDestination(
         search: typeof candidate.search === 'string' ? candidate.search : '',
         hash: typeof candidate.hash === 'string' ? candidate.hash : '',
       };
+    }
+  }
+
+  if (typeof search === 'string' && search.length > 0) {
+    const returnTo = new URLSearchParams(search).get('returnTo');
+    if (returnTo) {
+      const parsed = parseReturnPathString(returnTo.trim());
+      if (parsed) {
+        return parsed;
+      }
     }
   }
 

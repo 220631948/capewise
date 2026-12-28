@@ -52,6 +52,7 @@
 
 import { buildUserBlobPath } from '@/types/storage';
 import type { IdTokenSupplier, StorageProvider, StorageSasResponse, StorageUploadResult } from '@/types/storage';
+import { apiFetch } from '@/lib/apiClient';
 
 function clientEnv(): Record<string, string | undefined> {
   return (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
@@ -87,7 +88,7 @@ async function requestSas(
   getIdToken: () => Promise<string>,
   contentType?: string,
 ): Promise<StorageSasResponse> {
-  const res = await fetch(`${apiBase()}/api/storage/azure/sas`, {
+  const res = await apiFetch(`${apiBase()}/api/storage/azure/sas`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -147,7 +148,7 @@ export const azureStorageProvider: StorageProvider = {
   async delete(pathOrUrl: string, opts?: IdTokenSupplier): Promise<void> {
     const getIdToken = supplierOf(opts);
     const blobPath = toBlobPath(pathOrUrl);
-    const res = await fetch(`${apiBase()}/api/storage/azure/blob`, {
+    const res = await apiFetch(`${apiBase()}/api/storage/azure/blob`, {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',

@@ -642,6 +642,7 @@ import {
 } from './map/importLayerDeepLink';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+import { apiFetch } from '@/lib/apiClient';
 const DEFAULT_STYLE: DrawingStyle = {
   strokeColor: "#e11d48", // rose-600
   strokeWidth: 2,
@@ -1014,7 +1015,12 @@ export const MapPage = () => {
     setIsSuburbsLoading(true);
     setSuburbsError(null);
     try {
-      const response = await fetch('/api/suburbs');
+      const response = await apiFetch('/api/suburbs', {
+        silentAuthProbe: true,
+        onRetry: () => {
+          void fetchSuburbs();
+        },
+      });
       if (!response.ok) throw new Error(`Failed to load suburbs: ${response.status}`);
       const data = await response.json();
       setSuburbs(data.suburbs || []);
@@ -2669,7 +2675,10 @@ export const MapPage = () => {
     let cancelled = false;
     const controller = new AbortController();
     setSuburbChoroplethLoading(true);
-    fetch(`/api/suburbs/choropleth?metric=${suburbChoroplethMetric}`, { signal: controller.signal })
+    apiFetch(`/api/suburbs/choropleth?metric=${suburbChoroplethMetric}`, {
+      signal: controller.signal,
+      silentAuthProbe: true,
+    })
       .then(async (res) => {
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
@@ -4810,7 +4819,7 @@ export const MapPage = () => {
   const triggerGisAgent = async (query: string, phase: number = 1) => {
     try {
       setGisAgentState({ status: 'processing', phase });
-      const response = await fetch('/api/gisAgent', {
+      const response = await apiFetch('/api/gisAgent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query, userId: profile?.uid, phase })

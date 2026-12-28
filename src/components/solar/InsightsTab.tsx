@@ -59,11 +59,11 @@ import {
 } from '@/components/ui';
 import { ProvenanceBadge } from '@/components/ui/SourceBadge';
 import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
-import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
 import type { TwoBranchComparisonResult } from '@/types/solarDispatch';
 import type { FinancingSensitivityAnalysis } from '@/types/solarFinancing';
 
+import { apiFetch } from '@/lib/apiClient';
 type Distributor = 'coct' | 'eskom' | 'both';
 
 interface AssessmentConfig {
@@ -148,7 +148,7 @@ export const InsightsTab: React.FC = () => {
         return;
       }
       try {
-        const res = await fetch(resolveApiUrl('/api/billing/subscription'), {
+        const res = await apiFetch('/api/billing/subscription', {
           headers: { Authorization: `Bearer ${idToken}` },
         });
         if (!res.ok) {
@@ -217,7 +217,7 @@ export const InsightsTab: React.FC = () => {
       const headers = await buildAuthHeaders(true);
       const simPayload = buildSimulationPayload(runId);
 
-      const dispatchRes = await fetch(resolveApiUrl('/api/solar/dispatch/compare'), {
+      const dispatchRes = await apiFetch('/api/solar/dispatch/compare', {
         method: 'POST',
         headers,
         body: JSON.stringify(simPayload),
@@ -233,7 +233,7 @@ export const InsightsTab: React.FC = () => {
       setStageProgress('Calculating 20-year NPV, IRR, and payback sensitivity…');
 
       const [coctFinRes, eskomFinRes] = await Promise.all([
-        fetch(resolveApiUrl('/api/solar/financing/calculate'), {
+        apiFetch('/api/solar/financing/calculate', {
           method: 'POST',
           headers,
           body: JSON.stringify({
@@ -242,7 +242,7 @@ export const InsightsTab: React.FC = () => {
             systemLifespanYears: 20,
           }),
         }),
-        fetch(resolveApiUrl('/api/solar/financing/calculate'), {
+        apiFetch('/api/solar/financing/calculate', {
           method: 'POST',
           headers,
           body: JSON.stringify({
@@ -300,7 +300,7 @@ export const InsightsTab: React.FC = () => {
       const siteId = assessmentResult?.siteId || assessmentId || `assessment_${crypto.randomUUID().slice(0, 8)}`;
       const simPayload = buildSimulationPayload(siteId);
 
-      const response = await fetch(resolveApiUrl('/api/solar/reports/dossier'), {
+      const response = await apiFetch('/api/solar/reports/dossier', {
         method: 'POST',
         headers,
         body: JSON.stringify({

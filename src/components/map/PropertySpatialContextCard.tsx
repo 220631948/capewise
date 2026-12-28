@@ -86,6 +86,7 @@ import { ErfRecord } from '@/types/spatial';
 import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 
+import { apiFetch } from '@/lib/apiClient';
 interface PropertySpatialContextCardProps {
   feature?: ErfRecord | null;
   className?: string;
@@ -173,7 +174,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         }
 
         // Primary: attempt server endpoint
-        const response = await fetch('/api/context/property-dossier', {
+        const response = await apiFetch('/api/context/property-dossier', {
           method: 'POST',
           headers,
           body: JSON.stringify({

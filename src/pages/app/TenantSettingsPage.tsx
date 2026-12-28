@@ -120,6 +120,7 @@ import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
+import { apiFetch } from '@/lib/apiClient';
 interface TenantSettingsPageProps {
   loadTenant?: typeof getTenant;
   saveTenant?: typeof updateTenant;
@@ -323,7 +324,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setApiKeysError(null);
     }
     try {
-      const res = await fetch('/api/keys', {
+      const res = await apiFetch('/api/keys', {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${idToken}`,
@@ -391,7 +392,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     if (!idToken) return;
 
     try {
-      const res = await fetch('/api/tenants/branding', {
+      const res = await apiFetch('/api/tenants/branding', {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${idToken}`,
@@ -516,7 +517,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       }
 
       if (idToken) {
-        const brandingRes = await fetch('/api/tenants/branding', {
+        const brandingRes = await apiFetch('/api/tenants/branding', {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -663,7 +664,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       if (!idToken) {
         throw new Error('Authentication required to create API keys.');
       }
-      const res = await fetch('/api/keys', {
+      const res = await apiFetch('/api/keys', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -739,7 +740,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       if (!idToken) {
         throw new Error('Authentication required to revoke API keys.');
       }
-      const res = await fetch(`/api/keys/${encodeURIComponent(target.id)}`, {
+      const res = await apiFetch(`/api/keys/${encodeURIComponent(target.id)}`, {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${idToken}`,

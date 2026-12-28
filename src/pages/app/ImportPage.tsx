@@ -11,7 +11,7 @@
  *   downloads via cadastreExportService.
  *
  * RESPONSIBILITIES:
- *   - Attach Firebase Bearer credentials via fetchWithAuthRetry on
+ *   - Attach Firebase Bearer credentials via apiFetch on
  *     POST /api/import/csv and GET /api/import/:jobId/status.
  *   - Provide downloadable sample CSV template and inline schema guide.
  *   - Auto-detect CSV headers and let users map columns to street address,
@@ -32,7 +32,7 @@
  * DEPENDENCIES:
  *   - React (useState, useEffect, useCallback, useMemo, useRef)
  *   - react-router (Link)
- *   - @/utils/apiConfig (fetchWithAuthRetry)
+ *   - @/utils/apiConfig (apiFetch)
  *   - @/utils/csvImportUtils (parseCsvText, autoDetectColumnMapping, etc.)
  *   - @/services/cadastreExportService (exportEnrichedImportCsv)
  *   - @/components/ui (Button, Card, Badge, DataStatusBanner, useToast)
@@ -47,7 +47,7 @@
  *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
  *     link so MapPage activates imported_geojson and fits bounds to the layer.
  *   - 2026-12-21: Upgraded to full bulk address/erf CSV import workflow with
- *     fetchWithAuthRetry, sample template, schema guide, interactive column
+ *     apiFetch, sample template, schema guide, interactive column
  *     mapper, live matched/ambiguous/failed progress, and enriched CSV export.
  *   - 2026-11-06: Initial CSV import MVP UI.
  *
@@ -87,7 +87,6 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import {
   SEMANTIC_IMPORT_FIELDS,
   autoDetectColumnMapping,
@@ -115,6 +114,7 @@ import { useBookmarks } from '@/hooks/useBookmarks';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { buildImportLayerMapHref } from '@/pages/app/map/importLayerDeepLink';
 
+import { apiFetch } from '@/lib/apiClient';
 export type { CsvRow };
 
 interface ImportErrorRow {
@@ -346,7 +346,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      const res = await fetchWithAuthRetry('/api/import/history');
+      const res = await apiFetch('/api/import/history');
       const body = (await res.json()) as {
         jobs?: ImportJobHistoryItem[];
         error?: { message?: string };
@@ -399,7 +399,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     try {
       const formData = new FormData();
       formData.append('file', targetFile, targetFile.name);
-      const res = await fetchWithAuthRetry('/api/import/gis/preview', {
+      const res = await apiFetch('/api/import/gis/preview', {
         method: 'POST',
         body: formData,
       });
@@ -584,7 +584,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       );
       const poll = async () => {
         try {
-          const res = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status`);
+          const res = await apiFetch(`/api/import/${encodeURIComponent(jid)}/status`);
           const body = (await res.json()) as Partial<ImportJobState> & {
             status?: string;
             error?: { message?: string };
@@ -657,7 +657,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       setShowWatchlistPanel(false);
       setResultFilter('all');
       try {
-        const res = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status`);
+        const res = await apiFetch(`/api/import/${encodeURIComponent(jid)}/status`);
         const body = (await res.json()) as Partial<ImportJobState> & {
           jobId?: string;
           status?: string;
@@ -727,7 +727,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       pollAttemptsRef.current = 0;
 
       try {
-        const res = await fetchWithAuthRetry('/api/import/csv', {
+        const res = await apiFetch('/api/import/csv', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -806,7 +806,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     pollAttemptsRef.current = 0;
 
     try {
-      const res = await fetchWithAuthRetry('/api/import/gis/enrich', {
+      const res = await apiFetch('/api/import/gis/enrich', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

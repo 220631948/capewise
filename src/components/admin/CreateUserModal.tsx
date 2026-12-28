@@ -60,6 +60,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
+import { apiFetch } from '@/lib/apiClient';
 interface CreateUserModalProps {
   onClose: () => void;
   onSuccess: () => void;
@@ -86,7 +87,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/admin/create-user', {
+      const response = await apiFetch('/api/admin/create-user', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

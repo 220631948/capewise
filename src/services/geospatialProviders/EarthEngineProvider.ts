@@ -56,6 +56,7 @@ import {
   findDiscoveredLayerMetadata
 } from './providerLayerHelpers';
 
+import { apiFetch } from '@/lib/apiClient';
 export class EarthEngineProvider implements GeospatialDataProvider {
   readonly id = 'earth-engine-provider';
   readonly name = 'Google Earth Engine Satellite Studio';
@@ -71,7 +72,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
   async checkHealth(): Promise<ProviderHealthStatus> {
     const startTime = Date.now();
     try {
-      const res = await fetch('/api/earth-engine/status');
+      const res = await apiFetch('/api/earth-engine/status');
       const latencyMs = Date.now() - startTime;
 
       if (!res.ok) {

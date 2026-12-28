@@ -48,6 +48,7 @@ import { AuthContext } from '@/contexts/AuthContext';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
 
+import { apiFetch } from '@/lib/apiClient';
 interface ImpersonationContextType {
   isImpersonating: boolean;
   impersonatingAdminUid: string | null;
@@ -182,7 +183,7 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
   }, [isImpersonating]);
 
   const fetchSecureJson = useCallback(async (url: string, options: RequestInit) => {
-    const res = await fetch(url, options);
+    const res = await apiFetch(url, options);
     const contentType = res.headers.get("content-type") || "";
     const status = res.status;
 

@@ -57,6 +57,7 @@ import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface TenantInviteItem {
   code: string;
   tenantId: string;
@@ -103,7 +104,7 @@ export const TenantInviteManager: React.FC = () => {
         return;
       }
 
-      const res = await fetch('/api/admin/invites', {
+      const res = await apiFetch('/api/admin/invites', {
         headers: {
           Authorization: `Bearer ${token}`
         }
@@ -155,7 +156,7 @@ export const TenantInviteManager: React.FC = () => {
         payload.tenantName = tenantName.trim();
       }
 
-      const res = await fetch('/api/admin/invites', {
+      const res = await apiFetch('/api/admin/invites', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -198,7 +199,7 @@ export const TenantInviteManager: React.FC = () => {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error('Authentication required');
 
-      const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}`, {
+      const res = await apiFetch(`/api/admin/invites/${encodeURIComponent(code)}`, {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${token}`

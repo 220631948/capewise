@@ -206,10 +206,10 @@ test('buildEnrichedImportCsvContent emits UTF-8 BOM RFC4180 CSV with provenance,
   assert.ok(errLines[1].includes('P-2'));
 });
 
-test('ImportPage uses fetchWithAuthRetry (never bare fetch) and wires template, mapper, and enriched CSV export', () => {
+test('ImportPage uses unified apiFetch (never bare fetch) and wires template, mapper, and enriched CSV export', () => {
   const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
-  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/csv['"]/);
-  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*`\/api\/import\/\$\{encodeURIComponent\(jid\)\}\/status`/);
+  assert.match(importPageSrc, /apiFetch\s*\(\s*['"]\/api\/import\/csv['"]/);
+  assert.match(importPageSrc, /apiFetch\s*\(\s*`\/api\/import\/\$\{encodeURIComponent\(jid\)\}\/status`/);
   assert.ok(!/\bawait\s+fetch\s*\(/.test(importPageSrc), 'ImportPage must not call bare fetch()');
   assert.match(importPageSrc, /downloadSampleCsvTemplate/);
   assert.match(importPageSrc, /exportEnrichedImportCsv/);
@@ -435,11 +435,11 @@ test('MapPage handles ?importLayer activation, profile-defaults guard, one-shot 
 test('ImportPage and map overlay uploaders accept .geojson, .kml, .kmz, and .zip via shared server GIS endpoints', () => {
   const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
   assert.match(importPageSrc, /\.csv,\.geojson,\.json,\.kml,\.kmz,\.zip/);
-  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/gis\/preview['"]/);
-  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/gis\/enrich['"]/);
+  assert.match(importPageSrc, /apiFetch\s*\(\s*['"]\/api\/import\/gis\/preview['"]/);
+  assert.match(importPageSrc, /apiFetch\s*\(\s*['"]\/api\/import\/gis\/enrich['"]/);
 
   const useTenantDataSrc = fs.readFileSync(path.resolve('src/hooks/useTenantData.ts'), 'utf8');
-  assert.match(useTenantDataSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/gis\/normalize['"]/);
+  assert.match(useTenantDataSrc, /apiFetch\s*\(\s*['"]\/api\/import\/gis\/normalize['"]/);
   assert.match(useTenantDataSrc, /\.geojson,\.json,\.kml,\.kmz,\.zip/);
 
   const addLayerSrc = fs.readFileSync(path.resolve('src/components/map/AddLayerDialog.tsx'), 'utf8');

@@ -55,33 +55,13 @@
  *     Forbidden, Partial failure UI states.
  * ============================================================
  */
-import { ApiError, useApiErrorStore } from './apiError';
-async function logFailedRequest(url: string, method: string, status: number, latency: number, errorMsg: string) {
-  try {
-    const { db, auth } = await import('@/lib/firebase');
-    const { collection, addDoc } = await import('firebase/firestore');
-    
-    const userId = auth?.currentUser?.uid || 'anonymous';
-    await addDoc(collection(db, 'diagnostics'), {
-      url,
-      method,
-      status,
-      latency,
-      userId,
-      context: 'Centralized API Error Interceptor',
-      error: errorMsg,
-      timestamp: new Date().toISOString()
-    });
-  } catch (err) {
-    console.warn('[DIAGNOSTICS] Failed to write diagnostics log over Firestore:', err);
-  }
-}
+import type { ApiRequestOptions } from './apiClient';
 
 /**
  * Safely cancels the body stream of a Response object that will not be consumed,
  * releasing the underlying HTTP TCP connection back to the socket pool immediately.
  */
-function cancelResponseBody(response: Response): void {
+export function cancelResponseBody(response: Response): void {
   try {
     if (response.body && typeof response.body.cancel === 'function' && !response.bodyUsed) {
       response.body.cancel().catch(() => {});
@@ -95,7 +75,7 @@ function cancelResponseBody(response: Response): void {
  * Waits for a given delay in milliseconds, or rejects immediately with an
  * AbortError if the provided AbortSignal is or becomes aborted during wait.
  */
-function abortableDelay(ms: number, signal?: AbortSignal | null): Promise<void> {
+export function abortableDelay(ms: number, signal?: AbortSignal | null): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       const error = signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
@@ -123,117 +103,25 @@ function abortableDelay(ms: number, signal?: AbortSignal | null): Promise<void> 
   });
 }
 
-export async function robustFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const MAX_RETRIES = 5;
-  const RETRY_DELAY_MS = 2000;
-  const startTime = performance.now();
-  const method = options.method || 'GET';
-  const signal = options.signal;
-  let serverErrorRetries = 0;
-
-  for (let i = 0; i < MAX_RETRIES; i++) {
-    if (signal?.aborted) {
-      throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
-    }
-
-    try {
-      const response = await fetch(url, options);
-
-      // Retry on 503 (Service Unavailable). Retry 500 at most once:
-      // deterministic upstream failures (dead municipal services) must not
-      // consume the full backoff ladder. 429 is NOT retried: it is the
-      // server-side proxy rate limiter saying no, and every retry consumes
-      // another limiter token inside the same window and 429s again.
-      if (response.status === 503 || response.status === 500) {
-        if (response.status === 500) serverErrorRetries++;
-        const shouldRetry = response.status !== 500 || serverErrorRetries <= 1;
-        if (shouldRetry && i < MAX_RETRIES - 1) {
-          // Explicitly cancel unused response body stream to release TCP socket
-          cancelResponseBody(response);
-
-          // Exponential backoff with full jitter (0.5x - 1.0x factor)
-          const baseDelay = RETRY_DELAY_MS * Math.pow(2, i);
-          const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
-          console.warn(`Fetch to ${url} failed with status ${response.status}, retrying in ${delay}ms...`);
-
-          await abortableDelay(delay, signal);
-          continue;
-        } else if (!shouldRetry || i >= MAX_RETRIES - 1) {
-          const latency = performance.now() - startTime;
-          logFailedRequest(url, method, response.status, latency, `Retries exhausted. Status: ${response.status}`);
-        }
-      }
-
-      return response;
-    } catch (error: unknown) {
-      // Re-throw if error was caused by explicit signal abort
-      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
-        throw error;
-      }
-
-      if (i < MAX_RETRIES - 1) {
-        const baseDelay = RETRY_DELAY_MS * Math.pow(2, i);
-        const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
-        console.warn(`Fetch to ${url} failed, retrying in ${delay}ms...`, error);
-        await abortableDelay(delay, signal);
-        continue;
-      }
-      
-      const latency = performance.now() - startTime;
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      logFailedRequest(url, method, 0, latency, `Fetch error: ${errorMessage}`);
-      throw error;
-    }
-  }
-
-  // Final fallback attempt if we reached here
-  if (signal?.aborted) {
-    throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
-  }
-
-  try {
-    const response = await fetch(url, options);
-    if (!response.ok) {
-      const latency = performance.now() - startTime;
-      logFailedRequest(url, method, response.status, latency, `Final fallback returned non-ok status: ${response.status}`);
-    }
-    return response;
-  } catch (err: unknown) {
-    const latency = performance.now() - startTime;
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    logFailedRequest(url, method, 0, latency, `Final fallback failed: ${errorMessage}`);
-    throw err;
-  }
+export async function robustFetch(
+  url: string,
+  options: ApiRequestOptions = {},
+): Promise<Response> {
+  const { apiFetch } = await import('./apiClient');
+  return apiFetch(url, {
+    retryOn5xx: true,
+    ...options,
+  });
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function fetchJson<T = any>(url: string, options: RequestInit = {}): Promise<T> {
-    const response = await robustFetch(url, options);
-    const status = response.status;
-    const setApiError = useApiErrorStore.getState().setApiError;
-
-    if (!response.ok) {
-        const apiError = new ApiError(`HTTP ${status} from ${url}`, status);
-        setApiError(apiError);
-        throw apiError;
-    }
-
-    const contentType = response.headers.get("content-type");
-    const text = await response.text();
-    // Allow geojson which often returns as application/geo+json
-    if (!contentType || (!contentType.includes("application/json") && !contentType.includes("application/geo+json"))) {
-        console.error(`Expected JSON but got ${contentType} from ${url}. Preview: ${text.substring(0, 500)}`);
-        const apiError = new ApiError(`Expected JSON but got ${contentType} from ${url}`, status);
-        setApiError(apiError);
-        throw apiError;
-    }
-
-    try {
-        return JSON.parse(text);
-    } catch (e) {
-        console.error(`Failed to parse JSON from ${url}. Preview: ${text.substring(0, 500)}`, e);
-        const apiError = new ApiError(`Failed to parse JSON from ${url}`, status);
-        setApiError(apiError);
-        throw apiError;
-    }
+export async function fetchJson<T = any>(
+  url: string,
+  options: ApiRequestOptions = {},
+): Promise<T> {
+  const { apiJson } = await import('./apiClient');
+  return apiJson<T>(url, {
+    retryOn5xx: true,
+    ...options,
+  });
 }

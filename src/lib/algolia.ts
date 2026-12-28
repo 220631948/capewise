@@ -52,6 +52,7 @@
  */
 import { liteClient as algoliasearch } from 'algoliasearch/lite';
 
+import { apiFetch } from '@/lib/apiClient';
 const env = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
 const appId = env?.VITE_ALGOLIA_APP_ID || '';
 const apiKey = env?.VITE_ALGOLIA_SEARCH_KEY || '';
@@ -100,7 +101,7 @@ const mockClient = {
       const url = new URL('/api/search', window.location.origin);
       url.searchParams.set('q', query);
       if (tenantId) url.searchParams.set('tenantId', tenantId);
-      const res = await fetch(url.toString(), { headers: await buildAuthHeaders() });
+      const res = await apiFetch(url.toString(), { headers: await buildAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         return {

@@ -36,6 +36,7 @@ import { auth } from '@/lib/firebase';
 import { resolvePdfBranding } from './pdfBrandingAdapter';
 import type { ResolvedPdfBranding, TenantBrandingConfig } from './types';
 
+import { apiFetch } from '@/lib/apiClient';
 interface BrandingCacheEntry {
   uid: string;
   branding: ResolvedPdfBranding;
@@ -88,7 +89,7 @@ export async function fetchActiveTenantBranding(options?: {
         return defaultBranding;
       }
 
-      const res = await fetch('/api/tenants/branding', {
+      const res = await apiFetch('/api/tenants/branding', {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${idToken}`,

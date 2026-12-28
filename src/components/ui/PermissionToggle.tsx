@@ -45,6 +45,7 @@ import { auth } from '@/lib/firebase';
 import { Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
+import { apiFetch } from '@/lib/apiClient';
 interface PermissionToggleProps {
   userId: string;
   datasetId: string;
@@ -84,7 +85,7 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
       
       const token = await user.getIdToken();
       
-      const response = await fetch('/api/user/permissions', {
+      const response = await apiFetch('/api/user/permissions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

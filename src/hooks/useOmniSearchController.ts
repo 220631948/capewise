@@ -37,7 +37,7 @@
  *   - react (useEffect, useRef, useState)
  *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders)
  *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE)
- *   - @/utils/apiConfig (fetchWithAuthRetry)
+ *   - @/utils/apiConfig (apiFetch)
  *   - @/hooks/useErfSearch (useErfSearch, ParcelRecord)
  *
  * DATA FLOW:
@@ -67,9 +67,9 @@ import {
   buildAuthHeaders,
 } from '@/lib/algolia';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useErfSearch, type ParcelRecord } from '@/hooks/useErfSearch';
 
+import { apiFetch } from '@/lib/apiClient';
 export type OmniSearchFilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
 
 export interface OmniSearchBiasCenter {
@@ -287,7 +287,7 @@ export function useOmniSearchController({
 
           setIsGoogleSearching(true);
           try {
-            const placesFetcher = overridesRef.current?.fetchPlaces ?? fetchWithAuthRetry;
+            const placesFetcher = overridesRef.current?.fetchPlaces ?? apiFetch;
             const center = biasCenterRef.current;
             const response = await placesFetcher('/api/maps/autocomplete', {
               method: 'POST',

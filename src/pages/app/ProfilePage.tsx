@@ -98,6 +98,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface ProfilePageProps {
   layerPreferencesOverride?: {
     preferences: LayerPreferences | null;
@@ -168,7 +169,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
         }
       }
 
-      const response = await fetch('/api/support/tickets', {
+      const response = await apiFetch('/api/support/tickets', {
         method: 'POST',
         headers,
         body: JSON.stringify({

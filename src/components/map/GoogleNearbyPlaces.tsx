@@ -53,8 +53,8 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { cn } from '@/lib/utils';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
+import { apiFetch } from '@/lib/apiClient';
 export type NearbyPlaceCategoryKey = 'transit' | 'school' | 'health' | 'retail' | 'food' | 'other';
 
 export function classifyNearbyPlaceCategory(primaryType?: string | null): NearbyPlaceCategoryKey {
@@ -106,7 +106,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
       setIsLoading(true);
       setErrorMessage(null);
       try {
-        const response = await fetchWithAuthRetry('/api/maps/placesNearby', {
+        const response = await apiFetch('/api/maps/placesNearby', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

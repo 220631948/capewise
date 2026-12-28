@@ -77,6 +77,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { AmenityCategoryCard } from './AmenityCategory';
 import { PropertyStreetViewFrame } from '../map/PropertyStreetViewFrame';
 
+import { apiFetch } from '@/lib/apiClient';
 interface NeighborhoodProfileProps {
   feature: any;
   className?: string;
@@ -146,7 +147,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
         headers['x-places-fixture'] = 'true';
       }
 
-      const res = await fetch('/api/places/nearbySearch', {
+      const res = await apiFetch('/api/places/nearbySearch', {
         method: 'POST',
         headers,
         body: JSON.stringify({

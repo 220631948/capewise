@@ -91,6 +91,7 @@ import {
   Building2,
 } from 'lucide-react';
 
+import { apiFetch } from '@/lib/apiClient';
 export type { DossierProfile };
 
 export interface CommercialSnapshotCheckoutModalProps {
@@ -226,7 +227,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           ...(targetSuburb ? { suburb: targetSuburb } : {}),
         }).toString();
 
-        const response = await fetch(resolveApiUrl('/api/commercial/checkout/snapshot'), {
+        const response = await apiFetch('/api/commercial/checkout/snapshot', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -280,7 +281,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         const url = resolveApiUrl(
           `/api/commercial/lookup/erf?erfNumber=${encodeURIComponent(erfNumber.trim())}&suburb=${encodeURIComponent(targetSuburb.trim())}`
         );
-        const response = await fetch(url);
+        const response = await apiFetch(url);
 
         if (response.status === 409) {
           const data = await response.json();
@@ -372,7 +373,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setIsLoading(true);
 
     try {
-      const response = await fetch(entitlement.downloadUrl);
+      const response = await apiFetch(entitlement.downloadUrl);
 
       if (response.status === 401 || response.status === 403) {
         const errorData = await response.json().catch(() => ({}));

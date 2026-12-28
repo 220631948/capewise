@@ -64,6 +64,7 @@ import { Link, useSearchParams } from 'react-router';
 import { Mail, MapPin, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+import { apiFetch } from '@/lib/apiClient';
 const INTENTS = [
   {
     id: 'single_dossier',
@@ -127,7 +128,7 @@ export const PilotInterestPage: React.FC = () => {
     setErrorMessage('');
 
     try {
-      const response = await fetch('/api/leads/interest', {
+      const response = await apiFetch('/api/leads/interest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

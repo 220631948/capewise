@@ -114,6 +114,7 @@ import { auditService } from '@/services/AuditService';
 import { useAppStore } from '@/store/appStore';
 import { useToast } from '@/components/ui/useToast';
 
+import { apiFetch } from '@/lib/apiClient';
 // Static/default municipal tenants in Cape Town
 const SYSTEM_TENANTS = [
   { id: 'tenant_coct_statutory', name: 'CoCT Statutory Valuation', desc: 'Central Municipal Records' },
@@ -249,7 +250,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
 
       // 2. Refresh tokens and custom claims
       const idToken = await user.getIdToken(true);
-      const response = await fetch('/api/onboard', {
+      const response = await apiFetch('/api/onboard', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

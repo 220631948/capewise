@@ -28,7 +28,7 @@
  *
  * DEPENDENCIES:
  *   - @/utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
- *   - @/utils/apiConfig (fetchWithAuthRetry)
+ *   - @/utils/apiConfig (apiFetch)
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecordById)
  *
  * DATA FLOW:
@@ -52,9 +52,9 @@ import {
   isValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
 } from '@/utils/coordinateGuards';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 
+import { apiFetch } from '@/lib/apiClient';
 export const DEFAULT_POPUP_LOOKUP_TIMEOUT_MS = 3000;
 const SESSION_CACHE_TTL_MS = 5 * 60 * 1000;
 const SESSION_CACHE_MAX_ENTRIES = 100;
@@ -392,7 +392,7 @@ export async function probeStreetViewAvailability(
     return { status: 'invalid-coords' };
   }
 
-  const { signal, timeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS, fetchFn = fetchWithAuthRetry } = options;
+  const { signal, timeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS, fetchFn = apiFetch } = options;
 
   if (signal?.aborted) {
     return { status: 'aborted' };

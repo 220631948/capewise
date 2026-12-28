@@ -47,6 +47,7 @@ import { useToast } from '@/components/ui/useToast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+import { apiFetch } from '@/lib/apiClient';
 const SOURCES = [
   {
     id: 'cct_land_parcels',
@@ -291,7 +292,7 @@ export const DataStatusDashboard: React.FC = () => {
                    <button 
                      onClick={async () => {
                        try {
-                         const resp = await fetch('/api/recompute-tiles', {
+                         const resp = await apiFetch('/api/recompute-tiles', {
                            method: 'POST',
                            headers: { 'Content-Type': 'application/json' },
                            body: JSON.stringify({ tenantId, dataCollection: 'wcgp_cadastre' })

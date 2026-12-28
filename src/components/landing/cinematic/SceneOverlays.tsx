@@ -45,6 +45,7 @@ import { HERO_INSPECT_POINTS } from '../heroInspectPoints';
 import type { ValuationMatrixResult } from '@/types/spatial';
 import type { CinematicCameraPose } from './cinematicTypes';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface SceneOverlaysProps {
   progress: number;
   onWaypointSelect?: (pose: CinematicCameraPose) => void;
@@ -68,7 +69,7 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
         'url',
         'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services?f=json'
       );
-      const res = await fetch(url.toString());
+      const res = await apiFetch(url.toString());
       if (!res.ok) throw new Error(`proxy ${res.status}`);
       const data = (await res.json()) as { services?: unknown[] };
       const layerCount = Array.isArray(data.services) ? data.services.length : 0;

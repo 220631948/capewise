@@ -61,6 +61,7 @@ import type {
   StatutoryFeasibilityReport 
 } from '@/types/siteAssembly';
 
+import { apiFetch } from '@/lib/apiClient';
 /**
  * Merges multiple parcel GeoJSON polygon geometries into a single combined boundary.
  */
@@ -351,7 +352,7 @@ export async function generateStatutoryFeasibility(
   };
 
   try {
-    const response = await fetch('/api/gemini', {
+    const response = await apiFetch('/api/gemini', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

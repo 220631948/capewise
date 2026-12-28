@@ -69,6 +69,7 @@ import {
   Send,
 } from 'lucide-react';
 
+import { apiFetch } from '@/lib/apiClient';
 type FAQ = {
   q: string;
   a: React.ReactNode;
@@ -295,7 +296,7 @@ export const SupportPage: React.FC = () => {
         }
       }
 
-      const response = await fetch('/api/support/tickets', {
+      const response = await apiFetch('/api/support/tickets', {
         method: 'POST',
         headers,
         body: JSON.stringify({

@@ -24,9 +24,9 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Sun, Zap, CloudSun, Droplets, AlertCircle, RefreshCw, MapPin } from 'lucide-react';
 import { Card, Badge, Button, CardTitle } from '@/components/ui';
 import { ProvenanceBadge, type ProvenanceStatus } from '@/components/ui/SourceBadge';
-import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
 
+import { apiFetch } from '@/lib/apiClient';
 export type ScreeningMetric = 'roi' | 'capacity' | 'payback' | 'co2';
 
 export interface SuburbScreeningMetric {
@@ -175,7 +175,7 @@ export const ScreenTab: React.FC = () => {
         headers.Authorization = `Bearer ${idToken}`;
       }
 
-      const response = await fetch(resolveApiUrl('/api/solar/screening'), {
+      const response = await apiFetch('/api/solar/screening', {
         headers,
         signal,
       });

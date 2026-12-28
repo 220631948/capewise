@@ -63,6 +63,7 @@ import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfi
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
 
+import { apiFetch } from '@/lib/apiClient';
 export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   feature,
   elevation,
@@ -133,7 +134,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       deps: [sg26Code, wildfireLng, wildfireLat],
       fetcher: async (signal) => {
         if (!wildfireCoords || !sg26Code) return null;
-        const res = await fetch('/api/environmental/risk', {
+        const res = await apiFetch('/api/environmental/risk', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ parcelSg26: String(sg26Code), coordinates: wildfireCoords }),

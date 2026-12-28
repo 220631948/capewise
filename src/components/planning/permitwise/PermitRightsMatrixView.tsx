@@ -74,6 +74,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface PermitRightsMatrixViewProps {
   feature: ErfRecord;
 }
@@ -159,7 +160,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         const token = user?.getIdToken ? await user.getIdToken() : '';
         const parsedScale = extractScaleFromQuery(searchQuery);
 
-        const res = await fetch(
+        const res = await apiFetch(
           `/api/permitwise/parcels/${encodeURIComponent(sg26)}/prerequisite-eval`,
           {
             method: 'POST',

@@ -81,6 +81,7 @@ import { computeValidatedSuburbBbox, fetchSuburbForAreaId } from '@/utils/suburb
 import { auth } from '@/lib/firebase';
 import type { SuburbListItem } from '@/types/suburb';
 
+import { apiFetch } from '@/lib/apiClient';
 export { normalizeAreaSlug, matchSuburbForAreaId };
 
 export interface LinkedAreaProject {
@@ -266,7 +267,7 @@ export const AreaDetailPage = () => {
         headers.Authorization = `Bearer ${idToken}`;
       }
 
-      const response = await fetch('/api/analytics/area-summary', {
+      const response = await apiFetch('/api/analytics/area-summary', {
         method: 'POST',
         headers,
         body: JSON.stringify({ bbox: bboxValidation.bbox }),

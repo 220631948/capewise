@@ -44,6 +44,7 @@ import {
   auth 
 } from './firebase';
 import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
+import { apiFetch } from '@/lib/apiClient';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;
 
 export interface TenantSettingsValues {
@@ -276,7 +277,7 @@ export const addMemberToTenant = async (
   }
 
   const idToken = await currentUser.getIdToken();
-  const response = await fetch('/api/tenants/invites', {
+  const response = await apiFetch('/api/tenants/invites', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

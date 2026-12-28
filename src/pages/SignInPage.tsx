@@ -138,7 +138,10 @@ export const SignInPage = () => {
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
+      navigate(
+        resolveInternalReturnDestination(location.state?.from, '/app/map', location.search),
+        { replace: true },
+      );
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -195,7 +198,9 @@ export const SignInPage = () => {
     }
   };
 
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const isInviteClaimFlow = isInviteJoinReturnDestination(
+    resolveInternalReturnDestination(location.state?.from, '', location.search),
+  );
 
   const handleGoogleSignIn = () => {
     setError('');

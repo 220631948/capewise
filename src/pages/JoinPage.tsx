@@ -77,6 +77,7 @@ import { auth } from '@/lib/firebase';
 import { formatRoleLabel } from '@/utils/displayCopy';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface JoinPreviewData {
   valid: boolean;
   status: 'valid' | 'missing' | 'invalid' | 'expired' | 'revoked' | 'exhausted';
@@ -252,7 +253,7 @@ export const JoinPage: React.FC = () => {
     setClaimError(null);
 
     try {
-      const response = await fetch(`/api/invite/preview?code=${encodeURIComponent(inviteCode)}`);
+      const response = await apiFetch(`/api/invite/preview?code=${encodeURIComponent(inviteCode)}`);
       const data = (await response.json().catch(() => ({}))) as JoinPreviewData;
 
       if (!response.ok || !data.valid) {
@@ -304,7 +305,7 @@ export const JoinPage: React.FC = () => {
           await activeUser.reload();
         }
         const idToken = await activeUser.getIdToken(forceTokenRefresh);
-        const response = await fetch('/api/invite/validate', {
+        const response = await apiFetch('/api/invite/validate', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

@@ -54,6 +54,7 @@ import { getDoc } from '@/lib/safeFirestore';
 import { useProfile } from '@/contexts/useProfile';
 import { auditService } from '@/services/AuditService';
 
+import { apiFetch } from '@/lib/apiClient';
 const DEFAULT_QUOTA_LIMIT = 5000; // Daily Google Maps Platform calls
 const WARNING_PERCENTAGE = 0.80; // 80% warning threshold
 
@@ -126,7 +127,7 @@ export function useQuotaMonitor() {
     if (auth.currentUser && tenantId) {
       try {
         const idToken = await auth.currentUser.getIdToken();
-        const response = await fetch('/api/quota/maps/increment', {
+        const response = await apiFetch('/api/quota/maps/increment', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

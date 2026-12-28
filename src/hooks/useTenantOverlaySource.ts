@@ -40,12 +40,12 @@
  */
 
 import { useEffect, useState } from 'react';
-import { resolveApiUrl } from '../utils/apiConfig';
 import {
   parseTenantOverlayDescriptor,
   type TenantOverlayDescriptor,
 } from '../types/tenantOverlay';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface TenantOverlayAuthUser {
   uid: string;
   getIdToken: () => Promise<string>;
@@ -107,11 +107,13 @@ async function fetchTenantOverlayDescriptor(
       const idToken = await user.getIdToken();
       if (!idToken) return null;
 
-      const response = await fetch(resolveApiUrl('/api/tiles/tenant-overlay/descriptor'), {
+      const response = await apiFetch('/api/tiles/tenant-overlay/descriptor', {
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
+        retryOn5xx: false,
+        silentAuthProbe: true,
       });
       if (!response.ok) return null;
 

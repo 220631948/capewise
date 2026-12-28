@@ -67,6 +67,7 @@ import type {
   SuburbAnomalyScanResult
 } from '@/types/valuationAppeal';
 
+import { apiFetch } from '@/lib/apiClient';
 export const SAPOA_LITIGATION_DISCLAIMER =
   'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
 
@@ -491,7 +492,7 @@ export class ValuationAppealService {
   public static async generateMpraObjectionPacket(
     payload: MpraObjectionPayload
   ): Promise<MpraObjectionPacketResponse> {
-    const response = await fetch('/api/valuation/appeal/generate-packet', {
+    const response = await apiFetch('/api/valuation/appeal/generate-packet', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -514,7 +515,7 @@ export class ValuationAppealService {
     suburb: string,
     thresholdPercent: number = 25
   ): Promise<SuburbAnomalyScanResult> {
-    const response = await fetch('/api/valuation/anomaly-scan', {
+    const response = await apiFetch('/api/valuation/anomaly-scan', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'

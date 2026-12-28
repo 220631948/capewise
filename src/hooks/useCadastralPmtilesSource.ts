@@ -52,6 +52,7 @@ import {
   type CadastralSourceSpec,
 } from '../services/tiles/pmtilesDescriptor';
 
+import { apiFetch } from '@/lib/apiClient';
 /** Module-scope descriptor cache: fetched once per session/module scope. */
 let descriptorCache: unknown | null = null;
 let descriptorLoading: Promise<unknown | null> | null = null;
@@ -66,8 +67,10 @@ async function fetchCadastralDescriptor(): Promise<unknown | null> {
   }
   descriptorLoading = (async () => {
     try {
-      const response = await fetch(resolveApiUrl('/api/tiles/pmtiles/cadastre'), {
+      const response = await apiFetch('/api/tiles/pmtiles/cadastre', {
         headers: { Accept: 'application/json' },
+        retryOn5xx: false,
+        silentAuthProbe: true,
       });
       if (!response.ok) return null;
       return await response.json();

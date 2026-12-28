@@ -88,6 +88,7 @@ import {
 } from '@/utils/ratesCalculatorUrl';
 import type { SuburbListItem } from '@/types/suburb';
 
+import { apiFetch } from '@/lib/apiClient';
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 const MAX_SAVED_SNAPSHOTS = 5;
 const RATES_DRAFT_STORAGE_KEY = 'capewise:rates-calculator:draft';
@@ -502,7 +503,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     if (!trimmedSuburb || typeof fetch !== 'function') return;
     setIsLoadingSuburbMedian(true);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `/api/suburbs?search=${encodeURIComponent(trimmedSuburb)}&pageSize=10`
       );
       if (!response.ok || lookupRequestIdRef.current !== requestId) {
@@ -572,7 +573,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         if (suburbQuery) {
           params.set('suburb', suburbQuery);
         }
-        const response = await fetch(`/api/commercial/lookup/erf?${params.toString()}`);
+        const response = await apiFetch(`/api/commercial/lookup/erf?${params.toString()}`);
         if (lookupRequestIdRef.current !== requestId) return;
 
         let payload: Record<string, unknown> = {};

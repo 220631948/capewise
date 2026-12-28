@@ -23,7 +23,7 @@
  *   - startImpersonating flow
  *
  * DEPENDENCIES:
- *   - @/utils/apiConfig (fetchWithAuthRetry)
+ *   - @/utils/apiConfig (apiFetch)
  *   - @/contexts/AuthContext, useProfile, ImpersonationContext
  *   - @/components/admin/RBACDiagnosticView, FirebaseAuthUsersTable,
  *     UserAuthSqlMismatchPanel
@@ -40,7 +40,7 @@
  *   - 2026-12-24: Removed redundant client-side getDocs(collection(db, 'user_profiles'))
  *     scan; now populates directory from reportData.firestoreUsers and passes
  *     shared report/loading/onRefresh props to UserAuthSqlMismatchPanel.
- *   - Admin endpoints get their Bearer token via fetchWithAuthRetry, which force-refreshes
+ *   - Admin endpoints get their Bearer token via apiFetch, which force-refreshes
  *     once on 401/403 (ADM-002); do not reintroduce auth.currentUser.getIdToken() here
  *   - fetchUsersAndDiagnostics is gated on isAuthReady to prevent permission-denied
  *     errors caused by calling Firestore/admin APIs before auth.currentUser resolves
@@ -61,7 +61,6 @@ import { useNavigate } from 'react-router';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { Search, Play, Building, Mail, RefreshCw, AlertTriangle, ShieldCheck, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
 import { FirebaseAuthUsersTable } from '@/components/admin/FirebaseAuthUsersTable';
@@ -70,6 +69,7 @@ import { useToast } from '@/components/ui/useToast';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+import { apiFetch } from '@/lib/apiClient';
 export const SuperAdminUsersPage: React.FC = () => {
   useRouteMeta({ title: 'Global User Management — CapeWise GIS' });
   const navigate = useNavigate();
@@ -94,7 +94,7 @@ export const SuperAdminUsersPage: React.FC = () => {
     setLoading(true);
     try {
       // Single diagnostic report fetch supplies Firestore profiles, Auth users, SQL users, and mismatches
-      const res = await fetchWithAuthRetry('/api/admin/user-mismatch-report');
+      const res = await apiFetch('/api/admin/user-mismatch-report');
       if (res.ok) {
         const reportData: MismatchReportResponse = await res.json();
         setMismatchReport(reportData);
@@ -114,7 +114,7 @@ export const SuperAdminUsersPage: React.FC = () => {
     setSyncingUid(targetUid);
     setSyncMessage(null);
     try {
-      const res = await fetchWithAuthRetry('/api/admin/sync-user-roles', {
+      const res = await apiFetch('/api/admin/sync-user-roles', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetUid })
@@ -140,7 +140,7 @@ export const SuperAdminUsersPage: React.FC = () => {
     setSyncingAll(true);
     setSyncMessage(null);
     try {
-      const res = await fetchWithAuthRetry('/api/admin/sync-user-roles', {
+      const res = await apiFetch('/api/admin/sync-user-roles', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({})

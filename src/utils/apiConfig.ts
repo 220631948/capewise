@@ -88,9 +88,22 @@ function getCachedApiConfig() {
   };
 }
 
+// Optional test hook for deterministic single-flight token refresh unit tests.
+let testTokenResolver: ((forceRefresh: boolean) => Promise<string | null>) | null = null;
+
+export function setApiTokenResolverForTests(
+  resolver: ((forceRefresh: boolean) => Promise<string | null>) | null,
+): void {
+  testTokenResolver = resolver;
+  clearCachedIdToken();
+}
+
 // Lazy ID-token resolver for authenticated /api/* calls to the Azure backend.
 // Dynamic import avoids any module-load ordering issues with firebase.ts.
 async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
+  if (testTokenResolver) {
+    return testTokenResolver(forceRefresh);
+  }
   try {
     const { auth } = await import('@/lib/firebase');
     return (await auth.currentUser?.getIdToken(forceRefresh)) ?? null;
@@ -110,21 +123,64 @@ function withAuthHeader(init?: RequestInit): RequestInit {
 let idTokenCache: string | null = null;
 let idTokenCacheTs = 0;
 const ID_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+let inFlightTokenRefresh: Promise<string | null> | null = null;
 
-function setCachedIdToken(token: string): void {
+export function setCachedIdToken(token: string | null): void {
   idTokenCache = token;
-  idTokenCacheTs = Date.now();
+  idTokenCacheTs = token ? Date.now() : 0;
 }
 
-async function getCachedIdToken(): Promise<string | null> {
+export function clearCachedIdToken(): void {
+  idTokenCache = null;
+  idTokenCacheTs = 0;
+}
+
+export async function getCachedIdToken(): Promise<string | null> {
   const now = Date.now();
   if (idTokenCache && now - idTokenCacheTs < ID_TOKEN_CACHE_TTL_MS) {
     return idTokenCache;
   }
-  const token = await resolveApiIdToken();
+  const token = await resolveApiIdToken(false);
   idTokenCache = token;
-  idTokenCacheTs = now;
+  idTokenCacheTs = token ? now : 0;
   return token;
+}
+
+/**
+ * Single-flight forced Firebase ID token refresh. Concurrent callers that hit
+ * 401/403 simultaneously share one getIdToken(true) network round-trip, write
+ * the fresh token into idTokenCache, and notify AuthContext via a window event.
+ */
+export async function refreshIdTokenSingleFlight(): Promise<string | null> {
+  if (inFlightTokenRefresh) {
+    return inFlightTokenRefresh;
+  }
+
+  const refreshPromise = (async () => {
+    const freshToken = await resolveApiIdToken(true);
+    if (freshToken) {
+      setCachedIdToken(freshToken);
+      if (typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('auth-token-refreshed', { detail: { token: freshToken } }),
+          );
+        } catch {
+          // Non-browser or restricted environment; ignore event dispatch errors.
+        }
+      }
+    }
+    return freshToken;
+  })();
+
+  inFlightTokenRefresh = refreshPromise;
+  try {
+    return await refreshPromise;
+  } finally {
+    if (inFlightTokenRefresh === refreshPromise) {
+      inFlightTokenRefresh = null;
+    }
+  }
 }
 
 /**
@@ -164,13 +220,8 @@ export async function fetchWithAuthRetry(
   // else (5xx, offline, malformed body) is a real failure and must not be masked
   // by a token refresh that cannot help it.
   if (response.status === 401 || response.status === 403) {
-    const freshToken = await resolveApiIdToken(true);
+    const freshToken = await refreshIdTokenSingleFlight();
     if (freshToken && freshToken !== firstToken) {
-      // The forced token is now the credential we hold; write it back into the
-      // shared cache. Without this the next ordinary getCachedIdToken() replays
-      // the stale token inside its 5-minute TTL, so every subsequent admin call
-      // pays its own 403-and-retry round trip.
-      setCachedIdToken(freshToken);
       // Re-issue the request with the refreshed credential. Body streams cannot
       // be reused, so re-send from the original init each time.
       response = await fetch(input, { ...requestInit, headers: buildHeaders(freshToken) });

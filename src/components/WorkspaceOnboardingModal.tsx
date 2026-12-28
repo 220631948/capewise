@@ -82,6 +82,7 @@ import {
   type WorkspaceUserIdentity,
 } from '@/components/workspaceOnboardingHelpers';
 
+import { apiFetch } from '@/lib/apiClient';
 export { derivePersonalWorkspaceName, validateWorkspaceName, type WorkspaceUserIdentity };
 
 export type WorkspaceOnboardingMode = 'personal' | 'team';
@@ -136,7 +137,7 @@ export const WorkspaceOnboardingModal: React.FC = () => {
       }
 
       const idToken = await user.getIdToken();
-      const res = await fetch('/api/register-tenant', {
+      const res = await apiFetch('/api/register-tenant', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

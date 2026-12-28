@@ -54,6 +54,7 @@ import {
   InferenceMode,
 } from 'firebase/ai';
 
+import { apiFetch } from '@/lib/apiClient';
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────────────────────────────────────
@@ -202,7 +203,7 @@ async function generateCloudText(
   model: string = 'gemini-2.5-flash',
 ): Promise<string> {
   console.log(`[FirebaseAI/Proxy] Deploying query to cloud-tier '${model}' via /api/gemini proxy...`);
-  const response = await fetch('/api/gemini', {
+  const response = await apiFetch('/api/gemini', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -233,7 +234,7 @@ async function* streamViaProxy(
   model: string = 'gemini-2.5-flash',
 ): AsyncGenerator<string> {
   console.log(`[FirebaseAI/Proxy] Streaming from /api/gemini (${model})...`);
-  const response = await fetch('/api/gemini', {
+  const response = await apiFetch('/api/gemini', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

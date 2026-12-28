@@ -51,6 +51,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface BillingCheckoutUrls {
   returnUrl: string;
   cancelUrl: string;
@@ -179,7 +180,7 @@ export function useBillingEntitlementCore({
       setIsLoading(true);
       const url = resolveApiUrl(`/api/billing/entitlements/status?${statusQuery}`);
 
-      const resp = await fetch(url, {
+      const resp = await apiFetch(url, {
         headers: {
           Authorization: `Bearer ${idToken}`,
         },
@@ -268,7 +269,7 @@ export function useBillingEntitlementCore({
     try {
       const currentHref = typeof window !== 'undefined' ? window.location.href : DEFAULT_RETURN_URL;
       const url = resolveApiUrl('/api/billing/create-checkout-session');
-      const resp = await fetch(url, {
+      const resp = await apiFetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

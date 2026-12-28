@@ -55,6 +55,7 @@ import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useProfile } from '@/contexts/useProfile';
 import { Table, TableHead } from '@/components/ui/Table';
 
+import { apiFetch } from '@/lib/apiClient';
 export const RBACDiagnosticView: React.FC = () => {
   const [logs, setLogs] = useState<any[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -95,7 +96,7 @@ export const RBACDiagnosticView: React.FC = () => {
         setActiveSessions([]);
         return;
       }
-      const res = await fetch('/api/admin/audit-logs?limit=50', {
+      const res = await apiFetch('/api/admin/audit-logs?limit=50', {
         headers: {
           Authorization: `Bearer ${token}`
         }

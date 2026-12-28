@@ -13,7 +13,7 @@
  *
  * ARCHITECTURE ROLE:
  *   Consumed by ApiErrorBanner (renders Unauthorized/Forbidden/Partial
- *   failure UI) and by fetchJson/apiFetch (populates store on error).
+ *   failure UI) and by apiJson/apiFetch (populates store on error).
  *
  * KEY ELEMENTS:
  *   - ApiError class (status, message, isAuthError, isAuthzError)
@@ -23,7 +23,7 @@
  *   - zustand (create)
  *
  * DATA FLOW:
- *   Input: API errors from fetchJson/apiFetch (status 401, 403, etc.)
+ *   Input: API errors from apiJson/apiFetch (status 401, 403, etc.)
  *   Output: ApiErrorBanner renders the appropriate UI state banner
  *
  * CHANGE NOTES:

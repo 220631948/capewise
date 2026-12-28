@@ -92,6 +92,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
 
+import { apiFetch } from '@/lib/apiClient';
 interface PropertyWorkspacePanelProps {
   parcel: any;
   valuation: any;
@@ -158,7 +159,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       if (user) {
         try {
           const token = await user.getIdToken();
-          await fetch('/api/db/sync-user', {
+          await apiFetch('/api/db/sync-user', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -189,7 +190,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     signal?: AbortSignal
   ) => {
     try {
-      const notesRes = await fetch(`/api/db/property-notes/${targetPropId}`, {
+      const notesRes = await apiFetch(`/api/db/property-notes/${targetPropId}`, {
         headers: authHeaders,
         ...(signal ? { signal } : {}),
       });
@@ -212,7 +213,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     signal?: AbortSignal
   ) => {
     try {
-      const obsRes = await fetch(`/api/db/field-observations/${targetPropId}`, {
+      const obsRes = await apiFetch(`/api/db/field-observations/${targetPropId}`, {
         headers: authHeaders,
         ...(signal ? { signal } : {}),
       });
@@ -235,7 +236,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     signal?: AbortSignal
   ) => {
     try {
-      const leadsRes = await fetch(`/api/db/property-leads/${targetPropId}`, {
+      const leadsRes = await apiFetch(`/api/db/property-leads/${targetPropId}`, {
         headers: authHeaders,
         ...(signal ? { signal } : {}),
       });
@@ -302,7 +303,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     }
 
     try {
-      const res = await fetch(`/api/db/property-notes/${propId}`, {
+      const res = await apiFetch(`/api/db/property-notes/${propId}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -360,7 +361,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (inFlight) return;
         inFlight = true;
         try {
-          const res = await fetch(`/api/db/property-notes/${noteId}`, {
+          const res = await apiFetch(`/api/db/property-notes/${noteId}`, {
             method: 'DELETE'
           });
           if (!res.ok) {
@@ -416,7 +417,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     if (!idToken) return;
 
     try {
-      const res = await fetch(`/api/db/field-observations/${propId}`, {
+      const res = await apiFetch(`/api/db/field-observations/${propId}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -450,7 +451,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     if (!idToken) return;
 
     try {
-      const res = await fetch(`/api/db/property-leads/${propId}`, {
+      const res = await apiFetch(`/api/db/property-leads/${propId}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1213,7 +1214,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       const idToken = await user?.getIdToken();
       if (idToken) {
         // Log this virtual inspection meeting room to the field observations list
-        await fetch(`/api/db/field-observations/${parcel.erfNumber || parcel?.id || 'unknown'}`, {
+        await apiFetch(`/api/db/field-observations/${parcel.erfNumber || parcel?.id || 'unknown'}`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

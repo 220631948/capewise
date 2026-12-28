@@ -64,7 +64,6 @@ import { auth } from '@/lib/firebase';
 import { downloadBlob, openPdfBytesForPreview } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
-import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
@@ -91,6 +90,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 
+import { apiFetch } from '@/lib/apiClient';
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
     default: m.CommercialSnapshotCheckoutModal,
@@ -192,8 +192,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
     const compileDossier = async () => {
       try {
-        const resp = await fetch(
-          resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(compileParcelId)}/dossier/compile`),
+        const resp = await apiFetch(`/api/permitwise/parcels/${encodeURIComponent(compileParcelId)}/dossier/compile`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -310,8 +309,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setSealState('registering');
     setSealError(null);
     try {
-      const resp = await fetch(
-        resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(dossier.property.sg26Code)}/dossier`),
+      const resp = await apiFetch(`/api/permitwise/parcels/${encodeURIComponent(dossier.property.sg26Code)}/dossier`,
         {
           method: 'POST',
           headers: {

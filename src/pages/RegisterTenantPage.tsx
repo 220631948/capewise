@@ -61,6 +61,7 @@ import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { resolveInternalReturnDestination } from '@/utils/returnPath';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { apiFetch } from '@/lib/apiClient';
 export const RegisterTenantPage: React.FC = () => {
   useRouteMeta({
     title: 'Create a workspace — CapeWise GIS',
@@ -90,7 +91,7 @@ export const RegisterTenantPage: React.FC = () => {
       const idToken = await user.getIdToken();
 
       // Call backend to create tenant and assign claims
-      const res = await fetch('/api/register-tenant', {
+      const res = await apiFetch('/api/register-tenant', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

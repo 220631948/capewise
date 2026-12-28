@@ -41,9 +41,9 @@ import {
   type SolarSite,
   type RoofCapture,
 } from '@/types/solar';
-import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
 
+import { apiFetch } from '@/lib/apiClient';
 const DEFAULT_VERTEX_TEXT = [
   '18.4241, -33.9249',
   '18.4244, -33.9249',
@@ -152,7 +152,7 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
         headers.Authorization = `Bearer ${idToken}`;
       }
 
-      const response = await fetch(resolveApiUrl('/api/solar/sites'), {
+      const response = await apiFetch('/api/solar/sites', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -367,7 +367,7 @@ export const SitesTab: React.FC = () => {
         headers.Authorization = `Bearer ${idToken}`;
       }
 
-      const response = await fetch(resolveApiUrl('/api/solar/sites'), {
+      const response = await apiFetch('/api/solar/sites', {
         headers,
         signal,
       });

@@ -58,9 +58,9 @@ import {
   Clock,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
 
+import { apiFetch } from '@/lib/apiClient';
 interface OrderEntitlement {
   sealId: string;
   shortCode: string;
@@ -120,7 +120,7 @@ export const CommercialSuccessPage: React.FC = () => {
     }
 
     try {
-      const res = await fetch(resolveApiUrl(`/api/commercial/orders/${encodeURIComponent(ref)}/status`));
+      const res = await apiFetch(`/api/commercial/orders/${encodeURIComponent(ref)}/status`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body?.error || 'Could not confirm your order status yet.');
@@ -204,7 +204,7 @@ export const CommercialSuccessPage: React.FC = () => {
     setIsExpired(false);
 
     try {
-      const response = await fetch(resolveApiUrl(entitlement.downloadUrl), {
+      const response = await apiFetch(entitlement.downloadUrl, {
         headers: { Accept: 'application/pdf, application/json' },
       });
 

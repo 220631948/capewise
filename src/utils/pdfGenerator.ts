@@ -51,7 +51,6 @@
  * ============================================================
  */
 import { getZoningDetails } from '@/utils/zoningLookup';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { ComparisonDossier, ComparisonDossierEntry } from '@/services/comparisonDossierService';
 import {
   COCT_DMS_2015_STATUTORY_DISCLAIMER,
@@ -74,6 +73,7 @@ import {
   type SanitizePdfTextOptions,
 } from '@/services/pdf/pdfTextLayout';
 
+import { apiFetch } from '@/lib/apiClient';
 export interface PropertyPDFData {
   erfNumber: string;
   suburb: string;
@@ -503,7 +503,7 @@ export async function buildPropertyPDFReportBytes(
   if (coordsValid) {
     try {
       const staticUrl = `${window.location.origin}/api/streetview/static?lat=${lat}&lng=${lng}&size=600x300`;
-      const imageRes = await fetchWithAuthRetry(staticUrl);
+      const imageRes = await apiFetch(staticUrl);
       if (imageRes.ok) {
         imageEmbedded = await embedImageBytes(await imageRes.arrayBuffer());
       }

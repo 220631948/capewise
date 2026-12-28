@@ -1,3 +1,4 @@
+import { apiFetch } from '@/lib/apiClient';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /**
@@ -66,7 +67,7 @@ async function proxiedFetch(url: string, options: RequestInit = {}) {
     }
   };
 
-  const response = await fetch(proxyUrl.toString(), fetchOptions);
+  const response = await apiFetch(proxyUrl.toString(), fetchOptions);
   return response;
 }
 

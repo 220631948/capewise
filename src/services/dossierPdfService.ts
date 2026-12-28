@@ -64,7 +64,6 @@
 import type { RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
-import { resolveApiUrl } from '@/utils/apiConfig';
 import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
@@ -81,6 +80,7 @@ import {
 } from '@/services/pdf/pdfDocumentEngine';
 import { drawDiagonalWatermark } from '@/services/pdf/pdfLayoutPrimitives';
 
+import { apiFetch } from '@/lib/apiClient';
 export { DOSSIER_STATUTORY_DISCLAIMER };
 export const DEFAULT_ADVISORY_WATERMARK_TEXT = 'ADVISORY PREVIEW - NOT CERTIFIED';
 
@@ -625,8 +625,7 @@ export async function buildDossierPdfDocument(
   let payload: FeasibilityDossierPayload;
   if (typeof window !== 'undefined' && typeof fetch === 'function') {
     const parcelId = `ERF-${erfNumber}`;
-    const resp = await fetch(
-      resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(parcelId)}/dossier/compile`),
+    const resp = await apiFetch(`/api/permitwise/parcels/${encodeURIComponent(parcelId)}/dossier/compile`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
