@@ -10,7 +10,8 @@
  *   - Enforce Enterprise tier eligibility for white-label branding removal
  *   - Resolve canonical CapeWise defaults for non-Enterprise or unbranded tenants
  *   - Build sanitized agency-branded or canonical CapeWise export filenames
- *   - Safely fetch and validate PNG logos (<=200KB, PNG magic bytes) with non-fatal fallback
+ *   - Safely load and validate PNG logos (<=200KB, PNG magic bytes) from managed
+ *     storage or byte-capped data:image/png;base64 payloads with zero outbound HTTP
  *   - Safely embed PNG logos into pdf-lib documents without throwing
  *
  * ARCHITECTURE ROLE:
@@ -19,6 +20,8 @@
  *
  * KEY ELEMENTS:
  *   - CANONICAL_CAPEWISE_BRANDING, THEME_ACCENT_HEX_MAP, MAX_BRANDING_LOGO_BYTES
+ *   - MAX_BRANDING_LOGO_BASE64_LENGTH, MAX_BRANDING_LOGO_DATA_URL_LENGTH
+ *   - isManagedBrandingLogoPath, isValidBrandingLogoUrl
  *   - resolveAccentColorHex, hexToRgbRatio, resolvePdfBranding
  *   - tryFetchLogoPngBytes, embedBrandingLogoInPdf, buildBrandedFilename
  *
@@ -29,6 +32,9 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created unified branding resolver & PDF adapter across all six
  *     client and server report surfaces.
+ *   - 2026-12-28: Removed outbound HTTP fetching from tryFetchLogoPngBytes, capped
+ *     base64 data URI lengths, and restricted logo references to managed storage
+ *     asset paths or byte-capped PNG data URIs.
  * ============================================================
  */
 
@@ -40,6 +46,14 @@ import type {
 } from './types.js';
 
 export const MAX_BRANDING_LOGO_BYTES = 200 * 1024;
+export const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
+export const MAX_BRANDING_LOGO_BASE64_LENGTH = Math.ceil(MAX_BRANDING_LOGO_BYTES / 3) * 4;
+export const MAX_BRANDING_LOGO_DATA_URL_LENGTH =
+  PNG_DATA_URL_PREFIX.length + MAX_BRANDING_LOGO_BASE64_LENGTH;
+
+const MANAGED_BRANDING_LOGO_PATH_RE =
+  /^branding-logos\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9_-]{1,128}\.png$/;
+const STRICT_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export const CANONICAL_CAPEWISE_BRANDING = {
   agencyName: 'CapeWise Urban Property Intelligence',
@@ -99,19 +113,30 @@ export function darkenRgb(color: BrandingResolvedColors, factor = 0.7): Branding
   };
 }
 
+export function isManagedBrandingLogoPath(value?: string | null): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return MANAGED_BRANDING_LOGO_PATH_RE.test(trimmed);
+}
+
 export function isValidBrandingLogoUrl(value?: string | null): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('data:image/png;base64,')) {
+  if (MANAGED_BRANDING_LOGO_PATH_RE.test(trimmed)) {
     return true;
   }
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
+  if (trimmed.startsWith(PNG_DATA_URL_PREFIX)) {
+    if (trimmed.length > MAX_BRANDING_LOGO_DATA_URL_LENGTH) {
+      return false;
+    }
+    const base64 = trimmed.slice(PNG_DATA_URL_PREFIX.length);
+    if (!base64 || base64.length > MAX_BRANDING_LOGO_BASE64_LENGTH) {
+      return false;
+    }
+    return STRICT_BASE64_RE.test(base64);
   }
+  return false;
 }
 
 export function deriveBadgeInitials(displayName: string): string {
@@ -192,7 +217,14 @@ export function resolvePdfBranding(
   const primaryRgb = hexToRgbRatio(primaryColorHex);
   const secondaryColorHex =
     normalizeHexColor(input?.secondaryColorHex) ?? CANONICAL_CAPEWISE_BRANDING.secondaryColorHex;
-  const logoUrl = isValidBrandingLogoUrl(input?.logoUrl) ? input.logoUrl.trim() : undefined;
+  const rawLogoAssetPath = isManagedBrandingLogoPath(input?.logoAssetPath)
+    ? input.logoAssetPath.trim()
+    : isManagedBrandingLogoPath(input?.logoUrl)
+      ? input.logoUrl.trim()
+      : undefined;
+  const logoUrl = isValidBrandingLogoUrl(input?.logoUrl)
+    ? input.logoUrl.trim()
+    : rawLogoAssetPath;
   const customDisclaimer =
     typeof input?.customDisclaimer === 'string' && input.customDisclaimer.trim().length > 0
       ? input.customDisclaimer.trim()
@@ -208,6 +240,7 @@ export function resolvePdfBranding(
     primaryDarkRgb: darkenRgb(primaryRgb, 0.7),
     secondaryColorHex,
     logoUrl,
+    ...(rawLogoAssetPath ? { logoAssetPath: rawLogoAssetPath } : {}),
     logoPngBytes: input?.logoPngBytes ?? null,
     customDisclaimer,
     filenamePrefix: sanitizeFilenameSegment(rawAgencyName, CANONICAL_CAPEWISE_BRANDING.filenamePrefix),
@@ -237,18 +270,29 @@ export function isPngBytes(bytes: Uint8Array | null | undefined): bytes is Uint8
   return true;
 }
 
+export interface LoadBrandingLogoOptions {
+  /**
+   * Optional managed storage loader for internal `branding-logos/{tenantId}/{id}.png`
+   * asset paths. Outbound HTTP fetching is intentionally unsupported.
+   */
+  loadManagedLogo?: (assetPath: string) => Promise<Uint8Array | null>;
+}
+
 export async function tryFetchLogoPngBytes(
   logoUrl?: string | null,
-  options?: { fetchImpl?: typeof fetch; timeoutMs?: number }
+  options?: LoadBrandingLogoOptions
 ): Promise<Uint8Array | null> {
   if (!isValidBrandingLogoUrl(logoUrl)) {
     return null;
   }
 
   const trimmed = logoUrl.trim();
-  if (trimmed.startsWith('data:image/png;base64,')) {
+  if (trimmed.startsWith(PNG_DATA_URL_PREFIX)) {
+    if (trimmed.length > MAX_BRANDING_LOGO_DATA_URL_LENGTH) {
+      return null;
+    }
     try {
-      const base64 = trimmed.slice('data:image/png;base64,'.length);
+      const base64 = trimmed.slice(PNG_DATA_URL_PREFIX.length);
       let bytes: Uint8Array;
       if (typeof Buffer !== 'undefined') {
         bytes = new Uint8Array(Buffer.from(base64, 'base64'));
@@ -259,7 +303,11 @@ export async function tryFetchLogoPngBytes(
           bytes[i] = binary.charCodeAt(i);
         }
       }
-      if (bytes.byteLength > MAX_BRANDING_LOGO_BYTES || !isPngBytes(bytes)) {
+      if (
+        bytes.byteLength === 0 ||
+        bytes.byteLength > MAX_BRANDING_LOGO_BYTES ||
+        !isPngBytes(bytes)
+      ) {
         return null;
       }
       return bytes;
@@ -268,40 +316,24 @@ export async function tryFetchLogoPngBytes(
     }
   }
 
-  const fetchFn = options?.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
-  if (!fetchFn) {
-    return null;
+  if (isManagedBrandingLogoPath(trimmed) && typeof options?.loadManagedLogo === 'function') {
+    try {
+      const bytes = await options.loadManagedLogo(trimmed);
+      if (
+        !bytes ||
+        bytes.byteLength === 0 ||
+        bytes.byteLength > MAX_BRANDING_LOGO_BYTES ||
+        !isPngBytes(bytes)
+      ) {
+        return null;
+      }
+      return bytes;
+    } catch {
+      return null;
+    }
   }
 
-  const timeoutMs = options?.timeoutMs ?? 4000;
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-
-  try {
-    const res = await fetchFn(trimmed, {
-      method: 'GET',
-      ...(controller ? { signal: controller.signal } : {}),
-    });
-    if (!res.ok) {
-      return null;
-    }
-    const contentLengthHeader = res.headers?.get?.('content-length');
-    if (contentLengthHeader && Number(contentLengthHeader) > MAX_BRANDING_LOGO_BYTES) {
-      return null;
-    }
-    const arrayBuffer = await res.arrayBuffer();
-    const bytes = new Uint8Array(arrayBuffer);
-    if (bytes.byteLength === 0 || bytes.byteLength > MAX_BRANDING_LOGO_BYTES || !isPngBytes(bytes)) {
-      return null;
-    }
-    return bytes;
-  } catch {
-    return null;
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
+  return null;
 }
 
 export async function embedBrandingLogoInPdf(
@@ -310,21 +342,24 @@ export async function embedBrandingLogoInPdf(
   options?: {
     maxWidth?: number;
     maxHeight?: number;
-    fetchImpl?: typeof fetch;
-    timeoutMs?: number;
+    loadManagedLogo?: (assetPath: string) => Promise<Uint8Array | null>;
   }
 ): Promise<{ image: PDFImage; width: number; height: number } | null> {
   if (!branding.isWhiteLabeled) {
     return null;
   }
 
-  const bytes =
-    branding.logoPngBytes && isPngBytes(branding.logoPngBytes)
-      ? branding.logoPngBytes
-      : await tryFetchLogoPngBytes(branding.logoUrl, {
-          fetchImpl: options?.fetchImpl,
-          timeoutMs: options?.timeoutMs,
-        });
+  const hasValidInlineBytes =
+    branding.logoPngBytes &&
+    branding.logoPngBytes.byteLength > 0 &&
+    branding.logoPngBytes.byteLength <= MAX_BRANDING_LOGO_BYTES &&
+    isPngBytes(branding.logoPngBytes);
+
+  const bytes = hasValidInlineBytes
+    ? branding.logoPngBytes!
+    : await tryFetchLogoPngBytes(branding.logoAssetPath ?? branding.logoUrl, {
+        loadManagedLogo: options?.loadManagedLogo,
+      });
 
   if (!bytes) {
     return null;

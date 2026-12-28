@@ -55,8 +55,18 @@
  * ============================================================
  */
 
-import type { PDFDocument, PDFFont, PDFPage, RGB } from 'pdf-lib';
+import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB } from 'pdf-lib';
 import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import {
+  buildBrandedFilename,
+  embedBrandingLogoInPdf,
+  resolvePdfBranding,
+} from '@/services/branding/pdfBrandingAdapter';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '@/services/branding/types';
 import type {
   ComputeCoctRatesResult,
   CoctRatesCategory,
@@ -88,6 +98,7 @@ export interface AssemblyExportPayload {
   comparison: ScenarioComparison;
   aiReport?: StatutoryFeasibilityReport | null;
   generatedAt?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export interface RatesSnapshotRecord {
@@ -111,6 +122,7 @@ export interface RatesExportPayload {
   annexure6FixedVerified: boolean;
   snapshots?: RatesSnapshotRecord[];
   generatedAt?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export interface UdzScenarioPin {
@@ -135,6 +147,7 @@ export interface UdzExportPayload {
   suburb?: string | null;
   pinnedScenarios?: UdzScenarioPin[];
   generatedAt?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export const ANNEXURE6_UNVERIFIED_NOTICE =
@@ -277,6 +290,8 @@ interface PdfWriterContext {
   cursorY: number;
   title: string;
   subtitle: string;
+  branding: ResolvedPdfBranding;
+  embeddedLogo: { image: PDFImage; width: number; height: number } | null;
 }
 
 function wrapTextLines(
@@ -309,7 +324,7 @@ function wrapTextLines(
 }
 
 function drawHeaderBanner(ctx: PdfWriterContext): void {
-  const { page, pageWidth, pageHeight, marginX, fontBold, fontRegular, theme } = ctx;
+  const { page, pageWidth, pageHeight, marginX, fontBold, fontRegular, theme, embeddedLogo } = ctx;
   const bannerHeight = 64;
   page.drawRectangle({
     x: 0,
@@ -319,8 +334,19 @@ function drawHeaderBanner(ctx: PdfWriterContext): void {
     color: theme.primary,
   });
 
+  let textX = marginX;
+  if (embeddedLogo) {
+    page.drawImage(embeddedLogo.image, {
+      x: marginX,
+      y: pageHeight - bannerHeight / 2 - embeddedLogo.height / 2,
+      width: embeddedLogo.width,
+      height: embeddedLogo.height,
+    });
+    textX = marginX + embeddedLogo.width + 12;
+  }
+
   page.drawText(sanitizePdfText(ctx.title), {
-    x: marginX,
+    x: textX,
     y: pageHeight - 28,
     size: 14,
     font: fontBold,
@@ -328,7 +354,7 @@ function drawHeaderBanner(ctx: PdfWriterContext): void {
   });
 
   page.drawText(sanitizePdfText(ctx.subtitle), {
-    x: marginX,
+    x: textX,
     y: pageHeight - 46,
     size: 8.5,
     font: fontRegular,
@@ -589,12 +615,14 @@ async function createPdfContext(
   title: string,
   subtitle: string,
   metadataTitle: string,
-  generatedAt?: string
+  generatedAt?: string,
+  brandingInput?: ResolvedPdfBranding | BrandingResolutionInput | null
 ): Promise<PdfWriterContext> {
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const branding = resolvePdfBranding(brandingInput ?? null);
   const doc = await PDFDocument.create();
   doc.setTitle(sanitizePdfText(metadataTitle));
-  doc.setAuthor('CapeWise Urban Property Intelligence');
+  doc.setAuthor(sanitizePdfText(branding.displayName));
   doc.setCreationDate(generatedAt ? new Date(generatedAt) : new Date());
 
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -603,8 +631,12 @@ async function createPdfContext(
   const page = doc.addPage([pageWidth, pageHeight]);
 
   const theme: PdfTheme = {
-    primary: rgb(0.05, 0.60, 0.85),
-    primaryDark: rgb(0.03, 0.40, 0.60),
+    primary: branding.isWhiteLabeled
+      ? rgb(branding.primaryRgb.r, branding.primaryRgb.g, branding.primaryRgb.b)
+      : rgb(0.05, 0.60, 0.85),
+    primaryDark: branding.isWhiteLabeled
+      ? rgb(branding.primaryDarkRgb.r, branding.primaryDarkRgb.g, branding.primaryDarkRgb.b)
+      : rgb(0.03, 0.40, 0.60),
     surfaceLight: rgb(0.96, 0.97, 0.98),
     border: rgb(0.84, 0.87, 0.91),
     textDark: rgb(0.10, 0.14, 0.18),
@@ -613,6 +645,11 @@ async function createPdfContext(
     warningText: rgb(0.68, 0.42, 0.05),
     successText: rgb(0.08, 0.55, 0.34),
   };
+
+  const embeddedLogo = await embedBrandingLogoInPdf(doc, branding, {
+    maxWidth: 36,
+    maxHeight: 36,
+  });
 
   const ctx: PdfWriterContext = {
     doc,
@@ -626,6 +663,8 @@ async function createPdfContext(
     cursorY: pageHeight - 84,
     title,
     subtitle,
+    branding,
+    embeddedLogo,
   };
 
   drawHeaderBanner(ctx);
@@ -755,11 +794,17 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
 
 export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<Uint8Array> {
   const generatedAt = payload.generatedAt ?? new Date().toISOString();
+  const branding = resolvePdfBranding(payload.branding ?? null);
   const ctx = await createPdfContext(
-    'CAPEWISE SITE ASSEMBLY DOSSIER',
+    branding.isWhiteLabeled
+      ? `${branding.displayNameUpper} SITE ASSEMBLY DOSSIER`
+      : 'CAPEWISE SITE ASSEMBLY DOSSIER',
     `${payload.parcels.length} Assembled Erven | ${formatNumPdf(Math.round(payload.combinedAreaSqm))} m2 Merged Extent | Generated ${formatDateSlug(generatedAt)}`,
-    `CapeWise Site Assembly Dossier - ${payload.parcels.length} Parcels`,
-    generatedAt
+    branding.isWhiteLabeled
+      ? `${branding.displayName} Site Assembly Dossier - ${payload.parcels.length} Parcels`
+      : `CapeWise Site Assembly Dossier - ${payload.parcels.length} Parcels`,
+    generatedAt,
+    branding
   );
 
   drawSectionHeading(ctx, 'Executive Assembly Summary');
@@ -859,8 +904,12 @@ export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<
     }
   }
 
+  const footerDisclaimer =
+    branding.isWhiteLabeled && branding.customDisclaimer
+      ? `${branding.customDisclaimer} | ${DOSSIER_STATUTORY_DISCLAIMER}`
+      : DOSSIER_STATUTORY_DISCLAIMER;
   drawCalloutBox(ctx, 'STATUTORY ADVISORY', DOSSIER_STATUTORY_DISCLAIMER);
-  finalizeFooters(ctx, DOSSIER_STATUTORY_DISCLAIMER);
+  finalizeFooters(ctx, footerDisclaimer);
   return ctx.doc.save();
 }
 
@@ -872,8 +921,16 @@ export function exportAssemblyCsv(payload: AssemblyExportPayload): string {
 }
 
 export async function exportAssemblyPdf(payload: AssemblyExportPayload): Promise<string> {
-  const bytes = await buildAssemblyPdf(payload);
-  const filename = `capewise-assembly-dossier-${formatDateSlug(payload.generatedAt)}.pdf`;
+  const branding =
+    payload.branding !== undefined
+      ? resolvePdfBranding(payload.branding)
+      : await fetchActiveTenantBranding();
+  const bytes = await buildAssemblyPdf({ ...payload, branding });
+  const dateSlug = formatDateSlug(payload.generatedAt);
+  const filename = buildBrandedFilename(branding, `assembly-dossier-${dateSlug}.pdf`, {
+    defaultFilename: `capewise-assembly-dossier-${dateSlug}.pdf`,
+    lowercase: true,
+  });
   downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
   return filename;
 }
@@ -938,15 +995,21 @@ export function buildRatesCsv(payload: RatesExportPayload): string {
 export async function buildRatesPdf(payload: RatesExportPayload): Promise<Uint8Array> {
   const { calculation } = payload;
   const generatedAt = payload.generatedAt ?? new Date().toISOString();
+  const branding = resolvePdfBranding(payload.branding ?? null);
   const annexure6Unverified =
     !payload.annexure6FixedVerified || calculation.utilitiesStatus !== 'VERIFIED';
 
   const erfLabel = payload.erfNumber ? `Erf ${payload.erfNumber}` : 'Custom Valuation';
   const ctx = await createPdfContext(
-    'CAPEWISE MUNICIPAL RATES ESTIMATE (FY2026/27)',
+    branding.isWhiteLabeled
+      ? `${branding.displayNameUpper} MUNICIPAL RATES ESTIMATE (FY2026/27)`
+      : 'CAPEWISE MUNICIPAL RATES ESTIMATE (FY2026/27)',
     `City of Cape Town Post-SAPOA Uniform Factors | ${erfLabel}${payload.zoning ? ` (${payload.zoning})` : ''} | Generated ${formatDateSlug(generatedAt)}`,
-    `CapeWise CoCT FY2026/27 Rates Estimate - ${erfLabel}`,
-    generatedAt
+    branding.isWhiteLabeled
+      ? `${branding.displayName} CoCT FY2026/27 Rates Estimate - ${erfLabel}`
+      : `CapeWise CoCT FY2026/27 Rates Estimate - ${erfLabel}`,
+    generatedAt,
+    branding
   );
 
   drawSectionHeading(ctx, 'Property Rates Summary (0% VAT)');
@@ -997,7 +1060,11 @@ export async function buildRatesPdf(payload: RatesExportPayload): Promise<Uint8A
     drawParagraph(ctx, `- ${line}`, { size: 8 });
   }
 
-  finalizeFooters(ctx, DOSSIER_STATUTORY_DISCLAIMER);
+  const footerDisclaimer =
+    branding.isWhiteLabeled && branding.customDisclaimer
+      ? `${branding.customDisclaimer} | ${DOSSIER_STATUTORY_DISCLAIMER}`
+      : DOSSIER_STATUTORY_DISCLAIMER;
+  finalizeFooters(ctx, footerDisclaimer);
   return ctx.doc.save();
 }
 
@@ -1010,9 +1077,17 @@ export function exportRatesCsv(payload: RatesExportPayload): string {
 }
 
 export async function exportRatesPdf(payload: RatesExportPayload): Promise<string> {
-  const bytes = await buildRatesPdf(payload);
+  const branding =
+    payload.branding !== undefined
+      ? resolvePdfBranding(payload.branding)
+      : await fetchActiveTenantBranding();
+  const bytes = await buildRatesPdf({ ...payload, branding });
   const erfSlug = sanitizeFilenameSegment(payload.erfNumber);
-  const filename = `capewise-rates-fy2026-27-${erfSlug}-${formatDateSlug(payload.generatedAt)}.pdf`;
+  const dateSlug = formatDateSlug(payload.generatedAt);
+  const filename = buildBrandedFilename(branding, `rates-fy2026-27-${erfSlug}-${dateSlug}.pdf`, {
+    defaultFilename: `capewise-rates-fy2026-27-${erfSlug}-${dateSlug}.pdf`,
+    lowercase: true,
+  });
   downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
   return filename;
 }
@@ -1087,6 +1162,7 @@ export function buildUdzCsv(payload: UdzExportPayload): string {
 export async function buildUdzPdf(payload: UdzExportPayload): Promise<Uint8Array> {
   const { amortization, eligibility } = payload;
   const generatedAt = payload.generatedAt ?? new Date().toISOString();
+  const branding = resolvePdfBranding(payload.branding ?? null);
   const parcelLabel = payload.erfNumber
     ? `Erf ${payload.erfNumber} (${payload.suburb || 'Cape Town'})`
     : 'Custom UDZ Simulation';
@@ -1098,10 +1174,15 @@ export async function buildUdzPdf(payload: UdzExportPayload): Promise<Uint8Array
     : 'Not evaluated (no parcel coordinates provided)';
 
   const ctx = await createPdfContext(
-    'CAPEWISE SARS SECTION 13QUAT UDZ TAX REPORT',
+    branding.isWhiteLabeled
+      ? `${branding.displayNameUpper} SARS SECTION 13QUAT UDZ TAX REPORT`
+      : 'CAPEWISE SARS SECTION 13QUAT UDZ TAX REPORT',
     `${parcelLabel} | ${formatProjectTypeLabel(amortization.projectType)} | Generated ${formatDateSlug(generatedAt)}`,
-    `CapeWise UDZ Section 13quat Tax Report - ${parcelLabel}`,
-    generatedAt
+    branding.isWhiteLabeled
+      ? `${branding.displayName} UDZ Section 13quat Tax Report - ${parcelLabel}`
+      : `CapeWise UDZ Section 13quat Tax Report - ${parcelLabel}`,
+    generatedAt,
+    branding
   );
 
   drawSectionHeading(ctx, 'Spatial Eligibility & Model Assumptions');
@@ -1160,7 +1241,11 @@ export async function buildUdzPdf(payload: UdzExportPayload): Promise<Uint8Array
   drawSectionHeading(ctx, 'Statutory Reference & Disclaimer');
   drawParagraph(ctx, `${amortization.statutoryReference}. ${amortization.disclaimer}`, { size: 8 });
 
-  finalizeFooters(ctx, `${amortization.statutoryReference} | ${DOSSIER_STATUTORY_DISCLAIMER}`);
+  const footerDisclaimer =
+    branding.isWhiteLabeled && branding.customDisclaimer
+      ? `${branding.customDisclaimer} | ${amortization.statutoryReference} | ${DOSSIER_STATUTORY_DISCLAIMER}`
+      : `${amortization.statutoryReference} | ${DOSSIER_STATUTORY_DISCLAIMER}`;
+  finalizeFooters(ctx, footerDisclaimer);
   return ctx.doc.save();
 }
 
@@ -1173,9 +1258,17 @@ export function exportUdzCsv(payload: UdzExportPayload): string {
 }
 
 export async function exportUdzPdf(payload: UdzExportPayload): Promise<string> {
-  const bytes = await buildUdzPdf(payload);
+  const branding =
+    payload.branding !== undefined
+      ? resolvePdfBranding(payload.branding)
+      : await fetchActiveTenantBranding();
+  const bytes = await buildUdzPdf({ ...payload, branding });
   const erfSlug = sanitizeFilenameSegment(payload.erfNumber);
-  const filename = `capewise-udz-13quat-${erfSlug}-${formatDateSlug(payload.generatedAt)}.pdf`;
+  const dateSlug = formatDateSlug(payload.generatedAt);
+  const filename = buildBrandedFilename(branding, `udz-13quat-${erfSlug}-${dateSlug}.pdf`, {
+    defaultFilename: `capewise-udz-13quat-${erfSlug}-${dateSlug}.pdf`,
+    lowercase: true,
+  });
   downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
   return filename;
 }

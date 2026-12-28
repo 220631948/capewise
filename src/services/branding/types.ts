@@ -13,6 +13,7 @@ export interface TenantBrandingConfig {
   secondaryColorHex?: string;
   themeAccent?: string;
   logoUrl?: string;
+  logoAssetPath?: string;
   whiteLabeling?: boolean;
   customDisclaimer?: string;
   contactEmail?: string;
@@ -34,6 +35,7 @@ export interface BrandingResolutionInput {
   secondaryColorHex?: string | null;
   themeAccent?: string | null;
   logoUrl?: string | null;
+  logoAssetPath?: string | null;
   whiteLabeling?: boolean | null;
   customDisclaimer?: string | null;
   contactEmail?: string | null;
@@ -53,6 +55,7 @@ export interface ResolvedPdfBranding {
   primaryDarkRgb: BrandingResolvedColors;
   secondaryColorHex: string;
   logoUrl?: string;
+  logoAssetPath?: string;
   logoPngBytes?: Uint8Array | null;
   customDisclaimer?: string;
   filenamePrefix: string;

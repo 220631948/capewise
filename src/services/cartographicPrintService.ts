@@ -792,7 +792,6 @@ async function drawSharedCartographicHeader(params: {
     fontRegular,
     fontBold,
     fontMono,
-    fetchImpl,
     warnings,
   } = params;
 
@@ -820,11 +819,10 @@ async function drawSharedCartographicHeader(params: {
   const badgeY = box.y + (box.height - 4 - badgeSize) / 2;
 
   let logoDrawn = false;
-  if (branding.isWhiteLabeled && (branding.logoPngBytes || branding.logoUrl)) {
+  if (branding.isWhiteLabeled && (branding.logoPngBytes || branding.logoAssetPath || branding.logoUrl)) {
     const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, branding, {
       maxWidth: badgeSize,
       maxHeight: badgeSize,
-      fetchImpl,
     });
     if (embeddedLogo) {
       const logoX = badgeX + (badgeSize - embeddedLogo.width) / 2;

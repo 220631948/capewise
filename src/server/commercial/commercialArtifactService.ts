@@ -47,6 +47,17 @@
 
 import { buildDossierPdfFromPayload } from '../../services/dossierPdfService.js';
 import {
+  resolvePdfBranding,
+} from '../../services/branding/pdfBrandingAdapter.js';
+import {
+  resolveServerTenantBranding,
+} from '../../services/branding/enterpriseEligibility.js';
+import type { BrandingLogoBlobStore } from '../../services/branding/brandingLogoStore.js';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '../../services/branding/types.js';
+import {
   FeasibilityDossierService,
   type DossierProfile,
 } from '../../services/permitwise/FeasibilityDossierService.js';
@@ -149,6 +160,7 @@ export interface FulfillSealedDossierParams {
   tenantId?: string;
   generatedByUserId?: string;
   fixedTimestamp?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export interface FulfillSealedDossierResult {
@@ -185,6 +197,9 @@ export async function fulfillAndStoreSealedDossier(
   deps: {
     sealStore: ReportSealStore;
     blobStore: ArtifactBlobStore;
+    db?: unknown;
+    logoStore?: BrandingLogoBlobStore | null;
+    resolveBranding?: (tenantId: string) => Promise<ResolvedPdfBranding>;
   }
 ): Promise<FulfillSealedDossierResult> {
   const erfNumber = String(params.erfNumber || '').trim();
@@ -215,13 +230,30 @@ export async function fulfillAndStoreSealedDossier(
     },
   } as unknown as ErfRecord;
 
+  const effectiveTenantId = params.tenantId || 'public';
   const dossierPayload = await FeasibilityDossierService.generateDossier(erfRecord, {
     profile: params.profile,
-    tenantId: params.tenantId || 'public',
+    tenantId: effectiveTenantId,
     fixedTimestamp: params.fixedTimestamp,
   });
 
-  const pdfBytes = await buildDossierPdfFromPayload(dossierPayload);
+  let resolvedBranding: ResolvedPdfBranding | undefined;
+  if (params.branding) {
+    resolvedBranding = resolvePdfBranding(params.branding);
+  } else if (effectiveTenantId !== 'public') {
+    if (typeof deps.resolveBranding === 'function') {
+      resolvedBranding = await deps.resolveBranding(effectiveTenantId);
+    } else if (deps.db) {
+      resolvedBranding = await resolveServerTenantBranding(deps.db, effectiveTenantId, {
+        logoStore: deps.logoStore,
+      });
+    }
+  }
+
+  const pdfBytes = await buildDossierPdfFromPayload(
+    dossierPayload,
+    resolvedBranding ? { branding: resolvedBranding } : undefined
+  );
   const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
 
   const canonicalObj = {

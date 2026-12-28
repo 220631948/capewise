@@ -700,7 +700,9 @@ import {
 import {
   createGetTenantBrandingHandler,
   createSaveTenantBrandingHandler,
+  createUploadTenantBrandingLogoHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
+import { AzureBrandingLogoBlobStore } from './src/services/branding/brandingLogoStore.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -2208,7 +2210,15 @@ async function startServer() {
   });
 
   // Unified Tenant White-Label Branding API (reads/writes /tenants/{tenantId}/settings/branding)
-  const tenantBrandingDeps = { getDb, sanitizeAgentText };
+  const getBrandingLogoStore = (): AzureBrandingLogoBlobStore | null => {
+    const cfg = getAzureStorageConfig();
+    if (!cfg) return null;
+    return new AzureBrandingLogoBlobStore({
+      connectionString: cfg.connectionString,
+      container: cfg.container,
+    });
+  };
+  const tenantBrandingDeps = { getDb, sanitizeAgentText, getLogoStore: getBrandingLogoStore };
   app.get(
     '/api/tenants/branding',
     tenantBrandingReadLimiter,
@@ -2220,6 +2230,12 @@ async function startServer() {
     adminWriteLimiter,
     adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
     createSaveTenantBrandingHandler(tenantBrandingDeps)
+  );
+  app.post(
+    '/api/tenants/branding/logo',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createUploadTenantBrandingLogoHandler(tenantBrandingDeps)
   );
 
   const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
@@ -7488,9 +7504,14 @@ async function startServer() {
           zoningCode: matchedParcel?.zoning,
           address: matchedParcel?.address,
           coordinates: matchedParcel?.coordinates,
-          tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
+          tenantId:
+            typeof rawBody.tenantId === 'string' && rawBody.tenantId.trim()
+              ? rawBody.tenantId.trim()
+              : rawBody.uid
+                ? `tenant_${rawBody.uid}`
+                : 'public',
         },
-        { sealStore, blobStore }
+        { sealStore, blobStore, db, logoStore: getBrandingLogoStore() }
       );
 
       const payload = {
@@ -7605,7 +7626,7 @@ async function startServer() {
           tenantId: tenantId || 'public',
           generatedByUserId: userId,
         },
-        { sealStore, blobStore }
+        { sealStore, blobStore, db, logoStore: getBrandingLogoStore() }
       );
 
       const result = await gateway.fulfillConciergeOrder({

@@ -16,12 +16,24 @@ import { JSDOM } from 'jsdom';
 import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
   CANONICAL_CAPEWISE_BRANDING,
+  MAX_BRANDING_LOGO_BYTES,
   buildBrandedFilename,
+  isManagedBrandingLogoPath,
+  isValidBrandingLogoUrl,
   resolveAccentColorHex,
   resolvePdfBranding,
   tryFetchLogoPngBytes,
 } from '../pdfBrandingAdapter.ts';
-import { buildPropertyPDFReportBytes } from '../../../utils/pdfGenerator.ts';
+import {
+  buildComparisonDossierPdfBytes,
+  buildPropertyPDFReportBytes,
+} from '../../../utils/pdfGenerator.ts';
+import {
+  buildAssemblyPdf,
+  buildRatesPdf,
+  buildUdzPdf,
+} from '../../proformaExportService.ts';
+import { buildCadastreGisPdfBytes } from '../../cadastreExportService.ts';
 import { buildDossierPdfDocument, buildDossierPdfFromPayload } from '../../dossierPdfService.ts';
 import { FeasibilityDossierService } from '../../permitwise/FeasibilityDossierService.ts';
 import { generateDossierPdf } from '../../solar/solarDossierPdfService.ts';
@@ -130,12 +142,13 @@ describe('Shared PDF Branding Adapter', () => {
   });
 
   it('enforces Enterprise eligibility and falls back to canonical CapeWise for non-Enterprise tenants', () => {
+    const managedPath = 'branding-logos/tenant-ent/logo-1.png';
     const enterpriseResolved = resolvePdfBranding(
       {
         agencyName: 'Pam Golding Properties',
         themeAccent: 'emerald',
         whiteLabeling: true,
-        logoUrl: 'https://storage.example.com/logo.png',
+        logoUrl: managedPath,
         customDisclaimer: 'Confidential valuation brief.',
       },
       { enterpriseEligible: true }
@@ -145,7 +158,8 @@ describe('Shared PDF Branding Adapter', () => {
     assert.equal(enterpriseResolved.displayNameUpper, 'PAM GOLDING PROPERTIES');
     assert.equal(enterpriseResolved.badgeText, 'PG');
     assert.equal(enterpriseResolved.primaryColorHex, '#059669');
-    assert.equal(enterpriseResolved.logoUrl, 'https://storage.example.com/logo.png');
+    assert.equal(enterpriseResolved.logoUrl, managedPath);
+    assert.equal(enterpriseResolved.logoAssetPath, managedPath);
     assert.equal(
       buildBrandedFilename(enterpriseResolved, 'ERF_1042_Report.pdf'),
       'Pam_Golding_Properties_ERF_1042_Report.pdf'
@@ -156,13 +170,14 @@ describe('Shared PDF Branding Adapter', () => {
         agencyName: 'Pam Golding Properties',
         themeAccent: 'emerald',
         whiteLabeling: true,
-        logoUrl: 'https://storage.example.com/logo.png',
+        logoUrl: managedPath,
       },
       { enterpriseEligible: false }
     );
     assert.equal(nonEnterpriseResolved.isWhiteLabeled, false);
     assert.equal(nonEnterpriseResolved.displayName, CANONICAL_CAPEWISE_BRANDING.agencyName);
     assert.equal(nonEnterpriseResolved.logoUrl, undefined);
+    assert.equal(nonEnterpriseResolved.logoAssetPath, undefined);
     assert.equal(nonEnterpriseResolved.customDisclaimer, undefined);
     assert.equal(
       buildBrandedFilename(nonEnterpriseResolved, 'ERF_1042_Report.pdf', {
@@ -172,21 +187,61 @@ describe('Shared PDF Branding Adapter', () => {
     );
   });
 
-  it('fetches valid PNG logos and falls back cleanly on network/CORS errors or non-PNG bytes', async () => {
-    const fromDataUrl = await tryFetchLogoPngBytes(VALID_PNG_DATA_URL);
-    assert.ok(fromDataUrl && fromDataUrl.byteLength === VALID_1X1_PNG_BYTES.byteLength);
+  it('rejects external HTTP/HTTPS URLs, internal IPs, traversal paths, and oversized base64 data URIs', () => {
+    assert.equal(isValidBrandingLogoUrl('https://storage.example.com/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('http://example.com/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('http://127.0.0.1:8080/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('http://169.254.169.254/latest/meta-data/'), false);
+    assert.equal(isValidBrandingLogoUrl('javascript:alert(1)'), false);
+    assert.equal(isValidBrandingLogoUrl('branding-logos/../other/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('branding-logos/tenant-1/logo.svg'), false);
+    assert.equal(isManagedBrandingLogoPath('branding-logos/tenant-1/logo-123.png'), true);
+    assert.equal(isValidBrandingLogoUrl('branding-logos/tenant-1/logo-123.png'), true);
+    assert.equal(isValidBrandingLogoUrl(VALID_PNG_DATA_URL), true);
 
-    const failedFetch = await tryFetchLogoPngBytes('https://blocked.example.com/logo.png', {
-      fetchImpl: (async () => {
-        throw new Error('CORS blocked');
-      }) as typeof fetch,
-    });
-    assert.equal(failedFetch, null);
+    const oversizedBase64 = Buffer.alloc(MAX_BRANDING_LOGO_BYTES + 16, 0x41).toString('base64');
+    assert.equal(
+      isValidBrandingLogoUrl(`data:image/png;base64,${oversizedBase64}`),
+      false,
+      'Oversized base64 PNG data URI must be rejected'
+    );
+  });
 
-    const nonPngFetch = await tryFetchLogoPngBytes('https://cdn.example.com/not-a-png.png', {
-      fetchImpl: (async () => new Response('<html>not png</html>', { status: 200 })) as typeof fetch,
-    });
-    assert.equal(nonPngFetch, null);
+  it('loads valid PNG logos from capped data URLs or managed storage with zero outbound HTTP requests', async () => {
+    const prevFetch = globalThis.fetch;
+    let fetchCalled = false;
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      throw new Error('Outbound HTTP fetch must never be called by tryFetchLogoPngBytes');
+    }) as typeof fetch;
+
+    try {
+      const fromDataUrl = await tryFetchLogoPngBytes(VALID_PNG_DATA_URL);
+      assert.ok(fromDataUrl && fromDataUrl.byteLength === VALID_1X1_PNG_BYTES.byteLength);
+
+      const externalResult = await tryFetchLogoPngBytes('https://cdn.example.com/logo.png');
+      assert.equal(externalResult, null);
+
+      const metadataIpResult = await tryFetchLogoPngBytes('http://169.254.169.254/latest/meta-data/');
+      assert.equal(metadataIpResult, null);
+
+      const managedResult = await tryFetchLogoPngBytes('branding-logos/tenant-ent/logo-1.png', {
+        loadManagedLogo: async (assetPath) => {
+          assert.equal(assetPath, 'branding-logos/tenant-ent/logo-1.png');
+          return VALID_1X1_PNG_BYTES;
+        },
+      });
+      assert.ok(managedResult && managedResult.byteLength === VALID_1X1_PNG_BYTES.byteLength);
+
+      const invalidManagedBytes = await tryFetchLogoPngBytes('branding-logos/tenant-ent/bad.png', {
+        loadManagedLogo: async () => new Uint8Array(Buffer.from('<html>not png</html>')),
+      });
+      assert.equal(invalidManagedBytes, null);
+
+      assert.equal(fetchCalled, false, 'tryFetchLogoPngBytes must perform zero outbound HTTP requests');
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 
   it('pdfGenerator renders Enterprise white-label branding and falls back cleanly when logo fails', async () => {
@@ -451,5 +506,203 @@ describe('Shared PDF Branding Adapter', () => {
       run2.sealRecord.pdfBinarySha256,
       'Sealed branded solar dossier must remain deterministic'
     );
+  });
+
+  it('comparison, proforma, and cadastre GIS PDFs render Enterprise branding and retain CapeWise defaults for non-Enterprise', async () => {
+    const enterpriseBranding = {
+      agencyName: 'Atlantic Prime Valuers',
+      primaryColorHex: '#059669',
+      whiteLabeling: true,
+      logoPngBytes: VALID_1X1_PNG_BYTES,
+      customDisclaimer: 'Prepared exclusively by Atlantic Prime Valuers.',
+    };
+    const nonEnterpriseBranding = resolvePdfBranding(enterpriseBranding, {
+      enterpriseEligible: false,
+    });
+
+    // 1. Comparison Dossier PDF
+    const sampleComparison = {
+      schemaVersion: '1.0',
+      generatedAt: '2026-12-28T00:00:00.000Z',
+      weights: { extent: 40, affordability: 30, evidence: 30 },
+      entries: [
+        {
+          id: 'p-1',
+          erfNumber: '1042',
+          suburb: 'Sea Point',
+          address: '42 Beach Rd, Sea Point',
+          zoningCode: 'GR4',
+          extentSqm: 620,
+          valuationZar: 5_200_000,
+          monthlyRatesZar: 2_800,
+          dmsRules: { maxFloorFactor: 1.5, maxCoveragePct: 60, maxHeightM: 24, primaryUses: ['Flats'], consentUses: [] },
+          provenance: {
+            sourceName: 'CoCT ODP',
+            verificationStatus: 'verified',
+            retrievedAt: '2026-12-28T00:00:00.000Z',
+          },
+        },
+      ],
+      scores: [
+        { id: 'p-1', label: 'Erf 1042', rank: 1, total: 88, extent: 90, affordability: 85, evidence: 90, missing: [] },
+      ],
+    } as unknown as Parameters<typeof buildComparisonDossierPdfBytes>[0];
+    const brandedComparison = await buildComparisonDossierPdfBytes(sampleComparison, {
+      branding: enterpriseBranding,
+    });
+    const brandedCompSignals = await extractPdfTextSignals(brandedComparison);
+    assert.ok(brandedCompSignals.includes('ATLANTIC PRIME VALUERS - MULTI-PARCEL UNDERWRITING DOSSIER'));
+    assert.ok(!brandedCompSignals.includes('CAPEWISE GIS - MULTI-PARCEL UNDERWRITING DOSSIER'));
+
+    const defaultComparison = await buildComparisonDossierPdfBytes(sampleComparison, {
+      branding: nonEnterpriseBranding,
+    });
+    const defaultCompSignals = await extractPdfTextSignals(defaultComparison);
+    assert.ok(defaultCompSignals.includes('CAPEWISE GIS - MULTI-PARCEL UNDERWRITING DOSSIER'));
+
+    // 2. Proforma Export PDFs (Assembly, Rates, UDZ)
+    const sampleAssembly = {
+      parcels: [
+        { erfNumber: '1042', suburb: 'Sea Point', currentZoning: 'GR4', areaSqm: 620, currentValuationZar: 5_200_000 },
+      ],
+      combinedAreaSqm: 620,
+      combinedPerimeterMeters: 100,
+      asIsScenario: {
+        zoningCode: 'GR4',
+        zoningName: 'General Residential 4',
+        far: 1.5,
+        maxHeightMeters: 24,
+        estimatedStoreys: 7,
+        maxCoveragePercent: 60,
+        permissibleGlaSqm: 930,
+        estimatedResidentialUnits: 12,
+        requiredParkingBays: 15,
+        estimatedGdvZar: 28_000_000,
+        monthlyRatesZar: 2_800,
+      },
+      proposedScenario: {
+        zoningCode: 'MU2',
+        zoningName: 'Mixed Use 2',
+        far: 4.0,
+        maxHeightMeters: 25,
+        estimatedStoreys: 8,
+        maxCoveragePercent: 100,
+        permissibleGlaSqm: 2_480,
+        estimatedResidentialUnits: 30,
+        requiredParkingBays: 30,
+        estimatedGdvZar: 68_000_000,
+        monthlyRatesZar: 5_400,
+      },
+      comparison: {
+        glaDeltaSqm: 1_550,
+        glaPercentageLift: 167,
+        unitsDelta: 18,
+        parkingDeltaBays: 15,
+        gdvDeltaZar: 40_000_000,
+        ratesDeltaZar: 2_600,
+      },
+      generatedAt: '2026-12-28T00:00:00.000Z',
+    } as unknown as Parameters<typeof buildAssemblyPdf>[0];
+    const brandedAssembly = await buildAssemblyPdf({
+      ...sampleAssembly,
+      branding: enterpriseBranding,
+    });
+    const brandedAssemblySignals = await extractPdfTextSignals(brandedAssembly);
+    assert.ok(brandedAssemblySignals.includes('ATLANTIC PRIME VALUERS SITE ASSEMBLY DOSSIER'));
+    assert.ok(!brandedAssemblySignals.includes('CAPEWISE SITE ASSEMBLY DOSSIER'));
+
+    const defaultAssembly = await buildAssemblyPdf({
+      ...sampleAssembly,
+      branding: nonEnterpriseBranding,
+    });
+    const defaultAssemblySignals = await extractPdfTextSignals(defaultAssembly);
+    assert.ok(defaultAssemblySignals.includes('CAPEWISE SITE ASSEMBLY DOSSIER'));
+
+    const sampleRates = {
+      calculation: {
+        taxYear: '2026/27',
+        category: 'residential',
+        marketValueZar: 5_200_000,
+        exemptValueZar: 450_000,
+        rebateCapExceeded: false,
+        rateableValueZar: 4_750_000,
+        rateFactor: 0.006344,
+        monthlyRatesZar: 2_511,
+        annualRatesZar: 30_134,
+        utilitiesStatus: 'UNVERIFIED',
+        disclaimers: ['Indicative estimate only.'],
+      },
+      erfNumber: '1042',
+      zoning: 'GR4',
+      meterSizeMm: 20,
+      includeFixedUtilities: false,
+      annexure6FixedVerified: false,
+      generatedAt: '2026-12-28T00:00:00.000Z',
+    } as unknown as Parameters<typeof buildRatesPdf>[0];
+    const brandedRates = await buildRatesPdf({
+      ...sampleRates,
+      branding: enterpriseBranding,
+    });
+    const brandedRatesSignals = await extractPdfTextSignals(brandedRates);
+    assert.ok(brandedRatesSignals.includes('ATLANTIC PRIME VALUERS MUNICIPAL RATES ESTIMATE'));
+    assert.ok(!brandedRatesSignals.includes('CAPEWISE MUNICIPAL RATES ESTIMATE'));
+
+    const sampleUdz = {
+      amortization: {
+        projectType: 'new_erection',
+        acquisitionMode: 'developer_new',
+        rawExpenditureZar: 10_000_000,
+        totalQualifyingCapexZar: 10_000_000,
+        deemedQualifyingPercent: 100,
+        marginalTaxRatePercent: 27,
+        discountRatePercent: 10,
+        totalTaxSavingsZar: 2_700_000,
+        npvTaxSavingsZar: 1_900_000,
+        annualSchedule: [
+          { year: 1, ratePercent: 20, writeOffZar: 2_000_000, taxSavingsZar: 540_000, cumulativeTaxSavingsZar: 540_000, discountedSavingsZar: 490_909 },
+        ],
+        statutoryReference: 'Income Tax Act Section 13quat',
+        disclaimer: 'Consult a registered tax practitioner.',
+      },
+      erfNumber: '1042',
+      suburb: 'Woodstock',
+      generatedAt: '2026-12-28T00:00:00.000Z',
+    } as unknown as Parameters<typeof buildUdzPdf>[0];
+    const brandedUdz = await buildUdzPdf({
+      ...sampleUdz,
+      branding: enterpriseBranding,
+    });
+    const brandedUdzSignals = await extractPdfTextSignals(brandedUdz);
+    assert.ok(brandedUdzSignals.includes('ATLANTIC PRIME VALUERS SARS SECTION 13QUAT UDZ TAX REPORT'));
+    assert.ok(!brandedUdzSignals.includes('CAPEWISE SARS SECTION 13QUAT UDZ TAX REPORT'));
+
+    // 3. Cadastre GIS PDF
+    const sampleParcels = [
+      {
+        erfNumber: '1042',
+        suburb: 'Sea Point',
+        zoningCode: 'GR4',
+        extentM2: 620,
+        valuationZar: 5_200_000,
+        center: [18.389, -33.918],
+      },
+    ] as unknown as Parameters<typeof buildCadastreGisPdfBytes>[0];
+    const brandedCadastre = await buildCadastreGisPdfBytes(sampleParcels, {
+      mode: 'filtered',
+      tenantId: 'tenant-ent',
+      branding: enterpriseBranding,
+    });
+    const brandedCadastreSignals = await extractPdfTextSignals(brandedCadastre);
+    assert.ok(brandedCadastreSignals.includes('ATLANTIC PRIME VALUERS'));
+    assert.ok(!brandedCadastreSignals.includes('CAPEWISE  —  GIS PLANNER DOSSIER'));
+    assert.ok(!brandedCadastreSignals.includes('CapeWise GIS'));
+
+    const defaultCadastre = await buildCadastreGisPdfBytes(sampleParcels, {
+      mode: 'filtered',
+      tenantId: 'tenant-std',
+      branding: nonEnterpriseBranding,
+    });
+    const defaultCadastreSignals = await extractPdfTextSignals(defaultCadastre);
+    assert.ok(defaultCadastreSignals.includes('CAPEWISE'));
   });
 });

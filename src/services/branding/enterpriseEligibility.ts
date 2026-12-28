@@ -31,8 +31,9 @@
  */
 
 import { TenantBrandingStore } from './TenantBrandingStore.js';
-import { resolvePdfBranding } from './pdfBrandingAdapter.js';
+import { isManagedBrandingLogoPath, resolvePdfBranding } from './pdfBrandingAdapter.js';
 import type { ResolvedPdfBranding } from './types.js';
+import type { BrandingLogoBlobStore } from './brandingLogoStore.js';
 import { SubscriptionStore } from '../billing/SubscriptionStore.js';
 
 export async function isTenantEnterpriseEligible(
@@ -72,9 +73,14 @@ export async function isTenantEnterpriseEligible(
   return false;
 }
 
+export interface ResolveServerTenantBrandingOptions {
+  logoStore?: BrandingLogoBlobStore | null;
+}
+
 export async function resolveServerTenantBranding(
   db: any,
-  tenantId?: string | null
+  tenantId?: string | null,
+  options?: ResolveServerTenantBrandingOptions
 ): Promise<ResolvedPdfBranding> {
   if (!db || !tenantId) {
     return resolvePdfBranding(null, { enterpriseEligible: false });
@@ -90,7 +96,29 @@ export async function resolveServerTenantBranding(
       return resolvePdfBranding(null, { enterpriseEligible });
     }
 
-    return resolvePdfBranding(brandingResult.config, { enterpriseEligible });
+    const config = brandingResult.config;
+    let logoPngBytes: Uint8Array | null = null;
+    const managedAssetPath = isManagedBrandingLogoPath(config.logoAssetPath)
+      ? config.logoAssetPath.trim()
+      : isManagedBrandingLogoPath(config.logoUrl)
+        ? config.logoUrl.trim()
+        : null;
+
+    if (config.whiteLabeling === true && managedAssetPath && options?.logoStore) {
+      try {
+        logoPngBytes = await options.logoStore.downloadLogo(managedAssetPath, tenantId);
+      } catch {
+        logoPngBytes = null;
+      }
+    }
+
+    return resolvePdfBranding(
+      {
+        ...config,
+        ...(logoPngBytes ? { logoPngBytes } : {}),
+      },
+      { enterpriseEligible }
+    );
   } catch {
     return resolvePdfBranding(null, { enterpriseEligible: false });
   }
