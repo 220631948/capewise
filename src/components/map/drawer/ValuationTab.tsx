@@ -204,7 +204,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   }, [compRadiusKm, setCompRadiusKm, setCompZoningMatchOnly]);
 
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn("space-y-4", className)}>
       {/* Statutory Valuation & Rates Summary Banner */}
       <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:bg-primary-500/10 space-y-3 shadow-xs">
         <div className="flex items-center justify-between gap-2 flex-wrap">

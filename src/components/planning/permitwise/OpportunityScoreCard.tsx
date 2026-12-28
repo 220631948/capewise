@@ -185,7 +185,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
   const theme = getScoreTheme();
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-200">
+    <div className="space-y-5">
       {/* 1. Opportunity Score Hero Card */}
       <div className="p-4 rounded-xl border border-border-default bg-elevated/80 shadow-xs relative overflow-hidden">
         <div className="flex items-start justify-between">
@@ -195,7 +195,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                 <Sparkles className="w-3.5 h-3.5" />
                 Development Opportunity Score
               </span>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-warning/10 text-state-warning border border-state-warning/20">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-caption font-bold bg-state-warning/10 text-state-warning border border-state-warning/20">
                 Unverified Scenario Analysis
               </span>
             </div>

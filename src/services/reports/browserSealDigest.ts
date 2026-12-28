@@ -22,17 +22,19 @@
  *   - deriveShortCode
  *
  * DEPENDENCIES:
+ *   - ./canonicalSeal (canonicalizeObject, deriveShortCode)
  *   - ./types (CanonicalSealPayload)
  *   - Web Crypto API (globalThis.crypto.subtle)
  *
  * CHANGE NOTES:
  *   - 2026-12-25: Initial creation to replace node:crypto in browser dossier compilation
  *     while maintaining exact SHA-256 and CW- short-code parity with ReportSealEngine.ts.
+ *   - 2026-12-28: Delegated canonicalizeObject and deriveShortCode to ./canonicalSeal.
  * ============================================================
  */
 
-import type { CanonicalSealPayload } from './types';
 import { canonicalizeObject, deriveShortCode } from './canonicalSeal';
+import type { CanonicalSealPayload } from './types';
 
 export { canonicalizeObject, deriveShortCode };
 

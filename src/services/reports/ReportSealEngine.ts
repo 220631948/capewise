@@ -12,8 +12,8 @@
  */
 
 import crypto from 'node:crypto';
-import type { CanonicalSealPayload, DossierProfileType, ReportSealRecord } from './types.js';
 import { canonicalizeObject, deriveShortCode } from './canonicalSeal.js';
+import type { CanonicalSealPayload, DossierProfileType, ReportSealRecord } from './types.js';
 
 export { canonicalizeObject, deriveShortCode };
 

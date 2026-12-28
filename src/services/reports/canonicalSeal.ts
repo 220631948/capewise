@@ -2,17 +2,20 @@
  * ============================================================
  * FILE: src/services/reports/canonicalSeal.ts
  * PURPOSE:
- *   Pure, browser-safe canonical JSON serialization and short-code derivation
- *   shared by ReportSealEngine (Node.js) and browserSealDigest (Web Crypto).
+ *   Pure, browser-safe canonical JSON serialization and CW- short-code
+ *   derivation shared across ReportSealEngine (Node.js), browserSealDigest
+ *   (Web Crypto), and solarManifestGenerator.
  *
  * RESPONSIBILITIES:
  *   - Recursively normalize values with deterministic sorted object keys
  *     (including objects nested inside arrays)
  *   - Serialize Date instances to ISO 8601 strings instead of empty objects
- *   - Derive deterministic CW- short codes from 64-char SHA-256 hex digests
+ *   - Derive deterministic CW- 8-char uppercase hex short codes from SHA-256 digests
+ *   - Remain strictly free of Node built-in and server-only imports for Vite browser safety
  *
  * ARCHITECTURE ROLE:
- *   Zero-dependency leaf module shared across browser and server seal paths.
+ *   Zero-dependency leaf module shared across browser and server seal paths
+ *   (ReportSealEngine.ts, browserSealDigest.ts, solarManifestGenerator.ts).
  *   Never imports node:crypto, pdf-lib, or server-only modules.
  *
  * KEY ELEMENTS:
@@ -20,10 +23,13 @@
  *   - canonicalizeObject
  *   - deriveShortCode
  *
+ * DEPENDENCIES:
+ *   - None (pure TypeScript / ECMAScript standard library only)
+ *
  * CHANGE NOTES:
- *   - 2026-12-28: Created as the single shared canonicalizer for both
- *     ReportSealEngine.ts and browserSealDigest.ts; fixes array-element key
- *     sorting and Date ISO 8601 serialization.
+ *   - 2026-12-28: Unified canonicalization across ReportSealEngine.ts,
+ *     browserSealDigest.ts, and solarManifestGenerator.ts; fixes array-element
+ *     key sorting and Date ISO 8601 serialization.
  * ============================================================
  */
 
