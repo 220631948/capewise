@@ -146,7 +146,7 @@ export function sanitizeCspUri(raw: unknown): string | undefined {
     return 'data:[redacted]';
   }
 
-  let sanitized = trimmed;
+  let sanitized: string;
   if (lower.startsWith('http://') || lower.startsWith('https://')) {
     try {
       const parsed = new URL(trimmed);
