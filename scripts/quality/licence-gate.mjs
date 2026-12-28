@@ -19,6 +19,10 @@
  *   - 2026-12-06 (Beyond Limits Cycle 2): Case-normalised status checks and
  *     added mapLayerRegistry.ts <-> 08-licence-registry.json parity check so
  *     every source-backed layer must reference a registered DATA-* row.
+ *   - 2026-12-28: Closed commercial-use loophole in evaluateDataset and
+ *     validateMapLayerParity (fail closed on blocked-pending-review and
+ *     restricted without explicit permitted-with-attribution / licensed-commercial
+ *     clearance); added --registry CLI alias for --fixture.
  * AI AGENT NOTES: This is a QA/infrastructure script, not application source.
  *   It does not modify src/**, database schemas, or CI workflows.
  */
@@ -33,6 +37,7 @@ const DEFAULT_MAP_REGISTRY = 'src/registry/mapLayerRegistry.ts';
 const FAIL_STATUSES = new Set(['restricted', 'unknown', 'blocked-pending-review']);
 const WARN_STATUSES = new Set(['review']);
 const PASS_STATUSES = new Set(['open', 'city-owned']);
+const CLEAR_COMMERCIAL_USE = new Set(['permitted-with-attribution', 'licensed-commercial']);
 
 let failures = 0;
 let warns = 0;
@@ -58,25 +63,40 @@ function loadRegistry(relPath) {
   }
 }
 
+function isBlockedDataset(entry) {
+  const licenceNorm = typeof entry?.licence === 'string' ? entry.licence.trim().toLowerCase() : '';
+  const statusNorm = typeof entry?.status === 'string' ? entry.status.trim().toLowerCase() : '';
+  const commercialUseNorm =
+    typeof entry?.commercialUse === 'string' ? entry.commercialUse.trim().toLowerCase() : '';
+
+  return (
+    FAIL_STATUSES.has(statusNorm) ||
+    FAIL_STATUSES.has(commercialUseNorm) ||
+    licenceNorm === 'unknown' ||
+    licenceNorm === 'blocked-pending-review' ||
+    (licenceNorm === 'restricted' && !CLEAR_COMMERCIAL_USE.has(commercialUseNorm))
+  );
+}
+
 function evaluateDataset(id, entry) {
   const licence = entry && entry.licence;
   const status = entry && entry.status;
+  const commercialUse = entry && entry.commercialUse;
   const reviewRequired = entry && entry.reviewRequired;
   const licenceNorm = typeof licence === 'string' ? licence.trim().toLowerCase() : '';
   const statusNorm = typeof status === 'string' ? status.trim().toLowerCase() : '';
+  const commercialUseNorm =
+    typeof commercialUse === 'string' ? commercialUse.trim().toLowerCase() : '';
 
   if (!licence) {
     fail(`${id}: no licence status declared`);
     return 'fail';
   }
 
-  if (
-    FAIL_STATUSES.has(statusNorm) ||
-    licenceNorm === 'unknown' ||
-    licenceNorm === 'blocked-pending-review' ||
-    (licenceNorm === 'restricted' && statusNorm !== 'review')
-  ) {
-    fail(`${id}: licence="${licence}" status="${status}" — dataset blocked from commercial output`);
+  if (isBlockedDataset(entry)) {
+    fail(
+      `${id}: licence="${licence}" status="${status}" commercialUse="${commercialUse ?? ''}" — dataset blocked from commercial output`
+    );
     return 'fail';
   }
 
@@ -85,7 +105,11 @@ function evaluateDataset(id, entry) {
     return 'warn';
   }
 
-  if (PASS_STATUSES.has(licenceNorm) || PASS_STATUSES.has(statusNorm)) {
+  if (
+    PASS_STATUSES.has(licenceNorm) ||
+    PASS_STATUSES.has(statusNorm) ||
+    (licenceNorm === 'restricted' && CLEAR_COMMERCIAL_USE.has(commercialUseNorm))
+  ) {
     return 'pass';
   }
 
@@ -208,9 +232,7 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
       fail(`mapLayerRegistry layer "${layerId}" references missing dataset "${dsId}"`);
       continue;
     }
-    const statusNorm = typeof entry.status === 'string' ? entry.status.trim().toLowerCase() : '';
-    const licenceNorm = typeof entry.licence === 'string' ? entry.licence.trim().toLowerCase() : '';
-    if (FAIL_STATUSES.has(statusNorm) || licenceNorm === 'unknown' || licenceNorm === 'blocked-pending-review') {
+    if (isBlockedDataset(entry)) {
       fail(`mapLayerRegistry layer "${layerId}" references blocked dataset "${dsId}"`);
     }
   }
@@ -222,7 +244,10 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
 
 function main() {
   const args = process.argv.slice(2);
-  const fixtureArg = args.includes('--fixture') ? args[args.indexOf('--fixture') + 1] : null;
+  const registryFlagIdx = args.includes('--registry')
+    ? args.indexOf('--registry')
+    : args.indexOf('--fixture');
+  const fixtureArg = registryFlagIdx !== -1 ? args[registryFlagIdx + 1] : null;
   const mapRegArg = args.includes('--map-registry') ? args[args.indexOf('--map-registry') + 1] : null;
   const skipMapLayers = args.includes('--skip-map-layers');
   const registryPath = fixtureArg || DEFAULT_REGISTRY;

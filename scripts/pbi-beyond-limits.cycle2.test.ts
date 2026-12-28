@@ -37,7 +37,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -381,12 +381,39 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
 });
 
 describe('Beyond Limits Cycle 2 — Licence-Gate <-> mapLayerRegistry Parity', () => {
-  it('passes licence-gate.mjs across all source-backed mapLayerRegistry entries', () => {
+  it('fails closed on blocked-pending-review datasets while confirming every source-backed mapLayerRegistry layer has a registered licenceDatasetId', () => {
     const res = spawnSync('node', ['scripts/quality/licence-gate.mjs'], {
       cwd: process.cwd(),
       encoding: 'utf8',
     });
-    assert.equal(res.status, 0, `licence-gate.mjs failed:\n${res.stdout}\n${res.stderr}`);
+    assert.equal(res.status, 1, `Expected fail-closed exit 1 for blocked-pending-review datasets:\n${res.stdout}\n${res.stderr}`);
+    assert.match(res.stderr, /FAIL: DATA-016:/);
+    assert.match(res.stderr, /FAIL: DATA-018:/);
+    assert.match(res.stderr, /FAIL: DATA-029:/);
+    assert.doesNotMatch(res.stderr, /without licenceDatasetId/);
+    assert.doesNotMatch(res.stderr, /references missing dataset/);
+  });
+
+  it('passes licence-gate.mjs across all source-backed mapLayerRegistry entries once blocked datasets are cleared', () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'cw-licence-cleared-'));
+    try {
+      const baseReg = JSON.parse(readFileSync(join(process.cwd(), 'docs/planning/08-licence-registry.json'), 'utf8'));
+      for (const id of ['DATA-016', 'DATA-018', 'DATA-029']) {
+        if (baseReg.datasets[id]) {
+          baseReg.datasets[id].commercialUse = 'licensed-commercial';
+        }
+      }
+      const clearedRegPath = join(tmpDir, 'cleared-registry.json');
+      writeFileSync(clearedRegPath, JSON.stringify(baseReg, null, 2), 'utf8');
+      const res = spawnSync(
+        'node',
+        ['scripts/quality/licence-gate.mjs', '--registry', clearedRegPath, '--map-registry', 'src/registry/mapLayerRegistry.ts'],
+        { cwd: process.cwd(), encoding: 'utf8' }
+      );
+      assert.equal(res.status, 0, `Expected cleared registry parity pass:\n${res.stdout}\n${res.stderr}`);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('fails closed when a mapLayerRegistry source lacks licenceDatasetId (positive control)', () => {

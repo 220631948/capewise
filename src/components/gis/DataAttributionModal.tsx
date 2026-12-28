@@ -36,6 +36,7 @@
  *   - Adds statutory City of Cape Town municipal property disclaimer
  *   - Implements accessible Escape keyboard dismissal and backdrop click-to-close handlers
  *   - 2026-09-10: Added statutory Copernicus Sentinel-2 (ESA) / STAC open data licensing and attribution terms
+ *   - 2026-12-28: Reconciled Open-Meteo commercialStatus to 'Non-Commercial Only' until commercial API key support is configured, and added attribution entries for Google Solar API, Google Maps Traffic, Open Buildings, PVGIS, NASA POWER, and Carto/OpenFreeMap.
  *
  * AI AGENT NOTES:
  *   - Attribution notices must not be hidden or obscured
@@ -54,17 +55,25 @@ interface DataAttributionModalProps {
   onClose: () => void;
 }
 
-interface StatutoryCreditEntry {
+export type CommercialStatus =
+  | 'Permitted'
+  | 'Open Gov'
+  | 'Public Domain'
+  | 'Non-Commercial Only'
+  | 'Licensed / Restricted'
+  | 'Pending Review';
+
+export interface StatutoryCreditEntry {
   provider: string;
   dataset: string;
   license: string;
   attribution: string;
   termsUrl: string;
-  commercialStatus: 'Permitted' | 'Open Gov' | 'Public Domain';
+  commercialStatus: CommercialStatus;
   note?: string;
 }
 
-const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
+export const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
   {
     provider: 'City of Cape Town',
     dataset: 'Municipal Cadastre, Zoning (DMS) & Valuation Roll',
@@ -93,13 +102,67 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
     note: 'Derived road geometries and transit stops require attribution and share-alike under the Open Database License.'
   },
   {
+    provider: 'Carto / OpenFreeMap',
+    dataset: 'Vector Street, Positron, Dark Matter Basemaps & 3D Building Extrusions',
+    license: 'CARTO Basemaps / OpenFreeMap (OSM ODbL 1.0)',
+    attribution: '© CARTO, © OpenFreeMap, © OpenStreetMap contributors.',
+    termsUrl: 'https://carto.com/basemaps/',
+    commercialStatus: 'Permitted',
+    note: 'Base cartography and 3D building massing tiles are served from CARTO and OpenFreeMap with required OpenStreetMap attribution.'
+  },
+  {
     provider: 'Open-Meteo',
     dataset: 'Live Ambient Weather & Atmospheric Observations',
     license: 'CC BY 4.0 International (Non-Commercial Free Tier)',
     attribution: 'Weather data by Open-Meteo.com (CC BY 4.0).',
     termsUrl: 'https://open-meteo.com/en/licence',
-    commercialStatus: 'Permitted',
-    note: 'Open-Meteo free API tier permits non-commercial use only; commercial deployment requires an Open-Meteo Commercial Plan.'
+    commercialStatus: 'Non-Commercial Only',
+    note: 'Open-Meteo free API tier permits non-commercial use only; commercial deployment requires an Open-Meteo Commercial Plan with commercial endpoint credentials configured.'
+  },
+  {
+    provider: 'Google Solar API',
+    dataset: 'Rooftop Solar Potential, Building Insights & Imagery Layers',
+    license: 'Google Maps Platform / Solar API Terms (Paid / Licensed)',
+    attribution: 'Solar potential and rooftop geometry powered by Google Solar API.',
+    termsUrl: 'https://cloud.google.com/maps-platform/terms/',
+    commercialStatus: 'Licensed / Restricted',
+    note: 'Paid licensed Google Maps Platform service; restricted to in-product output and not redistributable as open data.'
+  },
+  {
+    provider: 'Google Maps Traffic',
+    dataset: 'Live Road Traffic Tile Overlay',
+    license: 'Google Maps Platform Terms (Paid / Licensed)',
+    attribution: '© Google Traffic.',
+    termsUrl: 'https://cloud.google.com/maps-platform/terms/',
+    commercialStatus: 'Licensed / Restricted',
+    note: 'Paid licensed Google Maps Platform tile overlay; restricted to UI display and not redistributable.'
+  },
+  {
+    provider: 'Google Research — Open Buildings',
+    dataset: 'Open Buildings V3 Footprints & 2.5D Temporal (2016–2023)',
+    license: 'Dual CC BY 4.0 / ODbL (Pending Independent Verification)',
+    attribution: 'Building footprints derived from Google Research Open Buildings.',
+    termsUrl: 'https://sites.research.google/open-buildings/',
+    commercialStatus: 'Pending Review',
+    note: 'Permitted with attribution under CC BY 4.0 election; independent commercial rights verification is in progress.'
+  },
+  {
+    provider: 'JRC PVGIS (European Commission)',
+    dataset: 'PVGIS v6 Typical Meteorological Year (TMY) & PV Performance',
+    license: 'European Commission JRC PVGIS Terms (Under Review)',
+    attribution: 'Photovoltaic performance data courtesy of European Commission Joint Research Centre (PVGIS).',
+    termsUrl: 'https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis_en',
+    commercialStatus: 'Pending Review',
+    note: 'PVGIS v6 commercial terms and retention/redistribution rules are pending legal review before commercial output clearance.'
+  },
+  {
+    provider: 'NASA POWER',
+    dataset: 'Historical Hourly & Daily Solar and Meteorological Context',
+    license: 'NASA POWER Data Policy (Attribution Required)',
+    attribution: 'Data obtained from the NASA Langley Research Center (LaRC) POWER Project.',
+    termsUrl: 'https://power.larc.nasa.gov/docs/services/api/',
+    commercialStatus: 'Pending Review',
+    note: 'Climate context feed; attribution and load rules are pending final commercial confirmation.'
   },
   {
     provider: 'European Space Agency (ESA) / Copernicus',
@@ -195,12 +258,23 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-sm font-semibold text-fg-primary">
                         {item.provider}
                       </h3>
                       <span className="inline-flex items-center rounded-sm bg-muted px-2 py-0.5 text-[10px] font-medium text-fg-secondary">
                         {item.license}
+                      </span>
+                      <span
+                        className={
+                          item.commercialStatus === 'Non-Commercial Only' ||
+                          item.commercialStatus === 'Licensed / Restricted' ||
+                          item.commercialStatus === 'Pending Review'
+                            ? 'inline-flex items-center rounded-sm bg-state-warning/10 px-2 py-0.5 text-[10px] font-medium text-state-warning'
+                            : 'inline-flex items-center rounded-sm bg-state-success/10 px-2 py-0.5 text-[10px] font-medium text-state-success'
+                        }
+                      >
+                        {item.commercialStatus}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-surface-500">{item.dataset}</p>

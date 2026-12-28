@@ -40,6 +40,8 @@
  *     Visual attribution tags and layer management events
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced misleading City of Cape Town Open Data Policy fallback
+ *     with neutral unverified-licence notice when selectedLayer.license is unset.
  *   - 2026-12-27: Migrated container, header, chips, provenance button, and metadata drawer
  *     to semantic tokens (bg-elevated/95, bg-muted, text-fg-primary, text-fg-secondary,
  *     border-border-default), fixing 1.05:1 light-mode contrast on header/drawer copy.
@@ -274,7 +276,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                 <div>
                   <span className="text-fg-secondary block">Licensing Policy:</span>
                   <span className="text-fg-primary font-medium truncate block">
-                    {selectedLayer.license || 'City of Cape Town Open Data Policy'}
+                    {selectedLayer.license || 'Licence unverified — verify custodian terms'}
                   </span>
                 </div>
                 <div>
