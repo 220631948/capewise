@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Specialized domain service for City of Cape Town statutory municipal
  *   valuation roll analysis, overvaluation anomaly detection, and MPRA
- *   Section 49 Objection Dossier preparation.
+ *   Sections 50, 52, 54, and 78 Appeal Dossier preparation.
  *
  * RESPONSIBILITIES:
  *   - Calculate statutory CoCT property rates per AGENTS.md §5
@@ -54,17 +54,25 @@ import {
   SpatialComputationService,
 } from '@/services/SpatialComputationService';
 import { downloadPdfBytes } from '@/utils/blobDownload';
-import type {
-  ValuationRollCycle,
-  ValuationRollRecord,
-  ValuationAnomalyAnalysis,
-  AnomalySeverity,
-  AnomalyType,
-  StatutoryGroundItem,
-  ComparableAppealEvidence,
-  MpraObjectionPayload,
-  MpraObjectionPacketResponse,
-  SuburbAnomalyScanResult
+import {
+  clampCycleYears,
+  evaluateSection52Review,
+  COCT_DEFAULT_CYCLE_YEARS,
+  COCT_VALUATION_ROLL_REGISTRY,
+  type ValuationRollCycle,
+  type ValuationRollRecord,
+  type ValuationAnomalyAnalysis,
+  type AnomalySeverity,
+  type AnomalyType,
+  type StatutoryGroundItem,
+  type ComparableAppealEvidence,
+  type MpraAppealPathway,
+  type MpraObjectionFormType,
+  type MpraObjectionPayload,
+  type MpraObjectionPacketResponse,
+  type ObjectorDetails,
+  type Section78TriggerCode,
+  type SuburbAnomalyScanResult,
 } from '@/types/valuationAppeal';
 
 export const SAPOA_LITIGATION_DISCLAIMER =
@@ -146,7 +154,8 @@ export class ValuationAppealService {
       historicValuations?: Record<string, number>;
     },
     previousValuationOverride?: number,
-    proposedValuationOverride?: number
+    proposedValuationOverride?: number,
+    cycleYears: number = COCT_DEFAULT_CYCLE_YEARS
   ): ValuationAnomalyAnalysis {
     const erfNumber = String(parcel.erfNumber || parcel.id || '1042').replace(/^erf\s*/i, '').trim();
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cape Town Metro';
@@ -242,16 +251,18 @@ export class ValuationAppealService {
     const fairMarketEstimateZar = proposedValuationOverride || Math.round(previousRoll.marketValueZar * (1 + (suburbMedianPercentageChange / 100)));
     const proposedRoll = this.computeValuationRollRecord('GV2025', fairMarketEstimateZar, extentM2, zoning);
 
+    const effectiveCycleYears = clampCycleYears(cycleYears);
     const potentialMonthlySavingsZar = Math.max(0, currentRoll.monthlyRatesZar - proposedRoll.monthlyRatesZar);
     const potentialAnnualSavingsZar = potentialMonthlySavingsZar * 12;
-    const potentialFiveYearCycleSavingsZar = potentialAnnualSavingsZar * 5;
+    const potentialCycleSavingsZar = potentialAnnualSavingsZar * effectiveCycleYears;
+    const section52Review = evaluateSection52Review(currentRoll.marketValueZar, fairMarketEstimateZar);
 
-    // Build statutory grounds under MPRA Section 49
+    // Build statutory grounds under MPRA Act 6 of 2004 Section 50(1)(c)
     const statutoryGrounds: StatutoryGroundItem[] = [
       {
         code: 'OVERSTATED_MARKET_VALUE',
-        label: 'Overstated Market Value (Section 49(1)(a))',
-        statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(a)',
+        label: 'Overstated Market Value (MPRA Section 50(1)(c))',
+        statutoryReference: 'MPRA Act 6 of 2004 Section 50(1)(c)',
         description: `The certified GV2025 market valuation of R ${currentValuationZar.toLocaleString()} represents a +${percentageChange}% spike over GV2022, exceeding the verified suburb median trend (+${suburbMedianPercentageChange}%) by +${relativeAnomalyDelta}%. Recent arm's length comparable transactions demonstrate a market value of R ${fairMarketEstimateZar.toLocaleString()}.`,
         strength: anomalySeverity === 'CRITICAL' || anomalySeverity === 'HIGH' ? 'STRONG' : 'MODERATE',
         recommendedEvidence: 'Deeds Office registered comparable sales schedule from 1 July 2024 to 1 July 2025 within 1,000m radius.',
@@ -259,8 +270,8 @@ export class ValuationAppealService {
       },
       {
         code: 'INCORRECT_CATEGORY',
-        label: 'Rating Category Misclassification (Section 49(1)(b))',
-        statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(b)',
+        label: 'Rating Category Misclassification (MPRA Section 50(1)(c))',
+        statutoryReference: 'MPRA Act 6 of 2004 Section 50(1)(c)',
         description: hasCategoryMismatch 
           ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${COCT_FY2025_STANDARD_FACTORS.residential}.`
           : `Verify that the rating category correctly reflects permitted primary use under the City of Cape Town Municipal Planning By-Law without inappropriate commercial tariff surcharge.`,
@@ -270,8 +281,8 @@ export class ValuationAppealService {
       },
       {
         code: 'EXTENT_MISMATCH',
-        label: 'Extent / Cadastral Boundary Discrepancy (Section 49(1)(c))',
-        statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(c)',
+        label: 'Extent / Cadastral Boundary Discrepancy (MPRA Section 50(1)(c))',
+        statutoryReference: 'MPRA Act 6 of 2004 Section 50(1)(c)',
         description: `Ensure municipal roll extent of ${extentM2.toLocaleString()} m² accurately mirrors the approved Surveyor-General diagram (SG Dgm ${erfNumber}/CoCT).`,
         strength: hasExtentDiscrepancy ? 'STRONG' : 'EVIDENTIARY',
         recommendedEvidence: 'Surveyor-General Diagram and registered Title Deed excerpt.',
@@ -279,8 +290,8 @@ export class ValuationAppealService {
       },
       {
         code: 'ADVERSE_ENCUMBRANCE',
-        label: 'Adverse Physical Encumbrances & Overlays (Section 49(1)(d))',
-        statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(d)',
+        label: 'Adverse Physical Encumbrances & Overlays (MPRA Section 50(1)(c))',
+        statutoryReference: 'MPRA Act 6 of 2004 Section 50(1)(c)',
         description: `The mass appraisal model fails to deduct value for site-specific topographic constraints, registered municipal servitudes, heritage protection overlay zones, or 1:100 year flood line restrictions.`,
         strength: 'MODERATE',
         recommendedEvidence: 'CapeWise GIS spatial overlay analysis and municipal stormwater servitude diagrams.',
@@ -378,7 +389,9 @@ export class ValuationAppealService {
       fairMarketEstimateZar,
       potentialMonthlySavingsZar,
       potentialAnnualSavingsZar,
-      potentialFiveYearCycleSavingsZar,
+      cycleYears: effectiveCycleYears,
+      potentialCycleSavingsZar,
+      section52Review,
       statutoryGrounds,
       comparableEvidence,
       cadastralExtentM2,
@@ -393,13 +406,21 @@ export class ValuationAppealService {
   }
 
   /**
-   * Assembles and validates an MPRA Section 49 Form A (Residential) or Form B (Commercial) payload.
+   * Assembles and validates an MPRA Section 50(1)(c), Section 78, or Section 54
+   * Form A (Residential) or Form B (Commercial) payload.
    * Routes residential zonings to FORM_A_RESIDENTIAL and commercial to FORM_B_COMMERCIAL per AC-010-03.
    */
   public static assembleMpraObjectionPayload(
     analysis: ValuationAnomalyAnalysis,
-    objector: import('@/types/valuationAppeal').ObjectorDetails,
+    objector: ObjectorDetails,
     options?: {
+      pathway?: MpraAppealPathway;
+      rollId?: string;
+      cycleYears?: number;
+      section78Triggers?: Section78TriggerCode[];
+      supplementaryRollBatch?: string;
+      decisionNoticeDate?: string;
+      decidedValuationZar?: number;
       motivationNarrative?: string;
       proposedValuationOverrideZar?: number;
       selectedGroundCodes?: string[];
@@ -418,9 +439,14 @@ export class ValuationAppealService {
     }
 
     const isCommercial = analysis.currentRoll.isCommercial;
-    const formType: import('@/types/valuationAppeal').MpraObjectionFormType = isCommercial
+    const formType: MpraObjectionFormType = isCommercial
       ? 'FORM_B_COMMERCIAL'
       : 'FORM_A_RESIDENTIAL';
+
+    const pathway: MpraAppealPathway = options?.pathway ?? 's50_general';
+    const rollId = options?.rollId ?? 'GV2025';
+    const rollConfig = COCT_VALUATION_ROLL_REGISTRY[rollId] ?? COCT_VALUATION_ROLL_REGISTRY.GV2025;
+    const effectiveCycleYears = clampCycleYears(options?.cycleYears ?? analysis.cycleYears);
 
     const proposedValuationZar = options?.proposedValuationOverrideZar ?? analysis.fairMarketEstimateZar;
     const proposedRoll = this.computeValuationRollRecord(
@@ -437,10 +463,23 @@ export class ValuationAppealService {
       ? analysis.comparableEvidence.filter((c) => options.selectedCompIds!.includes(c.id))
       : analysis.comparableEvidence.filter((c) => c.selected);
 
-    const motivationNarrative = options?.motivationNarrative ??
-      `Objection lodged under MPRA Act 6 of 2004 Section 49 against GV2025 valuation of R ${analysis.currentRoll.marketValueZar.toLocaleString()}. Recommended proposed valuation: R ${proposedValuationZar.toLocaleString()} based on comparable market transactions and statutory ground analysis.`;
+    const defaultNarrative =
+      pathway === 's78_supplementary'
+        ? `Supplementary valuation review request lodged under MPRA Act 6 of 2004 Section 78 (${options?.supplementaryRollBatch ?? rollConfig.activeSupplementaryBatch}) against GV2025 valuation of R ${analysis.currentRoll.marketValueZar.toLocaleString()}. Recommended fair market valuation: R ${proposedValuationZar.toLocaleString()} based on comparable market transactions and statutory s78(1) triggers.`
+        : pathway === 's54_appeal_board'
+          ? `Formal appeal lodged to the Valuation Appeal Board under MPRA Act 6 of 2004 Section 54 against the Municipal Valuer decision on GV2025 valuation of R ${analysis.currentRoll.marketValueZar.toLocaleString()}. Recommended market valuation: R ${proposedValuationZar.toLocaleString()} substantiated by comparable deeds transfers.`
+          : `Objection lodged under MPRA Act 6 of 2004 Section 50(1)(c) against GV2025 valuation of R ${analysis.currentRoll.marketValueZar.toLocaleString()}. Recommended proposed valuation: R ${proposedValuationZar.toLocaleString()} based on comparable market transactions and statutory ground analysis.`;
+
+    const motivationNarrative = options?.motivationNarrative ?? defaultNarrative;
 
     return {
+      pathway,
+      rollId,
+      cycleYears: effectiveCycleYears,
+      section78Triggers: options?.section78Triggers,
+      supplementaryRollBatch: options?.supplementaryRollBatch ?? rollConfig.activeSupplementaryBatch,
+      decisionNoticeDate: options?.decisionNoticeDate,
+      decidedValuationZar: options?.decidedValuationZar,
       formType,
       erfNumber: analysis.erfNumber,
       suburb: analysis.suburb,
@@ -486,7 +525,7 @@ export class ValuationAppealService {
   }
 
   /**
-   * Dispatches an MPRA Section 49 objection packet generation request to Express backend.
+   * Dispatches an MPRA Section 50 / 78 / 54 appeal packet generation request to Express backend.
    */
   public static async generateMpraObjectionPacket(
     payload: MpraObjectionPayload
@@ -541,6 +580,6 @@ export class ValuationAppealService {
     for (let i = 0; i < len; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
-    downloadPdfBytes(bytes, filename || 'coct_mpra_section49_objection.pdf');
+    downloadPdfBytes(bytes, filename || 'coct_mpra_section50_objection.pdf');
   }
 }

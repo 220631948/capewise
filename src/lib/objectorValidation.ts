@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/lib/objectorValidation.ts
  * PURPOSE:
- *   Pure client-side validation for MPRA Section 49 objector
+ *   Pure client-side validation for MPRA Section 50 objector
  *   particulars (ObjectorDetails) shared by the Valuation Appeals
  *   page and the Valuation Appeal Studio map drawer.
  *
@@ -35,7 +35,7 @@
  *     { isValid, errors, sanitized } validation result
  *
  * CHANGE NOTES:
- *   - 2026-12-21: Created to enforce MPRA Section 49 objector
+ *   - 2026-12-21: Created to enforce MPRA Section 50 objector
  *     lodgeability across both valuation appeal workflows.
  * ============================================================
  */

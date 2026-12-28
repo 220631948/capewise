@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Unit tests for useObjectorParticularsForm verifying async auth
  *   profile autofill, parcel-address synchronization, user-edit
- *   preservation, and memoized MPRA Section 49 validation gating.
+ *   preservation, and memoized MPRA Section 50 validation gating.
  *
  * RESPONSIBILITIES:
  *   - Verify fullName and emailAddress prefill when auth resolves asynchronously
@@ -17,7 +17,7 @@
  *     with trimmed sanitized values when valid
  *
  * ARCHITECTURE ROLE:
- *   Regression test suite for the shared MPRA Section 49 objector form hook.
+ *   Regression test suite for the shared MPRA Section 50 objector form hook.
  *
  * KEY ELEMENTS:
  *   - JSDOM React 19 hook test harness for useObjectorParticularsForm

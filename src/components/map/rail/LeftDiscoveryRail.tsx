@@ -323,8 +323,8 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
 
           <Link
             to="/app/appeals"
-            title="MPRA Section 49 Valuation Appeals"
-            aria-label="MPRA Section 49 Valuation Appeals"
+            title="MPRA Section 50 Valuation Appeals"
+            aria-label="MPRA Section 50 Valuation Appeals"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',

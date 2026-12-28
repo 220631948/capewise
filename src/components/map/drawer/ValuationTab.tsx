@@ -304,7 +304,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             <span>Rates Period: <strong>1 July 2026 – 30 June 2027</strong></span>
           </div>
           <p className="text-[10px] text-surface-500 leading-relaxed">
-            <strong>MPRA Statutory Lifecycle (Act 6 of 2004):</strong> Under s49/50, objections are submitted to the municipal valuer. Under s53, owners have <strong>30 days</strong> to request written reasons. Under s54, appeals to the Valuation Appeal Board (VAB) must be lodged within <strong>30 days</strong> of decision, or <strong>21 days</strong> of receipt of written reasons.
+            <strong>MPRA Statutory Lifecycle (Act 6 of 2004):</strong> Under s50(1)(c), general roll objections are submitted to the municipal valuer during an open inspection window (or via s78 supplementary valuation review once closed). Adjustments exceeding 10% undergo compulsory s52 VAB review. Under s53, owners have <strong>30 days</strong> to request written reasons. Under s54, appeals to the Valuation Appeal Board (VAB) must be lodged within <strong>30 days</strong> of decision, or <strong>21 days</strong> of receipt of written reasons.
           </p>
         </div>
       </div>

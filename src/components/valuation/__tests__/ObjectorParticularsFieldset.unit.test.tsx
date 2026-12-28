@@ -15,7 +15,7 @@
  *   - Verify typing valid input updates state and clears the validation alert
  *
  * ARCHITECTURE ROLE:
- *   Regression test suite for the shared MPRA Section 49 objector fieldset component.
+ *   Regression test suite for the shared MPRA Section 50 objector fieldset component.
  *
  * KEY ELEMENTS:
  *   - renderToString markup and density assertions
@@ -82,8 +82,12 @@ test('renders standardized legend, SA ID label, Authorized Representative option
     const html = renderToString(<FieldsetHarness density={density} />);
 
     assert.ok(
-      html.includes('Objector Particulars (MPRA Section 49)'),
-      `${density}: must render standardized legend text`
+      html.includes('Objector Particulars (MPRA Section 50)'),
+      `${density}: must render standardized MPRA Section 50 legend text`
+    );
+    assert.ok(
+      !html.includes('Section 49'),
+      `${density}: must not cite invalid MPRA Section 49`
     );
     assert.ok(
       html.includes('SA ID / Registration #'),

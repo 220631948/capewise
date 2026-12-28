@@ -8,8 +8,8 @@
  * COVERAGE:
  *   - AC-010-01: Canonical coctFY2025() delegation and R300k rebate
  *   - AC-010-02: Commercial vs residential rates differentiation
- *   - AC-010-03: MPRA Section 49 Form A / Form B payload routing and validation
- *   - AC-010-04: Anomaly scoring and 5-year cycle savings projection
+ *   - AC-010-03: MPRA Section 50(1)(c) Form A / Form B payload routing and validation
+ *   - AC-010-04: Anomaly scoring and 3-year CoCT cycle savings projection (4-yr MPRA s32(1)(b)(i) cap)
  *   - AC-010-05: Comparable sales normalization (distance <= 1000m, age <= 365 days)
  *   - AC-010-06: Legal & statutory disclaimers validation
  *   - AC-010-07: Dual-Model rates display and SAPOA v City of Cape Town judicial notice
@@ -23,9 +23,14 @@ import {
   SAPOA_LITIGATION_DISCLAIMER
 } from '../src/services/valuationAppealService.ts';
 import { validateObjectorDetails } from '../src/lib/objectorValidation.ts';
-import type {
-  ObjectorDetails,
-  ComparableAppealEvidence
+import {
+  COCT_VALUATION_ROLL_REGISTRY,
+  clampCycleYears,
+  evaluateSection52Review,
+  evaluateSection54Deadline,
+  isGeneralRollWindowOpen,
+  type ObjectorDetails,
+  type ComparableAppealEvidence,
 } from '../src/types/valuationAppeal.ts';
 
 describe('Valuation Objection Evidence Pack (PBI-010)', () => {
@@ -57,7 +62,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     assert.equal(comm.monthlyRatesZar, Math.round((10000000 * 0.0126) / 12));
   });
 
-  // AC-010-03: MPRA Section 49 Form A / Form B payload routing and validation
+  // AC-010-03: MPRA Section 50(1)(c) Form A / Form B payload routing and validation
   it('AC-010-03: routes residential to Form A and commercial to Form B in assembled objection payload', () => {
     const resAnalysis = ValuationAppealService.analyzeParcelValuationAnomaly(
       {
@@ -106,8 +111,8 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     assert.equal(commPayload.formType, 'FORM_B_COMMERCIAL');
   });
 
-  // AC-010-04: Anomaly scoring & potential savings projection
-  it('AC-010-04: detects overvaluation anomaly and computes 5-year cycle tax relief', () => {
+  // AC-010-04: Anomaly scoring & 3-year CoCT cycle savings projection (capped at 4 years per MPRA s32(1)(b)(i))
+  it('AC-010-04: detects overvaluation anomaly, cites MPRA Section 50(1)(c), and computes 3-year cycle tax relief with 4-year cap', () => {
     const analysis = ValuationAppealService.analyzeParcelValuationAnomaly(
       {
         erfNumber: '1042',
@@ -126,9 +131,57 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     assert.equal(analysis.anomalySeverity, 'CRITICAL');
     assert.equal(analysis.appealViability, 'HIGH');
     assert.ok(analysis.potentialMonthlySavingsZar > 0);
-    assert.equal(analysis.potentialFiveYearCycleSavingsZar, analysis.potentialAnnualSavingsZar * 5);
+    assert.equal(analysis.cycleYears, 3);
+    assert.equal(analysis.potentialCycleSavingsZar, analysis.potentialAnnualSavingsZar * 3);
     assert.ok(analysis.comparableEvidence.length > 0);
     assert.ok(analysis.statutoryGrounds.length >= 3);
+    for (const ground of analysis.statutoryGrounds) {
+      assert.equal(ground.statutoryReference, 'MPRA Act 6 of 2004 Section 50(1)(c)');
+      assert.ok(!ground.label.includes('Section 49'), 'must not cite nonexistent Section 49');
+    }
+
+    // 4-year cap validation under MPRA s32(1)(b)(i)
+    const cappedAnalysis = ValuationAppealService.analyzeParcelValuationAnomaly(
+      {
+        erfNumber: '1042',
+        suburb: 'Claremont',
+        zoning: 'SR1',
+        areaSqm: 750,
+        currentValuationZar: 4850000,
+        historicValuations: { 'GV2022': 3400000 },
+      },
+      3400000,
+      3950000,
+      5 // requesting 5 years must be capped at 4
+    );
+    assert.equal(cappedAnalysis.cycleYears, 4);
+    assert.equal(cappedAnalysis.potentialCycleSavingsZar, cappedAnalysis.potentialAnnualSavingsZar * 4);
+    assert.equal(clampCycleYears(undefined), 3);
+    assert.equal(clampCycleYears(6), 4);
+    assert.equal(clampCycleYears(0), 1);
+
+    // Roll-window registry & Section 52 / Section 54 statutory helpers
+    assert.equal(COCT_VALUATION_ROLL_REGISTRY.GV2025.objectionCloseDate, '2026-04-30');
+    assert.equal(COCT_VALUATION_ROLL_REGISTRY.GV2025.valuationDate, '2025-07-01');
+    assert.equal(COCT_VALUATION_ROLL_REGISTRY.GV2025.billingStartDate, '2026-07-01');
+    assert.equal(COCT_VALUATION_ROLL_REGISTRY.GV2025.activeSupplementaryBatch, 'SV01/GV2025');
+    assert.equal(isGeneralRollWindowOpen('GV2025', '2026-03-15').isOpen, true);
+    assert.equal(isGeneralRollWindowOpen('GV2025', '2026-05-01').isOpen, false);
+
+    // Section 52 (>10% compulsory Valuation Appeal Board review)
+    assert.equal(analysis.section52Review.triggered, true); // 900k / 4.85M = 18.56% > 10%
+    assert.equal(evaluateSection52Review(4850000, 4400000).triggered, false); // 9.28% <= 10%
+
+    // Section 54 (30-day Valuation Appeal Board deadline)
+    const activeS54 = evaluateSection54Deadline('2026-12-10', '2026-12-28');
+    assert.equal(activeS54.isValidDate, true);
+    assert.equal(activeS54.deadlineDate, '2027-01-09');
+    assert.equal(activeS54.isExpired, false);
+
+    const expiredS54 = evaluateSection54Deadline('2026-11-01', '2026-12-28');
+    assert.equal(expiredS54.isValidDate, true);
+    assert.equal(expiredS54.deadlineDate, '2026-12-01');
+    assert.equal(expiredS54.isExpired, true);
   });
 
   // AC-010-05: Comparable sales normalization
@@ -259,7 +312,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     assert.ok(payload.sapoaLitigationNotice === SAPOA_LITIGATION_DISCLAIMER);
   });
 
-  // Objector Particulars client validation (MPRA Section 49 lodgeability)
+  // Objector Particulars client validation (MPRA Section 50 lodgeability)
   it('validates complete owner and authorized representative objector particulars', () => {
     const ownerResult = validateObjectorDetails({
       fullName: '  Thabo Mokoena  ',

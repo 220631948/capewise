@@ -3,14 +3,14 @@
  * FILE: src/pages/app/__tests__/ValuationAppealsPage.unit.test.ts
  * PURPOSE:
  *   Unit and contract test suite for `ValuationAppealsPage` logic,
- *   statutory rates math (AGENTS.md §5), and MPRA Section 49 objection contracts.
+ *   statutory rates math (AGENTS.md §5), and MPRA Sections 50, 52, 54 & 78 contracts.
  *
  * RESPONSIBILITIES:
  *   - Verify residential and commercial statutory rates calculation
  *   - Verify R300,000 rebate deduction for residential properties
  *   - Verify statistical overvaluation anomaly scoring and viability thresholds
- *   - Verify proposed valuation rates relief and 5-year cycle savings calculation
- *   - Verify MPRA Section 49 objection payload formulation
+ *   - Verify proposed valuation rates relief and 3-year CoCT cycle savings (4-year cap)
+ *   - Verify MPRA Section 50(1)(c), 52, 54 & 78 workflow contracts
  *   - Verify ValuationAppealsPage exports a valid React component
  *
  * ARCHITECTURE ROLE:
@@ -22,7 +22,13 @@ import assert from 'node:assert';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import { ValuationAppealsPage } from '@/pages/app/ValuationAppealsPage';
 import { coctFY2025 } from '@/services/SpatialComputationService';
-import type { MpraObjectionPayload } from '@/types/valuationAppeal';
+import {
+  clampCycleYears,
+  evaluateSection52Review,
+  evaluateSection54Deadline,
+  isGeneralRollWindowOpen,
+  type MpraObjectionPayload,
+} from '@/types/valuationAppeal';
 
 console.log('--- Running ValuationAppealsPage Unit & Invariant Tests ---');
 
@@ -97,9 +103,24 @@ const anomaly = ValuationAppealService.analyzeParcelValuationAnomaly(
 assert.ok(anomaly.anomalyScore >= 0 && anomaly.anomalyScore <= 100, 'Anomaly score must be normalized 0-100');
 assert.strictEqual(anomaly.currentRoll.marketValueZar, 1850000, 'Current roll valuation must match parcel valuation');
 assert.strictEqual(anomaly.previousRoll.marketValueZar, 1200000, 'Previous roll valuation must match override');
+assert.strictEqual(anomaly.cycleYears, 3, 'Default CoCT valuation cycle must be 3 years');
+assert.strictEqual(
+  anomaly.potentialCycleSavingsZar,
+  anomaly.potentialAnnualSavingsZar * 3,
+  'Cycle savings must use CoCT 3-year cycle by default'
+);
+assert.strictEqual(clampCycleYears(5), 4, 'Cycle years must cap at 4 per MPRA s32(1)(b)(i)');
 assert.ok(anomaly.statutoryGrounds.length >= 3, 'Must provide statutory grounds for objection');
+assert.ok(
+  anomaly.statutoryGrounds.every((g) => g.statutoryReference.includes('Section 50(1)(c)')),
+  'All statutory grounds must cite MPRA Act 6 of 2004 Section 50(1)(c)'
+);
+assert.strictEqual(anomaly.section52Review.triggered, true, '18.9% adjustment must trigger MPRA Section 52 compulsory VAB review');
+assert.strictEqual(evaluateSection52Review(1000000, 900000).triggered, false, 'Exactly 10% adjustment must not trigger s52');
+assert.strictEqual(isGeneralRollWindowOpen('GV2025', '2026-12-28').isOpen, false, 'GV2025 must be closed after 2026-04-30');
+assert.strictEqual(evaluateSection54Deadline('2026-12-10', '2026-12-28').deadlineDate, '2027-01-09');
 assert.ok(anomaly.comparableEvidence.length > 0, 'Must provide comparable market evidence');
-console.log('✔ Anomaly detection engine computes valid severity score, grounds, and comparables');
+console.log('✔ Anomaly detection engine computes valid severity score, Section 50(1)(c) grounds, 3-yr savings, and s52/s54 metadata');
 
 // 5. Test MPRA Objection Payload Formulation
 const payload: MpraObjectionPayload = {

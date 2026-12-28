@@ -3,7 +3,7 @@
  * FILE: src/components/valuation/ObjectorParticularsFieldset.tsx
  * PURPOSE:
  *   Shared accessible `<fieldset>` component rendering all six MPRA
- *   Section 49 objector particulars controls with standardized labels,
+ *   Section 50 objector particulars controls with standardized labels,
  *   legal capacity options, explicit dark-mode surface styling, and
  *   WCAG 2.2 AA validation error bindings.
  *
@@ -110,7 +110,7 @@ export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetPr
   return (
     <fieldset className={fieldsetClassName}>
       <legend className="px-1 text-xs font-semibold text-fg-primary">
-        Objector Particulars (MPRA Section 49)
+        Objector Particulars (MPRA Section 50)
       </legend>
 
       <div>

@@ -226,7 +226,7 @@
  *   - 2026-09-04 Console zero-error: Conditionally mount ArcGisSpatialGeoprocessingHUD only when
  *     showGeoprocessing is active to eliminate background geodesic buffer re-render loops.
  *   - 2026-09-06 Track B & Zero-Occlusion: Mounted SuburbScanLayer with interactive anomaly clusters
- *     linking to MPRA Section 49 Appeal Drawer; implemented zero-occlusion docked auto-collapse layout
+ *     linking to MPRA Section 50 Appeal Drawer; implemented zero-occlusion docked auto-collapse layout
  *     during active spatial drawing; aligned search button accessible name with Command K shortcut.
  *   - 2026-09-07: Guarded profile defaultZoom in viewState initialization to minimum 14 for cadastral resolution.
  *   - 2026-12-26: Removed <13 zoom clamp in map initialization (now honors any valid integer profile.defaultZoom in 1–20) and shared CRITICAL_LAYER_COUNT = 5 via src/utils/mapPreferences.ts.
