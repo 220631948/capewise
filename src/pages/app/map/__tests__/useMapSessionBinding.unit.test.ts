@@ -254,4 +254,53 @@ describe('useMapSessionBinding (Slice 1, Stage 1 commit 9)', () => {
     assert.ok(shareUrl.includes('location=claremont'));
     assert.ok(shareUrl.includes('base=satellite'));
   });
+
+  it('hydrates ?view=3d and ?viewpoint=table-mountain with satellite hybrid default and 3D camera seed', async () => {
+    await withRouterDom(async ({ mount }) => {
+      let captured: ReturnType<typeof useMapSessionBinding> | null = null;
+      await mount(
+        React.createElement(Probe, {
+          onRender: (h) => {
+            if (!captured) captured = h;
+          },
+        }),
+        ['/app/map?view=3d&viewpoint=table-mountain']
+      );
+
+      assert.ok(captured);
+      assert.strictEqual(captured!.initialIs3D, true);
+      assert.strictEqual(captured!.initialViewpoint?.name, 'Table Mountain');
+      assert.strictEqual(captured!.initialSession.baseMap, 'hybrid');
+      assert.deepStrictEqual(captured!.initialSession.center, { lat: -33.9573, lng: 18.4241 });
+      assert.strictEqual(captured!.initialSession.zoom, 13.5);
+      assert.strictEqual(captured!.initialSession.pitch, 65);
+      assert.strictEqual(captured!.initialSession.bearing, 320);
+
+      const serialized3D = applyMapStateToSearchParams(new URLSearchParams('erf=1029'), {
+        lat: -33.9573,
+        lng: 18.4241,
+        zoom: 13.5,
+        activeLayers: ['erf_boundaries'],
+        baseMap: 'hybrid',
+        is3D: true,
+      });
+      assert.strictEqual(serialized3D.get('view'), '3d');
+      assert.strictEqual(serialized3D.get('erf'), '1029');
+
+      const serialized2D = applyMapStateToSearchParams(
+        new URLSearchParams('view=3d&viewpoint=table-mountain&erf=1029'),
+        {
+          lat: -33.9573,
+          lng: 18.4241,
+          zoom: 13.5,
+          activeLayers: ['erf_boundaries'],
+          baseMap: 'hybrid',
+          is3D: false,
+        }
+      );
+      assert.strictEqual(serialized2D.get('view'), null);
+      assert.strictEqual(serialized2D.get('viewpoint'), null);
+      assert.strictEqual(serialized2D.get('erf'), '1029');
+    });
+  });
 });
