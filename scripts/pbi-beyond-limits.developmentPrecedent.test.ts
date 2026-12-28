@@ -87,7 +87,25 @@ test('erf normalisation strips the cadastral remainder suffix', () => {
 test('suburb normalisation collapses municipal label variance', () => {
   assert.equal(normaliseSuburbLabel('NYANGA (CAPE)'), 'NYANGA');
   assert.equal(normaliseSuburbLabel('  hunters creek '), 'HUNTERS CREEK');
+  assert.equal(normaliseSuburbLabel('NYANGA (CAPE (SOUTH))'), 'NYANGA');
+  assert.equal(normaliseSuburbLabel('NYANGA (CAPE'), 'NYANGA (CAPE');
   assert.equal(normaliseSuburbLabel(null), '');
+});
+
+test('suburb normalisation caps input length and resists backtracking ReDoS payloads', () => {
+  const adversarialInputs = [
+    `${' '.repeat(50_000)}(`,
+    `NYANGA ${'('.repeat(50_000)}`,
+    `NYANGA (${'a '.repeat(25_000)}`,
+  ];
+
+  const startMs = performance.now();
+  for (const input of adversarialInputs) {
+    const result = normaliseSuburbLabel(input);
+    assert.ok(result.length <= 200, `Expected normalised suburb length <= 200, got ${result.length}`);
+  }
+  const elapsedMs = performance.now() - startMs;
+  assert.ok(elapsedMs < 50, `Expected linear-time suburb normalisation (<50ms), took ${elapsedMs.toFixed(2)}ms`);
 });
 
 test('stage is derived from the dates the register actually holds', () => {

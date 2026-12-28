@@ -116,6 +116,8 @@ export function normaliseErfNumber(value: string | number | null | undefined): s
   return String(parsed);
 }
 
+const MAX_SUBURB_LABEL_LENGTH = 200;
+
 /**
  * Municipal datasets disagree on suburb spelling: the building-plan register
  * uses labels such as "NYANGA (CAPE)" while the cadastral layer may use a
@@ -124,11 +126,14 @@ export function normaliseErfNumber(value: string | number | null | undefined): s
  */
 export function normaliseSuburbLabel(value: string | null | undefined): string {
   if (!value) return '';
-  return String(value)
-    .trim()
-    .replace(/\s*\(.*\)\s*$/, '')
-    .replace(/\s+/g, ' ')
-    .toUpperCase();
+  let text = String(value).slice(0, MAX_SUBURB_LABEL_LENGTH).trim();
+  if (text.endsWith(')')) {
+    const openParenIndex = text.indexOf('(');
+    if (openParenIndex !== -1) {
+      text = text.slice(0, openParenIndex).trimEnd();
+    }
+  }
+  return text.replace(/\s+/g, ' ').toUpperCase();
 }
 
 function parseOptionalString(value: unknown): string | null {

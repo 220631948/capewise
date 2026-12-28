@@ -114,14 +114,18 @@ const MAX_EVIDENCE_ITEMS = 50;
 
 const DENIED_TOOL_PATTERN = /shell|exec|sql|query_raw|fetch|http|write_unrestricted|role|approve|enforce|private/i;
 
-function sanitizeEvidenceText(s: string, max = 2000): string {
-   
+export function sanitizeEvidenceText(s: string, max = 2000): string {
+  const safeMax = Number.isFinite(max) && max > 0 ? Math.floor(max) : 2000;
   return String(s || '')
+    .slice(0, safeMax)
     // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted evidence text
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
-    .replace(/(ignore\s+previous\s+instructions|system\s*prompt|reveal\s+.*key|approve\s+development)/gi, '[redacted-instruction]')
+    .replace(
+      /(ignore\s{1,4}previous\s{1,4}instructions|system\s{0,4}prompt|reveal\s{1,4}[^\n]{0,64}?key|approve\s{1,4}development)/gi,
+      '[redacted-instruction]',
+    )
     .replace(/\b(approved|approval granted|guaranteed)\b/gi, '[redacted-claim]')
-    .slice(0, max);
+    .slice(0, safeMax);
 }
 
 export type ExplanationSectionLabel = 'fact' | 'calculation' | 'estimate' | 'assumption' | 'missing' | 'action';

@@ -639,6 +639,7 @@ import {
   createRequireAuthorizedTenant,
   getAuthorizedTenantId,
 } from './src/server/middleware/requireAuthorizedTenant.ts';
+import { validateInviteEmail } from './src/server/middleware/validateInviteEmail.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
 import {
   createListApiKeysHandler,
@@ -2225,15 +2226,6 @@ async function startServer() {
   const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
     if (!getDb()) {
       res.status(500).json({ error: 'Database not initialized' });
-      return;
-    }
-    next();
-  };
-
-  const validateInviteEmail: express.RequestHandler = (req, res, next) => {
-    const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
-      res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
       return;
     }
     next();

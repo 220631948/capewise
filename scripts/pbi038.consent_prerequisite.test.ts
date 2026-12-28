@@ -636,4 +636,26 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED = originalFlag;
     }
   });
+
+  // -------------------------------------------------------------------------
+  // Test Case 17: ReDoS Resilience and Input Bounds in extractScaleFromQuery
+  // -------------------------------------------------------------------------
+  test('Case 17: extractScaleFromQuery handles oversized adversarial queries in linear time and preserves valid outputs', () => {
+    assert.deepStrictEqual(extractScaleFromQuery('second dwelling 150.5 m²'), { floor_area_sqm: 150.5 });
+    assert.deepStrictEqual(extractScaleFromQuery('boarding house for 12 paying guests'), { occupants: 12 });
+    assert.strictEqual(extractScaleFromQuery(`${'x'.repeat(600)} 6 rooms`), undefined);
+
+    const adversarialQueries = [
+      '1'.repeat(100_000),
+      `${'9'.repeat(50_000)}${' '.repeat(50_000)}`,
+      `${'12 '.repeat(30_000)}not-a-unit`,
+    ];
+
+    const startMs = performance.now();
+    for (const q of adversarialQueries) {
+      assert.strictEqual(extractScaleFromQuery(q), undefined);
+    }
+    const elapsedMs = performance.now() - startMs;
+    assert.ok(elapsedMs < 50, `Expected fast scale extraction (<50ms), took ${elapsedMs.toFixed(2)}ms`);
+  });
 });
