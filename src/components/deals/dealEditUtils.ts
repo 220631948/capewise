@@ -168,20 +168,17 @@ export function buildDealUpdatePayload(
       permittedUses.length > 0,
   );
 
-  let nextZoningEnvelope: ZoningEnvelopeSnapshot | undefined = existingDossier?.zoningEnvelope;
-  if (hasAnyZoningInput) {
-    nextZoningEnvelope = {
-      ...(existingDossier?.zoningEnvelope ?? {}),
-      zoningCode,
-      ...(zoningCategory ? { category: zoningCategory } : {}),
-      ...(floorFactor !== undefined ? { floorFactor } : {}),
-      ...(maxHeightMeters !== undefined ? { maxHeightMeters } : {}),
-      ...(maxCoveragePercent !== undefined ? { maxCoveragePercent } : {}),
-      ...(permittedUses.length > 0 ? { primaryPermittedUses: permittedUses } : {}),
-    };
-  } else {
-    nextZoningEnvelope = undefined;
-  }
+  const nextZoningEnvelope: ZoningEnvelopeSnapshot | undefined = hasAnyZoningInput
+    ? {
+        ...(existingDossier?.zoningEnvelope ?? {}),
+        zoningCode,
+        ...(zoningCategory ? { category: zoningCategory } : {}),
+        ...(floorFactor !== undefined ? { floorFactor } : {}),
+        ...(maxHeightMeters !== undefined ? { maxHeightMeters } : {}),
+        ...(maxCoveragePercent !== undefined ? { maxCoveragePercent } : {}),
+        ...(permittedUses.length > 0 ? { primaryPermittedUses: permittedUses } : {}),
+      }
+    : undefined;
 
   const valueChanged = nextValue !== (deal.value || 0);
   const zoningChanged = zoningCode !== existingZoningCode;
