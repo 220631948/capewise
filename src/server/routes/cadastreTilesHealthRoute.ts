@@ -56,7 +56,7 @@ const CONFIG_ONLY_HEALTH_NOTE =
 export function createCadastreTilesHealthHandler(
   deps: CadastreTilesRouteDeps = {},
 ): RequestHandler {
-  return (_req, res) => {
+  return (_req, res, _next) => {
     const config = resolveCadastrePmtilesConfig(deps.env ?? process.env);
     if ('code' in config) {
       res.status(503).json({
@@ -86,7 +86,7 @@ export function createCadastreTilesHealthHandler(
 export function createCadastreTilesMetaHandler(
   deps: CadastreTilesRouteDeps = {},
 ): RequestHandler {
-  return (_req, res) => {
+  return (_req, res, _next) => {
     const config = resolveCadastrePmtilesConfig(deps.env ?? process.env);
     if ('code' in config) {
       res.status(503).json({

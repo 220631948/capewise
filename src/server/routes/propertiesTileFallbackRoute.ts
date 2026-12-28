@@ -238,7 +238,7 @@ export function createPropertiesTileFallbackHandler(
     return new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 }) as unknown as TileIndexLike;
   };
 
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const env = deps.env ?? process.env;
     // Kill-switch gate: return 410 ONLY when PMTiles is enabled AND its
     // manifest + public base URL validate via resolveCadastrePmtilesConfig.
