@@ -36,6 +36,8 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Created shared auth-navigation helper to keep auth URLs clean
  *     while preserving buyer plan and parcel context.
+ *   - 2026-12-28: Run return-path safety and auth-route checks unconditionally
+ *     in recordBuyerIntentForAuth to resolve CodeQL js/user-controlled-bypass.
  * ============================================================
  */
 
@@ -64,7 +66,8 @@ export interface LocationPartsLike {
   hash?: string | null;
 }
 
-export function isAuthRoutePath(pathname: string): boolean {
+export function isAuthRoutePath(pathname: unknown): boolean {
+  if (typeof pathname !== 'string') return false;
   const base = pathname.split(/[?#]/, 1)[0].toLowerCase();
   return AUTH_ROUTE_PATHNAMES.has(base);
 }
@@ -119,12 +122,13 @@ export function recordBuyerIntentForAuth(
   intent: BuyerIntentInput,
   options?: BuyerIntentOptions,
 ): BuyerIntentRecord | null {
-  const candidateReturnPath =
+  const rawReturnPath =
     intent.returnPath !== undefined && intent.returnPath !== null
-      ? isSafeInternalPath(intent.returnPath) && !isAuthRoutePath(intent.returnPath)
-        ? intent.returnPath
-        : null
+      ? intent.returnPath
       : buildCurrentReturnPath();
+  const isSafe = isSafeInternalPath(rawReturnPath);
+  const isAuth = isAuthRoutePath(rawReturnPath);
+  const candidateReturnPath = isSafe && !isAuth ? rawReturnPath : null;
 
   const inferred = extractParcelParamsFromPath(candidateReturnPath);
 
