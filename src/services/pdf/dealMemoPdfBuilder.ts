@@ -87,7 +87,7 @@ import { formatZar } from '@/utils/formatters';
 
 export type DealMemoPdfDeal = DealRecord & {
   zoning?: string;
-  floorFactor?: number;
+  floorFactor?: number | null;
   capRate?: number;
   monthlyRatesZar?: number;
   netAnnualYield?: number;

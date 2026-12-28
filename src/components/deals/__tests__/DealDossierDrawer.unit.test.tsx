@@ -363,11 +363,15 @@ test('DealDossierDrawer renders explicit Unverified zoning state without GR4 fal
     );
     assert.ok(zoningTab, 'Zoning & Rights tab should render');
     await act(async () => {
+      zoningTab.dispatchEvent(
+        new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }),
+      );
       zoningTab.click();
     });
 
     const text = dom.window.document.body.textContent ?? '';
-    assert.match(text, /Zoning Envelope: Unverified/i, 'drawer must display explicit Unverified zoning state');
+    assert.match(text, /Unverified Zoning Envelope/i, 'drawer must display explicit Unverified zoning state');
+    assert.match(text, /UNVERIFIED/, 'drawer must display UNVERIFIED zoning scheme code');
     assert.doesNotMatch(text, /General Residential 4/i, 'drawer must never fabricate General Residential 4');
     assert.doesNotMatch(text, /15m/, 'drawer must never fabricate 15m height envelope');
     assert.doesNotMatch(text, /60%/, 'drawer must never fabricate 60% coverage envelope');
