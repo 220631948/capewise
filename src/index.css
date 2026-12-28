@@ -560,9 +560,9 @@
   --hud-bottom-inset: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
   --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 0.75rem);
   --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
-  --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
-  --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
-  --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21rem);
+  --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 3.5rem);
+  --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 3.5rem);
+  --hud-mobile-reopen-bottom-with-tip: calc(env(safe-area-inset-bottom, 0px) + 21.75rem);
 
   /* Static baseline scroll-padding fallbacks (WCAG 2.2 SC 2.4.11 / Technique C43)
      for first paint before React hydration and environments without ResizeObserver.

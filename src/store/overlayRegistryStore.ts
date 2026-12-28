@@ -44,6 +44,9 @@
  *     showSpatialBuilder promoted into the store with INV-01/02/05-coherent
  *     transitions; Escape hierarchy now closes builder (search layer) and
  *     paired buffer/measure/draw tool layers deterministically.
+ *   - 2026-12-28: Registered basemap-flyout and viewpoints-3d-flyout in
+ *     HudExclusiveExpandSource and added activeControlFlyout coordination so
+ *     competing bottom HUD chrome yields cleanly until control flyouts close.
  *   - 2026-12-26: Centralized map HUD exclusivity state (HudExclusiveExpandSource,
  *     lastExclusiveExpand, requestHudExclusiveExpand, forwardHudExclusiveExpandWindowEvent,
  *     and useHudExclusiveExpandSubscription) so components subscribe to the store
@@ -68,7 +71,11 @@ export type HudExclusiveExpandSource =
   | 'gis-agent'
   | 'market-chat'
   | 'map-controller'
-  | 'fab-menu';
+  | 'fab-menu'
+  | 'basemap-flyout'
+  | 'viewpoints-3d-flyout';
+
+export type ControlFlyoutId = 'none' | 'basemap-flyout' | 'viewpoints-3d-flyout';
 
 export interface HudExclusiveExpandRecord {
   source: string;
@@ -158,6 +165,10 @@ interface OverlayRegistryStore {
   lastExclusiveExpand: HudExclusiveExpandRecord | null;
   requestHudExclusiveExpand: (source: HudExclusiveExpandSource | string) => void;
 
+  // Active control-stack flyout (basemap / 3D viewpoints)
+  activeControlFlyout: ControlFlyoutId;
+  setActiveControlFlyout: (flyout: ControlFlyoutId) => void;
+
   // Mobile sheet suppression (<1024px)
   isMobileSheetOpen: boolean;
   setMobileSheetOpen: (open: boolean) => void;
@@ -185,12 +196,13 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
   activeMajorOverlay: 'none',
   setActiveMajorOverlay: (id) => {
     set((state) => {
-      // If opening a major overlay, yield transient contextual tools and search
+      // If opening a major overlay, yield transient contextual tools, search, and control flyouts
       if (id !== 'none') {
         return {
           activeMajorOverlay: id,
           activeContextualTool: 'none',
           activeSearch: 'closed',
+          activeControlFlyout: 'none',
         };
       }
       return { activeMajorOverlay: id };
@@ -307,11 +319,38 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
         source: normalizedSource,
         seq: (state.lastExclusiveExpand?.seq ?? 0) + 1,
       },
+      ...(normalizedSource !== 'basemap-flyout' &&
+      normalizedSource !== 'viewpoints-3d-flyout' &&
+      state.activeControlFlyout !== 'none'
+        ? { activeControlFlyout: 'none' as ControlFlyoutId }
+        : {}),
     }));
   },
 
+  activeControlFlyout: 'none',
+  setActiveControlFlyout: (flyout) =>
+    set((state) => {
+      if (flyout === 'none') {
+        return state.activeControlFlyout === 'none'
+          ? {}
+          : { activeControlFlyout: 'none' as ControlFlyoutId };
+      }
+      return {
+        activeControlFlyout: flyout,
+        lastExclusiveExpand: {
+          source: flyout,
+          seq: (state.lastExclusiveExpand?.seq ?? 0) + 1,
+        },
+      };
+    }),
+
   isMobileSheetOpen: false,
-  setMobileSheetOpen: (open) => set({ isMobileSheetOpen: open }),
+  setMobileSheetOpen: (open) =>
+    set(
+      open
+        ? { isMobileSheetOpen: true, activeControlFlyout: 'none' as ControlFlyoutId }
+        : { isMobileSheetOpen: false },
+    ),
 
   isGuestMapTipVisible: false,
   setGuestMapTipVisible: (visible) => set({ isGuestMapTipVisible: visible }),
@@ -320,7 +359,12 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
   setInactiveBackgroundFeatures: (features) => set({ inactiveBackgroundFeatures: features }),
 
   isModalLocked: false,
-  setModalLocked: (locked) => set({ isModalLocked: locked }),
+  setModalLocked: (locked) =>
+    set(
+      locked
+        ? { isModalLocked: true, activeControlFlyout: 'none' as ControlFlyoutId }
+        : { isModalLocked: false },
+    ),
 
   handleGlobalEscape: () => {
     const s = get();
@@ -387,6 +431,7 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
     set({
       activeContextualTool: 'none',
       activeSearch: 'closed',
+      activeControlFlyout: 'none',
     }),
 }));
 

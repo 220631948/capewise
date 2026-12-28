@@ -470,6 +470,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   const [isMounted, setIsMounted] = useState(false);
   const { isMapFullscreen } = useTheme();
   const isGuestMapTipVisible = useOverlayRegistry((s) => s.isGuestMapTipVisible);
+  const activeControlFlyout = useOverlayRegistry((s) => s.activeControlFlyout);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
 
   // Responsive breakpoint tracking (desktop: >=1024px; mobile/tablet: <1024px)
@@ -1073,7 +1074,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Mobile reopen affordance: both sheets collapsed leaves the map alone with no way back.
             A single docked button per sheet restores the previous breakpoint's arrangement. */}
-        {!isDetailOpen && !isMapFullscreen && !isMobileSheetOpen && (
+        {!isDetailOpen && !isMapFullscreen && !isMobileSheetOpen && activeControlFlyout === 'none' && (
           <div
             data-overlay-id="mobile-reopen-dock"
             className={cn(

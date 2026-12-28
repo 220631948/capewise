@@ -128,6 +128,7 @@ describe('overlayRegistryStore HUD exclusivity', () => {
     }
     useOverlayRegistry.setState({
       lastExclusiveExpand: null,
+      activeControlFlyout: 'none',
       isLegendExpanded: false,
       isMiniMapOpen: false,
     });
@@ -144,6 +145,8 @@ describe('overlayRegistryStore HUD exclusivity', () => {
       'market-chat',
       'map-controller',
       'fab-menu',
+      'basemap-flyout',
+      'viewpoints-3d-flyout',
     ];
 
     assert.equal(useOverlayRegistry.getState().lastExclusiveExpand, null);
