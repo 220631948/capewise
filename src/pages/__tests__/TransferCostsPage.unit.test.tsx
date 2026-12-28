@@ -53,45 +53,91 @@ async function withJsdom(url: string, run: (dom: JSDOM) => Promise<void>): Promi
   });
 
   const g = globalThis as Record<string, unknown>;
-  const prevWindow = g.window;
-  const prevDocument = g.document;
-  const prevNavigator = g.navigator;
-  const prevFetch = g.fetch;
-  const prevMutationObserver = g.MutationObserver;
-  const prevHTMLElement = g.HTMLElement;
-  const prevElement = g.Element;
-  const prevNode = g.Node;
-  const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+  const domWin = dom.window as unknown as Record<string, unknown>;
+  const keys = [
+    'window',
+    'document',
+    'navigator',
+    'fetch',
+    'HTMLElement',
+    'HTMLFormElement',
+    'HTMLInputElement',
+    'HTMLButtonElement',
+    'HTMLSelectElement',
+    'SVGElement',
+    'Node',
+    'NodeFilter',
+    'Element',
+    'EventTarget',
+    'Event',
+    'CustomEvent',
+    'MouseEvent',
+    'KeyboardEvent',
+    'FocusEvent',
+    'MutationObserver',
+    'ResizeObserver',
+    'getComputedStyle',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'IS_REACT_ACT_ENVIRONMENT',
+  ] as const;
+
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of keys) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+  }
+
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  const resizeObserverCtor = domWin.ResizeObserver ?? ResizeObserverStub;
+  if (!domWin.ResizeObserver) {
+    domWin.ResizeObserver = resizeObserverCtor;
+  }
 
   g.window = dom.window;
   g.document = dom.window.document;
-  g.MutationObserver = dom.window.MutationObserver;
-  g.HTMLElement = dom.window.HTMLElement;
-  g.Element = dom.window.Element;
-  g.Node = dom.window.Node;
   Object.defineProperty(globalThis, 'navigator', {
     value: dom.window.navigator,
     configurable: true,
     writable: true,
   });
+  g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
+  g.HTMLButtonElement = dom.window.HTMLButtonElement;
+  g.HTMLSelectElement = dom.window.HTMLSelectElement;
+  g.SVGElement = dom.window.SVGElement;
+  g.Node = dom.window.Node;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.Element = dom.window.Element;
+  g.EventTarget = dom.window.EventTarget;
+  g.Event = dom.window.Event;
+  g.CustomEvent = dom.window.CustomEvent;
+  g.MouseEvent = dom.window.MouseEvent;
+  g.KeyboardEvent = dom.window.KeyboardEvent;
+  g.FocusEvent = dom.window.FocusEvent;
+  g.MutationObserver = dom.window.MutationObserver;
+  g.ResizeObserver = resizeObserverCtor;
+  g.getComputedStyle = dom.window.getComputedStyle;
+  g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
+  g.cancelAnimationFrame = (id: number) => clearTimeout(id);
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   try {
     await run(dom);
   } finally {
-    g.window = prevWindow;
-    g.document = prevDocument;
-    g.MutationObserver = prevMutationObserver;
-    g.HTMLElement = prevHTMLElement;
-    g.Element = prevElement;
-    g.Node = prevNode;
-    Object.defineProperty(globalThis, 'navigator', {
-      value: prevNavigator,
-      configurable: true,
-      writable: true,
-    });
-    g.fetch = prevFetch;
-    g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+    for (const key of keys) {
+      const desc = saved.get(key);
+      if (desc) {
+        Object.defineProperty(globalThis, key, desc);
+      } else {
+        delete g[key];
+      }
+    }
     dom.window.close();
   }
 }
