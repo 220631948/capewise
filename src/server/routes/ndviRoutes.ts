@@ -9,8 +9,9 @@
  * DEPENDENCIES:       - express, NdviStacService, fetch.
  * DATA FLOW:  Input: HTTP bbox/date/cloud/expression and tile coordinates. Output: JSON or PNG.
  * CHANGE NOTES:  - No fake image bytes are generated when TiTiler is not configured.
- *   - A tile request must carry an allowlisted STAC asset URL; the handler never
- *     forwards an arbitrary caller-supplied host to the raster worker.
+ *   - A tile request must carry an allowlisted STAC asset URL and bounded
+ *     non-negative integer z/x/y tile coordinates; the handler never forwards
+ *     arbitrary hosts or unvalidated path segments to the raster worker.
  *   - Successful tiles are publicly cacheable for 7 days; failures are no-store.
  * AI AGENT NOTES:  - Keep all upstream hosts bounded by timeout and provenance-labelled.
  * ============================================================
@@ -30,6 +31,21 @@ import type { TileUnavailableResponse } from '@/types/earthObservation';
 export interface TileProxyOptions {
   titilerUrl?: string;
   fetchImpl?: typeof fetch;
+}
+
+const TILE_COORD_PATTERN = /^\d+$/;
+const MAX_TILE_ZOOM = 24;
+const MAX_TILE_INDEX = 2 ** MAX_TILE_ZOOM;
+
+function parseTileCoordinate(raw: string, name: 'z' | 'x' | 'y', max: number): number {
+  if (!TILE_COORD_PATTERN.test(raw)) {
+    throw new NdviQueryValidationError(`${name} must be a non-negative integer tile coordinate`);
+  }
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(value) || value < 0 || value > max) {
+    throw new NdviQueryValidationError(`${name} tile coordinate is out of bounds`);
+  }
+  return value;
 }
 
 function isTimeoutError(error: unknown): boolean {
@@ -88,7 +104,23 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       return;
     }
 
-    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/stac/tiles/${request.z}/${request.x}/${request.y}.png`);
+    let z: number;
+    let x: number;
+    let y: number;
+    try {
+      z = parseTileCoordinate(request.z, 'z', MAX_TILE_ZOOM);
+      x = parseTileCoordinate(request.x, 'x', MAX_TILE_INDEX);
+      y = parseTileCoordinate(request.y, 'y', MAX_TILE_INDEX);
+    } catch (error) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({
+        code: 'INVALID_NDVI_QUERY',
+        message: error instanceof Error ? error.message : 'Tile coordinates must be valid non-negative integers.'
+      });
+      return;
+    }
+
+    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/stac/tiles/${z}/${x}/${y}.png`);
     target.searchParams.set('url', assetUrl);
     target.searchParams.append('assets', 'nir');
     target.searchParams.append('assets', 'red');

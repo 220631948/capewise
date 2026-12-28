@@ -468,6 +468,63 @@ test('createNdviRouter returns HTTP 400 only for validation errors, HTTP 504 for
   });
 });
 
+test('createTileProxyHandler and createNdviRouter reject non-integer or path-traversal z/x/y tile coordinates with HTTP 400 without calling upstream', async () => {
+  let fetched = false;
+  const handler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.example.test',
+    fetchImpl: (async () => {
+      fetched = true;
+      throw new Error('must not fetch');
+    }) as typeof fetch
+  });
+
+  const invalidCoords = [
+    { z: '..', x: '2', y: '3' },
+    { z: '12', x: '..', y: '3' },
+    { z: '12', x: '2', y: '../admin' },
+    { z: '-1', x: '2', y: '3' },
+    { z: '25', x: '2', y: '3' },
+    { z: '12.5', x: '2', y: '3' },
+    { z: '12', x: '2?foo=bar', y: '3' },
+    { z: '12', x: '2', y: 'abc' }
+  ];
+
+  for (const coords of invalidCoords) {
+    const state = { headers: {} as Record<string, string> };
+    await handler({ ...coords, query: { assetUrl: ELEMENT84_ITEM_URL } }, fakeResponse(state));
+    assert.equal(fetched, false, `must not fetch for ${JSON.stringify(coords)}`);
+    assert.equal(state.statusCode, 400, `expected 400 for ${JSON.stringify(coords)}`);
+    assert.equal(state.headers['cache-control'], 'no-store');
+    assert.equal((state.body as { code?: string }).code, 'INVALID_NDVI_QUERY');
+  }
+
+  await withRouterServer(createNdviRouter(new NdviStacService(), handler), async baseUrl => {
+    const nonIntRes = await fetch(
+      `${baseUrl}/api/raster/stac/tiles/12/not-a-number/2459.png?assetUrl=${encodeURIComponent(ELEMENT84_ITEM_URL)}`
+    );
+    assert.equal(fetched, false);
+    assert.equal(nonIntRes.status, 400);
+    assert.equal(nonIntRes.headers.get('cache-control'), 'no-store');
+
+    const traversalStatus = await new Promise<{ status?: number; cacheControl?: string }>((resolve, reject) => {
+      const req = http.get(
+        `${baseUrl}/api/raster/stac/tiles/12/..%2Fadmin/2459.png?assetUrl=${encodeURIComponent(ELEMENT84_ITEM_URL)}`,
+        res => {
+          res.resume();
+          resolve({
+            status: res.statusCode,
+            cacheControl: typeof res.headers['cache-control'] === 'string' ? res.headers['cache-control'] : undefined
+          });
+        }
+      );
+      req.on('error', reject);
+    });
+    assert.equal(fetched, false);
+    assert.equal(traversalStatus.status, 400);
+    assert.equal(traversalStatus.cacheControl, 'no-store');
+  });
+});
+
 test('mapLayerRegistry sentinel2_ndvi entry aligns with /api/raster/stac/tiles/{z}/{x}/{y}.png and Element84 Earth Search attribution', () => {
   const layer = getLayer('sentinel2_ndvi');
   assert.ok(layer, 'sentinel2_ndvi must exist in mapLayerRegistry');
