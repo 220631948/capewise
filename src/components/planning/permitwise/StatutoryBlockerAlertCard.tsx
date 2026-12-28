@@ -98,6 +98,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
   compact = false,
 }) => {
   const [expanded, setExpanded] = useState<boolean>(!compact);
+  const findingsPanelId = React.useId();
 
   // Unpack from assessment object if provided, else fallback to explicit props
   const findings = assessment?.findings ?? propFindings ?? [];
@@ -202,6 +203,8 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
             icon={expanded ? ChevronUp : ChevronDown}
             label={expanded ? 'Collapse findings' : 'Expand findings'}
             onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            aria-controls={findingsPanelId}
             className="rounded text-fg-secondary hover:bg-muted/50"
           />
         )}
@@ -224,7 +227,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
 
       {/* Detailed Findings & Notices (Collapsible) */}
       {expanded && (
-        <div className="space-y-3 pt-2 border-t border-current/15">
+        <div id={findingsPanelId} className="space-y-3 pt-2 border-t border-current/15">
           {/* Active Findings List */}
           {activeFindings.length > 0 && (
             <div className="space-y-2">

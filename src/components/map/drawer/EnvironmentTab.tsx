@@ -196,6 +196,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
             <Button
               variant={showBuffer ? "secondary" : "primary"}
               size="sm"
+              aria-pressed={showBuffer}
               className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={() => setShowBuffer(!showBuffer)}
             >

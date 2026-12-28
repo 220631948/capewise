@@ -148,6 +148,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
         <Button
           variant={isLayerActive ? "secondary" : "outline"}
           size="sm"
+          aria-pressed={Boolean(isLayerActive)}
           className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-state-success/30 text-state-success hover:bg-state-success/10"
           onClick={onToggleLayer}
         >

@@ -101,6 +101,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
   } | null>(null);
   const [retryTrigger, setRetryTrigger] = useState(0);
   const [showChecklist, setShowChecklist] = useState(false);
+  const checklistBaseId = React.useId();
 
   // Resolve base zoning rules
   const rawZoning =
@@ -394,12 +395,13 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         </div>
 
         {/* Filter Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+        <div role="group" aria-label="Filter development rights by category" className="flex flex-wrap items-center gap-1.5 pt-1">
           {(['ALL', 'PRIMARY', 'ADDITIONAL', 'CONSENT'] as FilterCategory[]).map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setSelectedFilter(cat)}
+              aria-pressed={selectedFilter === cat}
               className={`px-2.5 py-1 min-h-[32px] text-[11px] font-semibold rounded-full transition-colors cursor-pointer border ${
                 selectedFilter === cat
                   ? 'bg-primary-500 text-white border-primary-500'
@@ -620,6 +622,8 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 <button
                   type="button"
                   onClick={() => setShowChecklist(!showChecklist)}
+                  aria-expanded={showChecklist}
+                  aria-controls={`${checklistBaseId}-1`}
                   className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
                 >
                   <span className="flex items-center gap-1.5">
@@ -629,7 +633,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                   {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
                 {showChecklist && (
-                  <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
+                  <div id={`${checklistBaseId}-1`} className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
@@ -792,6 +796,8 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 <button
                   type="button"
                   onClick={() => setShowChecklist(!showChecklist)}
+                  aria-expanded={showChecklist}
+                  aria-controls={`${checklistBaseId}-2`}
                   className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
                 >
                   <span className="flex items-center gap-1.5">
@@ -801,7 +807,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                   {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
                 {showChecklist && (
-                  <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
+                  <div id={`${checklistBaseId}-2`} className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
@@ -964,6 +970,8 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 <button
                   type="button"
                   onClick={() => setShowChecklist(!showChecklist)}
+                  aria-expanded={showChecklist}
+                  aria-controls={`${checklistBaseId}-3`}
                   className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
                 >
                   <span className="flex items-center gap-1.5">
@@ -973,7 +981,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                   {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
                 {showChecklist && (
-                  <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
+                  <div id={`${checklistBaseId}-3`} className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}

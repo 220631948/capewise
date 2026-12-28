@@ -183,6 +183,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
   const [taxRatePercent, setTaxRatePercent] = useState<number>(27); // 27% Corporate default
   const [discountRatePercent, setDiscountRatePercent] = useState<number>(10); // 10% Discount rate default
   const [showComplianceDetails, setShowComplianceDetails] = useState<boolean>(false);
+  const complianceDetailsId = React.useId();
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [pinnedScenarios, setPinnedScenarios] = useState<UdzScenarioPin[]>([]);
   const { toast } = useToast();
@@ -491,10 +492,11 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
               Acquisition Structure & Deemed Expenditure Ratio (Section 13quat(3))
             </label>
-            <div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
+            <div role="group" aria-label="Acquisition structure" className="grid grid-cols-1 @md:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setAcquisitionMode('direct_cost')}
+                aria-pressed={acquisitionMode === 'direct_cost'}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'direct_cost'
                     ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
@@ -511,6 +513,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setAcquisitionMode('developer_new')}
+                aria-pressed={acquisitionMode === 'developer_new'}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'developer_new'
                     ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
@@ -527,6 +530,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setAcquisitionMode('developer_refurb')}
+                aria-pressed={acquisitionMode === 'developer_refurb'}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'developer_refurb'
                     ? 'bg-elevated border-primary-500 text-fg-primary ring-1 ring-primary-500'
@@ -572,7 +576,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-elevated border border-border-control text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
-          <div className="flex flex-wrap gap-1.5 pt-1">
+          <div role="group" aria-label="Capital expenditure presets" className="flex flex-wrap gap-1.5 pt-1">
             {featureValuation && (
               <button
                 type="button"
@@ -580,6 +584,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   setCapexZar(featureValuation);
                   setCapexInputText(String(featureValuation));
                 }}
+                aria-pressed={capexZar === featureValuation}
                 className="min-h-6 text-[11px] px-2 py-1 rounded border border-primary-300 dark:border-primary-700 bg-primary-50/50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 font-semibold cursor-pointer"
                 title="Sync with parcel official municipal valuation"
               >
@@ -594,6 +599,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   setCapexZar(preset.value);
                   setCapexInputText(String(preset.value));
                 }}
+                aria-pressed={capexZar === preset.value}
                 className={`min-h-6 text-[11px] px-2 py-1 rounded border transition-colors cursor-pointer ${
                   capexZar === preset.value
                     ? 'bg-primary-50 text-primary-700 border-primary-300 dark:bg-primary-950 dark:text-primary-300 dark:border-primary-800 font-bold'
@@ -616,10 +622,11 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           <label htmlFor="udz-tax-rate" className="text-xs font-bold uppercase tracking-wider text-surface-500 block">
             3. Marginal Tax Rate
           </label>
-          <div className="flex items-center gap-2">
+          <div role="group" aria-label="Marginal tax rate presets" className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setTaxRatePercent(27)}
+              aria-pressed={taxRatePercent === 27}
               className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                 taxRatePercent === 27
                   ? 'bg-primary-50 text-primary-700 border-primary-400 dark:bg-primary-950 dark:text-primary-300'
@@ -631,6 +638,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             <button
               type="button"
               onClick={() => setTaxRatePercent(45)}
+              aria-pressed={taxRatePercent === 45}
               className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                 taxRatePercent === 45
                   ? 'bg-primary-50 text-primary-700 border-primary-400 dark:bg-primary-950 dark:text-primary-300'
@@ -944,6 +952,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             variant="outline"
             size="sm"
             onClick={() => setShowComplianceDetails(prev => !prev)}
+            aria-expanded={showComplianceDetails}
+            aria-controls={complianceDetailsId}
             className="text-xs cursor-pointer"
           >
             {showComplianceDetails ? 'Hide Checklist' : 'View Checklist'}
@@ -951,7 +961,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         </div>
 
         {showComplianceDetails && (
-          <div className="mt-4 pt-4 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div id={complianceDetailsId} className="mt-4 pt-4 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-3">
             {amortization.sarsRequirements.map(req => (
               <div key={req.id} className="p-3 bg-muted rounded-lg border border-border-default">
                 <div className="flex items-center justify-between">

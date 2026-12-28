@@ -1086,7 +1086,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   {/* Heading Direction Selectors */}
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Compass POV:</span>
-                    <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
+                    <div role="group" aria-label="Compass heading" className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
                       {[
                         { label: 'North (0°)', heading: 0 },
                         { label: 'East (90°)', heading: 90 },
@@ -1096,6 +1096,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         <button
                           key={dir.heading}
                           onClick={() => setSvHeading(dir.heading)}
+                          aria-pressed={svHeading === dir.heading}
                           className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                             svHeading === dir.heading
                               ? 'bg-primary-600 text-white shadow-md'
@@ -1111,7 +1112,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   {/* Pitch Angle Controls */}
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Pitch:</span>
-                    <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
+                    <div role="group" aria-label="Camera pitch angle" className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
                       {[
                         { label: 'Ground (-10°)', pitch: -10 },
                         { label: 'Horizon (0°)', pitch: 0 },
@@ -1120,6 +1121,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         <button
                           key={p.pitch}
                           onClick={() => setSvPitch(p.pitch)}
+                          aria-pressed={svPitch === p.pitch}
                           className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                             svPitch === p.pitch
                               ? 'bg-primary-600 text-white shadow-md'

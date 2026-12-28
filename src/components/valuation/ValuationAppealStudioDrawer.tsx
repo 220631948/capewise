@@ -622,9 +622,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block mb-2">
                       Statutory Form Category (MPRA Section 49 / 50)
                     </span>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-label="Statutory form category">
                       <button
                         type="button"
+                        aria-pressed={formType === 'FORM_A_RESIDENTIAL'}
                         onClick={() => setFormType('FORM_A_RESIDENTIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_A_RESIDENTIAL'
@@ -636,6 +637,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       </button>
                       <button
                         type="button"
+                        aria-pressed={formType === 'FORM_B_COMMERCIAL'}
                         onClick={() => setFormType('FORM_B_COMMERCIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_B_COMMERCIAL'

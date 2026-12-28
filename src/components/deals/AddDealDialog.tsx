@@ -58,7 +58,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
@@ -172,6 +172,7 @@ const AddDealDialogInner: React.FC<
   const [targetDate, setTargetDate] = useState('');
   const [notes, setNotes] = useState('');
   const [failedResultError, setFailedResultError] = useState<string | null>(null);
+  const evidencePanelId = useId();
 
   const {
     execute: executeCreateDeal,
@@ -658,6 +659,8 @@ const AddDealDialogInner: React.FC<
             <button
               type="button"
               onClick={() => setIsEvidenceExpanded(!isEvidenceExpanded)}
+              aria-expanded={isEvidenceExpanded}
+              aria-controls={evidencePanelId}
               className="w-full p-2.5 flex items-center justify-between text-left hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring cursor-pointer"
             >
               <div className="flex items-center gap-2">
@@ -678,7 +681,7 @@ const AddDealDialogInner: React.FC<
             </button>
 
             {isEvidenceExpanded && (
-              <div className="p-3 pt-0 border-t border-border-default space-y-2 mt-2">
+              <div id={evidencePanelId} className="p-3 pt-0 border-t border-border-default space-y-2 mt-2">
                 <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-fg-secondary">
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Cadastral Area Extent:</span>

@@ -150,6 +150,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
         <button
           type="button"
           onClick={() => setLegendOpen(!legendOpen)}
+          aria-expanded={legendOpen}
           className="min-h-[44px] px-2 inline-flex items-center gap-1 text-fg-secondary hover:text-primary-600 dark:hover:text-primary-400 cursor-pointer font-sans font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-lg"
           title="Toggle active layer legend"
         >

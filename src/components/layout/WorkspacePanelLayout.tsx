@@ -1269,6 +1269,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <button
                   type="button"
                   data-overlay-id="expand-discovery-rail"
+                  aria-expanded={!leftCollapsed}
                   onClick={() => {
                     expandPanel(activeLeftPanelRef.current, '22%');
                     setLeftCollapsed(false);
@@ -1531,6 +1532,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               {sidebarCollapsed && (
                 <button
                   type="button"
+                  aria-expanded={!sidebarCollapsed}
                   onClick={() => {
                     expandPanel(activeSidebarRef.current, '20%');
                     setSidebarCollapsed(false);
@@ -1548,6 +1550,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               {layerCollapsed && (
                 <button
                   type="button"
+                  aria-expanded={!layerCollapsed}
                   onClick={() => {
                     expandPanel(activeLayerPanelRef.current, '18%');
                     setLayerCollapsed(false);

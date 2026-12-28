@@ -248,6 +248,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             >
               <button
                 type="button"
+                aria-pressed={selectionMode === 'single'}
                 onClick={() => {
                   onSelectionModeChange('single');
                   setSelectMenuOpen(false);
@@ -267,6 +268,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={selectionMode === 'multi'}
                 onClick={() => {
                   onSelectionModeChange('multi');
                   setSelectMenuOpen(false);
@@ -286,6 +288,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={selectionMode === 'box'}
                 onClick={() => {
                   onSelectionModeChange('box');
                   setSelectMenuOpen(false);
@@ -305,6 +308,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={selectionMode === 'lasso'}
                 onClick={() => {
                   onSelectionModeChange('lasso');
                   setSelectMenuOpen(false);
@@ -452,6 +456,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               >
                 <button
                   type="button"
+                  aria-pressed={drawMode === 'point'}
                   onClick={() => {
                     onDrawModeChange('point');
                     setDrawMenuOpen(false);
@@ -468,6 +473,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={drawMode === 'line'}
                   onClick={() => {
                     onDrawModeChange('line');
                     setDrawMenuOpen(false);
@@ -484,6 +490,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={drawMode === 'polygon'}
                   onClick={() => {
                     onDrawModeChange('polygon');
                     setDrawMenuOpen(false);
@@ -500,6 +507,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={drawMode === 'square' || drawMode === 'rectangle'}
                   onClick={() => {
                     onDrawModeChange('square');
                     setDrawMenuOpen(false);

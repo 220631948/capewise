@@ -142,6 +142,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [isMinimized, setIsMinimized] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
+  const settingsPanelId = React.useId();
   const playbackTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const activeYearRef = useRef(activeYear);
@@ -238,6 +239,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setIsPlaying(!isPlaying)}
+                aria-pressed={isPlaying}
                 className={cn(
                   "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer",
                   isPlaying ? "bg-primary-500/20 text-primary-600 dark:text-primary-400 border border-primary-500/30" : "bg-muted text-fg-secondary hover:text-fg-primary"
@@ -252,6 +254,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   setIsMinimized(false);
                   useOverlayRegistry.getState().requestHudExclusiveExpand('time-series');
                 }}
+                aria-expanded={!isMinimized}
                 className="min-h-[44px] px-3 flex items-center gap-1.5 text-xs font-semibold text-fg-secondary hover:text-fg-primary bg-muted/80 hover:bg-muted/80 rounded-full transition-colors border border-border-default/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                 aria-label="Expand HUD — Time-Series"
               >
@@ -290,6 +293,8 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => setShowSettings(!showSettings)}
+                  aria-expanded={showSettings}
+                  aria-controls={settingsPanelId}
                   className={cn(
                     "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     showSettings ? "bg-primary-500/20 border-primary-500/40 text-primary-600 dark:text-primary-300" : "bg-muted border-border-default text-fg-secondary hover:text-fg-primary"
@@ -302,6 +307,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                 <button
                   onClick={() => setIsMinimized(true)}
+                  aria-expanded={!isMinimized}
                   className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-muted hover:bg-muted border border-border-default text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                   title="Minimize Overlay"
                   aria-label="Minimize Overlay"
@@ -326,6 +332,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             <AnimatePresence>
               {showSettings && (
                 <motion.div
+                  id={settingsPanelId}
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
@@ -334,11 +341,12 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   {/* Mode Selector */}
                   <div className="flex flex-col gap-1.5 flex-1">
                     <span className="text-[11px] font-semibold text-surface-500">Target layer:</span>
-                    <div className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
+                    <div role="group" aria-label="Target layer mode" className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
                       {(['all', 'transactions', 'urban_layers'] as TimeSeriesTargetMode[]).map((m) => (
                         <button
                           key={m}
                           onClick={() => onModeChange?.(m)}
+                          aria-pressed={mode === m}
                           className={cn(
                             "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             mode === m ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-fg-secondary hover:text-fg-primary"
@@ -353,11 +361,12 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   {/* Filter Strategy */}
                   <div className="flex flex-col gap-1.5 flex-1">
                     <span className="text-[11px] font-semibold text-surface-500">Filter window:</span>
-                    <div className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
+                    <div role="group" aria-label="Filter window strategy" className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
                       {(['exact', 'cumulative', 'range'] as TimeSeriesFilterStrategy[]).map((s) => (
                         <button
                           key={s}
                           onClick={() => onFilterStrategyChange?.(s)}
+                          aria-pressed={filterStrategy === s}
                           className={cn(
                             "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             filterStrategy === s ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-fg-secondary hover:text-fg-primary"
@@ -426,6 +435,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                     <button
                       key={epoch.year}
                       onClick={() => onYearChange(epoch.year)}
+                      aria-pressed={activeYear === epoch.year}
                       className={cn(
                         "hover:text-primary-600 dark:hover:text-primary-300 transition-colors cursor-pointer py-1 px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded",
                         activeYear === epoch.year ? "text-primary-600 dark:text-primary-400 font-bold underline underline-offset-2" : ""
@@ -454,6 +464,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                 <button
                   onClick={() => setIsPlaying(!isPlaying)}
+                  aria-pressed={isPlaying}
                   className={cn(
                     "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isPlaying
@@ -486,11 +497,12 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                 {/* Speed Toggles */}
                 <div className="h-5 w-px bg-muted mx-1" />
-                <div className="flex items-center gap-0.5">
+                <div role="group" aria-label="Playback speed" className="flex items-center gap-0.5">
                   {[0.5, 1, 2, 4].map((speed) => (
                     <button
                       key={speed}
                       onClick={() => setPlaybackSpeed(speed)}
+                      aria-pressed={playbackSpeed === speed}
                       className={cn(
                         "min-h-[44px] min-w-[32px] px-1.5 flex items-center justify-center rounded-lg text-xs tabular-nums font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         playbackSpeed === speed
@@ -517,11 +529,12 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               </div>
 
               {/* Epoch Presets */}
-              <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
+              <div role="group" aria-label="Historical epoch presets" className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
                 {HISTORICAL_EPOCHS.map((epoch) => (
                   <button
                     key={epoch.year}
                     onClick={() => onYearChange(epoch.year)}
+                    aria-pressed={activeYear === epoch.year}
                     className={cn(
                       "min-h-[44px] px-3 flex items-center justify-center rounded-xl text-xs tabular-nums font-mono whitespace-nowrap transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       activeYear === epoch.year

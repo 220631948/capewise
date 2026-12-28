@@ -1597,7 +1597,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Accent Theme Preset
                     </label>
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className="grid grid-cols-4 gap-2" role="group" aria-label="Accent theme preset">
                       {[
                         { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
                         { id: 'teal', name: 'Teal Lagoon', class: 'bg-layer-environment border-border-default' },
@@ -1607,6 +1607,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         <button
                           key={preset.id}
                           type="button"
+                          aria-pressed={themeAccent === preset.id}
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
                             p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-surface-50 hover:bg-surface-50

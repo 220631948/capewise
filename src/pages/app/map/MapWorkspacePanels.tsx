@@ -213,6 +213,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
       <div className="flex-1 flex flex-col items-center py-4 gap-4 bg-canvas border-r border-border-default">
         <button
           type="button"
+          aria-expanded={isExpanded}
           onClick={() => {
             setIsPanelExpanded(true);
             toggleAccordion("layers");
@@ -225,6 +226,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
         </button>
         <button
           type="button"
+          aria-expanded={isExpanded}
           onClick={() => {
             setIsPanelExpanded(true);
             toggleAccordion("algoliaSearch");
@@ -237,6 +239,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
         </button>
         <button
           type="button"
+          aria-expanded={isExpanded}
           onClick={() => {
             setIsPanelExpanded(true);
           }}
@@ -390,10 +393,11 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   <span className="text-[11px] font-semibold text-fg-secondary px-1">
                     Select stat profile:
                   </span>
-                  <div className="grid grid-cols-1 gap-1.5">
+                  <div role="group" aria-label="Crime statistics profile" className="grid grid-cols-1 gap-1.5">
                     <button
                       type="button"
                       onClick={() => setCrimeCategory("burglary")}
+                      aria-pressed={crimeCategory === "burglary"}
                       className={cn(
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         crimeCategory === "burglary"
@@ -412,6 +416,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                     <button
                       type="button"
                       onClick={() => setCrimeCategory("contact")}
+                      aria-pressed={crimeCategory === "contact"}
                       className={cn(
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         crimeCategory === "contact"
@@ -427,6 +432,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                     <button
                       type="button"
                       onClick={() => setCrimeCategory("theft")}
+                      aria-pressed={crimeCategory === "theft"}
                       className={cn(
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         crimeCategory === "theft"

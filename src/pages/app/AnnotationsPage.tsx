@@ -154,10 +154,11 @@ export const AnnotationsPage = () => {
              className="w-full pl-10 pr-4 py-3 bg-surface-50 border border-border-control rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
           />
         </div>
-        <div className="flex items-center gap-1.5 p-1 bg-surface-100 rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none">
+        <div className="flex items-center gap-1.5 p-1 bg-surface-100 rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none" role="group" aria-label="Filter annotations by type">
           {['all', 'drawing', 'map', 'saved-map'].map((type) => (
             <button
               key={type}
+              aria-pressed={filterType === type}
               onClick={() => setFilterType(type)}
               className={cn(
                 "px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",

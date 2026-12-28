@@ -645,6 +645,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
               icon={isAllActive ? EyeOff : Eye}
               label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
               title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
+              aria-pressed={isAllActive}
               onClick={handleBatchToggleGroup}
               className="rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs"
             />

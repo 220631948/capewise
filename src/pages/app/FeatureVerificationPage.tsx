@@ -576,12 +576,13 @@ export const FeatureVerificationPage: React.FC = () => {
                     INTERACTIVE PERMISSION BITMASK BUILDER
                   </p>
                   
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" role="group" aria-label="Permission bitmask toggles">
                     {PERMISSION_BITS.map(p => {
                       const isSelected = selectedBits.includes(p.value);
                       return (
                         <button
                           key={p.bit}
+                          aria-pressed={isSelected}
                           onClick={() => toggleBit(p.value)}
                           className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
                         >
@@ -816,14 +817,16 @@ export const FeatureVerificationPage: React.FC = () => {
                     </div>
                   </div>
                   
-                  <div className="flex bg-surface-900 text-white rounded-lg p-0.5 border border-primary-500/10 shrink-0">
+                  <div className="flex bg-surface-900 text-white rounded-lg p-0.5 border border-primary-500/10 shrink-0" role="group" aria-label="Predictive analytic mode">
                     <button 
+                      aria-pressed={analyticMode === 'precinct'}
                       onClick={() => setAnalyticMode('precinct')}
                       className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'precinct' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
                     >
                       Precinct Valuation
                     </button>
                     <button 
+                      aria-pressed={analyticMode === 'commercial'}
                       onClick={() => setAnalyticMode('commercial')}
                       className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'commercial' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
                     >

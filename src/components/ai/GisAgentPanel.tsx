@@ -375,11 +375,12 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
         </div>
 
         <div className="flex items-center justify-between">
-          <div className="flex gap-1">
+          <div role="group" aria-label="Agent execution phase" className="flex gap-1">
             {[1, 2, 3].map(p => (
               <button
                 key={p}
                 onClick={() => setPhase(p)}
+                aria-pressed={phase === p}
                 className={cn(
                   "min-h-[44px] min-w-[44px] rounded flex items-center justify-center text-xs font-bold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300"

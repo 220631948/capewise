@@ -860,6 +860,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             size="sm"
             variant="ghost"
             onClick={toggleScratchpadVisibility}
+            aria-pressed={isScratchpadVisible}
             disabled={scratchpadFeatures.features.length === 0}
             className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600"
             title={isScratchpadVisible ? 'Hide map overlay' : 'Show map overlay'}

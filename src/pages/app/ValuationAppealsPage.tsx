@@ -609,6 +609,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 <button
                   key={p.erf}
                   type="button"
+                  aria-pressed={activeParcel.erfNumber === p.erf}
                   onClick={() => handleSelectErf(p.erf)}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px] ${
                     activeParcel.erfNumber === p.erf
@@ -975,9 +976,10 @@ export const ValuationAppealsPage: React.FC = () => {
                   <span className="text-xs font-medium text-surface-600 dark:text-surface-400 block mb-1.5">
                     Select Statutory Form Category
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Statutory form category">
                     <button
                       type="button"
+                      aria-pressed={formType === 'FORM_A_RESIDENTIAL'}
                       onClick={() => setFormType('FORM_A_RESIDENTIAL')}
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_A_RESIDENTIAL'
@@ -989,6 +991,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      aria-pressed={formType === 'FORM_B_COMMERCIAL'}
                       onClick={() => setFormType('FORM_B_COMMERCIAL')}
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_B_COMMERCIAL'

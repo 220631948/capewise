@@ -164,6 +164,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
           <button
             type="button"
             onClick={handleToggleMask}
+            aria-pressed={maskToProject}
             className={cn(
               "flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50",
               maskToProject 

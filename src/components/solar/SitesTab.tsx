@@ -489,7 +489,7 @@ export const SitesTab: React.FC = () => {
         <>
           {/* Site selector when multiple tenant sites exist */}
           {sites.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Saved solar sites">
               <span className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Saved Sites:</span>
               {sites.map((site) => (
                 <Button
@@ -497,6 +497,7 @@ export const SitesTab: React.FC = () => {
                   type="button"
                   size="sm"
                   variant={site.id === selectedSite.id ? 'default' : 'outline'}
+                  aria-pressed={site.id === selectedSite.id}
                   onClick={() => {
                     setSelectedSiteId(site.id);
                     setActiveRoofId(site.roofCaptures[0]?.id ?? '');
@@ -564,6 +565,7 @@ export const SitesTab: React.FC = () => {
                     <button
                       key={capture.id}
                       type="button"
+                      aria-pressed={isSelected}
                       onClick={() => setActiveRoofId(capture.id)}
                       className={`w-full text-left p-3 rounded-lg border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                         isSelected

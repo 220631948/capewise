@@ -103,6 +103,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
   // Accordion state for what-if scenario controls
   const [isScenarioOpen, setIsScenarioOpen] = useState<boolean>(false);
+  const scenarioPanelId = React.useId();
 
   // Dynamic real-time evaluation
   const evaluation: OpportunityEvaluationResult | null = useMemo(() => {
@@ -483,6 +484,8 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
         <button
           type="button"
           onClick={() => setIsScenarioOpen(!isScenarioOpen)}
+          aria-expanded={isScenarioOpen}
+          aria-controls={scenarioPanelId}
           className="w-full p-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-muted/30 transition-colors"
         >
           <span className="text-xs font-bold text-fg-primary flex items-center gap-2">
@@ -497,7 +500,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
         </button>
 
         {isScenarioOpen && (
-          <div className="p-4 pt-1 border-t border-border-default space-y-4">
+          <div id={scenarioPanelId} className="p-4 pt-1 border-t border-border-default space-y-4">
             {/* Existing Built GFA slider */}
             <div>
               <div className="flex justify-between text-xs font-medium text-fg-secondary mb-1.5">
@@ -522,12 +525,13 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               <label className="text-xs font-medium text-fg-secondary block mb-1.5">
                 Public Transport Parking Overlay Zone
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div role="group" aria-label="Public Transport Parking Overlay Zone" className="grid grid-cols-3 gap-2">
                 {(['STANDARD', 'PT1', 'PT2'] as ParkingZone[]).map((zone) => (
                   <button
                     key={zone}
                     type="button"
                     onClick={() => setParkingZone(zone)}
+                    aria-pressed={parkingZone === zone}
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       parkingZone === zone
                         ? 'bg-primary-500 text-white border-primary-500'
@@ -545,12 +549,13 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               <label className="text-xs font-medium text-fg-secondary block mb-1.5">
                 Infrastructure Servicing Capacity
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div role="group" aria-label="Infrastructure Servicing Capacity" className="grid grid-cols-3 gap-2">
                 {(['OPTIMAL', 'ADEQUATE', 'CONSTRAINED'] as InfrastructureTier[]).map((tier) => (
                   <button
                     key={tier}
                     type="button"
                     onClick={() => setInfrastructureTier(tier)}
+                    aria-pressed={infrastructureTier === tier}
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       infrastructureTier === tier
                         ? 'bg-primary-500 text-white border-primary-500'

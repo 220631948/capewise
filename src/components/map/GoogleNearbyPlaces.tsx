@@ -232,9 +232,10 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Filter nearby places by category" className="flex flex-wrap gap-2">
         <button 
           onClick={() => setSelectedCategory(null)}
+          aria-pressed={!selectedCategory}
           className={cn(
             "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
             !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
@@ -246,6 +247,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
           <button 
             key={key}
             onClick={() => setSelectedCategory(key)}
+            aria-pressed={selectedCategory === key}
             className={cn(
                "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
                selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"

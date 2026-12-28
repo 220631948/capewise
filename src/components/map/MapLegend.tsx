@@ -399,6 +399,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       {!isOpen ? (
         <button 
           onClick={() => setPersistedOpen(true)}
+          aria-expanded={isOpen}
           aria-label="Expand map legend panel"
           className="px-4 py-3 border-b border-border-default/70 flex items-center justify-between w-full hover:bg-muted/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
         >
@@ -417,6 +418,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
           <div className="flex items-center gap-0.5">
             <button
               onClick={() => setPersistedOpen(false)}
+              aria-expanded={isOpen}
               aria-label="Minimize Map Legend"
               title="Minimize Map Legend"
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
@@ -438,9 +440,10 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       {isOpen && (
         <>
           {/* Tabs */}
-          <div className="flex p-1 bg-muted/60 border-b border-border-default/70 shrink-0">
+          <div role="group" aria-label="Legend view" className="flex p-1 bg-muted/60 border-b border-border-default/70 shrink-0">
             <button
               onClick={() => setLegendTab('active')}
+              aria-pressed={legendTab === 'active'}
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'active'
@@ -452,6 +455,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             </button>
             <button
               onClick={() => setLegendTab('reference')}
+              aria-pressed={legendTab === 'reference'}
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'reference'

@@ -162,6 +162,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
           icon={PencilRuler}
           label="Expand Draw Tools"
           title="Expand Draw Tools"
+          aria-expanded={!isMinimized}
           onClick={() => {
             setIsMinimized(false);
             useOverlayRegistry.getState().requestHudExclusiveExpand('draw-toolbar');

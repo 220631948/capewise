@@ -367,6 +367,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                   <button
                     key={preset.id}
                     type="button"
+                    aria-pressed={isActive}
                     onClick={() => {
                       onSelectPreset(preset.layers, preset.viewport);
                       closeMenu(true);
@@ -411,6 +412,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                     <button
                       key={preset.id}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => {
                         onSelectPreset(preset.layers, preset.viewport);
                         closeMenu(true);

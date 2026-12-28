@@ -186,10 +186,11 @@ export const TenantUserRolePage: React.FC = () => {
               <h2 className="font-bold text-surface-900 text-sm">Assign Role</h2>
               <p className="text-xs text-surface-500 mt-1">Select the user's primary role</p>
             </div>
-            <div className="p-4 space-y-2 max-h-[500px] overflow-y-auto">
+            <div className="p-4 space-y-2 max-h-[500px] overflow-y-auto" role="group" aria-label="Available user roles">
               {roles.map(role => (
                 <button
                   key={role.id}
+                  aria-pressed={selectedRole === role.id}
                   onClick={() => setSelectedRole(role.id)}
                   className={`
                     w-full text-left p-3 rounded-lg border transition-all

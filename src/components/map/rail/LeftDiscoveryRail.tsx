@@ -384,6 +384,8 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             </h2>
             <button
               type="button"
+              aria-expanded={isExpanded}
+              aria-controls="left-discovery-rail-drawer"
               onClick={() => {
                 if (externalOnToggleExpanded) {
                   externalOnToggleExpanded();

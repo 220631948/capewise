@@ -201,6 +201,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
         <button
           onClick={onToggle}
           id="toggle-sidebar-button"
+          aria-expanded={!isCollapsed}
           aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           className="hidden md:inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1.5 rounded-lg bg-surface-100/80 dark:bg-surface-200/80 border border-surface-200 dark:border-surface-300 hover:bg-surface-200 dark:hover:bg-surface-300 text-surface-600 hover:text-surface-900 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
@@ -227,6 +228,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
             )}
             <button
               onClick={toggleBrowseMode}
+              aria-pressed={browseMode === 'admin'}
               className={cn(
                 "w-full flex items-center gap-2 py-2 px-3 rounded-md text-xs font-semibold cursor-pointer transition-all border shadow-sm",
                 isCollapsed ? "justify-center px-0 h-10 w-10 mx-auto" : "justify-center",

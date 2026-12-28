@@ -1658,6 +1658,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <button
                       id={`bq-template-btn-${idx}`}
                       key={tmpl.id}
+                      aria-pressed={selectedTemplateId === tmpl.id}
                       onClick={() => {
                         setSelectedTemplateId(tmpl.id);
                         setBqLimit(tmpl.defaultLimit);
@@ -2002,8 +2003,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             <div className="lg:col-span-8 space-y-6">
               <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between border-b border-surface-900 pb-3">
-                  <div className="flex gap-2">
+                  <div className="flex gap-2" role="group" aria-label="Python console view">
                     <button
+                      aria-pressed={pythonSubTab === 'code'}
                       onClick={() => setPythonSubTab('code')}
                       className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
                         pythonSubTab === 'code'
@@ -2014,6 +2016,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       Generated Python Script
                     </button>
                     <button
+                      aria-pressed={pythonSubTab === 'terminal'}
                       onClick={() => setPythonSubTab('terminal')}
                       className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
                         pythonSubTab === 'terminal'

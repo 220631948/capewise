@@ -266,7 +266,7 @@ export const TenantUsersPage: React.FC = () => {
               <Filter className="w-3.5 h-3.5" />
               Role Segregation
             </h2>
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1" role="group" aria-label="Filter teammates by role">
               {[
                 { id: 'all', label: 'All Teammates', count: users.length },
                 { id: 'super_admin', label: 'Super Admins', count: users.filter(u => normalizeRole(u.role) === 'super_admin').length },
@@ -275,6 +275,7 @@ export const TenantUsersPage: React.FC = () => {
               ].map(item => (
                 <button
                   key={item.id}
+                  aria-pressed={selectedRoleFilter === item.id}
                   onClick={() => setSelectedRoleFilter(item.id)}
                   className={cn(
                     "w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-all cursor-pointer",

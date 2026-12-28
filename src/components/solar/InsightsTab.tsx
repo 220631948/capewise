@@ -450,6 +450,7 @@ export const InsightsTab: React.FC = () => {
                     variant={config.distributor === d ? 'default' : 'outline'}
                     size="sm"
                     onClick={() => setConfig({ ...config, distributor: d })}
+                    aria-pressed={config.distributor === d}
                     className="flex-1 text-xs uppercase tracking-wider font-medium"
                   >
                     {d.toUpperCase()}

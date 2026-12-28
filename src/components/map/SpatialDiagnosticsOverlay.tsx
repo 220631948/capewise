@@ -399,6 +399,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
     return (
       <button
         id="open-spatial-diagnostics-btn"
+        aria-expanded={isOpen}
         onClick={() => {
           setIsOpen(true);
           useOverlayRegistry.getState().requestHudExclusiveExpand('diagnostics-overlay');

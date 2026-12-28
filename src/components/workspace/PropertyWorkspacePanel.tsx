@@ -2294,8 +2294,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </div>
             
             {/* Tab Controls */}
-            <div className="flex items-center gap-1 bg-surface-100 p-1 rounded-lg">
+            <div className="flex items-center gap-1 bg-surface-100 p-1 rounded-lg" role="group" aria-label="Property workspace views">
               <button
+                aria-pressed={activeRelationalTab === 'notes'}
                 onClick={() => setActiveRelationalTab('notes')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
                   activeRelationalTab === 'notes' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
@@ -2305,6 +2306,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 Notes & Keep
               </button>
               <button
+                aria-pressed={activeRelationalTab === 'observations'}
                 onClick={() => setActiveRelationalTab('observations')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
                   activeRelationalTab === 'observations' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
@@ -2314,6 +2316,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 Field Obs
               </button>
               <button
+                aria-pressed={activeRelationalTab === 'leads'}
                 onClick={() => setActiveRelationalTab('leads')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
                   activeRelationalTab === 'leads' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'

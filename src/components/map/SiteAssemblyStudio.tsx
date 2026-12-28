@@ -479,6 +479,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             {/* 3D Massing & AI Action Bar */}
             <div className="flex items-center gap-2">
               <button
+                type="button"
+                aria-pressed={Boolean(is3dEnvelopeActive)}
                 onClick={() => {
                   if (onToggle3dEnvelope) {
                     onToggle3dEnvelope(!is3dEnvelopeActive, proposedScenario);

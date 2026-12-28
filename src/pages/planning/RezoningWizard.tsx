@@ -614,7 +614,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       )}
 
       {/* Stepper Progress */}
-      <div className="flex items-center justify-between gap-2 overflow-x-auto pb-2">
+      <div className="flex items-center justify-between gap-2 overflow-x-auto pb-2" role="group" aria-label="Rezoning wizard steps">
         {[
           { num: 1, label: 'Cadastre & Baseline' },
           { num: 2, label: 'Proposed Rights' },
@@ -625,6 +625,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           <button
             key={s.num}
             type="button"
+            aria-current={currentStep === s.num ? 'step' : undefined}
             onClick={() => setCurrentStep(s.num)}
             className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[44px] transition-all cursor-pointer ${
               currentStep === s.num

@@ -102,6 +102,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   const [isMiniMapReady, setIsMiniMapReady] = useState(false);
   const [tileError, setTileError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const miniMapBodyId = React.useId();
   const darkSurface = isDarkSurface ?? mapTheme === 'dark-intelligence';
 
   const miniMapStyle = useMemo(() => {
@@ -364,6 +365,8 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           <button 
             type="button"
             onClick={() => setIsOpen(!isOpen)}
+            aria-expanded={isOpen}
+            aria-controls={miniMapBodyId}
             aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}
             className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 hover:bg-muted rounded-lg text-surface-500 hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
@@ -374,7 +377,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
 
       {/* Mini-map Body */}
       {isOpen && (
-        <div className="flex-1 relative bg-muted">
+        <div id={miniMapBodyId} className="flex-1 relative bg-muted">
           {tileError ? (
             <div
               role="status"

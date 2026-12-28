@@ -250,6 +250,7 @@ export const ScreenTab: React.FC = () => {
                   variant={metric === key ? 'default' : 'outline'}
                   size="sm"
                   onClick={() => setMetric(key)}
+                  aria-pressed={metric === key}
                   className={`flex items-center gap-1.5 text-xs ${metric === key ? 'bg-primary-600 text-white border-primary-600' : 'bg-surface-100 border-surface-200 text-surface-700 hover:bg-surface-200'}`}
                 >
                   <Icon className="h-3 w-3" aria-hidden="true" />
@@ -315,6 +316,7 @@ export const ScreenTab: React.FC = () => {
                     key={row.suburbId}
                     type="button"
                     onClick={() => setSelectedSuburbId(row.suburbId)}
+                    aria-pressed={isSelected}
                     className={`text-left p-4 rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                       isSelected
                         ? 'bg-primary-50/40 border-primary-500 ring-1 ring-primary-500 shadow-sm'

@@ -565,6 +565,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setIsMinimized(!isMinimized)}
+            aria-expanded={!isMinimized}
             aria-label={isMinimized ? "Expand Geoprocessing Engine" : "Minimize Geoprocessing Engine"}
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-muted hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
@@ -623,11 +624,12 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-6 gap-1.5">
+                  <div role="group" aria-label="Geodesic catchment radius presets" className="grid grid-cols-6 gap-1.5">
                     {BUFFER_PRESETS.map(preset => (
                       <button
                         key={preset}
                         onClick={() => setBufferRadiusMeters(preset)}
+                        aria-pressed={bufferRadiusMeters === preset}
                         className={cn(
                           "min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center",
                           bufferRadiusMeters === preset

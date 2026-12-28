@@ -270,6 +270,7 @@ export const ImportPage = ({
   const [isDragActive, setIsDragActive] = useState(false);
   const [gisSourceMeta, setGisSourceMeta] = useState<GisSourceMeta | null>(null);
   const [showSchemaGuide, setShowSchemaGuide] = useState(true);
+  const schemaGuideId = React.useId();
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'submitting' | 'polling' | 'done' | 'error'>('idle');
@@ -1145,6 +1146,8 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
               variant="outline"
               size="sm"
               onClick={() => setShowSchemaGuide((prev) => !prev)}
+              aria-expanded={showSchemaGuide}
+              aria-controls={schemaGuideId}
               className="flex items-center gap-1.5"
             >
               <HelpCircle className="h-4 w-4" /> {showSchemaGuide ? 'Hide Schema Guide' : 'Schema Guide'}
@@ -1154,7 +1157,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
         {/* Inline Schema Guide */}
         {showSchemaGuide && (
-          <Card className="p-5 border border-surface-200 bg-surface-100/60 shadow-sm">
+          <Card id={schemaGuideId} className="p-5 border border-surface-200 bg-surface-100/60 shadow-sm">
             <div className="flex items-center gap-2 mb-3">
               <FileSpreadsheet className="h-4 w-4 text-primary-600" />
               <h2 className="text-sm font-semibold text-surface-900">Accepted File Formats &amp; Guardrails</h2>
@@ -1578,6 +1581,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                     key={item.jobId}
                     type="button"
                     onClick={() => handleSelectHistoryJob(item.jobId)}
+                    aria-pressed={isSelected}
                     className={cn(
                       'w-full text-left px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-focus-ring',
                       isSelected ? 'bg-primary-50/70' : 'hover:bg-surface-100/70',
@@ -1821,6 +1825,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           size="sm"
                           variant={resultFilter === tab.key ? 'default' : 'outline'}
                           onClick={() => setResultFilter(tab.key)}
+                          aria-pressed={resultFilter === tab.key}
                           className="text-xs h-7 px-2.5"
                         >
                           {tab.label}

@@ -447,10 +447,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-fg-secondary">
           {/* Dual-Profile Segmented Selector */}
-          <div className="flex rounded-xl bg-surface-200/60 p-1 border border-surface-200">
+          <div role="group" aria-label="Dossier tier profile" className="flex rounded-xl bg-surface-200/60 p-1 border border-surface-200">
             <button
               type="button"
               onClick={() => setSelectedProfile('TIER_1_FACTUAL')}
+              aria-pressed={selectedProfile === 'TIER_1_FACTUAL'}
               className={cn(
                 'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
                 selectedProfile === 'TIER_1_FACTUAL'
@@ -466,6 +467,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             <button
               type="button"
               onClick={() => setSelectedProfile('TIER_2_FEASIBILITY')}
+              aria-pressed={selectedProfile === 'TIER_2_FEASIBILITY'}
               className={cn(
                 'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
                 selectedProfile === 'TIER_2_FEASIBILITY'

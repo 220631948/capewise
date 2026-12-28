@@ -269,6 +269,7 @@ const SortableTaskItem = ({
             icon={isExpanded ? ChevronDown : ChevronRight}
             label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
             onClick={onToggleExpand}
+            aria-expanded={isExpanded}
             className="mt-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600"
           />
         )}
@@ -620,11 +621,12 @@ export const TasksPage = () => {
       {!isLoading && localTasks.length > 0 && (
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-surface-50 p-3 rounded-xl border border-surface-200">
           <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <div role="group" aria-label="Filter tasks by status" className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
                {(['all', 'todo', 'in_progress', 'done'] as const).map((f) => (
                 <button 
                   key={f}
                   onClick={() => setStatusFilter(f)}
+                  aria-pressed={statusFilter === f}
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     statusFilter === f 
@@ -637,11 +639,12 @@ export const TasksPage = () => {
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <div role="group" aria-label="Filter tasks by priority" className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
                {(['all', 'low', 'medium', 'high'] as const).map((p) => (
                 <button 
                   key={p}
                   onClick={() => setFilterPriority(p)}
+                  aria-pressed={filterPriority === p}
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     filterPriority === p 

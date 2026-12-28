@@ -190,6 +190,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             <button
               type="button"
               onClick={() => handleToggleSetbacks(!effectiveApplySetbacks)}
+              aria-pressed={effectiveApplySetbacks}
               className={cn(
                 'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                 effectiveApplySetbacks
@@ -203,6 +204,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               <button
                 type="button"
                 onClick={() => onToggle3dEnvelope(!is3dEnvelopeActive)}
+                aria-pressed={Boolean(is3dEnvelopeActive)}
                 className={cn(
                   'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                   is3dEnvelopeActive
@@ -220,10 +222,11 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       {/* Height Mode Switcher */}
       <div className="flex items-center justify-between p-2 bg-surface-100 rounded-lg text-xs">
         <span className="text-surface-600 dark:text-surface-400 font-medium">Height Metric:</span>
-        <div className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-md">
+        <div role="group" aria-label="Height metric mode" className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-md">
           <button
             type="button"
             onClick={() => setHeightMode('wallPlate')}
+            aria-pressed={heightMode === 'wallPlate'}
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'wallPlate'
@@ -236,6 +239,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
           <button
             type="button"
             onClick={() => setHeightMode('roof')}
+            aria-pressed={heightMode === 'roof'}
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'roof'
