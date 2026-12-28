@@ -43,8 +43,8 @@ import {
   db, 
   auth 
 } from './firebase';
-import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, deleteDoc } from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
 
 export interface TenantSettingsValues {
   name: string;
@@ -215,7 +215,12 @@ export const deleteTenantRole = async (tenantId: string, roleId: string) => {
 export const getTenant = async (tenantId: string) => {
   const docRef = doc(db, 'tenants', tenantId);
   const snap = await getDoc(docRef);
-  return snap.exists() ? snap.data() as Tenant : null;
+  if (!snap.exists()) return null;
+  const data = snap.data() as Tenant & { ownerUid?: string };
+  return {
+    ...data,
+    ownerId: data.ownerId || data.ownerUid || '',
+  } as Tenant;
 };
 
 export const getTenantUsers = async (tenantId?: string | null): Promise<any[]> => {
@@ -315,29 +320,70 @@ export const addMemberToTenant = async (
   };
 };
 
-export const updateMemberRole = async (userId: string, newRole: string, crudPermissions?: string[]) => {
-  const userRef = doc(db, 'users', userId);
-  const data: any = {
-    role: newRole,
-    updatedAt: serverTimestamp()
-  };
-  if (crudPermissions !== undefined) {
-    data.crudPermissions = crudPermissions;
+export const updateMemberRole = async (
+  userId: string,
+  newRole: string,
+  crudPermissions?: string[],
+  tenantId?: string,
+) => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('You must be signed in to update member roles.');
   }
-  await updateDoc(userRef, data);
+
+  const tokenResult = await currentUser.getIdTokenResult();
+  const effectiveTenantId =
+    (typeof tenantId === 'string' && tenantId.trim()) ||
+    (typeof tokenResult.claims?.tenantId === 'string' && tokenResult.claims.tenantId.trim()) ||
+    '';
+
+  if (!effectiveTenantId) {
+    throw new Error('Unable to determine workspace for member role update.');
+  }
+
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch(
+    `/api/tenants/${encodeURIComponent(effectiveTenantId)}/members/${encodeURIComponent(userId)}/role`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        role: newRole,
+        ...(crudPermissions !== undefined ? { crudPermissions } : {}),
+      }),
+    },
+  );
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to update member role.');
+  }
+  return payload;
 };
 
 export const removeMemberFromTenant = async (tenantId: string, userId: string) => {
-  const userRef = doc(db, 'users', userId);
-  await updateDoc(userRef, {
-    tenantId: null,
-    role: null,
-    updatedAt: serverTimestamp()
-  });
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('You must be signed in to remove team members.');
+  }
 
-  // Decrement tenant user count
-  const tenantRef = doc(db, 'tenants', tenantId);
-  await updateDoc(tenantRef, {
-    currentUsers: increment(-1)
-  });
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/members/${encodeURIComponent(userId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    },
+  );
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to remove team member.');
+  }
+  return payload;
 };

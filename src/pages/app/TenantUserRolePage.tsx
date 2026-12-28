@@ -116,7 +116,7 @@ export const TenantUserRolePage: React.FC = () => {
     setSaving(true);
     setError(null);
     try {
-      await updateMemberRole(uid, selectedRole, selectedCrud);
+      await updateMemberRole(uid, selectedRole, selectedCrud, profile.tenantId);
       navigate('/app/team');
     } catch (err: any) {
       setError(err.message || 'Failed to update user role');

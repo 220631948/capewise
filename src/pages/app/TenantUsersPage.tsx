@@ -131,7 +131,11 @@ export const TenantUsersPage: React.FC = () => {
 
     try {
       await removeMemberFromTenant(profile.tenantId, userToRemove.uid);
-      const u = await getTenantUsers(profile.tenantId);
+      const [t, u] = await Promise.all([
+        getTenant(profile.tenantId),
+        getTenantUsers(profile.tenantId),
+      ]);
+      if (t) setTenant(t);
       setUsers(u);
       toast({
         title: "User Removed",

@@ -647,6 +647,14 @@ import {
   type ApiKeysRouteDependencies,
 } from './src/server/routes/apiKeysRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
+import {
+  createRegisterTenantHandler,
+  createOnboardHandler,
+} from './src/server/services/tenantProvisioningService.ts';
+import {
+  createUpdateMemberRoleHandler,
+  createRemoveMemberHandler,
+} from './src/server/routes/tenantMemberRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
@@ -5517,75 +5525,16 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    const { tenantName } = req.body;
-
-    if (!tenantName) {
-       return res.status(400).json({error: "Missing tenantName"});
-    }
-
-    try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-      const { decodedToken } = (req as AuthedRequest).auth;
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
-
-      const tenantId = 'tenant_' + Math.random().toString(36).slice(2, 11);
-      
-      // Create Tenant
-      await db.collection('tenants').doc(tenantId).set({
-        id: tenantId,
-        tenantId,
-        name: tenantName,
-        ownerId: uid,
-        workspaceType: 'organization',
-        maxUsers: 50,
-        currentUsers: 1,
-        status: "active",
-        createdAt: new Date().toISOString(),
-      });
-
-      // Set custom claims
-      const claims = { role: 'tenant_admin', tenantId };
-      await getAdminAuth()!.setCustomUserClaims(uid, claims);
-
-      // Save to Firestore (users + user_profiles)
-      const firestoreUser = {
-        uid: uid,
-        email: email,
-        role: 'tenant_admin',
-        tenantId: tenantId,
-        workspaceType: 'organization',
-        isSuperAdmin: false
-      };
-
-      await Promise.all([
-        db.collection('users').doc(uid).set(firestoreUser, { merge: true }),
-        db.collection('user_profiles').doc(uid).set(
-          {
-            uid,
-            role: 'tenant_admin',
-            tenantId,
-            tenantName,
-            workspaceType: 'organization',
-            updatedAt: new Date().toISOString(),
-          },
-          { merge: true },
-        ),
-      ]);
-      
-      // We must generate a new custom token for the user to sign in with,
-      // so they can immediately get the new claims in the client without needing to re-login manually
-      const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
-
-      res.json({ message: "Tenant registered successfully", tenantId, customToken });
-    } catch(err: unknown) {
-      console.error("REGISTER_TENANT_ERROR", (err as Error).stack);
-      sendSafeError(res, err);
-    }
-  });
+  app.post(
+    '/api/register-tenant',
+    requireAuth(),
+    registerTenantLimiter,
+    createRegisterTenantHandler({
+      getDb,
+      getAdminAuth,
+      getAuditLogService,
+    }),
+  );
 
   app.post(
     '/api/provision-personal-workspace',
@@ -5594,6 +5543,27 @@ async function startServer() {
     createProvisionPersonalWorkspaceHandler({
       getDb,
       getAdminAuth,
+      getAuditLogService,
+    }),
+  );
+
+  app.patch(
+    '/api/tenants/:tenantId/members/:uid/role',
+    requireAuth(),
+    createUpdateMemberRoleHandler({
+      getDb,
+      getAdminAuth,
+      getAuditLogService,
+    }),
+  );
+
+  app.delete(
+    '/api/tenants/:tenantId/members/:uid',
+    requireAuth(),
+    createRemoveMemberHandler({
+      getDb,
+      getAdminAuth,
+      getAuditLogService,
     }),
   );
 
@@ -7935,160 +7905,19 @@ async function startServer() {
     createValuationAppealPacketHandler(valuationAppealPacketDeps)
   );
 
-  app.post('/api/onboard', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { tenantId, tenantName, role } = req.body;
-    if (!tenantId || !tenantName) {
-      return res.status(400).json({error: "Missing tenantId or tenantName"});
-    }
-
-    const sanitizedTenantId = String(tenantId).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    if (!sanitizedTenantId || sanitizedTenantId.length < 3) {
-      return res.status(400).json({ error: "Invalid tenantId: must be at least 3 alphanumeric characters" });
-    }
-
-    try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
-      // provisioning targets the verified caller's own uid only.
-      const { decodedToken } = (req as AuthedRequest).auth;
-      const uid = decodedToken.uid;
-
-      // Invariant 1: Prevent account re-binding across tenants
-      const existingUserSnap = await db.collection('users').doc(uid).get();
-      if (existingUserSnap.exists) {
-        const existingTenantId = existingUserSnap.data()?.tenantId;
-        if (existingTenantId && existingTenantId !== sanitizedTenantId) {
-          return res.status(409).json({
-            error: `User is already bound to tenant "${existingTenantId}". Multi-tenant rebinding is prohibited.`,
-            code: 'TENANT_REBIND_FORBIDDEN'
-          });
-        }
-      }
-
-      // Invariant 2: Prevent tenant takeover (if tenant exists, must be owner or super_admin)
-      const callerRole = decodedToken.role || 'standard_user';
-      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
-
-      const existingTenantSnap = await db.collection('tenants').doc(sanitizedTenantId).get();
-      if (existingTenantSnap.exists) {
-        const tenantData = existingTenantSnap.data();
-        const isOwner = tenantData?.ownerUid === uid;
-        if (!isOwner && !isSuper) {
-          return res.status(409).json({
-            error: `Tenant "${sanitizedTenantId}" already exists. Joining an existing tenant requires an invitation code.`,
-            code: 'TENANT_ALREADY_EXISTS'
-          });
-        }
-      }
-
-      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
-      if (role && !ASSIGNABLE_ROLES.includes(role)) {
-        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
-      }
-
-      if (role === 'super_admin' && !isSuper) {
-        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin role" });
-      }
-
-      const targetRole = isSuper ? (role || 'tenant_admin') : 'tenant_admin';
-
-      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${sanitizedTenantId}`);
-
-      // Perform atomic server-side provisioning of all user and tenant documents
-      const batch = db.batch();
-
-      // 1. Tenant Document
-      const tenantRef = db.collection('tenants').doc(sanitizedTenantId);
-      batch.set(tenantRef, {
-        id: sanitizedTenantId,
-        name: tenantName,
-        ownerUid: uid,
-        createdAt: existingTenantSnap.exists ? (existingTenantSnap.data()?.createdAt || new Date()) : new Date(),
-        updatedAt: new Date()
-      }, { merge: true });
-
-      // 2. User Mirror Document
-      const userRef = db.collection('users').doc(uid);
-      batch.set(userRef, {
-        uid,
-        email: decodedToken.email || '',
-        displayName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
-        photoURL: decodedToken.picture || null,
-        roles: [targetRole],
-        tenantId: sanitizedTenantId,
-        status: 'active',
-        lastLoginAt: new Date(),
-        updatedAt: new Date()
-      }, { merge: true });
-
-      // 3. User Profile Document
-      const profileRef = db.collection('user_profiles').doc(uid);
-      batch.set(profileRef, {
-        uid,
-        fullName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
-        role: targetRole,
-        tenantId: sanitizedTenantId,
-        tenantName,
-        defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-        defaultZoom: 12,
-        defaultBasemap: 'hybrid',
-        theme: 'analyst-neutral',
-        createdAt: new Date(),
-        updatedAt: new Date()
-      }, { merge: true });
-
-      // 4. Layer Preferences Document
-      const layerPrefsRef = db.collection('layer_preferences').doc(uid);
-      batch.set(layerPrefsRef, {
-        ownerUid: uid,
-        tenantId: sanitizedTenantId,
-        lastBasemap: 'hybrid',
-        opacityOverrides: {},
-        layerOrder: ['osm', 'parcels', 'zoning'],
-        updatedAt: new Date()
-      }, { merge: true });
-
-      // Commit the database updates with superadmin privileges
-      await batch.commit();
-      console.log(`[API Onboard] Server-side database batch committed successfully for UID: ${uid}`);
-
-      // Set custom claims which can be checked by firestore.rules
-      const claims = { role: targetRole, tenantId: sanitizedTenantId };
-      await getAdminAuth()!.setCustomUserClaims(uid, claims);
-
-      // Create custom token so the client can optionally refresh claims immediately
-      const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
-
-      try {
-        await getAuditLogService().logEvent({
-          tenantId: sanitizedTenantId,
-          action: 'auth.onboard',
-          outcome: 'success',
-          actor: {
-            uid,
-            email: decodedToken.email,
-            role: targetRole,
-            rawIp: req.ip,
-          },
-          resourceType: 'tenant',
-          resourceId: sanitizedTenantId,
-          metadata: {
-            tenantName,
-            role: targetRole,
-          },
-        });
-      } catch (auditErr) {
-        console.warn('[API Onboard] Failed to record audit log:', auditErr);
-      }
-
-      res.json({ success: true, message: "Onboarded successfully", tenantId: sanitizedTenantId, customToken });
-    } catch (err) {
-      console.error("[API] Onboard error:", err);
-      sendSafeError(res, err, { message: "Failed to onboard user" });
-    }
-  });
+  const onboardAuditConfig = { action: 'auth.onboard' as const };
+  app.post(
+    '/api/onboard',
+    requireAuth(),
+    createOnboardHandler(
+      {
+        getDb,
+        getAdminAuth,
+        getAuditLogService,
+      },
+      { auditAction: onboardAuditConfig.action },
+    ),
+  );
 
   app.get('/api/invite/preview', invitePreviewLimiter, async (req, res) => {
     const rawCode = typeof req.query.code === 'string' ? req.query.code.trim() : '';

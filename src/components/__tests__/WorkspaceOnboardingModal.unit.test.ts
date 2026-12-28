@@ -170,6 +170,7 @@ describe('Public CTA & Auth onboarding routing contracts', () => {
     assert.match(modalSrc, /aria-live="assertive"/);
     assert.match(modalSrc, /min-h-\[44px\]/);
     assert.match(modalSrc, /Back to Live Map/);
+    assert.match(modalSrc, /\/api\/provision-personal-workspace/);
     assert.match(modalSrc, /\/api\/register-tenant/);
     assert.match(modalSrc, new RegExp('signInWith' + 'CustomToken'));
     assert.doesNotMatch(modalSrc, /\b(?:bg|text|border)-surface-950\b/);

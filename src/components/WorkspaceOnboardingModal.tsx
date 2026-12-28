@@ -10,7 +10,8 @@
  *   - Offer two setup modes: 1-click Personal Workspace (prefilled from
  *     user displayName or email) and Team Organization (custom name)
  *   - Validate organization names and announce errors assertively
- *   - Call POST /api/register-tenant, exchange customToken via
+ *   - Call POST /api/provision-personal-workspace (personal mode) or
+ *     POST /api/register-tenant (team mode), exchange customToken via
  *     signInWithCustomToken, and refresh custom claims so TenantAuthGuard
  *     unlocks the requested route in place
  *   - Provide a Back to Live Map dismissal path (button, close icon, Escape)
@@ -136,7 +137,9 @@ export const WorkspaceOnboardingModal: React.FC = () => {
       }
 
       const idToken = await user.getIdToken();
-      const res = await fetch('/api/register-tenant', {
+      const endpoint =
+        mode === 'personal' ? '/api/provision-personal-workspace' : '/api/register-tenant';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

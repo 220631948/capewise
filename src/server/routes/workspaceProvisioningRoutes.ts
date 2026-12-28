@@ -58,10 +58,12 @@ import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import type { AuditLogService } from '../../services/audit/AuditLogService.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
   getAdminAuth: () => Auth | null;
+  getAuditLogService?: () => Pick<AuditLogService, 'logEvent'> | null;
 }
 
 function nonEmptyString(value: unknown): string | null {
@@ -234,6 +236,34 @@ export function createProvisionPersonalWorkspaceHandler(
       await adminAuth.setCustomUserClaims(uid, nextClaims);
       const customToken = await adminAuth.createCustomToken(uid, nextClaims);
 
+      if (!alreadyExisted) {
+        const auditService = deps.getAuditLogService?.();
+        if (auditService) {
+          try {
+            await auditService.logEvent({
+              tenantId,
+              action: 'tenant.create',
+              outcome: 'success',
+              actor: {
+                uid,
+                email: email || undefined,
+                role: resolvedRole,
+                rawIp: req.ip,
+              },
+              resourceType: 'tenant',
+              resourceId: tenantId,
+              metadata: {
+                tenantName,
+                workspaceType,
+                role: resolvedRole,
+              },
+            });
+          } catch (auditErr) {
+            console.warn('[ProvisionPersonalWorkspace] Failed to record audit log:', auditErr);
+          }
+        }
+      }
+
       return res.json({
         message: alreadyExisted
           ? 'Personal workspace already provisioned'
@@ -355,6 +385,8 @@ export function createAutoProvisionWorkspaceHandler(
           workspaceType: 'personal',
           ownerUid: uid,
           ownerId: uid,
+          maxUsers: 1,
+          currentUsers: 1,
           status: 'active',
           createdAt: new Date().toISOString(),
         },
