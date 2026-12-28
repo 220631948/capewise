@@ -283,7 +283,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   ? "Hide Buffer — parametric buffer tools"
                   : "Buffer Tools — show parametric buffer tools"
               }
-              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3.5 py-2 text-xs font-bold text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md hover:bg-surface-100 dark:hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-border-default/70 bg-elevated/85 px-3.5 py-2 text-xs font-bold text-fg-secondary shadow-xl backdrop-blur-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <Ruler
                 className="h-4 w-4 text-primary-600 dark:text-primary-400"
@@ -292,7 +292,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               {isBufferPanelOpen ? "Hide Buffer" : "Buffer Tools"}
             </button>
             {parametricBuffer.bufferFeature && (
-              <span className="font-mono tabular-nums text-[11px] text-surface-600 dark:text-surface-300">
+              <span className="font-mono tabular-nums text-[11px] text-fg-secondary">
                 · {parametricBuffer.intersectingFlat.length} intersecting
               </span>
             )}
@@ -426,8 +426,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Similar Parcels Floating Intelligence HUD */}
       {similarParcelsState && (
-        <div className="absolute bottom-[calc(var(--hud-bottom-inset)+4.25rem)] left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-state-warning/50 rounded-xl shadow-xl p-3 text-surface-900 dark:text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
-          <div className="flex items-center justify-between gap-4 border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
+        <div className="absolute bottom-[calc(var(--hud-bottom-inset)+4.25rem)] left-1/2 -translate-x-1/2 pointer-events-auto bg-elevated/85 backdrop-blur-md border border-state-warning/50 rounded-xl shadow-xl p-3 text-fg-primary max-w-xl w-[92%] sm:w-auto motion-enter-up">
+          <div className="flex items-center justify-between gap-4 border-b border-border-default/70 pb-2">
             <div className="flex items-center gap-2">
               <div className="p-1.5 bg-state-warning/20 text-state-warning dark:text-state-warning rounded-xl border border-state-warning/40">
                 <Layers className="w-4 h-4" />
@@ -437,7 +437,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   Similar Parcels Highlighted (
                   <span className="font-mono tabular-nums">{similarParcelsState.matches.length}</span> Matches)
                 </h4>
-                <p className="text-[10px] text-surface-500 dark:text-surface-400">
+                <p className="text-[10px] text-fg-secondary">
                   Anchor: ERF <span className="font-mono tabular-nums">{similarParcelsState.anchor.erfNo}</span> (
                   {similarParcelsState.anchor.suburb}) • Zoning:{" "}
                   {similarParcelsState.anchor.zoning}
@@ -448,7 +448,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               type="button"
               onClick={() => setSimilarParcelsState(null)}
               aria-label="Clear similar parcel highlights"
-              className="text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="text-surface-500 hover:text-fg-primary min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -466,17 +466,17 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                     duration: 1200,
                   });
                 }}
-                className="shrink-0 bg-surface-100/90 dark:bg-surface-800/90 hover:bg-surface-200/80 dark:hover:bg-surface-700/80 border border-state-warning/30 hover:border-state-warning p-2 rounded-xl text-left transition-colors min-w-[140px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="shrink-0 bg-muted/90 hover:bg-muted/80 border border-state-warning/30 hover:border-state-warning p-2 rounded-xl text-left transition-colors min-w-[140px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono tabular-nums font-bold text-xs text-surface-900 dark:text-surface-100">
+                  <span className="font-mono tabular-nums font-bold text-xs text-fg-primary">
                     ERF {m.erfNo}
                   </span>
                   <span className="text-[11px] bg-state-warning/20 text-state-warning dark:text-state-warning px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
                     {m.similarityScore}%
                   </span>
                 </div>
-                <p className="text-[10px] text-surface-500 dark:text-surface-400 mt-0.5 truncate">
+                <p className="text-[10px] text-fg-secondary mt-0.5 truncate">
                   Zoning: {m.zoning}
                 </p>
               </button>

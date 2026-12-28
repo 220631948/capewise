@@ -157,7 +157,7 @@ export const TenantUserRolePage: React.FC = () => {
       <div>
         <button 
           onClick={() => navigate('/app/team')}
-          className="flex items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
+          className="flex min-h-6 items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Team
@@ -286,7 +286,7 @@ export const TenantUserRolePage: React.FC = () => {
                         <tr key={dataset.id} className="hover:bg-surface-50 hover:bg-surface-50/50">
                           <td className="py-3.5 px-4 text-xs font-semibold text-surface-800">
                             {dataset.label}
-                            <code className="text-[9px] font-mono text-surface-400 block mt-0.5 font-normal">
+                            <code className="text-caption font-mono text-surface-400 block mt-0.5 font-normal">
                               registry:{dataset.id}
                             </code>
                           </td>

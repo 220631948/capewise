@@ -88,14 +88,14 @@ export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
       case 'UNAVAILABLE':
       default:
         return {
-          styles: 'border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300',
+          styles: 'border-border-default bg-muted text-fg-secondary',
           icon: HelpCircle,
         };
     }
   };
 
   const getSizeStyles = (s: string) => {
-    return s === 'md' ? 'px-2 py-0.5 text-xs gap-1' : 'px-1.5 py-0.5 text-[9px] gap-0.5';
+    return s === 'md' ? 'px-2 py-0.5 text-xs gap-1' : 'px-1.5 py-0.5 text-caption gap-0.5';
   };
 
   const config = getTierConfig(normalizedTier);

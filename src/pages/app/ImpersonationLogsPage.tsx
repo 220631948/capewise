@@ -94,7 +94,7 @@ export const ImpersonationLogsPage: React.FC = () => {
     <div id="impersonation-logs-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
+          <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
             Platform Session Impersonation Logs
           </h1>
           <p className="text-surface-500 text-xs mt-1">
@@ -104,14 +104,14 @@ export const ImpersonationLogsPage: React.FC = () => {
 
         <button
           onClick={fetchLogs}
-          className="p-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs"
+          className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>Refresh Audit Vault</span>
         </button>
       </div>
 
-      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-state-success shadow-xs transition-all">
+      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-elevated border border-border-default focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="impersonation-logs-search-input" className="sr-only">Filter audit logs by ID, admin/target UID, or emails</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
@@ -122,16 +122,16 @@ export const ImpersonationLogsPage: React.FC = () => {
           value={search}
           onChange={e => setSearch(e.target.value)}
           aria-label="Filter audit logs by ID, admin/target UID, or emails"
-          className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-fg-primary outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
       </div>
 
       {/* Audit List */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
+      <div className="p-5 rounded-xl bg-elevated border border-border-default shadow-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
+          <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Impersonation audit log with reference, admin, target user, action mode and time.</caption>
-            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
+            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-3 px-4">Log Reference ID</th>
                 <th scope="col" className="py-3 px-4">Authorized Admin</th>
@@ -140,7 +140,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                 <th scope="col" className="py-3 px-4 text-right">Time Registered</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
+            <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-surface-400">
@@ -155,13 +155,13 @@ export const ImpersonationLogsPage: React.FC = () => {
                 </tr>
               ) : (
                 filteredLogs.map(log => (
-                  <tr key={log.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors">
+                  <tr key={log.id} className="hover:bg-muted/10 transition-colors">
                     <td className="py-4 px-4 font-mono text-[11px] text-surface-400 dark:text-surface-500">
                       {log.id}
                     </td>
                     <td className="py-4 px-4">
                       <div className="flex flex-col">
-                        <span className="font-semibold text-surface-900 dark:text-surface-200">
+                        <span className="font-semibold text-fg-primary">
                           {log.extra?.adminEmail || 'GCP Admin Claim'}
                         </span>
                         <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
@@ -171,7 +171,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                     </td>
                     <td className="py-4 px-4">
                       <div className="flex flex-col">
-                        <span className="font-semibold text-surface-900 dark:text-surface-200">
+                        <span className="font-semibold text-fg-primary">
                           {log.extra?.targetEmail || 'Client Analyst'}
                         </span>
                         <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
@@ -180,7 +180,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                       </div>
                     </td>
                     <td className="py-4 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold inline-block border ${
+                      <span className={`px-2 py-0.5 rounded text-caption font-mono tracking-wide font-bold inline-block border ${
                         log.extra?.mode === 'read-only'
                           ? "bg-state-warning-bg dark:bg-state-warning/10 text-state-warning border-state-warning-border dark:border-state-warning/20"
                           : "bg-state-success-bg dark:bg-state-success/10 text-state-success border-state-success-border dark:border-state-success/20"

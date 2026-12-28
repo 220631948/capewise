@@ -40,6 +40,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Search, X, Check, ChevronDown, MapPin, Loader2 } from "lucide-react";
 import { useMunicipalityFilter } from "../../hooks/useMunicipalityFilter";
+import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "../../lib/utils";
 
 export const MunicipalitySelector: React.FC = () => {
@@ -108,22 +109,22 @@ export const MunicipalitySelector: React.FC = () => {
           />
         </button>
         {selectedMunicipality && (
-          <button
+          <IconButton
             type="button"
+            size="compact"
+            icon={X}
+            label="Clear municipality filter"
+            title="Clear Filter"
             onClick={() => {
               clearMunicipality();
             }}
-            className="mr-2 p-1 hover:bg-surface-200 rounded-full transition-colors text-surface-400 hover:text-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            title="Clear Filter"
-            aria-label="Clear municipality filter"
-          >
-            <X aria-hidden="true" className="w-3.5 h-3.5" />
-          </button>
+            className="ml-1 mr-2 rounded-full text-surface-400 hover:text-surface-700 hover:bg-surface-200"
+          />
         )}
       </div>
 
       {isOpen && (
-        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden motion-enter-pop">
           <div className="flex items-center px-2 border-b border-surface-100 bg-surface-50 focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
             <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
             <label htmlFor="municipality-search-input" className="sr-only">Search municipality</label>
@@ -133,7 +134,7 @@ export const MunicipalitySelector: React.FC = () => {
               type="text"
               aria-label="Search municipality"
               placeholder="Search municipality"
-              className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-surface-400"
+              className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-fg-placeholder placeholder:opacity-100"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               autoFocus

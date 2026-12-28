@@ -69,6 +69,10 @@ import {
   type DataLifecycleState
 } from '@/services/DataGovernor';
 import type { FeatureCollection } from 'geojson';
+import {
+  filterDiscoveredLayers,
+  findDiscoveredLayerMetadata
+} from './providerLayerHelpers';
 
 export type CanopyHealthRating = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'SPARSE' | 'DEGRADED';
 export type UrbanHeatResilienceTier = 'HIGH' | 'MODERATE' | 'LOW' | 'VULNERABLE';
@@ -101,14 +105,15 @@ export interface PropertyEarthObservationSummary {
     acquisitionDate: string;
     cloudCoverPercent: number;
   };
-  ndvi: number;
-  reflectanceRed: number;
-  reflectanceNir: number;
-  canopyHealthRating: CanopyHealthRating;
+  ndvi: number | null;
+  reflectanceRed: number | null;
+  reflectanceNir: number | null;
+  indexComputed?: boolean;
+  canopyHealthRating: CanopyHealthRating | null;
   canopyHealthDescription: string;
-  urbanHeatResilienceIndex: UrbanHeatResilienceTier;
+  urbanHeatResilienceIndex: UrbanHeatResilienceTier | null;
   urbanHeatResilienceDescription: string;
-  burnScarRiskTier: BurnScarRiskTier;
+  burnScarRiskTier: BurnScarRiskTier | null;
   burnScarRiskDescription: string;
   lifecycleStatus: DataLifecycleState;
   thumbnailUrl?: string;
@@ -403,18 +408,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       }
     ];
 
-    return layers.filter(layer => {
-      if (category && category !== 'all' && layer.category !== category) return false;
-      if (query && query.trim()) {
-        const q = query.toLowerCase();
-        return (
-          layer.title.toLowerCase().includes(q) ||
-          layer.description.toLowerCase().includes(q) ||
-          layer.metadata.tags.some(t => t.toLowerCase().includes(q))
-        );
-      }
-      return true;
-    });
+    return filterDiscoveredLayers(layers, query, category, { trimQuery: false });
   }
 
   /**
@@ -490,36 +484,11 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
         const now = Date.now();
 
-        // Baseline fail-soft fallback if no scenes returned
+        // Fail loudly if no scenes are returned so DataGovernor can serve stale cache or UNAVAILABLE
         if (!scenes || scenes.length === 0) {
-          const baselineRed = 0.16;
-          const baselineNir = 0.32;
-          const baselineNdvi = computeNdvi(baselineNir, baselineRed);
-          const canopy = classifyCanopyHealth(baselineNdvi);
-          const heat = classifyUrbanHeatResilience(baselineNdvi);
-          const burn = classifyBurnScarRisk(baselineNdvi, false);
-
-          return {
-            parcelCoordinates: [lon, lat],
-            bbox,
-            sceneId: 'sentinel2-cct-regional-baseline',
-            acquisitionDate: new Date(now - 45 * 24 * 3600 * 1000).toISOString(),
-            cloudCoverPercent: 10,
-            fallbackApplied: true,
-            fallbackDaysAgo: 45,
-            ndvi: baselineNdvi,
-            reflectanceRed: baselineRed,
-            reflectanceNir: baselineNir,
-            canopyHealthRating: canopy.rating,
-            canopyHealthDescription: canopy.description,
-            urbanHeatResilienceIndex: heat.tier,
-            urbanHeatResilienceDescription: heat.description,
-            burnScarRiskTier: burn.tier,
-            burnScarRiskDescription: burn.description,
-            lifecycleStatus: 'STALE',
-            retrievedAt: new Date(now).toISOString(),
-            attribution: this.defaultAttribution
-          };
+          throw new Error(
+            `No Sentinel-2 scenes available within ${maxLookbackDays} days for target parcel bounding box.`
+          );
         }
 
         // Sort scenes descending by datetime (most recent first)
@@ -573,33 +542,42 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           lifecycleStatus = 'RECENT';
         }
 
-        // Extract reflectance values
-        let redReflectance: number;
-        let nirReflectance: number;
+        // Extract reflectance values only when a real pixel sampler is provided (Zero-Mock Policy)
+        let redReflectance: number | null = null;
+        let nirReflectance: number | null = null;
+        let ndvi: number | null = null;
+        let indexComputed = false;
+        let canopyRating: CanopyHealthRating | null = null;
+        let canopyDescription =
+          'NDVI pixel sampling unavailable without a configured raster reflectance sampler.';
+        let heatTier: UrbanHeatResilienceTier | null = null;
+        let heatDescription =
+          'Urban heat resilience requires measured NDVI pixel reflectance.';
+        let burnTier: BurnScarRiskTier | null = null;
+        let burnDescription =
+          'Burn scar risk requires measured NDVI pixel reflectance.';
 
         if (options?.customReflectanceSampler) {
           const sampled = await options.customReflectanceSampler(chosenScene, lon, lat);
           redReflectance = sampled.red;
           nirReflectance = sampled.nir;
-        } else {
-          // Derive realistic reflectance from scene properties / vegetation context
-          const vegPct = typeof chosenScene.properties?.['s2:vegetation_percentage'] === 'number'
-            ? (chosenScene.properties['s2:vegetation_percentage'] as number)
-            : 45;
+          ndvi = computeNdvi(nirReflectance, redReflectance);
+          indexComputed = true;
 
-          // Scale reflectance: higher vegetation percentage translates to higher NIR and lower Red
-          const factor = Math.max(0.1, Math.min(1.0, vegPct / 100));
-          nirReflectance = Math.round((0.20 + factor * 0.45) * 1000) / 1000;
-          redReflectance = Math.round((0.22 - factor * 0.12) * 1000) / 1000;
+          const currentMonth = new Date().getMonth() + 1;
+          const isDrySeason = currentMonth >= 11 || currentMonth <= 4;
+
+          const canopy = classifyCanopyHealth(ndvi);
+          const heat = classifyUrbanHeatResilience(ndvi);
+          const burn = classifyBurnScarRisk(ndvi, isDrySeason);
+
+          canopyRating = canopy.rating;
+          canopyDescription = canopy.description;
+          heatTier = heat.tier;
+          heatDescription = heat.description;
+          burnTier = burn.tier;
+          burnDescription = burn.description;
         }
-
-        const ndvi = computeNdvi(nirReflectance, redReflectance);
-        const currentMonth = new Date().getMonth() + 1;
-        const isDrySeason = currentMonth >= 11 || currentMonth <= 4;
-
-        const canopy = classifyCanopyHealth(ndvi);
-        const heat = classifyUrbanHeatResilience(ndvi);
-        const burn = classifyBurnScarRisk(ndvi, isDrySeason);
 
         return {
           parcelCoordinates: [lon, lat],
@@ -613,12 +591,13 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           ndvi,
           reflectanceRed: redReflectance,
           reflectanceNir: nirReflectance,
-          canopyHealthRating: canopy.rating,
-          canopyHealthDescription: canopy.description,
-          urbanHeatResilienceIndex: heat.tier,
-          urbanHeatResilienceDescription: heat.description,
-          burnScarRiskTier: burn.tier,
-          burnScarRiskDescription: burn.description,
+          indexComputed,
+          canopyHealthRating: canopyRating,
+          canopyHealthDescription: canopyDescription,
+          urbanHeatResilienceIndex: heatTier,
+          urbanHeatResilienceDescription: heatDescription,
+          burnScarRiskTier: burnTier,
+          burnScarRiskDescription: burnDescription,
           lifecycleStatus,
           thumbnailUrl: chosenScene.thumbnailUrl,
           visualAssetUrl: chosenScene.assets.visualUrl,
@@ -657,52 +636,50 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       limit: 20
     };
 
-    try {
-      let res = await fetch(this.stacEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
+    const endpoints = [this.stacEndpoint, this.fallbackEndpoint];
+    const errors: string[] = [];
 
-      if (!res.ok) {
-        // Fallback to Microsoft Planetary Computer
-        res = await fetch(this.fallbackEndpoint, {
+    for (const endpoint of endpoints) {
+      try {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(8000)
         });
+
+        if (!res.ok) {
+          errors.push(`${endpoint}: HTTP ${res.status}`);
+          continue;
+        }
+
+        const json = await res.json();
+        const features = (json.features as Record<string, any>[]) || [];
+
+        return features.map((scene: any) => ({
+          id: scene.id,
+          datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
+          cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
+          thumbnailUrl: scene.assets?.thumbnail?.href,
+          assets: {
+            redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
+            nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
+            visualUrl: scene.assets?.visual?.href,
+            sclUrl: scene.assets?.scl?.href
+          },
+          properties: scene.properties
+        }));
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        errors.push(`${endpoint}: ${detail}`);
       }
-
-      if (!res.ok) {
-        throw new Error(`STAC search failed with status ${res.status}`);
-      }
-
-      const json = await res.json();
-      const features = (json.features as Record<string, any>[]) || [];
-
-      return features.map((scene: any) => ({
-        id: scene.id,
-        datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
-        cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
-        thumbnailUrl: scene.assets?.thumbnail?.href,
-        assets: {
-          redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
-          nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
-          visualUrl: scene.assets?.visual?.href,
-          sclUrl: scene.assets?.scl?.href
-        },
-        properties: scene.properties
-      }));
-    } catch (err) {
-      console.warn('[StacSentinelProvider] Failed fetching STAC scenes:', err);
-      return [];
     }
+
+    throw new Error(`STAC search failed across all endpoints (${errors.join('; ')})`);
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layers = await this.discoverLayers();
-    const layer = layers.find(l => l.id === layerId);
-    return layer ? layer.metadata : null;
+    return findDiscoveredLayerMetadata(this, layerId);
   }
 
   public async fetchLayerGeoJson(): Promise<FeatureCollection> {

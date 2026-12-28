@@ -1587,7 +1587,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           {/* Decorative background grid */}
           <div className="absolute inset-0 bg-linear-to-br from-primary-500/[0.015] via-transparent to-transparent pointer-events-none" />
           
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-surface-100 pb-4 mb-4 relative z-10">
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-surface-100 pb-4 mb-4 relative z-status">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-primary-600 rounded-lg shrink-0 flex items-center justify-center text-white shadow-md shadow-primary-100 animate-pulse">
                 <Sparkles className="h-5 w-5" />
@@ -1612,7 +1612,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </div>
 
           {/* Report Display Box */}
-          <div className="bg-surface-900/95 text-surface-100 rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-10 border border-surface-800">
+          <div className="bg-surface-900/95 text-surface-100 rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-status border border-surface-800">
             {isGenerating ? (
               <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-300">
                 <Loader2 className="h-8 w-8 animate-spin text-primary-400" />
@@ -1633,7 +1633,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </div>
           
           {/* Note disclosure */}
-          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-400 relative z-10 font-sans">
+          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-400 relative z-status font-sans">
             <Info className="h-3.5 w-3.5 text-primary-400 shrink-0" />
             <span>AI Analyst insights are synthesized using combined deeds registers, general valuations (GV2022 dataset), and spatial indicators. Verification remains the client's agency.</span>
           </div>
@@ -1641,14 +1641,14 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </TabsContent>
 
           <TabsContent value="bigquery" className="mt-0">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Sidebar - Templates */}
             <div className="lg:col-span-4 space-y-4">
               <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center gap-2">
                   <span className="p-1 px-2 border border-primary-200 bg-primary-50 text-primary-700 text-[10px] font-mono rounded font-bold uppercase">Quick Templates</span>
                 </div>
-                <h3 className="text-sm font-bold text-surface-900 font-sans">Cape Town OSM SQL Datasets</h3>
+                <h2 className="text-sm font-bold text-surface-900 font-sans">Cape Town OSM SQL Datasets</h2>
                 <p className="text-xs text-surface-500 font-sans">
                   Select and run template spatial SQL queries targeting BigQuery OpenStreetMap public schemas.
                 </p>
@@ -1682,7 +1682,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M12 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM8 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Integration Guide</span>
                 </div>
-                <h4 className="text-xs font-bold text-primary-100 font-sans font-sans">Zero-Configuration Sandboxing</h4>
+                <h3 className="text-xs font-bold text-primary-100 font-sans font-sans">Zero-Configuration Sandboxing</h3>
                 <p className="text-[11px] text-primary-200 leading-relaxed font-sans font-sans">
                   To connect your real enterprise Google Cloud BigQuery datasets, configure the {''} <b>GOOGLE_APPLICATION_CREDENTIALS</b> json path or <b>BIGQUERY_PROJECT_ID</b> in your environment variables. 
                 </p>
@@ -1711,7 +1711,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     aria-label="Allowlisted BigQuery SQL template preview (read-only)"
                     value={activeSqlTemplate.sql}
                     readOnly
-                    className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
+                    className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
                     spellCheck="false"
                   />
                   <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-400 bg-surface-900/80 px-2 py-0.5 rounded border border-surface-800">
@@ -1738,7 +1738,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }
                     }}
                     aria-label="BigQuery result row limit"
-                    className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-surface-700 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                    className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50"
                   />
                 </div>
 
@@ -1779,7 +1779,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center justify-between border-b border-surface-100 pb-3 font-sans">
                   <div className="space-y-0.5">
-                    <h3 className="text-sm font-bold text-surface-900 font-sans">Query Results ({bqRows.length} rows returned)</h3>
+                    <h2 className="text-sm font-bold text-surface-900 font-sans">Query Results ({bqRows.length} rows returned)</h2>
                     <p className="text-[11px] text-surface-400 font-sans">Direct tabular visualization of query schema assets.</p>
                   </div>
                   {bqRows.length > 0 && (
@@ -1834,7 +1834,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                                       variant: "info"
                                     });
                                   }}
-                                  className="text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
+                                  className="inline-flex items-center min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
                                 >
                                   Locate on Map
                                 </button>
@@ -1854,7 +1854,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </TabsContent>
 
           <TabsContent value="python" className="mt-0">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Sidebar - Configurations & Downloads */}
             <div className="lg:col-span-4 space-y-4">
               <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
@@ -1864,7 +1864,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     Offline Python Engine
                   </span>
                 </div>
-                <h3 className="text-sm font-bold text-surface-900 font-sans font-display">Local Parcel Studio</h3>
+                <h2 className="text-sm font-bold text-surface-900 font-sans font-display">Local Parcel Studio</h2>
                 <p className="text-xs text-surface-500 font-sans leading-relaxed">
                   Configure local spatial parameters and generate fully-functioning Python and Jupyter Notebook scripts to parse property boundaries entirely offline, with <b>zero Gemini API token expense</b>.
                 </p>
@@ -1879,7 +1879,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       value={pythonTemplate}
                       onChange={(e) => setPythonTemplate(e.target.value)}
                       aria-label="Select Spatial Operation Template"
-                      className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none focus:ring-1 focus:ring-primary-500"
                     >
                       <option value="buffer">Proximity Radius Buffer (GeoPandas + Shapely)</option>
                       <option value="zoning">Zoning Risk Intersection (Overlay & Risk Analysis)</option>
@@ -1920,7 +1920,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         value={zoningCode}
                         onChange={(e) => setZoningCode(e.target.value)}
                         aria-label="Filter Zoning Class"
-                        className="w-full text-xs p-2.5 rounded-lg border border-surface-200 hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
+                        className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
                       >
                         <option value="SR1">Single Residential (SR1) - Suburb Homes</option>
                         <option value="GR">General Residential (GR) - Townhouses & Apartments</option>
@@ -1948,7 +1948,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           value={priceLimit}
                           onChange={(e) => setPriceLimit(Number(e.target.value))}
                           aria-label="Target Valuation Limit in ZAR"
-                          className="w-full pl-7 pr-3 py-2.5 text-xs rounded-lg border border-surface-200 focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono text-surface-800"
+                          className="w-full pl-7 pr-3 py-2.5 text-xs rounded-lg border border-border-control focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono text-surface-800"
                         />
                       </div>
                     </div>
@@ -1956,7 +1956,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
 
                 <div className="space-y-2 pt-4 border-t border-surface-100">
-                  <h4 className="text-[11px] font-bold text-surface-500 uppercase tracking-wider font-mono text-left">Operations Pipeline</h4>
+                  <h3 className="text-[11px] font-bold text-surface-500 uppercase tracking-wider font-mono text-left">Operations Pipeline</h3>
                   <div className="grid grid-cols-2 gap-2 text-center">
                     <button
                       onClick={() => handleDownloadPyScript(pythonTemplate)}
@@ -1988,7 +1988,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <Activity className="h-4 w-4" />
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Local Architecture Notice</span>
                 </div>
-                <h4 className="text-xs font-bold text-primary-100 font-sans text-left">Empower Offline Spatial GIS</h4>
+                <h3 className="text-xs font-bold text-primary-100 font-sans text-left">Empower Offline Spatial GIS</h3>
                 <p className="text-[11px] text-primary-200/90 leading-relaxed font-sans text-left">
                   Raw topological analytics are best computed using open-source packages in Jupyter Notebooks. Doing so secures intellectual mapping assets, protects confidential parcel layouts, and saves major Google Maps Platform or Gemini API key quota charges.
                 </p>
@@ -2050,7 +2050,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         Select <strong>"Trigger Sandbox Dry-Run"</strong> to simulate the execution of this python script in real-time.
                       </div>
                     ) : (
-                      <div className="space-y-1 animate-in fade-in duration-200">
+                      <div className="space-y-1">
                         {terminalLogs.map((log, idx) => {
                           let color = "text-surface-300";
                           if (log.startsWith("[SUCCESS]")) color = "text-state-success font-bold";

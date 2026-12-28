@@ -34,7 +34,7 @@
  *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
  *   - @/components/ui/Button (Button)
  *   - @/components/ui/useToast (useToast)
- *   - @/services/SpatialComputationService (coctFY2025)
+ *   - @/components/deals/dossier/dealDossierDerivations (DossierDealRecord, DEAL_DOSSIER_ZAR_OPTIONS, deriveDealRatesData, deriveDealZoningInfo, deriveDueDiligenceSummary)
  *   - @/components/deals/dossier/DealMemoPDFReport (DealMemoPDFReport)
  *   - lucide-react (X, Building2, MapPin, Printer, ShieldCheck, AlertTriangle, CheckCircle2, ChevronRight, ChevronLeft, Map, Layers, FileCheck, CheckSquare, Square)
  *   - @/lib/utils (cn)
@@ -53,6 +53,11 @@
  *     DealsPage owns stage mutation feedback; guarded stage mutations with
  *     useAsyncAction + parent isStageUpdating prop and disabled both footer
  *     stage buttons while updates are in flight.
+ *   - 2026-12-27: Removed hardcoded General Residential 4 fallback when
+ *     evidenceDossier.zoningEnvelope is absent; renders explicit unverified
+ *     zoning notice and Unavailable placeholders via dealDossierDerivations.
+ *   - 2026-12-27: Delegated underwriting, zoning, and due-diligence derivations
+ *     to shared dealDossierDerivations.ts helper.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, valid shades 50-950 only
@@ -61,18 +66,26 @@
  * ============================================================
  */
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router';
-import { useReactToPrint } from 'react-to-print';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { coctFY2025 } from '@/services/SpatialComputationService';
-import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
+import {
+  DEAL_DOSSIER_ZAR_OPTIONS,
+  deriveDealRatesData,
+  deriveDealZoningInfo,
+  deriveDueDiligenceSummary,
+  type DossierDealRecord,
+} from '@/components/deals/dossier/dealDossierDerivations';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
+import { downloadPdfBytes } from '@/utils/blobDownload';
 
 
 import {
@@ -95,13 +108,7 @@ import { formatZar } from '@/utils/formatters';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
 export interface DealDossierDrawerProps {
-  deal: (DealRecord & {
-    zoning?: string;
-    floorFactor?: number;
-    capRate?: number;
-    monthlyRatesZar?: number;
-    netAnnualYield?: number;
-  }) | null;
+  deal: DossierDealRecord | null;
   isOpen: boolean;
   onClose: () => void;
   onUpdateDeal?: (id: string, updates: Partial<DealRecord>) => Promise<void> | void;
@@ -111,8 +118,6 @@ export interface DealDossierDrawerProps {
 }
 
 type DossierTab = 'underwriting' | 'zoning' | 'evidence' | 'checklist';
-
-const DEAL_ZAR_OPTIONS = { fallback: 'R 0' } as const;
 
 export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   deal,
@@ -126,7 +131,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const navigate = useNavigate();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
-  const reportRef = useRef<HTMLDivElement>(null);
+  const [isExportingMemo, setIsExportingMemo] = useState(false);
 
   const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
     async (dealId: string, targetStage: DealStage) => {
@@ -138,74 +143,56 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   const isStageBusy = Boolean(isStageUpdating || isStageActionPending);
 
-  const handlePrint = useReactToPrint({
-    contentRef: reportRef,
-    documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
-  });
+  const handleExportIcMemo = async () => {
+    if (!deal || isExportingMemo) return;
+    setIsExportingMemo(true);
+    try {
+      const brandingPromise = fetchActiveTenantBranding();
+      const { buildDealMemoPdfBytes } = await import(
+        '@/components/deals/dossier/DealMemoPDFReport'
+      );
+      const resolvedBranding = await brandingPromise;
+      const pdfBytes = await buildDealMemoPdfBytes({
+        deal,
+        branding: resolvedBranding,
+      });
+
+      const parcelSegment = deal.parcelId.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Parcel';
+      const projectSegment = deal.projectName.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Deal';
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `IC_Memo_${parcelSegment}_${projectSegment}.pdf`,
+        {
+          defaultFilename: `CapeWise_IC_Memo_${parcelSegment}_${projectSegment}.pdf`,
+        }
+      );
+
+      downloadPdfBytes(pdfBytes, filename);
+    } catch (err: unknown) {
+      toast({
+        title: 'IC Memo Export Failed',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Unable to generate Investment Committee Memo PDF.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingMemo(false);
+    }
+  };
 
   const dossier = deal?.evidenceDossier;
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
-  const ratesData = useMemo(() => {
-    if (!deal) return null;
-    if (dossier?.statutoryUnderwriting) {
-      return {
-        valuationZar: dossier.statutoryUnderwriting.valuationZar,
-        taxableValuationZar: dossier.statutoryUnderwriting.taxableValuationZar,
-        rebateDeductionZar: dossier.statutoryUnderwriting.rebateDeductionZar,
-        rateFactor: dossier.statutoryUnderwriting.rateFactor,
-        monthlyRatesZar: dossier.statutoryUnderwriting.monthlyRatesZar,
-        waterCharge: dossier.statutoryUnderwriting.fixedWaterTariffZar,
-        electricityCharge: dossier.statutoryUnderwriting.fixedElectricityServiceZar,
-        refuseCharge: dossier.statutoryUnderwriting.fixedRefuseChargeZar,
-        totalMonthlyOverhead: dossier.statutoryUnderwriting.totalMonthlyMunicipalCostZar,
-        formulaRef: dossier.statutoryUnderwriting.formulaReference,
-        fiscalYear: dossier.statutoryUnderwriting.fiscalYear,
-      };
-    }
+  const ratesData = useMemo(() => (deal ? deriveDealRatesData(deal) : null), [deal]);
 
-    const matrix = coctFY2025(deal.value || 0, deal.zoning || 'Single Residential 1');
-    const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
-
-    return {
-      valuationZar: deal.value || 0,
-      taxableValuationZar: matrix.taxableValueZar,
-      rebateDeductionZar: matrix.exemptValueZar,
-      rateFactor: factor,
-      monthlyRatesZar: matrix.monthlyPropertyRatesZar,
-      waterCharge: matrix.monthlyWaterBaseZar,
-      electricityCharge: matrix.monthlyElectricityBaseZar,
-      refuseCharge: matrix.monthlyRefuseBaseZar,
-      totalMonthlyOverhead: matrix.totalMonthlyUtilityEstimateZar,
-      formulaRef: `CoCT MPRA FY2025 (${matrix.band.tier})`,
-      fiscalYear: 'FY2025',
-    };
-  }, [dossier, deal]);
-
-  const zoningInfo = useMemo(() => {
-    if (!deal) return null;
-    if (dossier?.zoningEnvelope) {
-      return {
-        ...dossier.zoningEnvelope,
-        primaryPermittedUses: dossier.zoningEnvelope.primaryPermittedUses ?? ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
-      };
-    }
-    return {
-      zoningCode: deal.zoning || 'GR4',
-      category: 'General Residential 4',
-      floorFactor: deal.floorFactor ?? 1.5,
-      maxHeightMeters: 15,
-      maxCoveragePercent: 60,
-      primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
-    };
-  }, [dossier, deal]);
+  const zoningInfo = useMemo(() => (deal ? deriveDealZoningInfo(deal) : null), [deal]);
 
   if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
 
-  const spatialFindings = dossier?.spatialFindings ?? [];
-  const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
-  const verifiedCount = dueDiligenceList.filter(item => item.status === 'verified').length;
-  const isAllVerified = dueDiligenceList.length > 0 && verifiedCount === dueDiligenceList.length;
+  const { spatialFindings, dueDiligenceList, verifiedCount, isAllVerified } =
+    deriveDueDiligenceSummary(dossier);
 
   const handleToggleChecklistItem = async (itemId: string) => {
     if (!dossier || !onUpdateDeal) return;
@@ -306,7 +293,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 Deal underwriting dossier, statutory rates breakdown, and IC memo export.
               </SheetDescription>
               <span className={cn(
-                'text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase border',
+                'text-caption font-mono font-bold px-2 py-0.5 rounded uppercase border',
                 deal.priority === 'High'
                   ? 'bg-state-error/20 text-state-error border-state-error/30'
                   : deal.priority === 'Medium'
@@ -346,12 +333,14 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => handlePrint()}
+              disabled={isExportingMemo}
+              aria-busy={isExportingMemo}
+              onClick={() => void handleExportIcMemo()}
               className="bg-primary-600 hover:bg-primary-500 text-surface-50 border-primary-500 font-semibold text-xs gap-1.5 h-8 shadow-sm"
               title="Export 1-Click Investment Committee Deal Memo PDF"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>IC Memo</span>
+              <span>{isExportingMemo ? 'Generating…' : 'IC Memo'}</span>
             </Button>
 
             <button
@@ -431,14 +420,20 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           {/* Tab Content Body */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
             {/* TAB 1: UNDERWRITING */}
-            <TabsContent value="underwriting" className="mt-0">
+            <TabsContent
+              value="underwriting"
+              forceMount
+              hidden={activeTab !== 'underwriting'}
+              className="mt-0"
+            >
+              {activeTab === 'underwriting' && (
               <div className="space-y-4">
               {/* Valuation & Yield Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Valuation (ZAR)</span>
                   <span className="text-base font-bold text-state-success font-mono">
-                    {formatZar(ratesData.valuationZar, DEAL_ZAR_OPTIONS)}
+                    {formatZar(ratesData.valuationZar, DEAL_DOSSIER_ZAR_OPTIONS)}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
@@ -456,7 +451,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Total Overhead</span>
                   <span className="text-base font-bold text-primary-400 font-mono">
-                    {formatZar(ratesData.totalMonthlyOverhead, DEAL_ZAR_OPTIONS)}/mo
+                    {formatZar(ratesData.totalMonthlyOverhead, DEAL_DOSSIER_ZAR_OPTIONS)}/mo
                   </span>
                 </div>
               </div>
@@ -473,35 +468,35 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 <div className="space-y-2 text-surface-300">
                   <div className="flex items-center justify-between">
                     <span>Taxable Valuation Base:</span>
-                    <span className="text-surface-100 font-bold">{formatZar(ratesData.taxableValuationZar, DEAL_ZAR_OPTIONS)}</span>
+                    <span className="text-surface-100 font-bold">{formatZar(ratesData.taxableValuationZar, DEAL_DOSSIER_ZAR_OPTIONS)}</span>
                   </div>
                   {ratesData.rebateDeductionZar > 0 && (
                     <div className="flex items-center justify-between text-state-success">
                       <span>Statutory Rebate Exemption:</span>
-                      <span>- {formatZar(ratesData.rebateDeductionZar, DEAL_ZAR_OPTIONS)}</span>
+                      <span>- {formatZar(ratesData.rebateDeductionZar, DEAL_DOSSIER_ZAR_OPTIONS)}</span>
                     </div>
                   )}
                   <div className="flex items-center justify-between">
                     <span>Monthly Property Rates:</span>
-                    <span className="text-surface-100 font-semibold">{formatZar(ratesData.monthlyRatesZar, DEAL_ZAR_OPTIONS)} / mo</span>
+                    <span className="text-surface-100 font-semibold">{formatZar(ratesData.monthlyRatesZar, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
                   <div className="flex items-center justify-between text-surface-400">
                     <span>Water Base Infrastructure Tariff:</span>
-                    <span>{formatZar(ratesData.waterCharge, DEAL_ZAR_OPTIONS)} / mo</span>
+                    <span>{formatZar(ratesData.waterCharge, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
                   <div className="flex items-center justify-between text-surface-400">
                     <span>Electricity Base Access Tariff:</span>
-                    <span>{formatZar(ratesData.electricityCharge, DEAL_ZAR_OPTIONS)} / mo</span>
+                    <span>{formatZar(ratesData.electricityCharge, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
                   <div className="flex items-center justify-between text-surface-400">
                     <span>Refuse & Waste Removal:</span>
-                    <span>{formatZar(ratesData.refuseCharge, DEAL_ZAR_OPTIONS)} / mo</span>
+                    <span>{formatZar(ratesData.refuseCharge, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-surface-800 flex items-center justify-between font-bold text-sm">
                   <span className="text-surface-200">Total Est. Monthly Municipal Overhead:</span>
-                  <span className="text-state-success">{formatZar(ratesData.totalMonthlyOverhead, DEAL_ZAR_OPTIONS)} / mo</span>
+                  <span className="text-state-success">{formatZar(ratesData.totalMonthlyOverhead, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                 </div>
               </div>
 
@@ -513,12 +508,34 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <p className="mt-0.5">{ratesData.formulaRef}. Underwriting values are preserved as frozen audit-proof snapshots upon deal creation.</p>
                 </div>
               </div>
-            </div>
+              </div>
+              )}
           </TabsContent>
 
           {/* TAB 2: ZONING & RIGHTS */}
-          <TabsContent value="zoning" className="mt-0">
+          <TabsContent
+            value="zoning"
+            forceMount
+            hidden={activeTab !== 'zoning'}
+            className="mt-0"
+          >
+            {activeTab === 'zoning' && (
             <div className="space-y-4">
+              {!zoningInfo.isVerified && (
+                <div
+                  role="status"
+                  className="p-3 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-2.5 text-xs"
+                >
+                  <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                  <div>
+                    <div className="font-semibold">Unverified Zoning Envelope</div>
+                    <p className="text-[11px] mt-0.5">
+                      No frozen DMS 2015 zoning envelope is attached to this deal. Height, coverage, floor factor, and permissible uses are unavailable until verified against City of Cape Town zoning records.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
@@ -526,26 +543,34 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.floorFactor}</span>
+                  <span className="text-base font-bold text-surface-100 font-mono">
+                    {zoningInfo.floorFactor != null ? zoningInfo.floorFactor : 'Unavailable'}
+                  </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxHeightMeters}m</span>
+                  <span className="text-base font-bold text-surface-100 font-mono">
+                    {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : 'Unavailable'}
+                  </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
-                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxCoveragePercent}%</span>
+                  <span className="text-base font-bold text-surface-100 font-mono">
+                    {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : 'Unavailable'}
+                  </span>
                 </div>
               </div>
 
               <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
                 <span className="text-xs font-semibold text-surface-200 block">Zoning Scheme Category</span>
-                <p className="text-xs text-surface-300 font-sans">{zoningInfo.category}</p>
+                <p className="text-xs text-surface-300 font-sans">
+                  {zoningInfo.category ?? 'Unverified — no DMS 2015 zoning category captured'}
+                </p>
               </div>
 
-              {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
-                <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
-                  <span className="text-xs font-semibold text-surface-200 block">Primary Permissible Uses (DMS 2015)</span>
+              <div className="p-4 bg-surface-900/60 border border-surface-800 rounded-xl space-y-2">
+                <span className="text-xs font-semibold text-surface-200 block">Primary Permissible Uses (DMS 2015)</span>
+                {zoningInfo.primaryPermittedUses.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {zoningInfo.primaryPermittedUses.map((use, idx) => (
                       <span key={idx} className="bg-surface-800 border border-surface-700 px-2.5 py-1 rounded-md text-xs text-surface-200 font-mono">
@@ -553,13 +578,24 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       </span>
                     ))}
                   </div>
-                </div>
-              )}
+                ) : (
+                  <p className="text-xs text-surface-400 font-mono">
+                    Unavailable — verify DMS 2015 zoning certificate before relying on permitted uses.
+                  </p>
+                )}
+              </div>
             </div>
+            )}
           </TabsContent>
 
           {/* TAB 3: SPATIAL EVIDENCE */}
-          <TabsContent value="evidence" className="mt-0">
+          <TabsContent
+            value="evidence"
+            forceMount
+            hidden={activeTab !== 'evidence'}
+            className="mt-0"
+          >
+            {activeTab === 'evidence' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-surface-400 font-mono">
                 <span>Frozen Spatial Findings ({spatialFindings.length})</span>
@@ -585,10 +621,17 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 ))
               )}
             </div>
+            )}
           </TabsContent>
 
           {/* TAB 4: DUE DILIGENCE CHECKLIST */}
-          <TabsContent value="checklist" className="mt-0">
+          <TabsContent
+            value="checklist"
+            forceMount
+            hidden={activeTab !== 'checklist'}
+            className="mt-0"
+          >
+            {activeTab === 'checklist' && (
             <div className="space-y-4">
               <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                 <div className="flex items-center justify-between mb-2">
@@ -628,25 +671,22 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
                         )}
                       >
-                        <button
+                        <IconButton
                           type="button"
+                          size="compact"
+                          icon={isVerified ? CheckSquare : Square}
+                          label={`Toggle ${item.title}`}
                           onClick={() => handleToggleChecklistItem(item.id)}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
-                          aria-label={`Toggle ${item.title}`}
-                        >
-                          {isVerified ? (
-                            <CheckSquare className="w-4 h-4 text-state-success" />
-                          ) : (
-                            <Square className="w-4 h-4 text-surface-500" />
-                          )}
-                        </button>
+                          iconClassName={isVerified ? 'w-4 h-4 text-state-success' : 'w-4 h-4 text-surface-500'}
+                          className="mt-0.5 text-surface-400 hover:text-primary-400 rounded"
+                        />
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-0.5">
                             <span className={cn('text-xs font-semibold', isVerified ? 'line-through text-surface-400' : 'text-surface-100')}>
                               {item.title}
                             </span>
-                            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded uppercase bg-surface-800 text-surface-400 border border-surface-700">
+                            <span className="text-caption font-mono px-1.5 py-0.2 rounded uppercase bg-surface-800 text-surface-400 border border-surface-700">
                               {item.category}
                             </span>
                           </div>
@@ -665,6 +705,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 )}
               </div>
             </div>
+            )}
           </TabsContent>
         </div>
         </Tabs>
@@ -708,13 +749,6 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             )}
           </div>
         </div>
-
-      {/* Hidden Printable IC Deal Memo Target for react-to-print */}
-      <div className="hidden">
-        <div ref={reportRef}>
-          <DealMemoPDFReport deal={deal} />
-        </div>
-      </div>
       </SheetContent>
     </Sheet>
   );

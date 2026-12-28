@@ -218,7 +218,7 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => open || onClose()}>
-      <DialogContent className="bg-surface-50 border border-surface-200 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative animate-in fade-in zoom-in-95 duration-200">
+      <DialogContent className="bg-surface-50 border border-surface-200 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative">
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
           <h2 id={titleId} className="text-lg font-semibold text-surface-900 flex items-center gap-2">
             <FolderPlus className="h-5 w-5 text-primary-600" aria-hidden="true" />
@@ -317,7 +317,7 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
                     id={projectSelectId}
                     value={selectedProjectId}
                     onChange={(e) => setSelectedProjectId(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 border border-surface-200 rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                    className="w-full min-h-[44px] px-3 py-2 border border-border-control rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   >
                     {projects.map((project) => (
                       <option key={project.id} value={project.id}>
@@ -347,7 +347,7 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
                 value={newProjectTitle}
                 onChange={(e) => setNewProjectTitle(e.target.value)}
                 placeholder="e.g. ERF 1029 Feasibility Study"
-                className="w-full min-h-[44px] px-3 py-2 border border-surface-200 rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                className="w-full min-h-[44px] px-3 py-2 border border-border-control rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               />
             </div>
           )}
@@ -362,7 +362,7 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Add due diligence context or review notes"
               rows={2}
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring resize-none"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring resize-none"
             />
           </div>
 
