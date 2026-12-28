@@ -88,9 +88,9 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
                 <CardTitle className="text-xs font-bold uppercase tracking-widest text-state-success flex items-center justify-between">
                     <span className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-state-success" /> Authority Validation</span>
                     {verdict.addressComplete ? (
-                        <Badge variant="success" emphasis="solid" className="text-[9px] h-4">Complete</Badge>
+                        <Badge variant="success" emphasis="solid" className="text-meta h-4">Complete</Badge>
                     ) : (
-                        <Badge variant="outline" className="text-state-warning border-state-warning-border text-[9px] h-4">Partial</Badge>
+                        <Badge variant="outline" className="text-state-warning border-state-warning-border text-meta h-4">Partial</Badge>
                     )}
                 </CardTitle>
             </CardHeader>
@@ -105,11 +105,11 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
                     <div className="bg-surface-50/50 p-2 rounded border border-state-success/50">
-                        <span className="text-[8px] uppercase font-bold text-surface-400 block mb-0.5">Match Level</span>
+                        <span className="text-meta uppercase font-bold text-surface-400 block mb-0.5">Match Level</span>
                         <span className="text-[10px] font-bold text-surface-700">{verdict.validationGranularity}</span>
                     </div>
                     <div className="bg-surface-50/50 p-2 rounded border border-state-success/50">
-                        <span className="text-[8px] uppercase font-bold text-surface-400 block mb-0.5">Verification</span>
+                        <span className="text-meta uppercase font-bold text-surface-400 block mb-0.5">Verification</span>
                         <span className="text-[10px] font-bold text-state-success flex items-center gap-1">
                             {verdict.hasUnconfirmedComponents ? (
                                 <><AlertTriangle className="w-2.5 h-2.5 text-state-warning" /> Unconfirmed</>

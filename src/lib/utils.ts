@@ -29,6 +29,9 @@
  *     merged class string; redacted text
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Extended tailwind-merge font-size classGroup with the 9 @theme
+ *     typography tokens (display-xl..meta) so cn('text-meta', 'text-fg-secondary')
+ *     preserves both size and color utilities.
  *   - 2026-12-26: Delegated scrubPopiaData to pure src/utils/popiaScrubber.ts
  *   - Replaced the previous leading comment block with this header
  *
@@ -37,8 +40,30 @@
  * ============================================================
  */
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
 import { CLIENT_POPIA_PROFILE, scrubPopiaText } from "../utils/popiaScrubber";
+
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      "font-size": [
+        {
+          text: [
+            "display-xl",
+            "display-lg",
+            "display-md",
+            "h1",
+            "h2",
+            "h3",
+            "body",
+            "small",
+            "meta",
+          ],
+        },
+      ],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

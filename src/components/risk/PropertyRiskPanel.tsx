@@ -196,7 +196,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
             <div key={sub.category} className="bg-surface-50 border border-surface-100 rounded p-2">
               <div className="flex justify-between items-center mb-1 gap-2">
                 <span className="text-xs font-semibold text-surface-800">{sub.category}</span>
-                <span className={cn("text-[9px] px-1.5 py-0.5 rounded border font-bold uppercase shrink-0", display.badgeClass)}>
+                <span className={cn("text-meta px-1.5 py-0.5 rounded border font-bold uppercase shrink-0", display.badgeClass)}>
                   {display.labelText}
                 </span>
               </div>
@@ -231,7 +231,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
          </div>
       ) : null}
       
-      <p className="text-[9px] text-surface-400 mt-3 pt-3 border-t border-surface-200">
+      <p className="text-meta text-surface-400 mt-3 pt-3 border-t border-surface-200">
         This is an automated scoring based on available spatial data (e.g. flood areas, zoning). It does not substitute professional environmental or engineering assessments.
       </p>
     </div>

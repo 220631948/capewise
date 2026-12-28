@@ -403,7 +403,7 @@ export const AppScreensExplorer: React.FC = () => {
                 <Icon className={`h-4 w-4 ${isActive ? "text-white" : "text-surface-300"}`} aria-hidden="true" />
                 <span>{workstation.name}</span>
                 {workstation.isAuthGated && (
-                  <span className="hidden sm:inline-block rounded-full bg-surface-800 px-1.5 py-0.5 text-[9px] font-medium text-surface-200 border border-surface-700/60">
+                  <span className="hidden sm:inline-block rounded-full bg-surface-800 px-1.5 py-0.5 text-meta font-medium text-surface-200 border border-surface-700/60">
                     Pro
                   </span>
                 )}

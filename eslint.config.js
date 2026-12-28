@@ -58,6 +58,10 @@
  *     their named imports via no-restricted-syntax for src/ TS/TSX files.
  *   - 2026-12-25: blocked deprecated React 19 forwardRef (React.forwardRef and
  *     named forwardRef imports from react) via no-restricted-syntax for src/ TS/TSX files.
+ *   - 2026-12-27: added custom-rules/no-arbitrary-text-size with ratcheted legacy
+ *     allowlist (eslint-arbitrary-text-size-legacy-allowlist.mjs) banning sub-10px
+ *     text sizes repository-wide and all text-[...px] in new/migrated files, while
+ *     exempting DealMemoPDFReport.tsx for A4 print layout fit.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -76,6 +80,7 @@ import unusedImports from 'eslint-plugin-unused-imports';
 import reactHooks from 'eslint-plugin-react-hooks';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 import { JSX_A11Y_LEGACY_ALLOWLIST } from './eslint-jsx-a11y-legacy-allowlist.mjs';
+import { ARBITRARY_TEXT_SIZE_LEGACY_ALLOWLIST } from './eslint-arbitrary-text-size-legacy-allowlist.mjs';
 
 const jsxA11yLegacyWarnRules = Object.fromEntries(
   Object.entries(jsxA11y.flatConfigs.recommended.rules ?? {}).map(([rule, setting]) => {
@@ -173,11 +178,26 @@ export default defineConfig(
       'custom-rules/no-raw-fixed-overlay': 'error',
       'custom-rules/no-undersized-custom-controls': 'error',
       'custom-rules/require-accessible-table': 'error',
+      'custom-rules/no-arbitrary-text-size': 'error',
     },
   },
   {
     files: JSX_A11Y_LEGACY_ALLOWLIST,
     rules: jsxA11yLegacyWarnRules,
+  },
+  {
+    files: ARBITRARY_TEXT_SIZE_LEGACY_ALLOWLIST,
+    rules: {
+      'custom-rules/no-arbitrary-text-size': ['error', { minAllowedPx: 10 }],
+    },
+  },
+  {
+    // A4 print deliverable: paper layout requires fixed print-scale sizing that
+    // cannot be forced to screen-only scale sizes without overflowing A4 pages.
+    files: ['src/components/deals/dossier/DealMemoPDFReport.tsx'],
+    rules: {
+      'custom-rules/no-arbitrary-text-size': 'off',
+    },
   },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],

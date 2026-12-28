@@ -169,7 +169,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           <div>
             <h4 className="text-xs font-bold text-fg-primary flex items-center gap-1.5 leading-tight">
               Site Dimension Calculator
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-medium bg-state-success/20 text-state-success border border-state-success/30">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-meta font-mono font-medium bg-state-success/20 text-state-success border border-state-success/30">
                 LIVE GIS
               </span>
             </h4>

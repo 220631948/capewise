@@ -106,7 +106,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
         <div className="flex items-start justify-between mb-3 gap-3">
           <div className="flex-1 min-w-0">
              <div className="flex items-center gap-2 mb-1.5">
-                <div className="p-1 px-1.5 rounded bg-surface-100 border border-surface-200 text-[9px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
+                <div className="p-1 px-1.5 rounded bg-surface-100 border border-surface-200 text-meta font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
                    <TargetIcon className="h-2 w-2" /> {annotation.targetType.replace('-', ' ')}
                 </div>
                 <span className="text-[10px] text-surface-400 font-medium flex items-center gap-1">
@@ -139,11 +139,11 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
            )}
            
            {annotation.sourceRefs && annotation.sourceRefs.length > 0 ? (
-             <div className="text-[9px] text-state-success font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-state-success-border bg-state-success-bg rounded">
+             <div className="text-meta text-state-success font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-state-success-border bg-state-success-bg rounded">
                 Verified: {annotation.sourceRefs.length} Source{annotation.sourceRefs.length !== 1 ? 's' : ''}
              </div>
            ) : (
-             <div className="text-[9px] text-surface-400 font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-surface-200 bg-surface-50 rounded">
+             <div className="text-meta text-surface-400 font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-surface-200 bg-surface-50 rounded">
                 Metadata: Not Available
              </div>
            )}

@@ -721,7 +721,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
           </DialogHeader>
           <form onSubmit={handleSaveWatchlistConfirm} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label className="text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label className="text-surface-500 uppercase tracking-widest text-meta font-mono font-bold block">
                 Watchlist Name
               </label>
               <Input

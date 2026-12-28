@@ -77,6 +77,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Text, MetricValue } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/blobDownload';
 import { Drawing } from '@/hooks/useDrawings';
@@ -351,9 +352,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             <Download className="h-5 w-5 text-state-success shrink-0" aria-hidden="true" />
             <div>
               <span className="font-bold text-surface-900 text-sm">Spatial Data Export</span>
-              <span className="block text-[10px] text-surface-500 font-normal">
+              <Text variant="meta" weight="normal" className="block text-surface-500">
                 CapeWise GIS intelligence package generator
-              </span>
+              </Text>
             </div>
           </DialogTitle>
         </DialogHeader>
@@ -365,16 +366,16 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               <CheckCircle2 className="h-4 w-4 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="font-bold">System Export Generated</p>
-                <p className="text-[10px] mt-0.5 text-state-success">{successMsg}</p>
+                <Text as="p" variant="meta" tone="success" className="mt-0.5">{successMsg}</Text>
               </div>
             </div>
           )}
 
           {/* Step 1: Select Scope */}
           <div className="space-y-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-500 block">
+            <Text as="label" variant="meta" weight="bold" uppercase className="tracking-widest text-surface-500 block">
               1. Select Target scope
-            </label>
+            </Text>
             <div className="grid grid-cols-1 gap-2">
               <button
                 type="button"
@@ -389,10 +390,10 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               >
                 <Layers className="h-5 w-5 text-surface-500 shrink-0" aria-hidden="true" />
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold text-[11px]">Map Drawings & Annotations</p>
-                  <p className="text-[9px] text-surface-600 mt-0.5">
+                  <Text as="p" variant="meta" weight="bold">Map Drawings & Annotations</Text>
+                  <Text as="p" variant="meta" className="text-surface-600 mt-0.5">
                     Exports all customized polygons, pins, and label cards currently created.
-                  </p>
+                  </Text>
                 </div>
               </button>
 
@@ -409,18 +410,18 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               >
                 <MapPin className="h-5 w-5 text-surface-500 shrink-0" aria-hidden="true" />
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold text-[11px]">
+                  <Text as="p" variant="meta" weight="bold">
                     {parcelPreview.parcelCount > 1
                       ? `Selected Property Parcels (${parcelPreview.parcelCount})`
                       : 'Selected Property Parcel'}
-                  </p>
-                  <p className="text-[9px] text-surface-600 mt-0.5">
+                  </Text>
+                  <Text as="p" variant="meta" className="text-surface-600 mt-0.5">
                     {parcelPreview.parcelCount > 1
                       ? `Export all ${parcelPreview.parcelCount} selected parcels from the map in one file.`
                       : parcelPreview.parcelCount === 1
                         ? `Export Erf Number ${singleSelectedParcelLabel || 'Selected Parcel'}`
                         : 'No active parcel selected on the map.'}
-                  </p>
+                  </Text>
                 </div>
               </button>
 
@@ -437,12 +438,12 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               >
                 <Layers className="h-5 w-5 text-surface-500 shrink-0" aria-hidden="true" />
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold text-[11px]">Active GIS Layers</p>
-                  <p className="text-[9px] text-surface-600 mt-0.5">
+                  <Text as="p" variant="meta" weight="bold">Active GIS Layers</Text>
+                  <Text as="p" variant="meta" className="text-surface-600 mt-0.5">
                     {layerSnapshots.length === 0
                       ? 'No active layers toggled on in the map workspace.'
                       : `${layerSnapshots.length} active ${layerSnapshots.length === 1 ? 'layer' : 'layers'} · ${totalRenderedVectorFeatures} rendered ${totalRenderedVectorFeatures === 1 ? 'feature' : 'features'} in viewport`}
-                  </p>
+                  </Text>
                 </div>
               </button>
             </div>
@@ -452,20 +453,20 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           {exportScope === 'active-layers' && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-surface-600">
+                <Text variant="meta" weight="bold" uppercase className="tracking-widest text-surface-600">
                   Active layers in viewport
-                </span>
-                <span className="text-[10px] text-surface-500">
+                </Text>
+                <Text variant="meta" className="text-surface-500">
                   {selectedLayerIds.length} selected
-                </span>
+                </Text>
               </div>
 
               {layerSnapshots.length === 0 ? (
                 <div className="bg-state-warning-bg border border-state-warning-border rounded-xl p-3 flex gap-2.5 items-start">
                   <AlertTriangle className="h-4 w-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
-                  <p className="text-[10px] text-surface-800 leading-normal">
+                  <Text as="p" variant="meta" className="text-surface-800 leading-normal">
                     No active map layers are toggled on. Open the Layers panel and enable at least one vector layer before exporting.
-                  </p>
+                  </Text>
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -496,48 +497,48 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                         />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-surface-900 truncate flex items-center gap-1.5">
+                            <Text variant="meta" weight="bold" truncate className="text-surface-900 flex items-center gap-1.5">
                               {snap.isRestricted && (
                                 <Lock className="h-3 w-3 text-state-warning shrink-0" aria-hidden="true" />
                               )}
                               {snap.name}
-                            </span>
+                            </Text>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-surface-100 text-surface-700 font-medium">
+                              <Text variant="meta" weight="medium" uppercase className="tracking-wide px-1.5 py-0.5 rounded bg-surface-100 text-surface-700">
                                 {snap.category}
-                              </span>
-                              <span className="text-[10px] font-mono text-surface-700">
+                              </Text>
+                              <MetricValue variant="meta" weight="normal" className="text-surface-700">
                                 {snap.isRasterOnly ? 'Raster' : `${snap.featureCount}`}
-                              </span>
+                              </MetricValue>
                             </div>
                           </div>
 
                           {snap.attribution && (
-                            <p className="text-[9px] text-surface-500 mt-0.5 truncate">
+                            <Text as="p" variant="meta" truncate className="text-surface-500 mt-0.5">
                               Attribution: {snap.attribution}
-                            </p>
+                            </Text>
                           )}
 
                           {snap.isRestricted && (
-                            <p className="text-[9px] text-state-warning mt-0.5 leading-snug">
+                            <Text as="p" variant="meta" tone="warning" className="mt-0.5 leading-snug">
                               {isLocked
                                 ? `Locked (restricted rights): ${snap.license || 'Written publisher permission required before export.'}`
                                 : 'Restricted rights override enabled for this export.'}
-                            </p>
+                            </Text>
                           )}
 
                           {snap.isRasterOnly && (
-                            <p className="text-[9px] text-surface-500 mt-0.5">
+                            <Text as="p" variant="meta" className="text-surface-500 mt-0.5">
                               Raster overlay — no vector geometry available to export.
-                            </p>
+                            </Text>
                           )}
 
                           {!snap.isRasterOnly && snap.featureCount === 0 && (
-                            <p className="text-[9px] text-state-warning mt-0.5">
+                            <Text as="p" variant="meta" tone="warning" className="mt-0.5">
                               {snap.isBelowMinZoom && typeof snap.minZoom === 'number'
                                 ? `0 rendered features — zoom in to level ${snap.minZoom}+ to load this layer.`
                                 : '0 rendered features in current viewport — zoom in or pan to layer coverage.'}
-                            </p>
+                            </Text>
                           )}
                         </div>
                       </label>
@@ -549,13 +550,13 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               {layerSnapshots.length > 0 && totalRenderedVectorFeatures === 0 && (
                 <div className="bg-state-warning-bg border border-state-warning-border rounded-xl p-3 flex gap-2.5 items-start">
                   <AlertTriangle className="h-4 w-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
-                  <p className="text-[10px] text-surface-800 leading-normal">
+                  <Text as="p" variant="meta" className="text-surface-800 leading-normal">
                     {allActiveAreRasterOnly
                       ? 'Only raster overlays are currently active. Toggle a vector layer in the Layers panel before exporting.'
                       : zoomGatedMinZoom !== null
                         ? `No vector features are rendered at the current zoom level. Zoom in to level ${zoomGatedMinZoom}+ or toggle a visible vector layer before exporting.`
                         : 'No rendered vector features are visible in the current viewport. Zoom in or pan to layer coverage before exporting.'}
-                  </p>
+                  </Text>
                 </div>
               )}
 
@@ -567,29 +568,29 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                     onChange={(e) => handleToggleRestrictedOverride(e.target.checked)}
                     className="mt-0.5 h-3.5 w-3.5 accent-primary-600 focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
-                  <span className="text-[10px] text-surface-800 leading-snug">
+                  <Text variant="meta" className="text-surface-800 leading-snug">
                     <strong>Rights override:</strong> Include restricted layers ({restrictedSnapshots.map((s) => s.name).join(', ')}). I confirm written publisher permission is on file.
-                  </span>
+                  </Text>
                 </label>
               )}
 
               <div className="bg-surface-50 border border-surface-200 p-3 rounded-xl flex gap-2 items-start">
                 <Info className="h-3.5 w-3.5 text-surface-500 shrink-0 mt-0.5" aria-hidden="true" />
-                <p className="text-[9.5px] text-surface-600 leading-normal">
+                <Text as="p" variant="meta" className="text-surface-600 leading-normal">
                   Viewport extraction exports vector features currently visible at the active zoom level.
                   {hasActiveVectorTileLayer
                     ? ' Vector-tile layers (erf_boundaries, wcg-provincial-cadastre, cct-udz-boundary) may clip polygons at tile edges.'
                     : ' Vector-tile layers may clip polygons at tile boundaries.'}
-                </p>
+                </Text>
               </div>
             </div>
           )}
 
           {/* Step 2: Format Choice */}
           <div className="space-y-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
+            <Text as="label" variant="meta" weight="bold" uppercase className="tracking-widest text-surface-600 block">
               2. Select file format
-            </label>
+            </Text>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
@@ -603,7 +604,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 )}
               >
                 <FileJson className="h-4 w-4 text-state-success shrink-0" aria-hidden="true" />
-                <span className="text-[10px]">GeoJSON (.geojson)</span>
+                <Text variant="meta">GeoJSON (.geojson)</Text>
               </button>
 
               <button
@@ -618,7 +619,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 )}
               >
                 <Compass className="h-4 w-4 text-state-success shrink-0" aria-hidden="true" />
-                <span className="text-[10px]">AutoCAD (.dxf)</span>
+                <Text variant="meta">AutoCAD (.dxf)</Text>
               </button>
 
               <button
@@ -633,7 +634,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 )}
               >
                 <FileCode className="h-4 w-4 text-state-success shrink-0" aria-hidden="true" />
-                <span className="text-[10px]">Google KML (.kml)</span>
+                <Text variant="meta">Google KML (.kml)</Text>
               </button>
 
               <button
@@ -648,7 +649,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 )}
               >
                 <FileSpreadsheet className="h-4 w-4 text-state-success shrink-0" aria-hidden="true" />
-                <span className="text-[10px]">CSV (.csv)</span>
+                <Text variant="meta">CSV (.csv)</Text>
               </button>
             </div>
           </div>
@@ -656,9 +657,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           {/* Step 3: CAD Coordinate System (DXF only) */}
           {exportFormat === 'dxf' && (
             <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
+              <Text as="label" variant="meta" weight="bold" uppercase className="tracking-widest text-surface-600 block">
                 3. CAD Coordinate System
-              </label>
+              </Text>
               <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="DXF coordinate reference system">
                 {([
                   { id: 'lo19', label: 'Lo19 Metres', sub: 'EPSG:2048' },
@@ -678,8 +679,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                         : 'border-surface-200 bg-surface-50 hover:border-surface-400 text-surface-700',
                     )}
                   >
-                    <span className="text-[10px] font-bold leading-tight">{opt.label}</span>
-                    <span className="text-[9px] font-mono text-surface-600 mt-0.5">{opt.sub}</span>
+                    <Text variant="meta" weight="bold" className="leading-tight">{opt.label}</Text>
+                    <MetricValue variant="meta" weight="normal" className="text-surface-600 mt-0.5">{opt.sub}</MetricValue>
                   </button>
                 ))}
               </div>
@@ -688,7 +689,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
 
           <div className="bg-surface-50 border border-surface-100 p-3.5 rounded-2xl flex gap-2.5 items-start">
             <Info className="h-3.5 w-3.5 text-surface-500 shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="text-[10px] text-surface-600 leading-normal">
+            <Text as="p" variant="meta" className="text-surface-600 leading-normal">
               {exportFormat === 'dxf' ? (
                 <>
                   AutoCAD R2000 ASCII DXF runs client-side with category-separated CAD layers (<code>ERF_BOUNDARY</code>, <code>ZONING_OVERLAY</code>, <code>INFRASTRUCTURE</code>, <code>ENVIRONMENT</code>, <code>RISK_HAZARD</code>, <code>LAND_USE</code>, <code>TRANSPORT</code>, <code>DRAWINGS</code>, <code>ANNOTATIONS</code>, <code>LABELS</code>) in{' '}
@@ -705,17 +706,17 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                   Exports run client-side with zero external network calls. Coordinates conform to <strong>WGS84 (EPSG:4326)</strong> with Null Island validation.
                 </>
               )}
-            </p>
+            </Text>
           </div>
         </div>
 
         {/* Footer */}
         <DialogFooter className="p-5 border-t border-surface-100 bg-surface-50 shrink-0">
-          <Button variant="outline" className="flex-1 text-[11px]" onClick={onClose}>
+          <Button variant="outline" className="flex-1 text-meta" onClick={onClose}>
             Cancel
           </Button>
           <Button
-            className="flex-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold text-[11px]"
+            className="flex-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold text-meta"
             onClick={handleStartExport}
             disabled={isExporting}
           >

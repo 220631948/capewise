@@ -90,7 +90,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
           {suburb.medianValueZar != null ? `R ${suburb.medianValueZar.toLocaleString()}` : <span className="text-surface-400 italic">—</span>}
           <span
             className={cn(
-              "inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase",
+              "inline-flex items-center rounded px-1.5 py-0.5 text-meta font-bold uppercase",
               "bg-primary-100 text-primary-700"
             )}
             title="Median value from CCT Open Data Portal — municipal valuation roll GV2025"
@@ -105,7 +105,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
           {suburb.zarPerSqm != null ? `R ${Math.round(suburb.zarPerSqm).toLocaleString()}` : <span className="text-surface-400 italic">—</span>}
           <span
             className={cn(
-              "inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase",
+              "inline-flex items-center rounded px-1.5 py-0.5 text-meta font-bold uppercase",
               "bg-primary-100 text-primary-700"
             )}
             title="ZAR/m² from CCT Open Data Portal — municipal valuation roll GV2025"
@@ -120,7 +120,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
           {suburb.propertyCount.toLocaleString()}
           <span
             className={cn(
-              "inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase",
+              "inline-flex items-center rounded px-1.5 py-0.5 text-meta font-bold uppercase",
               "bg-state-success-bg text-state-success"
             )}
             title="Factual parcel count from CCT Open Data Portal — municipal valuation roll GV2025"

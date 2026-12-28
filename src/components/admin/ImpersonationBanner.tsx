@@ -89,7 +89,7 @@ export const ImpersonationBanner = () => {
                 Impersonating Session
               </span>
               {isReadOnly && (
-                <span className="bg-surface-900/60 text-surface-200 border border-surface-500/40 px-1.5 py-0.5 rounded text-[9px] font-mono uppercase shrink-0 flex items-center gap-1">
+                <span className="bg-surface-900/60 text-surface-200 border border-surface-500/40 px-1.5 py-0.5 rounded text-meta font-mono uppercase shrink-0 flex items-center gap-1">
                   <Lock className="w-2.5 h-2.5 text-surface-300" />
                   Read-Only
                 </span>

@@ -91,17 +91,17 @@
 @import "tailwindcss";
 
 /*
- * Self-hosted web fonts (LPD-011, corrected 2026-10-13) — replaces the Google Fonts stylesheet
+ * Self-hosted web fonts (LPD-011, corrected 2026-10-13; fvar ranges unlocked 2026-12-27) — replaces the Google Fonts stylesheet
  * that index.html previously pulled from fonts.googleapis.com. THREE files, not thirteen: Google
  * serves ONE wght-variable woff2 per latin subset, so the original "13 weights" plan would have
  * stored the same bytes 4-5x over. Files live in public/assets/fonts/ and are cached immutably
  * under the firebase.json /assets/** rule. Same family names, so no token changes below.
- * OFL-licensed: Inter, Space Grotesk, JetBrains Mono.
+ * OFL-licensed: Inter (fvar wght 100..900), Space Grotesk (300..700), JetBrains Mono (fvar wght 400..800).
  */
 @font-face {
   font-family: "Inter";
   font-style: normal;
-  font-weight: 300 700;
+  font-weight: 100 900;
   font-display: swap;
   src: url("/assets/fonts/inter-latin-wght.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
@@ -117,7 +117,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-weight: 400 500;
+  font-weight: 400 800;
   font-display: swap;
   src: url("/assets/fonts/jetbrains-mono-latin-wght.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;

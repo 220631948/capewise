@@ -498,12 +498,12 @@ export const FeatureVerificationPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 text-xs font-mono text-surface-700">
                   <div>
-                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">WORKSPACE PROFILE</p>
+                    <p className="text-surface-600 uppercase tracking-widest text-meta font-bold mb-1">WORKSPACE PROFILE</p>
                     <p><span className="text-surface-600">Name:</span> <strong className="text-surface-900 capitalize">{profile?.tenantId ? profile.tenantId.replace('tenant-', 'Precinct ') : 'Cape Town Intelligence Unified'}</strong></p>
                     <p><span className="text-surface-600">Tenant Hash:</span> <strong className="text-primary-700">{profile?.tenantId || 'tenant-cct-enterprise'}</strong></p>
                   </div>
                   <div>
-                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">BOUNDARY POLICIES</p>
+                    <p className="text-surface-600 uppercase tracking-widest text-meta font-bold mb-1">BOUNDARY POLICIES</p>
                     <p><span className="text-surface-600">Isolation Standard:</span> <strong>RFC 7946 Tenant Isolation</strong></p>
                     <p><span className="text-surface-600">Local Residency:</span> <strong className="text-surface-900">Cape Town Cloud District</strong></p>
                   </div>
@@ -591,7 +591,7 @@ export const FeatureVerificationPage: React.FC = () => {
                           <span className="text-xs font-bold text-surface-900 truncate">
                             {p.name}
                           </span>
-                          <span className="text-[9px] text-surface-600 leading-tight block mt-1 line-clamp-1">
+                          <span className="text-meta text-surface-600 leading-tight block mt-1 line-clamp-1">
                             {p.desc}
                           </span>
                         </button>
@@ -767,22 +767,22 @@ export const FeatureVerificationPage: React.FC = () => {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
                       <div>
-                        <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">RESOLVED LOCATION</p>
+                        <p className="text-meta text-primary-300 font-bold uppercase tracking-widest">RESOLVED LOCATION</p>
                         <p className="font-extrabold text-white">{osintResponse.locationName}</p>
                       </div>
                       <div>
-                        <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">RESOLVED LAT/LNG</p>
+                        <p className="text-meta text-primary-300 font-bold uppercase tracking-widest">RESOLVED LAT/LNG</p>
                         <p className="font-extrabold text-white">Lat: {osintResponse.coordinates?.lat} • Lng: {osintResponse.coordinates?.lng}</p>
                       </div>
                     </div>
 
                     <div className="pt-2 border-t border-primary-500/10 space-y-2">
                       <div>
-                        <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">SPATIAL CRITICAL INTERFERENCE ASSESSMENT</p>
+                        <p className="text-meta text-primary-300 font-extrabold uppercase tracking-widest">SPATIAL CRITICAL INTERFERENCE ASSESSMENT</p>
                         <p className="text-surface-300 leading-relaxed text-[11px] mt-0.5">{osintResponse.findings}</p>
                       </div>
                       <div>
-                        <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">INTELLIGENCE RECOMMENDATION</p>
+                        <p className="text-meta text-primary-300 font-extrabold uppercase tracking-widest">INTELLIGENCE RECOMMENDATION</p>
                         <p className="text-primary-200 leading-relaxed text-[11px] mt-0.5">{osintResponse.recommendation}</p>
                       </div>
                     </div>

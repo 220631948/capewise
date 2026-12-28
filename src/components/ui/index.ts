@@ -37,6 +37,7 @@
  *   - 2026-12-24: Deleted zero-caller primitives (MapFlythrough, ObservedChartContainer,
  *     ScrollScene, progress) from disk and removed their notes from this barrel.
  *   - 2026-12-27: Added StatusBadge and InlineLink accessibility primitives.
+ *   - 2026-12-27: Added Text and MetricValue semantic typography primitives.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -63,6 +64,24 @@ export {
   type HeadingSectionProps,
   type SectionHeadingProps,
 } from './SectionHeading';
+export {
+  Text,
+  textVariants,
+  type TextProps,
+  type TextVariant,
+  type TextTone,
+  type TextWeight,
+  type TextElement,
+} from './Text';
+export {
+  MetricValue,
+  metricValueVariants,
+  type MetricValueProps,
+  type MetricValueVariant,
+  type MetricValueWeight,
+  type MetricValueTone,
+  type MetricValueElement,
+} from './MetricValue';
 export { CollectionStateView } from './CollectionStateView';
 export { Badge, type BadgeProps } from './Badge';
 export {
