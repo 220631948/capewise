@@ -33,6 +33,8 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `parcels_in_buffer` | New (agent-core) | — | `center, radiusM` | Intersected parcels | Core spatial query |
 | `osm_query` | Overpass (direct) | POST | `query (QL), timeoutSeconds?, maxElements?` | OSM elements (nodes/ways/relations) | "What amenities/facilities are here?" |
 | `osm_geocoder` | Nominatim (direct) | GET | `query` OR `lat, lon`, `limit?` | Resolved address + coordinates | "Where is X?" |
+| `wcg_spatial_query` | `gis.westerncape.gov.za` (ArcGIS REST) | GET | `layer? (cadastre\|psdf\|admin_boundaries), lngLat?, polygonJson?, maxFeatures?` | GeoJSON features + WCG attribution | "What provincial cadastre/PSDF/admin overlays cover this site?" |
+| `streetview_metadata` | `/api/property/streetview-availability` | GET | `lngLat` | Panorama availability, pano ID, capture date | "Is Street View imagery available here and when was it captured?" |
 
 ### Tier 2: Planning Intelligence
 
@@ -97,12 +99,10 @@ interface ToolContext {
 Hardcoded in the `/api/proxy` handler (server.ts, `allowedDomains`). Current set:
 
 ```
-gis.westerncape.gov.za        ← WC provincial hosted layers
-citymaps.capetown.gov.za      ← CoCT city maps
+gis.westerncape.gov.za        ← WC provincial hosted layers (wcg_spatial_query)
 services6.arcgis.com          ← CoCT ODP (parcels, zoning, valuations, etc.)
 esapqa.capetown.gov.za        ← CoCT hosted layers
 opendata.arcgis.com           ← ArcGIS open data
-arcgis.com                    ← ArcGIS umbrella
 nominatim.openstreetmap.org   ← OSM geocoder (osm_geocoder)
 overpass-api.de               ← OSM Overpass primary (osm_query)
 overpass.kumi.systems         ← OSM Overpass fallback mirror (osm_query)
@@ -111,7 +111,7 @@ api.opencagedata.com          ← OpenCage geocoder
 
 `earthengine.googleapis.com` is documented as a future GEE host but is **NOT** in the allowlist.
 
-Agent-core tools MUST respect this allowlist: every host a tool reaches through the browser gateway via `tool.egress` must appear here. Adding a browser-gateway host requires adding it to BOTH `tool.egress` and `server.ts` `allowedDomains` (OSINT constraint #4). Direct server-side hosts (for example `solar.googleapis.com` and `places.googleapis.com`) are declared in `tool.egress` only and recorded in the direct-egress inventory in `docs/engineering/domains/agent-core.md` § Egress enforcement; they are deliberately absent from the proxy allowlist.
+Agent-core tools MUST respect this allowlist: every host a tool reaches through the browser gateway via `tool.egress` must appear here. Adding a browser-gateway host requires adding it to BOTH `tool.egress` and `server.ts` `allowedDomains` (OSINT constraint #4). Direct server-side hosts (for example `solar.googleapis.com`, `places.googleapis.com`, and `maps.googleapis.com`) are declared in `tool.egress` only and recorded in the direct-egress inventory in `docs/engineering/domains/agent-core.md` § Egress enforcement; they are deliberately absent from the proxy allowlist.
 
 ## 5. Priority for Phase 1 Scaffold
 

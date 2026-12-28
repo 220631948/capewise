@@ -189,9 +189,10 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       tier: 1,
       assertions: [
         `Returned ${elements.length} OpenStreetMap element(s) via Overpass (${sourceUrl})`,
+        'OSM data is © OpenStreetMap contributors (ODbL)',
         ...(typeof payload.remark === 'string'
           ? [`Overpass remark: ${payload.remark}`]
-          : ['OSM data is © OpenStreetMap contributors (ODbL)']),
+          : []),
       ],
     };
 

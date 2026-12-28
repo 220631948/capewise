@@ -734,6 +734,111 @@ test('t15. POST /api/places/nearbySearch warns on non-429 HTTP error and returns
   }
 });
 
+test('t16. GET /api/places/nearby aborts cleanly when upstream exceeds per-request timeout', async () => {
+  const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'test-google-places-key';
+
+  const timeoutApp = express();
+  timeoutApp.use(express.json());
+  registerPlacesRoutes(timeoutApp, {
+    ...stubDeps,
+    mapsLimiter: (_req, _res, next) => next(),
+    fetchTimeoutMs: 30,
+  });
+
+  const http = await import('node:http');
+  const srv = http.createServer(timeoutApp);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  const localBase = `http://127.0.0.1:${port}`;
+
+  let sawSignal = false;
+  let aborted = false;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.startsWith('https://places.googleapis.com/')) {
+      sawSignal = Boolean(init?.signal);
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(init.signal?.reason ?? new Error('Aborted'));
+        });
+      });
+    }
+    return origFetch(input, init);
+  }) as typeof fetch;
+
+  try {
+    const res = await fetch(`${localBase}/api/places/nearby?lat=-33.9249&lng=18.4241`);
+    assert.equal(sawSignal, true, 'GET /api/places/nearby must pass AbortSignal to upstream fetch');
+    assert.equal(aborted, true, 'GET /api/places/nearby upstream fetch must abort on timeout');
+    assert.equal(res.status, 500);
+  } finally {
+    globalThis.fetch = origFetch;
+    process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('t17. POST /api/places/nearbySearch aborts cleanly when a category fetch exceeds per-request timeout', async () => {
+  const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'test-google-places-key';
+
+  const timeoutApp = express();
+  timeoutApp.use(express.json());
+  registerPlacesRoutes(timeoutApp, {
+    ...stubDeps,
+    mapsLimiter: (_req, _res, next) => next(),
+    fetchTimeoutMs: 30,
+  });
+
+  const http = await import('node:http');
+  const srv = http.createServer(timeoutApp);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  const localBase = `http://127.0.0.1:${port}`;
+
+  let abortedCount = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.startsWith('https://places.googleapis.com/')) {
+      assert.ok(init?.signal, 'POST /api/places/nearbySearch must pass combined AbortSignal');
+      return await new Promise<Response>((_resolve, reject) => {
+        if (init.signal?.aborted) {
+          abortedCount += 1;
+          reject(init.signal.reason ?? new Error('Aborted'));
+          return;
+        }
+        init.signal?.addEventListener('abort', () => {
+          abortedCount += 1;
+          reject(init.signal?.reason ?? new Error('Aborted'));
+        });
+      });
+    }
+    return origFetch(input, init);
+  }) as typeof fetch;
+
+  try {
+    const res = await fetch(`${localBase}/api/places/nearbySearch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-trace-id': 'trace-places-timeout' },
+      body: JSON.stringify({ center: [18.4241, -33.9249], radiusMeters: 1500 }),
+    });
+    assert.ok(abortedCount >= 1, 'Expected at least one category fetch to abort on timeout');
+    assert.equal(res.status, 502);
+    const body = (await res.json()) as { code?: string };
+    assert.equal(body.code, 'provider_error');
+  } finally {
+    globalThis.fetch = origFetch;
+    process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
 test('teardown: stop test server', async () => {
   await new Promise<void>((resolve) => (server as any).close(() => resolve()));
 });

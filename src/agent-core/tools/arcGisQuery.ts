@@ -94,11 +94,14 @@ function toEsriPolygonGeometry(polygonJson: unknown): string {
   return JSON.stringify({ rings, spatialReference: { wkid: 4326 } });
 }
 
+export const DEFAULT_ARCGIS_TIMEOUT_MS = 15_000;
+
 export interface FeatureQueryParams {
   center?: LngLat;
   polygonJson?: unknown;
   outFields?: string[];
   maxFeatures?: number;
+  timeoutMs?: number;
 }
 
 export async function queryFeatureServer(
@@ -127,15 +130,29 @@ export async function queryFeatureServer(
     query.set('geometry', `{"x":${params.center[0]},"y":${params.center[1]}}`);
   }
 
-  const response = await fetcher(`${endpoint}/query?${query.toString()}`, {
-    headers: { Accept: 'application/geo+json, application/json' },
-  });
-  if (!response.ok) {
-    throw new Error(
-      `FeatureServer query failed (${response.status}): ${response.statusText}`
-    );
+  const rawTimeout = params.timeoutMs ?? DEFAULT_ARCGIS_TIMEOUT_MS;
+  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0
+    ? rawTimeout
+    : DEFAULT_ARCGIS_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort(new Error(`FeatureServer query timed out after ${timeoutMs}ms`));
+  }, timeoutMs);
+
+  try {
+    const response = await fetcher(`${endpoint}/query?${query.toString()}`, {
+      headers: { Accept: 'application/geo+json, application/json' },
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(
+        `FeatureServer query failed (${response.status}): ${response.statusText}`
+      );
+    }
+    return (await response.json()) as FeatureCollection;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  return (await response.json()) as FeatureCollection;
 }
 
 export { assertValidCenter };

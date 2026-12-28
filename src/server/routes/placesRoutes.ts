@@ -87,6 +87,7 @@ import type { PlaceRecord, NeighborhoodErrorResponse } from '../../types/neighbo
 import { haversineMeters } from '../../utils/haversine.ts';
 
 export const DEFAULT_NEARBY_SEARCH_CONCURRENCY = 3;
+export const DEFAULT_PLACES_FETCH_TIMEOUT_MS = 10_000;
 const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_IN_FLIGHT_CATEGORY_FETCHES = 1000;
 
@@ -266,6 +267,15 @@ export interface PlacesRouteDependencies {
   mapsLimiter: RequestHandler;
   /** Optional concurrency cap for category lookups in POST /api/places/nearbySearch (defaults to 3). */
   nearbySearchConcurrency?: number;
+  /** Optional per-request upstream fetch timeout in ms for Google Places calls (defaults to 10000). */
+  fetchTimeoutMs?: number;
+}
+
+function resolvePlacesFetchTimeoutMs(configured?: number): number {
+  if (typeof configured === 'number' && Number.isFinite(configured) && configured > 0) {
+    return configured;
+  }
+  return DEFAULT_PLACES_FETCH_TIMEOUT_MS;
 }
 
 function resolveNearbySearchConcurrency(configured?: number): number {
@@ -361,17 +371,29 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         body.includedTypes = (categories as string).split(',');
       }
 
-      const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating'
-        },
-        body: JSON.stringify(body)
-      });
+      const fetchTimeoutMs = resolvePlacesFetchTimeoutMs(deps.fetchTimeoutMs);
+      const nearbyTimeoutController = new AbortController();
+      const nearbyTimeoutId = setTimeout(() => {
+        nearbyTimeoutController.abort(new Error(`Google Places nearby search timed out after ${fetchTimeoutMs}ms`));
+      }, fetchTimeoutMs);
 
-      const data = await response.json();
+      let data: { places?: unknown[] };
+      try {
+        const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': 'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating'
+          },
+          body: JSON.stringify(body),
+          signal: nearbyTimeoutController.signal,
+        });
+
+        data = await response.json();
+      } finally {
+        clearTimeout(nearbyTimeoutId);
+      }
       const results = data.places || [];
 
       try {
@@ -657,6 +679,18 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
               includedTypes: tableATypes,
             };
 
+            const fetchTimeoutMs = resolvePlacesFetchTimeoutMs(deps.fetchTimeoutMs);
+            const requestTimeoutController = new AbortController();
+            const requestTimeoutId = setTimeout(() => {
+              requestTimeoutController.abort(
+                new Error(`Google Places searchNearby (${cat}) timed out after ${fetchTimeoutMs}ms`)
+              );
+            }, fetchTimeoutMs);
+            const combinedSignal = AbortSignal.any([
+              abortController.signal,
+              requestTimeoutController.signal,
+            ]);
+
             try {
               const gRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
                 method: 'POST',
@@ -666,7 +700,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
                   'X-Goog-FieldMask': NEARBY_FIELD_MASK,
                 },
                 body: JSON.stringify(requestBody),
-                signal: abortController.signal,
+                signal: combinedSignal,
               });
 
               if (gRes.status === 429) {
@@ -721,6 +755,8 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
                 abortController.abort();
                 task.resolve({ status: 'network_error', category: cat, error: errObj });
               }
+            } finally {
+              clearTimeout(requestTimeoutId);
             }
           }
         };

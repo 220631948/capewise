@@ -112,15 +112,14 @@ configured but fails at runtime, or a browser-reachable proxy wider than the pro
 ### 1. Browser gateway: `/api/proxy`
 
 Client-supplied URLs pass through the exact-host `allowedDomains` `Set` on the `/api/proxy` route
-in `server.ts` (`server.ts:987-1008`). That allowlist — not `tool.egress` — is the enforcement
+in `server.ts` (`server.ts:1138-1157`). That allowlist — not `tool.egress` — is the enforcement
 boundary for browser-gateway traffic. A host fetched through this route must be present in both
 places.
 
-Current exact-host allowlist (20 hosts):
+Current exact-host allowlist (18 hosts):
 
 ```
 gis.westerncape.gov.za
-citymaps.capetown.gov.za
 services6.arcgis.com
 esapqa.capetown.gov.za
 opendata.arcgis.com
@@ -138,7 +137,6 @@ firms.modaps.eosdis.nasa.gov
 tiles.openfreemap.org
 demotiles.maplibre.org
 basemaps.cartocdn.com
-s3.amazonaws.com
 ```
 
 The proxy also enforces HTTPS-only URLs, rejects URLs carrying embedded credentials, resolves
@@ -161,6 +159,7 @@ Direct-egress inventory (verified 2026-10-28):
 |---|---|---|
 | `solar.googleapis.com` | `POST /api/maps/solar`; `env_solar` tool declaration | Server-side `fetch` with the server-held Maps key. `env_solar` makes no direct call; it resolves through the route (`src/agent-core/tools/envSolar.ts`). |
 | `places.googleapis.com` | `/api/places/*`, `/api/maps/places` and `/api/maps/autocomplete` routes; `neighborhood_profile` tool declaration | Server-side `fetch`. The agent tool calls `/api/places/nearbySearch` through injected `deps.fetch`, never the host directly (`src/agent-core/tools/neighborhoodProfile.ts`). |
+| `maps.googleapis.com` | `/api/property/streetview-availability` and `/api/streetview/metadata` routes; `streetview_metadata` tool declaration | Server-side `fetch` with the server-held Maps key. The agent tool calls `/api/property/streetview-availability` through injected `deps.fetch`, never the host directly (`src/agent-core/tools/streetviewMetadata.ts`). |
 
 A new direct-egress host must be declared in the owning tool's `tool.egress` (when an agent tool
 represents it) **and** recorded in this inventory. It must not be added to `/api/proxy` unless

@@ -98,7 +98,7 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
   tier: "spatial",
   costEstimateCent: 0,
   requiresAuth: true,
-  egress: ["earth-search.aws.element84.com", "planetarycomputer.microsoft.com"],
+  egress: ["earth-search.aws.element84.com"],
   handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
     const [minLng, minLat, maxLng, maxLat] = input.bbox;
 
@@ -186,6 +186,7 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
     const assertions = [
       `Sentinel-2 L2A scene ${scene.id} acquired on ${new Date(scene.properties.datetime).toLocaleDateString("en-ZA")}`,
       `NDVI index not computed: B04/B08 band asset URLs returned without pixel sampling`,
+      `Contains modified Copernicus Sentinel-2 data (ESA, CC-BY 4.0)`,
     ];
     if (isMarginalCloud) {
       assertions.push("[cloud-degraded] Marginal cloud cover (>15%) over observation sector");

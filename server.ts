@@ -1137,7 +1137,6 @@ async function startServer() {
   // Exact-host allowlist (no wildcard suffix matching)
   const allowedDomains = new Set([
     'gis.westerncape.gov.za',
-    'citymaps.capetown.gov.za',
     'services6.arcgis.com',
     'esapqa.capetown.gov.za',
     'opendata.arcgis.com',
