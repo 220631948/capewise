@@ -993,7 +993,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               <div
                 role="region"
                 aria-label="Select suburb to disambiguate Erf"
-                className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3 space-y-2"
+                className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 space-y-2"
               >
                 <p className="text-xs font-semibold text-state-warning">
                   Multiple suburbs match Erf {erfInput.trim()}. Choose a suburb to continue:
@@ -1016,7 +1016,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             {erfLookupError && (
               <p
                 role="alert"
-                className="flex items-start gap-2 rounded-lg border border-state-error/40 bg-state-error/10 px-3 py-2 text-xs text-state-error"
+                className="flex items-start gap-2 rounded-lg border border-state-error-border bg-state-error-bg px-3 py-2 text-xs text-state-error"
               >
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{erfLookupError}</span>
