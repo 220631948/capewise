@@ -41,6 +41,9 @@ regexes = [
     # src/contexts/CompareContext.tsx — storage key constant, not a credential
     # (generic-api-key rule). Intentional fixture value.
     '''capewise_compare_items_v1''',
+    # src/types/conveyancing.ts L111 — TypeScript union type name on
+    # `key: MpblS137MilestoneKey;`, not a credential (generic-api-key rule).
+    '''MpblS137MilestoneKey''',
 ]
 
 paths = [
