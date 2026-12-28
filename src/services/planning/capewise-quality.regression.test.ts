@@ -540,16 +540,19 @@ async function main(): Promise<void> {
     assert.match(String(out.result), /municipal submission and verification against official City of Cape Town zoning registers/);
   });
 
-  // 20. CoCT FY2025 Retreat rates regression (AGENTS.md section 5).
+  // 20. CoCT Retreat rates regression: active coctFY2025() delegates to FY2026/27 post-SAPOA uniform factors with zero unverified utilities.
   await check('rates/retreat-fy2025-regression', () => {
     const res = SpatialComputationService.coctFY2025(1450000, 'Single Residential 1');
     assert.equal(res.isCommercial, false);
-    assert.equal(res.band.id, '2025-band-standard');
-    assert.equal(res.monthlyPropertyRatesZar, 513);
-    assert.equal(res.totalMonthlyUtilityEstimateZar, 978);
+    assert.equal(res.band.id, '2026-post-sapoa-uniform');
+    assert.equal(res.monthlyPropertyRatesZar, 485);
+    assert.equal(res.monthlyWaterBaseZar, 0);
+    assert.equal(res.monthlyElectricityBaseZar, 0);
+    assert.equal(res.monthlyRefuseBaseZar, 0);
+    assert.equal(res.totalMonthlyUtilityEstimateZar, 485);
     const com = SpatialComputationService.coctFY2025(1450000, 'GB1 General Business');
     assert.equal(com.isCommercial, true);
-    assert.equal(com.monthlyPropertyRatesZar, 1294);
+    assert.equal(com.monthlyPropertyRatesZar, 2043);
     const fy24 = SpatialComputationService.computeValuationMatrix(1450000, 'Single Residential 1', '2024');
     assert.ok(fy24.monthlyPropertyRatesZar !== res.monthlyPropertyRatesZar, 'FY bands must differ across tariff years');
   });
@@ -1065,10 +1068,10 @@ async function main(): Promise<void> {
     assert.deepEqual(reprojectLoToWgs84(18.4877, -34.0547), [18.4877, -34.0547]);
   });
 
-  // 41. Canonical monthly rates helper matches the FY2025 matrix.
+  // 41. Canonical monthly rates helper delegates to FY2026/27 post-SAPOA uniform rates.
   await check('valuation/canonical-monthly-rates', () => {
-    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, false), 312);
-    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, true), 893);
+    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, false), 222);
+    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, true), 1409);
   });
 
   await check('valuation/export-formula-includes-band-rebate', async () => {
@@ -1091,12 +1094,15 @@ async function main(): Promise<void> {
       assert.match(exported.rateFormula, /round/i);
       assert.match(exported.rateFormula, /\/ 12/);
       const matrix = SpatialComputationService.coctFY2025(1_000_000, 'SR1');
-      assert.equal(matrix.band.rebatePercent, 15);
+      assert.equal(matrix.band.rebatePercent, 0);
       assert.equal(
         Math.round((matrix.taxableValueZar * matrix.band.residentialRateFactor / 12) * (1 - matrix.band.rebatePercent / 100)),
         matrix.monthlyPropertyRatesZar
       );
-      assert.equal(matrix.monthlyPropertyRatesZar, 312);
+      assert.equal(matrix.monthlyPropertyRatesZar, 222);
+      const historical = SpatialComputationService.computeValuationMatrix(1_000_000, 'SR1', '2025');
+      assert.equal(historical.band.rebatePercent, 15);
+      assert.equal(historical.monthlyPropertyRatesZar, 312);
       assert.match(readRepo('src/services/cadastreExportService.ts'), /monthly base[^\n]*band rebate/i);
       assert.match(readRepo('src/components/export/ExportChoiceDialog.tsx'), /band rates include the applicable rebate/i);
     } finally {

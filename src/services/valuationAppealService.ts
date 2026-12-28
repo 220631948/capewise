@@ -38,6 +38,9 @@
  *     ValuationAnomalyAnalysis model, MpraObjectionPacketResponse with certified PDF.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Delegated uniformRateFactor/uniformMonthlyRatesZar/uniformAnnualRatesZar
+ *     to computeCoctRates() (FY2026/27 post-SAPOA) for distinct dual-model comparison,
+ *     and aligned commercial mismatch regex with IN industrial zoning classification.
  *   - FY2025 rate calculations use coctFY2025; source tariff applicability remains unverified.
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
  *   - Incorporates AGENTS.md §5 residential R300k rebate & commercial tariff rate equations.
@@ -52,6 +55,7 @@
 import {
   COCT_FY2025_STANDARD_FACTORS,
   SpatialComputationService,
+  computeCoctRates,
 } from '@/services/SpatialComputationService';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 import type {
@@ -72,9 +76,9 @@ export const SAPOA_LITIGATION_DISCLAIMER =
 
 export class ValuationAppealService {
   /**
-   * Computes statutory CoCT property rates by delegating to the canonical
-   * FY2025 matrix (R300,000 residential exemption + band rebate).
-   * Never reintroduce local rate factors here.
+   * Computes statutory CoCT property rates comparing the promulgated FY2025
+   * sliding-scale roll against the FY2026/27 post-SAPOA uniform model via
+   * `computeCoctRates()`. Never reintroduce local rate factors here.
    */
   public static computeValuationRollRecord(
     rollCycle: ValuationRollCycle,
@@ -84,10 +88,13 @@ export class ValuationAppealService {
     valuationDateOverride?: string,
     effectiveDateOverride?: string
   ): ValuationRollRecord {
-    const isCommercial = /^(GB|MU|GI|B|C|IN)/i.test(zoningCode.trim());
-    const ratesMatrix = SpatialComputationService.coctFY2025(
+    const trimmedZoning = zoningCode.trim();
+    const isIndustrial = /^(GI|IN)/i.test(trimmedZoning);
+    const isCommercial = /^(GB|MU|GI|B|C|IN)/i.test(trimmedZoning);
+    const ratesMatrix = SpatialComputationService.computeValuationMatrix(
       marketValueZar,
-      isCommercial ? 'General Business GB1' : 'Single Residential 1'
+      isCommercial ? 'General Business GB1' : 'Single Residential 1',
+      '2025'
     );
     const rateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
     const exemptValueZar = isCommercial ? 0 : Math.min(marketValueZar, ratesMatrix.exemptValueZar);
@@ -98,10 +105,16 @@ export class ValuationAppealService {
     const defaultValuationDate = rollCycle === 'GV2022' ? '2022-07-01' : '2025-07-01';
     const defaultEffectiveDate = rollCycle === 'GV2022' ? '2023-07-01' : '2026-07-01';
 
-    // Uniform-rate model: statutory band factor from coctFY2025() applied to taxable value (no rebate, no banding)
-    const uniformRateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
-    const uniformMonthlyRatesZar = Math.round((taxableValueZar * uniformRateFactor) / 12);
-    const uniformAnnualRatesZar = uniformMonthlyRatesZar * 12;
+    // Uniform-rate model: delegate to canonical FY2026/27 post-SAPOA computeCoctRates()
+    const cleanMarketValueZar = Number.isFinite(marketValueZar) ? Math.max(0, marketValueZar) : 0;
+    const postSapoaRates = computeCoctRates({
+      marketValueZar: cleanMarketValueZar,
+      category: isIndustrial ? 'industrial' : isCommercial ? 'commercial' : 'residential',
+      includeFixedUtilities: false,
+    });
+    const uniformRateFactor = postSapoaRates.rateFactor;
+    const uniformMonthlyRatesZar = postSapoaRates.monthlyRatesZar;
+    const uniformAnnualRatesZar = postSapoaRates.annualRatesZar;
 
     return {
       rollCycle,
@@ -223,7 +236,7 @@ export class ValuationAppealService {
     }
 
     // Check category mismatch
-    const isZoningCommercial = /^(GB|MU|GI|B|C)/i.test(zoning);
+    const isZoningCommercial = /^(GB|MU|GI|B|C|IN)/i.test(zoning.trim());
     const isRollCommercial = currentRoll.isCommercial;
     const hasCategoryMismatch = isZoningCommercial !== isRollCommercial;
     if (hasCategoryMismatch) {

@@ -65,6 +65,11 @@
  *     buffer FeatureCollections.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Patched coctFY2025(), computeValuationMatrix(), and calculateValuation()
+ *     to delegate default active calculations to computeCoctRates() (FY2026/27 post-SAPOA
+ *     uniform factors), guarded historical FY2024/FY2025 band rebates with !isCommercial,
+ *     gated fixed utility fields behind ANNEXURE6_FIXED_UTILITIES_VERIFIED, and added
+ *     @deprecated JSDoc annotations to guide staged migration to computeCoctRates().
  *   - 2026-11-11 (Slice 1A): Added COCT_POST_SAPOA_2026_27_FACTORS, computeCoctRates(),
  *     and checkValuationSanityZar() for FY2026/27 post-SAPOA uniform rates with
  *     R620k residential exemption (capped at R8M) and Annexure 6 utility gating;
@@ -193,6 +198,62 @@ export const COCT_POST_SAPOA_2026_27_FACTORS = {
   residentialExemptionZar: 620_000,
   residentialExemptionCapZar: 8_000_000,
 } as const;
+
+const COCT_POST_SAPOA_2026_27_UNIFORM_BAND: MunicipalValuationBand = {
+  id: '2026-post-sapoa-uniform',
+  name: 'FY2026/27 Post-SAPOA Uniform Tariff',
+  minValZar: 0,
+  maxValZar: Infinity,
+  tier: 'Uniform Post-SAPOA FY2026/27',
+  residentialRateFactor: COCT_POST_SAPOA_2026_27_FACTORS.residential,
+  commercialRateFactor: COCT_POST_SAPOA_2026_27_FACTORS.commercial,
+  rebatePercent: 0,
+  fixedWaterTariffZar: 0,
+  fixedElectricityServiceZar: 0,
+  fixedRefuseChargeZar: 0,
+  description:
+    'City of Cape Town FY2026/27 post-SAPOA uniform statutory tariff (R620,000 residential exemption up to R8,000,000 cap; zero band rebate).',
+};
+
+function mapPostSapoaRatesToMatrix(
+  cleanValue: number,
+  isCommercial: boolean
+): ValuationMatrixResult {
+  const rates = computeCoctRates({
+    marketValueZar: cleanValue,
+    category: isCommercial ? 'commercial' : 'residential',
+    includeFixedUtilities: false,
+  });
+
+  const monthlyWaterBaseZar = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+    ? COCT_POST_SAPOA_2026_27_UNIFORM_BAND.fixedWaterTariffZar
+    : 0;
+  const monthlyElectricityBaseZar = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+    ? COCT_POST_SAPOA_2026_27_UNIFORM_BAND.fixedElectricityServiceZar
+    : 0;
+  const monthlyRefuseBaseZar = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+    ? COCT_POST_SAPOA_2026_27_UNIFORM_BAND.fixedRefuseChargeZar
+    : 0;
+
+  return {
+    valuationZar: rates.marketValueZar,
+    taxableValueZar: rates.rateableValueZar,
+    exemptValueZar: rates.exemptValueZar,
+    monthlyPropertyRatesZar: rates.monthlyRatesZar,
+    monthlyWaterBaseZar,
+    monthlyElectricityBaseZar,
+    monthlyRefuseBaseZar,
+    totalMonthlyUtilityEstimateZar: Math.round(
+      rates.monthlyRatesZar +
+        monthlyWaterBaseZar +
+        monthlyElectricityBaseZar +
+        monthlyRefuseBaseZar
+    ),
+    isCommercial,
+    band: COCT_POST_SAPOA_2026_27_UNIFORM_BAND,
+    freshnessTimestamp: new Date().toISOString(),
+  };
+}
 
 /**
  * Temporal/Dated Municipal Valuation Bands for CoCT representing fiscal years (July 1st cycle).
@@ -397,18 +458,18 @@ export const COCT_FY2025_STANDARD_FACTORS = {
 
 export class SpatialComputationService {
   /**
-   * P0 TRUST canonical: single FY2025 CoCT entry.
-   * Thin wrappers (DealsPage, cadastreExportService.coctRateFor, table enrichment)
-   * MUST delegate here — never hardcode 0.0063/0.0126 or 185/224 tariffs.
-   * Formula lives in computeValuationMatrix: monthly = (taxable*rateFactor)/12
-   * with R300k residential exemption + band rebate, FY2025 band tariffs.
+   * Legacy CoCT rates compatibility entry point. Delegates active calculations
+   * to `computeCoctRates()` (FY2026/27 post-SAPOA uniform factors) via
+   * `computeValuationMatrix()` while preserving `ValuationMatrixResult`.
+   *
+   * @deprecated Use `computeCoctRates()` directly for FY2026/27 post-SAPOA rates.
    */
   static coctFY2025(valuationZar: number, zoning: string = 'Single Residential 1'): ValuationMatrixResult {
-    return this.computeValuationMatrix(valuationZar, zoning, '2025');
+    return this.computeValuationMatrix(valuationZar, zoning);
   }
 
   /**
-   * Canonical FY2025 monthly property rates for callers that already know the
+   * Canonical monthly property rates for callers that already know the
    * rating category (no zoning string required). Never hardcode factors.
    */
   static coctMonthlyRates(valuationZar: number, isCommercial: boolean = false): number {
@@ -419,26 +480,39 @@ export class SpatialComputationService {
   }
 
   /**
-   * Resolves municipal property valuation logic utilizing the City of Cape Town sliding-tier frameworks
+   * Resolves municipal property valuation logic. Default calls delegate active
+   * rate calculations to `computeCoctRates()` (FY2026/27 post-SAPOA uniform factors);
+   * explicit historical FY2024/FY2025 `assessmentDate` calls use temporal bands
+   * with residential-only rebates and fail-closed Annexure 6 utility gating.
+   *
+   * @deprecated Use `computeCoctRates()` directly for FY2026/27 post-SAPOA rates.
    */
   static calculateValuation(propertyData: any, assessmentDate?: Date): ValuationMatrixResult {
-    const valuation = Number(propertyData.valuation || propertyData.official_valuation_zar || propertyData.valuation_amount || 0);
+    const rawValuation = Number(propertyData.valuation || propertyData.official_valuation_zar || propertyData.valuation_amount || 0);
+    const valuation = Number.isFinite(rawValuation) ? Math.max(0, rawValuation) : 0;
     const zoning = String(propertyData.zoning || propertyData.primary_zoning || propertyData.zoningCode || 'SR1').toUpperCase().trim();
-    
-    // Determine the fiscal year for the assessment date
-    let fiscalYear = '2025';
-    if (assessmentDate) {
+
+    const isCommercial =
+      /(?:^|[\s\-_/])(GB|MU|GI|LB|CI|IN|BUS|COM|IND)(?:[\d\s\-_/]|$)|\bINDUSTRIAL\b|\bCOMMERCIAL\b|\bBUSINESS\b/i.test(zoning) &&
+      !/\bSINGLE RESIDENTIAL\b/i.test(zoning);
+
+    // Determine explicit historical fiscal year only when assessmentDate is supplied
+    let historicalFiscalYear: '2024' | '2025' | null = null;
+    if (assessmentDate && !isNaN(assessmentDate.getTime())) {
       const year = assessmentDate.getFullYear();
       const month = assessmentDate.getMonth(); // 0 is January
-      // CoCT Fiscal Year usually starts July 1st. (Months 6-11 map to year+1 in their documentation typically)
-      if (month < 6) {
-        fiscalYear = String(year);
-      } else {
-        fiscalYear = String(year + 1);
+      // CoCT Fiscal Year starts July 1st (Months 6-11 map to year+1)
+      const resolvedYear = month < 6 ? String(year) : String(year + 1);
+      if (resolvedYear === '2024' || resolvedYear === '2025') {
+        historicalFiscalYear = resolvedYear;
       }
     }
-    
-    const bands = COCT_TEMPORAL_VALUATION_BANDS[fiscalYear] || COCT_TEMPORAL_VALUATION_BANDS['2025'];
+
+    if (!historicalFiscalYear) {
+      return mapPostSapoaRatesToMatrix(valuation, isCommercial);
+    }
+
+    const bands = COCT_TEMPORAL_VALUATION_BANDS[historicalFiscalYear];
 
     let selectedBand = bands[0];
     for (const b of bands) {
@@ -448,28 +522,38 @@ export class SpatialComputationService {
       }
     }
 
-    const isCommercial =
-      /(?:^|[\s\-_/])(GB|MU|GI|LB|CI|BUS|COM|IND)(?:[\d\s\-_/]|$)|\bINDUSTRIAL\b|\bCOMMERCIAL\b|\bBUSINESS\b/i.test(zoning) &&
-      !/\bSINGLE RESIDENTIAL\b/i.test(zoning);
     const rateFactor = isCommercial ? selectedBand.commercialRateFactor : selectedBand.residentialRateFactor;
 
-    // Apply baseline statutory rebate deductions
-    const rebateAmount = valuation * (selectedBand.rebatePercent / 100);
+    // Apply baseline statutory rebate deductions (residential only)
+    const rebatePercent = !isCommercial ? (Number(selectedBand.rebatePercent) || 0) : 0;
+    const rebateAmount = !isCommercial ? valuation * (rebatePercent / 100) : 0;
     const taxableValuation = Math.max(0, valuation - rebateAmount);
-    
-    // Statutory calculation of base rates
-    const monthlyPropertyRatesZar = (taxableValuation * rateFactor) / 12;
 
-    const totalMonthlyUtilityEstimateZar = monthlyPropertyRatesZar + selectedBand.fixedWaterTariffZar + selectedBand.fixedElectricityServiceZar + selectedBand.fixedRefuseChargeZar;
+    // Statutory calculation of base rates
+    const monthlyPropertyRatesZar = Math.round((taxableValuation * rateFactor) / 12);
+
+    const monthlyWaterBaseZar = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+      ? (Number(selectedBand.fixedWaterTariffZar) || 0)
+      : 0;
+    const monthlyElectricityBaseZar = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+      ? (Number(selectedBand.fixedElectricityServiceZar) || 0)
+      : 0;
+    const monthlyRefuseBaseZar = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+      ? (Number(selectedBand.fixedRefuseChargeZar) || 0)
+      : 0;
+
+    const totalMonthlyUtilityEstimateZar = Math.round(
+      monthlyPropertyRatesZar + monthlyWaterBaseZar + monthlyElectricityBaseZar + monthlyRefuseBaseZar
+    );
 
     return {
       valuationZar: valuation,
       taxableValueZar: taxableValuation,
       exemptValueZar: rebateAmount,
       monthlyPropertyRatesZar,
-      monthlyWaterBaseZar: selectedBand.fixedWaterTariffZar,
-      monthlyElectricityBaseZar: selectedBand.fixedElectricityServiceZar,
-      monthlyRefuseBaseZar: selectedBand.fixedRefuseChargeZar,
+      monthlyWaterBaseZar,
+      monthlyElectricityBaseZar,
+      monthlyRefuseBaseZar,
       totalMonthlyUtilityEstimateZar,
       isCommercial,
       band: selectedBand,
@@ -666,7 +750,12 @@ export class SpatialComputationService {
   }
 
   /**
-   * Formulates a standard municipal utility rates matrix from nominal OFC_VAL parameters using versioned schemas.
+   * Formulates a standard municipal utility rates matrix from nominal OFC_VAL parameters.
+   * Default calls delegate active rate computation to `computeCoctRates()` using
+   * `COCT_POST_SAPOA_2026_27_FACTORS`; explicit historical FY2024/FY2025 calls use
+   * temporal valuation bands with residential-only rebates and Annexure 6 utility gating.
+   *
+   * @deprecated Use `computeCoctRates()` directly for FY2026/27 post-SAPOA rates.
    */
   static computeValuationMatrix(
     valuation: number,
@@ -674,7 +763,7 @@ export class SpatialComputationService {
     targetDateOrYear?: string | Date | number
   ): ValuationMatrixResult {
     const rawValuation = Number(valuation);
-    const cleanValue = isNaN(rawValuation) ? 0 : Math.max(0, rawValuation);
+    const cleanValue = Number.isFinite(rawValuation) ? Math.max(0, rawValuation) : 0;
     // P0 TRUST: commercial when description keywords OR code prefixes match
     // AGENTS.md §5 (GB1, MU, SR2-Commercial). Token-prefix avoids 'IN' substring
     // false-positives in e.g. 'Single Residential'.
@@ -693,18 +782,18 @@ export class SpatialComputationService {
       codeToken.startsWith('IN')
     ) : false;
 
-    // Resolve fiscal year based on CoCT's July 1st fiscal shift cycle
-    let fiscalYear = '2025'; // Standard fallback/default cycle
+    // Resolve explicit historical fiscal year ('2024' | '2025') only when requested.
+    // Default / FY2026+ calls delegate to computeCoctRates() (FY2026/27 post-SAPOA).
+    let historicalFiscalYear: '2024' | '2025' | null = null;
     if (targetDateOrYear !== undefined && targetDateOrYear !== null) {
       if (typeof targetDateOrYear === 'number' || typeof targetDateOrYear === 'string') {
         const yearStr = String(targetDateOrYear).trim();
-        if (COCT_TEMPORAL_VALUATION_BANDS[yearStr]) {
-          fiscalYear = yearStr;
+        if (yearStr === '2024' || yearStr === '2025') {
+          historicalFiscalYear = yearStr;
         } else {
-          // If a 4-digit year is passed, use it directly if possible
           const matchedYear = yearStr.match(/\d{4}/);
-          if (matchedYear && COCT_TEMPORAL_VALUATION_BANDS[matchedYear[0]]) {
-            fiscalYear = matchedYear[0];
+          if (matchedYear && (matchedYear[0] === '2024' || matchedYear[0] === '2025')) {
+            historicalFiscalYear = matchedYear[0];
           }
         }
       } else if (targetDateOrYear instanceof Date && !isNaN(targetDateOrYear.getTime())) {
@@ -713,33 +802,43 @@ export class SpatialComputationService {
         // Municipal tariff cycles drop on July 1st
         const resolvedYear = month >= 6 ? year : year - 1;
         const resolvedYearStr = String(resolvedYear);
-        if (COCT_TEMPORAL_VALUATION_BANDS[resolvedYearStr]) {
-          fiscalYear = resolvedYearStr;
+        if (resolvedYearStr === '2024' || resolvedYearStr === '2025') {
+          historicalFiscalYear = resolvedYearStr;
         }
       }
     }
 
-    const bands = COCT_TEMPORAL_VALUATION_BANDS[fiscalYear] || COCT_TEMPORAL_VALUATION_BANDS['2025'];
+    if (!historicalFiscalYear) {
+      return mapPostSapoaRatesToMatrix(cleanValue, isCommercial);
+    }
 
-    // Locate matching band
+    const bands = COCT_TEMPORAL_VALUATION_BANDS[historicalFiscalYear];
+
+    // Locate matching historical band
     const band = bands.find(b => cleanValue >= b.minValZar && cleanValue <= b.maxValZar) || 
                  bands[bands.length - 1];
 
-    // Compute rates according to CoCT property rates guidelines (first R300k exempt for standard residential)
-    const exemptValue = isCommercial ? 0 : 300000;
+    // Compute historical rates (first R300k exempt for standard residential; rebates residential-only)
+    const exemptValue = isCommercial ? 0 : Math.min(cleanValue, 300000);
     const taxableValue = Math.max(0, cleanValue - exemptValue);
     const factor = Number(isCommercial ? band.commercialRateFactor : band.residentialRateFactor) || 0;
-    
+
     const annualRates = taxableValue * factor;
-    // Apply dynamic indigent support or standard threshold rebate
+    // Apply dynamic indigent support or standard threshold rebate (residential only)
     const baseMonthlyRatesTemp = annualRates / 12;
-    const rebatePercent = Number(band.rebatePercent) || 0;
+    const rebatePercent = !isCommercial ? (Number(band.rebatePercent) || 0) : 0;
     const monthlyPropertyRates = Math.max(0, baseMonthlyRatesTemp * (1 - rebatePercent / 100));
 
-    // Dynamic utilities flat allocations based on calculated municipal tier
-    const monthlyWaterBase = Number(band.fixedWaterTariffZar) || 0;
-    const monthlyElectricityBase = Number(band.fixedElectricityServiceZar) || 0;
-    const monthlyRefuseBase = Number(band.fixedRefuseChargeZar) || 0;
+    // Gate value-linked fixed utilities behind primary Annexure 6 verification flag
+    const monthlyWaterBase = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+      ? (Number(band.fixedWaterTariffZar) || 0)
+      : 0;
+    const monthlyElectricityBase = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+      ? (Number(band.fixedElectricityServiceZar) || 0)
+      : 0;
+    const monthlyRefuseBase = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+      ? (Number(band.fixedRefuseChargeZar) || 0)
+      : 0;
 
     // Direct sum of utility estimations
     const totalEstimate = monthlyPropertyRates + monthlyWaterBase + monthlyElectricityBase + monthlyRefuseBase;
@@ -1077,6 +1176,9 @@ export class SpatialComputationService {
   }
 }
 
+/**
+ * @deprecated Use `computeCoctRates()` directly for FY2026/27 post-SAPOA rates.
+ */
 export const coctFY2025 = (valuationZar: number, zoning: string = 'Single Residential 1') =>
   SpatialComputationService.coctFY2025(valuationZar, zoning);
 

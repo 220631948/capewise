@@ -48,7 +48,9 @@
  *     Rendered dossier with two engines + confidence + provenance
  *
  * CHANGE NOTES:
- *   - CoCT 2025 band is default; FY year derived from valuationYear if present
+ *   - 2026-12-28: Defaulted CoCT rates lookup to active FY2026/27 post-SAPOA uniform
+ *     statutory parameters (when valuationYear is unset) and updated UI copy to remove
+ *     pre-SAPOA GV2025 sliding-tier band claims.
  *   - Fixture sales are labeled DEMO when parcel id starts with wcgp- or area-code-
  *   - Formula text uses exact AGENTS.md expression for auditability
  *
@@ -160,7 +162,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
 
   const coctMatrix = useMemo(() => {
     const val = municipalValuation ?? avmResult.estimatedValue ?? 0;
-    const targetYear = parcel?.valuationYear ? String(parcel.valuationYear) : '2025';
+    const targetYear = parcel?.valuationYear ? String(parcel.valuationYear) : undefined;
     return SpatialComputationService.computeValuationMatrix(val, zoningRaw, targetYear);
   }, [municipalValuation, avmResult.estimatedValue, zoningRaw, parcel]);
 
@@ -211,6 +213,10 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
   const acres = areaSqm ? (areaSqm / 4046.86).toFixed(3) : null;
   const zoningUpper = zoningRaw.toUpperCase();
   const isCommercial = coctMatrix.isCommercial;
+  const isPostSapoaUniform = coctMatrix.band.id === '2026-post-sapoa-uniform';
+  const activeRateFactor = isCommercial
+    ? coctMatrix.band.commercialRateFactor
+    : coctMatrix.band.residentialRateFactor;
 
   return (
     <div className={cn('flex flex-col gap-4', className)} role="region" aria-label="Valuation explainability dossier">
@@ -223,7 +229,12 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           </h3>
           <p className="mt-1 max-w-[560px] text-xs leading-relaxed text-surface-500">
             Two engines, one dossier. AVM models market value from comparables; CoCT engine computes statutory municipal rates per{' '}
-            <span className="font-semibold">the CoCT GV2025 statutory sliding-tier bands</span>. All inputs shown verbatim.
+            <span className="font-semibold">
+              {isPostSapoaUniform
+                ? 'the CoCT FY2026/27 post-SAPOA uniform statutory tariff'
+                : `historical FY${coctMatrix.band.id.slice(0, 4)} municipal valuation bands`}
+            </span>
+            . All inputs shown verbatim.
           </p>
         </div>
         {isDemo && (
@@ -325,7 +336,9 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
         <div className="flex items-center justify-between gap-2">
           <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-fg-secondary">
             <Banknote className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden />
-            CoCT Statutory Rates — FY{coctMatrix.band.id.slice(0, 4)} · {coctMatrix.band.tier}
+            {isPostSapoaUniform
+              ? 'CoCT Statutory Rates — FY2026/27 · Post-SAPOA Uniform'
+              : `CoCT Statutory Rates — FY${coctMatrix.band.id.slice(0, 4)} · ${coctMatrix.band.tier}`}
           </h4>
           <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-bold', isCommercial ? 'border-zoning-commercial/30 bg-zoning-commercial/10 text-zoning-commercial' : 'border-zoning-residential/30 bg-zoning-residential/10 text-zoning-residential')}>
             {isCommercial ? 'Business rate' : 'Residential rate'}
@@ -343,18 +356,51 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
         </div>
         <p className="mt-1.5 text-[11px] font-mono leading-relaxed text-surface-500">
           where <span className="font-semibold text-fg-secondary">taxableValuation = max(0, valuationZar − exemptValueZar)</span>
-          {' '}and <span className="font-semibold text-fg-secondary">exemptValueZar = R300,000</span> for residential (R0 for commercial), then{' '}
-          <span className="font-semibold text-fg-secondary">band rebate {coctMatrix.band.rebatePercent}%</span> applied as{' '}
-          <span className="font-mono">monthly × (1 − rebate/100)</span>.
+          {isPostSapoaUniform ? (
+            <>
+              {' '}and <span className="font-semibold text-fg-secondary">exemptValueZar = R620,000</span> for residential properties up to R8,000,000 (R0 above cap or for commercial), under the uniform post-SAPOA rate factor (0% band rebate).
+            </>
+          ) : (
+            <>
+              {' '}and <span className="font-semibold text-fg-secondary">exemptValueZar = R300,000</span> for residential (R0 for commercial), then{' '}
+              <span className="font-semibold text-fg-secondary">band rebate {isCommercial ? 0 : coctMatrix.band.rebatePercent}%</span> applied as{' '}
+              <span className="font-mono">monthly × (1 − rebate/100)</span>.
+            </>
+          )}
         </p>
 
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <CoctInput label="Valuation (ZAR)" value={`R ${coctMatrix.valuationZar.toLocaleString()}`} hint="input roll / AVM fallback" />
-          <CoctInput label="Exempt (ZAR)" value={`R ${coctMatrix.exemptValueZar.toLocaleString()}`} hint={isCommercial ? 'R0 — commercial' : 'R300,000 — residential'} />
+          <CoctInput
+            label="Exempt (ZAR)"
+            value={`R ${coctMatrix.exemptValueZar.toLocaleString()}`}
+            hint={
+              isCommercial
+                ? 'R0 — commercial'
+                : isPostSapoaUniform
+                  ? coctMatrix.valuationZar > 8_000_000
+                    ? 'R0 — exceeds R8M cap'
+                    : 'R620,000 — residential (≤R8M)'
+                  : 'R300,000 — historical residential'
+            }
+          />
           <CoctInput label="Taxable (ZAR)" value={`R ${coctMatrix.taxableValueZar.toLocaleString()}`} hint="max(0, val − exempt)" />
-          <CoctInput label="Rate factor" value={String(isCommercial ? coctMatrix.band.commercialRateFactor : coctMatrix.band.residentialRateFactor)} hint={zoningUpper} mono />
-          <CoctInput label="Band rebate" value={`${coctMatrix.band.rebatePercent}%`} hint={coctMatrix.band.name} />
-          <CoctInput label="Monthly rates" value={`R ${coctMatrix.monthlyPropertyRatesZar.toLocaleString()} / mo`} strong hint={`(${coctMatrix.taxableValueZar.toLocaleString()} × ${isCommercial ? coctMatrix.band.commercialRateFactor : coctMatrix.band.residentialRateFactor}) / 12 × ${100 - coctMatrix.band.rebatePercent}%`} />
+          <CoctInput label="Rate factor" value={String(activeRateFactor)} hint={zoningUpper} mono />
+          <CoctInput
+            label={isPostSapoaUniform ? 'Tariff basis' : 'Band rebate'}
+            value={isPostSapoaUniform ? 'Uniform (0%)' : `${isCommercial ? 0 : coctMatrix.band.rebatePercent}%`}
+            hint={coctMatrix.band.name}
+          />
+          <CoctInput
+            label="Monthly rates"
+            value={`R ${coctMatrix.monthlyPropertyRatesZar.toLocaleString()} / mo`}
+            strong
+            hint={
+              isPostSapoaUniform || isCommercial || coctMatrix.band.rebatePercent === 0
+                ? `(${coctMatrix.taxableValueZar.toLocaleString()} × ${activeRateFactor}) / 12`
+                : `(${coctMatrix.taxableValueZar.toLocaleString()} × ${activeRateFactor}) / 12 × ${100 - coctMatrix.band.rebatePercent}%`
+            }
+          />
         </div>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
@@ -369,16 +415,24 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
 
         <details className="mt-3 rounded-lg border border-border-default bg-elevated">
           <summary className="cursor-pointer list-none px-3 py-2 text-xs font-semibold text-fg-secondary hover:text-fg-primary">
-            Band provenance & fiscal year
+            {isPostSapoaUniform ? 'Tariff provenance & fiscal year' : 'Band provenance & fiscal year'}
           </summary>
           <div className="border-t border-border-default px-3 py-2.5">
             <p className="text-xs leading-relaxed text-fg-secondary">
               <span className="font-semibold text-fg-secondary">{coctMatrix.band.name}</span> — {coctMatrix.band.description}
             </p>
             <p className="mt-1 font-mono text-[11px] text-surface-500">
-              FY{coctMatrix.band.id.slice(0, 4)} · min R{coctMatrix.band.minValZar.toLocaleString()} · max {coctMatrix.band.maxValZar === Infinity ? '∞' : `R${coctMatrix.band.maxValZar.toLocaleString()}`} · residential {coctMatrix.band.residentialRateFactor} · commercial {coctMatrix.band.commercialRateFactor}
+              {isPostSapoaUniform ? 'FY2026/27 Post-SAPOA Uniform' : `FY${coctMatrix.band.id.slice(0, 4)} · min R${coctMatrix.band.minValZar.toLocaleString()} · max ${coctMatrix.band.maxValZar === Infinity ? '∞' : `R${coctMatrix.band.maxValZar.toLocaleString()}`}`} · residential {coctMatrix.band.residentialRateFactor} · commercial {coctMatrix.band.commercialRateFactor}
             </p>
-            <p className="mt-1 text-[11px] text-surface-500">Source: <span className="font-mono">SpatialComputationService.COCT_TEMPORAL_VALUATION_BANDS[{coctMatrix.band.id.slice(0, 4)}]</span> · FY cycle July 1.</p>
+            <p className="mt-1 text-[11px] text-surface-500">
+              Source:{' '}
+              <span className="font-mono">
+                {isPostSapoaUniform
+                  ? 'SpatialComputationService.computeCoctRates (FY2026/27 Post-SAPOA)'
+                  : `SpatialComputationService.COCT_TEMPORAL_VALUATION_BANDS[${coctMatrix.band.id.slice(0, 4)}]`}
+              </span>{' '}
+              · FY cycle July 1.
+            </p>
           </div>
         </details>
       </section>
@@ -386,7 +440,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
       {/* Footnote */}
       <p className="flex gap-1.5 rounded-lg border border-border-default bg-elevated/50 px-3 py-2 text-[11px] leading-relaxed text-fg-secondary">
         <Info className="h-3.5 w-3.5 shrink-0 text-surface-400" aria-hidden />
-        <span>AVM is indicative, not an official valuation. CoCT rates are statutory estimates per the band in force; confirm against the GV2025 roll and municipal notice.</span>
+        <span>AVM is indicative, not an official valuation. CoCT rates are statutory estimates under the active FY2026/27 post-SAPOA uniform tariff; confirm against the official municipal roll and rates notice.</span>
       </p>
     </div>
   );

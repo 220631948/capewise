@@ -159,8 +159,12 @@ async function runAllGisTests() {
     `Taxable: ${fy2025Rates.taxableValueZar}`
   );
   assert(
-    fy2025Rates.monthlyPropertyRatesZar > 0 && fy2025Rates.totalMonthlyUtilityEstimateZar > fy2025Rates.monthlyPropertyRatesZar,
-    'Monthly property rates and total utility estimates calculated with positive values',
+    fy2025Rates.monthlyPropertyRatesZar > 0 &&
+      fy2025Rates.monthlyWaterBaseZar === 0 &&
+      fy2025Rates.monthlyElectricityBaseZar === 0 &&
+      fy2025Rates.monthlyRefuseBaseZar === 0 &&
+      fy2025Rates.totalMonthlyUtilityEstimateZar === fy2025Rates.monthlyPropertyRatesZar,
+    'Monthly property rates calculated with positive value and unverified fixed utilities gated to 0',
     `Monthly rates: ${fy2025Rates.monthlyPropertyRatesZar}, Total utility: ${fy2025Rates.totalMonthlyUtilityEstimateZar}`
   );
 

@@ -224,8 +224,13 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   it('AC-010-07: attaches Dual-Model Rates calculation and SAPOA v City of Cape Town litigation notice', () => {
     const resRoll = ValuationAppealService.computeValuationRollRecord('GV2025', 4850000, 750, 'SR1');
 
-    assert.ok(resRoll.uniformRateFactor === 0.0063, 'Uniform rate factor is 0.0063');
+    assert.equal(resRoll.uniformRateFactor, 0.00701, 'Uniform rate factor must delegate to FY2026/27 post-SAPOA residential factor 0.00701');
     assert.ok(resRoll.uniformMonthlyRatesZar !== undefined, 'Uniform monthly rates must be defined');
+    assert.notEqual(
+      resRoll.monthlyRatesZar,
+      resRoll.uniformMonthlyRatesZar,
+      'Promulgated FY2025 and post-SAPOA uniform monthly rates must be distinct above R2.2M'
+    );
     assert.ok(resRoll.sapoaLitigationNotice?.includes('SAPOA v City of Cape Town'), 'SAPOA notice on roll record');
 
     const analysis = ValuationAppealService.analyzeParcelValuationAnomaly({
@@ -240,9 +245,37 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     assert.ok(analysis.dualModelComparison.statutoryDisclaimer.includes('SAPOA v City of Cape Town'));
     assert.ok(analysis.dualModelComparison.bandedModelMonthlyZar > 0);
     assert.ok(analysis.dualModelComparison.uniformModelMonthlyZar > 0);
+    assert.notEqual(
+      analysis.dualModelComparison.bandedModelMonthlyZar,
+      analysis.dualModelComparison.uniformModelMonthlyZar,
+      'Dual-model comparison must produce distinct promulgated and post-SAPOA figures'
+    );
     assert.equal(
       analysis.dualModelComparison.monthlyDifferentialZar,
       analysis.dualModelComparison.bandedModelMonthlyZar - analysis.dualModelComparison.uniformModelMonthlyZar
+    );
+
+    // IN industrial parcels must not trigger false CRITICAL category mismatch anomalies
+    const industrialAnalysis = ValuationAppealService.analyzeParcelValuationAnomaly(
+      {
+        erfNumber: '8810',
+        suburb: 'Montague Gardens',
+        zoning: 'IN1',
+        areaSqm: 2500,
+        currentValuationZar: 5000000,
+        historicValuations: { 'GV2022': 4500000 },
+      },
+      4500000,
+      4600000
+    );
+    assert.equal(industrialAnalysis.currentRoll.isCommercial, true);
+    assert.equal(industrialAnalysis.hasCategoryMismatch, false, 'IN industrial zoning must not trigger false category mismatch');
+    assert.notEqual(industrialAnalysis.anomalyType, 'zoning_category_mismatch');
+    assert.equal(industrialAnalysis.currentRoll.uniformRateFactor, 0.01691);
+    assert.notEqual(
+      industrialAnalysis.dualModelComparison.bandedModelMonthlyZar,
+      industrialAnalysis.dualModelComparison.uniformModelMonthlyZar,
+      'Industrial dual-model comparison must display distinct promulgated and post-SAPOA rates'
     );
 
     // Check payload inclusion

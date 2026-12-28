@@ -21,7 +21,7 @@
 import assert from 'node:assert';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import { ValuationAppealsPage } from '@/pages/app/ValuationAppealsPage';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { SpatialComputationService, computeCoctRates } from '@/services/SpatialComputationService';
 import type { MpraObjectionPayload } from '@/types/valuationAppeal';
 
 console.log('--- Running ValuationAppealsPage Unit & Invariant Tests ---');
@@ -50,8 +50,13 @@ assert.strictEqual(resRoll.monthlyRatesZar, 1050, 'Monthly rates must equal R1,0
 assert.strictEqual(resRoll.annualRatesZar, 12600, 'Annual rates must equal R12,600');
 assert.strictEqual(
   resRoll.rateFactor,
-  coctFY2025(2300000, 'SR1').band.residentialRateFactor,
-  'Residential roll rateFactor must be single-sourced from coctFY2025()'
+  SpatialComputationService.computeValuationMatrix(2300000, 'SR1', '2025').band.residentialRateFactor,
+  'Residential promulgated roll rateFactor must be single-sourced from FY2025 matrix'
+);
+assert.strictEqual(
+  resRoll.uniformRateFactor,
+  computeCoctRates({ marketValueZar: 2300000, category: 'residential' }).rateFactor,
+  'Residential uniformRateFactor must delegate to computeCoctRates()'
 );
 console.log('✔ Statutory residential rates math satisfies AGENTS.md §5 (R300k rebate + 0.0063 factor)');
 
@@ -71,8 +76,13 @@ assert.strictEqual(commRoll.monthlyRatesZar, 5250, 'Commercial monthly rates mus
 assert.strictEqual(commRoll.annualRatesZar, 63000, 'Commercial annual rates must equal R63,000');
 assert.strictEqual(
   commRoll.rateFactor,
-  coctFY2025(5000000, 'GB1').band.commercialRateFactor,
-  'Commercial roll rateFactor must be single-sourced from coctFY2025()'
+  SpatialComputationService.computeValuationMatrix(5000000, 'GB1', '2025').band.commercialRateFactor,
+  'Commercial promulgated roll rateFactor must be single-sourced from FY2025 matrix'
+);
+assert.strictEqual(
+  commRoll.uniformRateFactor,
+  computeCoctRates({ marketValueZar: 5000000, category: 'commercial' }).rateFactor,
+  'Commercial uniformRateFactor must delegate to computeCoctRates()'
 );
 console.log('✔ Statutory commercial rates math satisfies AGENTS.md §5 (0.0126 factor)');
 

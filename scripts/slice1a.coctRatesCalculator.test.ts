@@ -112,9 +112,59 @@ describe('Slice 1A CoCT Post-SAPOA Rates Calculator', () => {
     assert.strictEqual(gb1.isCommercial, true);
   });
 
-  it('TC-R6: preserves legacy coctFY2025() backwards compatibility', () => {
-    const legacy = SpatialComputationService.coctFY2025(1_450_000, 'Single Residential 1');
-    assert.strictEqual(legacy.monthlyPropertyRatesZar, 513);
+  it('TC-R6: delegates coctFY2025(), computeValuationMatrix(), and calculateValuation() default calls to FY2026/27 post-SAPOA rates with zero unverified utilities', () => {
+    const residential = SpatialComputationService.coctFY2025(1_450_000, 'Single Residential 1');
+    assert.strictEqual(residential.isCommercial, false);
+    assert.strictEqual(residential.exemptValueZar, 620_000);
+    assert.strictEqual(residential.taxableValueZar, 830_000);
+    assert.strictEqual(residential.monthlyPropertyRatesZar, Math.round((830_000 * 0.00701) / 12));
+    assert.strictEqual(residential.monthlyWaterBaseZar, 0);
+    assert.strictEqual(residential.monthlyElectricityBaseZar, 0);
+    assert.strictEqual(residential.monthlyRefuseBaseZar, 0);
+    assert.strictEqual(residential.totalMonthlyUtilityEstimateZar, residential.monthlyPropertyRatesZar);
+
+    // Commercial GB1 acceptance benchmarks: R700k -> R986/mo, R2M -> R2,818/mo, R2.5M -> R3,523/mo
+    const commercialBenchmarks = [
+      { valuationZar: 700_000, expectedMonthly: 986 },
+      { valuationZar: 2_000_000, expectedMonthly: 2_818 },
+      { valuationZar: 2_500_000, expectedMonthly: 3_523 },
+    ];
+    for (const { valuationZar, expectedMonthly } of commercialBenchmarks) {
+      const viaLegacy = SpatialComputationService.coctFY2025(valuationZar, 'GB1');
+      const viaMatrix = SpatialComputationService.computeValuationMatrix(valuationZar, 'GB1');
+      const viaCalc = SpatialComputationService.calculateValuation({ valuation: valuationZar, zoning: 'GB1' });
+
+      for (const result of [viaLegacy, viaMatrix, viaCalc]) {
+        assert.strictEqual(result.isCommercial, true);
+        assert.strictEqual(result.exemptValueZar, 0);
+        assert.strictEqual(result.monthlyPropertyRatesZar, expectedMonthly);
+        assert.strictEqual(result.monthlyWaterBaseZar, 0);
+        assert.strictEqual(result.monthlyElectricityBaseZar, 0);
+        assert.strictEqual(result.monthlyRefuseBaseZar, 0);
+        assert.strictEqual(result.totalMonthlyUtilityEstimateZar, expectedMonthly);
+      }
+    }
+
+    // Explicit historical FY2024 and FY2025 lookups must never apply residential rebates to commercial parcels
+    for (const year of ['2024', '2025'] as const) {
+      const histComm = SpatialComputationService.computeValuationMatrix(700_000, 'GB1', year);
+      const histRes = SpatialComputationService.computeValuationMatrix(700_000, 'SR1', year);
+      assert.strictEqual(histComm.isCommercial, true);
+      assert.strictEqual(histComm.monthlyPropertyRatesZar, Math.round((700_000 * histComm.band.commercialRateFactor) / 12));
+      assert.strictEqual(histComm.monthlyWaterBaseZar, 0);
+      assert.strictEqual(histComm.monthlyElectricityBaseZar, 0);
+      assert.strictEqual(histComm.monthlyRefuseBaseZar, 0);
+      assert.strictEqual(histRes.monthlyPropertyRatesZar, 0); // 100% indigent band rebate applies to residential only
+
+      const histDate = year === '2024' ? new Date('2024-03-01') : new Date('2025-03-01');
+      const histCalcComm = SpatialComputationService.calculateValuation({ valuation: 700_000, zoning: 'GB1' }, histDate);
+      assert.strictEqual(histCalcComm.isCommercial, true);
+      assert.strictEqual(histCalcComm.exemptValueZar, 0);
+      assert.strictEqual(histCalcComm.monthlyPropertyRatesZar, Math.round((700_000 * histCalcComm.band.commercialRateFactor) / 12));
+      assert.strictEqual(histCalcComm.monthlyWaterBaseZar, 0);
+      assert.strictEqual(histCalcComm.monthlyElectricityBaseZar, 0);
+      assert.strictEqual(histCalcComm.monthlyRefuseBaseZar, 0);
+    }
   });
 
   it('TC-R7: enumerates all 9 CoctWaterMeterSizeMm keys and blocks unverified Annexure 6 utility totals', () => {
@@ -206,29 +256,30 @@ describe('SpatialComputationService.coctFY2025 canonical rates', () => {
     assert.ok(Number.isFinite(expected.monthlyPropertyRatesZar), 'monthlyPropertyRatesZar must be finite');
   });
 
-  it('monthlyPropertyRatesZar follows computeValuationMatrix: R300k exclusion, then band rebate', () => {
+  it('monthlyPropertyRatesZar follows FY2026/27 post-SAPOA uniform delegation (R620k exclusion, 0% band rebate)', () => {
     const band = expected.band;
     const annualRates = expected.taxableValueZar * band.residentialRateFactor;
     const expectedMonthly = Math.round((annualRates / 12) * (1 - band.rebatePercent / 100));
+    assert.strictEqual(band.rebatePercent, 0);
     assert.strictEqual(
       expected.monthlyPropertyRatesZar,
       expectedMonthly,
-      `monthlyPropertyRatesZar (${expected.monthlyPropertyRatesZar}) must equal R300k-excluded, rebate-applied computation (${expectedMonthly})`
+      `monthlyPropertyRatesZar (${expected.monthlyPropertyRatesZar}) must equal R620k-excluded post-SAPOA computation (${expectedMonthly})`
     );
   });
 
-  it('expected exemptValueZar is the statutory R300 000 residential exclusion', () => {
+  it('expected exemptValueZar is the statutory R620 000 FY2026/27 residential exclusion', () => {
     assert.ok(expected.exemptValueZar > 0, 'exemptValueZar must be positive for R1M residential');
     assert.ok(Number.isFinite(expected.exemptValueZar), 'exemptValueZar must be finite');
     assert.strictEqual(
       expected.exemptValueZar,
-      300000,
-      `exemptValueZar (${expected.exemptValueZar}) must be the R300 000 statutory residential exclusion`
+      620_000,
+      `exemptValueZar (${expected.exemptValueZar}) must be the R620 000 statutory residential exclusion`
     );
     assert.strictEqual(
       expected.taxableValueZar,
-      expected.valuationZar - 300000,
-      'taxableValueZar must be valuation minus the R300 000 exclusion'
+      expected.valuationZar - 620_000,
+      'taxableValueZar must be valuation minus the R620 000 exclusion'
     );
   });
 });
