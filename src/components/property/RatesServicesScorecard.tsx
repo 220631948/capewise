@@ -65,6 +65,10 @@ import {
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
 import {
+  buildRatesCalculatorPath,
+  inferRatesCategoryFromZoning,
+} from '@/utils/ratesCalculatorUrl';
+import {
   useOptionalParcelDetail,
   type ParcelDetailRecord,
 } from '@/contexts/ParcelDetailContext';
@@ -100,6 +104,9 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
   const suburbLabel =
     parcel?.allotmentArea || parcel?.suburb || parcel?.properties?.Town_name || null;
   const parcelContextLabel = [erfLabel, suburbLabel].filter(Boolean).join(' · ');
+  const inferredRatesCategory = parcel?.zoning
+    ? inferRatesCategoryFromZoning(parcel.zoning)
+    : null;
 
   // Compute statutory CoCT rates without synthetic valuation fallbacks
   const computation = useMemo(() => {
@@ -135,6 +142,15 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
   }, [parcel, selectedYear]);
 
   const pendingPdfOptions = { fallback: 'Pending PDF' } as const;
+
+  const ratesFallbackPath = buildRatesCalculatorPath({
+    val: computation?.valuationVal ?? null,
+    cat: computation
+      ? inferRatesCategoryFromZoning(parcel?.zoning)
+      : inferredRatesCategory,
+    erf: parcel?.erfNumber ?? null,
+    suburb: typeof suburbLabel === 'string' ? suburbLabel : null,
+  });
 
   if (isLoading) {
     return (
@@ -183,7 +199,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           </button>
         ) : (
           <Link
-            to="/rates"
+            to={ratesFallbackPath}
             className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-fg-inverse text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Calculator className="w-3.5 h-3.5" aria-hidden />
@@ -226,7 +242,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           </button>
         ) : (
           <Link
-            to="/rates"
+            to={ratesFallbackPath}
             className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-fg-inverse text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Calculator className="w-3.5 h-3.5" aria-hidden />
@@ -416,7 +432,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             </button>
           ) : (
             <Link
-              to="/rates"
+              to={ratesFallbackPath}
               className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-fg-inverse rounded-lg text-[10px] flex items-center gap-1.5 font-bold shrink-0"
             >
               <Calculator className="w-3.5 h-3.5" aria-hidden />
