@@ -5602,7 +5602,7 @@ export const MapPage = () => {
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
-                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-surface-950 overflow-hidden mb-6">
+                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-inverse overflow-hidden mb-6">
                       <svg
                         className="w-full h-full"
                         viewBox="0 0 400 240"
@@ -5633,7 +5633,7 @@ export const MapPage = () => {
                         </g>
                         {/* Center marker */}
                         <circle cx="200" cy="160" r="3" fill="#ffffff" />
-                        <text x="200" y="175" font-family="monospace" font-size="10" fill="#0e98d9" text-anchor="middle">18.4241° E · 33.9249° S</text>
+                        <text x="200" y="175" fontFamily="monospace" fontSize="10" fill="#0e98d9" textAnchor="middle">18.4241° E · 33.9249° S</text>
                       </svg>
                     </div>
                     <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
@@ -7444,7 +7444,7 @@ export const MapPage = () => {
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 
-                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none animate-in fade-in duration-200 uppercase"
+                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md text-surface-900 text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none motion-enter-fade uppercase"
                  style={{ 
                    left: mousePos.x + 15,
                    top: mousePos.y + 15,
@@ -7474,7 +7474,7 @@ export const MapPage = () => {
                    title="Google Maps Authorization Issue"
                    titleAsHeading
                    titleClassName="text-xs font-bold text-state-error"
-                   className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto gap-3"
+                   className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full rounded-xl p-4 shadow-xl backdrop-blur-md motion-enter-up pointer-events-auto gap-3"
                  >
                    <p className="text-[10px] text-state-error mt-1 leading-relaxed">
                      The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
@@ -7914,7 +7914,7 @@ export const MapPage = () => {
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-state-warning/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-state-warning/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 motion-enter-up max-w-xl w-[92%] sm:w-auto"
         >
           <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
             <AlertTriangle className="w-4 h-4" />

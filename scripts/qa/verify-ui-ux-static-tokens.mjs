@@ -29,6 +29,14 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added fail-closed checks rejecting unbacked tailwindcss-animate
+ *     classes (animate-in, animate-out, animate-fade-in, fade-in/out, zoom-in/out,
+ *     slide-in-from-*, slide-out-to-*, shake-in-*) across src/ and raw shadow-*
+ *     utilities on the 8 shared Radix overlay primitives (use shadow-elevation-1/2/3).
+ *   - 2026-12-27: Scoped surface-950 and white/black checks to authenticated app files
+ *     (excluding .public-editorial routes and test files), promoted both to fail: true
+ *     (show: 50) in default mode, and added a separate warning ledger for authenticated
+ *     opacity-qualified white/* and black/* utilities.
  *   - 2026-12-27: Added fail-closed checks for undefined --z-* custom properties
  *     (parsed from src/index.css) and raw numeric z-* classes in src/components/map/
  *     and src/pages/app/.
@@ -358,6 +366,12 @@ const DARK_DOUBLE_INVERTED_BG_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*bg-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
 const DARK_DOUBLE_INVERTED_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200)(?:\/\d{1,3})?\b/g;
+const UNBACKED_ANIMATION_RE =
+  /(?<![a-zA-Z0-9_-])(?:animate-in|animate-out|animate-fade-in|fade-in(?:-\d+)?|fade-out(?:-\d+)?|zoom-in(?:-\d+)?|zoom-out(?:-\d+)?|slide-in-from-[a-z0-9[\]%/-]+|slide-out-to-[a-z0-9[\]%/-]+|shake-in-\d+)\b/g;
+const RADIX_OVERLAY_PRIMITIVE_RE =
+  /(?:^|\/)components\/ui\/(?:Dialog|AlertDialog|Drawer|Sheet|DropdownMenu|Tooltip|select|Toast)\.tsx$/;
+const RAW_OVERLAY_SHADOW_RE =
+  /(?<![a-zA-Z0-9_-])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/g;
 const Z_CUSTOM_PROP_RE = /--z-[a-z0-9-]+/g;
 const RAW_NUMERIC_Z_RE =
   /(?<![a-zA-Z0-9_:-])(?:[a-z0-9-]+:)*-?z-(?:\d+|\[(?:-?\d+)\])(?![a-zA-Z0-9_-])/g;
@@ -375,14 +389,34 @@ const findings = {
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
   samePolaritySurfacePairing: [],
+  unbackedAnimation: [],
+  rawOverlayShadow: [],
   undefinedZToken: [],
   rawNumericZIndex: [],
   sub10pxText: [],
   surface950: [],
   whiteBlack: [],
+  whiteBlackOpacity: [],
   arbitraryTextPx: [],
 };
 const exemptions = [];
+
+function isTestFile(srcRel) {
+  const norm = srcRel.replace(/\\/g, '/');
+  return /(?:^|\/)__tests__\//.test(norm) || /\.(?:test|spec)\.[jt]sx?$/.test(norm);
+}
+
+function isPublicEditorialFile(srcRel, content) {
+  const norm = srcRel.replace(/\\/g, '/');
+  if (
+    norm === 'layouts/PublicLayout.tsx' ||
+    norm.startsWith('components/landing/') ||
+    /^pages\/[^/]+\.[jt]sx?$/.test(norm)
+  ) {
+    return true;
+  }
+  return /\bpublic-editorial\b/.test(content);
+}
 
 const files = walk(SRC_DIR);
 console.log(`\n2. Scanning ${files.length} source files for contract violations:`);
@@ -733,10 +767,18 @@ for (const filePath of files) {
   for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-\\[#[0-9a-fA-F]{3,8}\\]`, 'g'))) {
     findings.rawHex.push(`${rel}: ${m[0]}`);
   }
-  for (const m of content.matchAll(/\b(bg|border)-(white|black)\b(?!\/)/g)) {
-    findings.whiteBlack.push(`${rel}: ${m[0]}`);
+  const srcRel = path.relative(SRC_DIR, filePath);
+  const isAuthenticatedAppFile = !isTestFile(srcRel) && !isPublicEditorialFile(srcRel, content);
+
+  if (isAuthenticatedAppFile) {
+    for (const m of content.matchAll(/\b(bg|border)-(white|black)\b(?!\/)/g)) {
+      findings.whiteBlack.push(`${rel}: ${m[0]}`);
+    }
+    for (const m of content.matchAll(/\b(bg|border)-(white|black)\/(?:\d{1,3}|\[[^\]]+\])/g)) {
+      findings.whiteBlackOpacity.push(`${rel}: ${m[0]}`);
+    }
+    if (/\bsurface-950\b/.test(content)) findings.surface950.push(rel);
   }
-  if (/\bsurface-950\b/.test(content)) findings.surface950.push(rel);
 
   for (const m of content.matchAll(/\bw-screen\b/g)) {
     if (!content.includes('overflow-hidden') && !content.includes('overflow-x-hidden')) {
@@ -753,6 +795,15 @@ for (const filePath of files) {
   }
   for (const m of content.matchAll(DARK_DOUBLE_INVERTED_TEXT_RE)) {
     findings.darkDoubleInvertedText.push(`${rel}: ${m[0]}`);
+  }
+  for (const m of content.matchAll(UNBACKED_ANIMATION_RE)) {
+    findings.unbackedAnimation.push(`${rel}: ${m[0]}`);
+  }
+  const normalizedRel = rel.replace(/\\/g, '/');
+  if (RADIX_OVERLAY_PRIMITIVE_RE.test(normalizedRel)) {
+    for (const m of content.matchAll(RAW_OVERLAY_SHADOW_RE)) {
+      findings.rawOverlayShadow.push(`${rel}: ${m[0]}`);
+    }
   }
   for (const m of content.matchAll(Z_CUSTOM_PROP_RE)) {
     if (!definedZTokens.has(m[0])) {
@@ -806,11 +857,14 @@ gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrin
 gatesFailed += report('Dark-mode double-inverted surface background (use bg-canvas / bg-elevated / bg-muted instead of dark:bg-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
+gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
+gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });
 gatesFailed += report('Raw numeric z-* utility in map/app surfaces (use semantic z-canvas..z-toast tokens)', findings.rawNumericZIndex, { show: 50 });
 gatesFailed += report('Sub-10px arbitrary text utility (use text-caption [10px] or semantic @theme scale)', findings.sub10pxText, { show: 50 });
-gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
-gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
+gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: true, show: 50 });
+gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: true, show: 50 });
+gatesFailed += report('white/black opacity overlay utility (authenticated app)', findings.whiteBlackOpacity, { fail: false, show: 50 });
 gatesFailed += report('Arbitrary pixel text utility >=10px (migrate incrementally to @theme --text-* tokens)', findings.arbitraryTextPx, { fail: false, show: 5 });
 
 if (exemptions.length > 0) {
@@ -824,7 +878,7 @@ console.log(`Font weight ranges: ${REQUIRED_FONT_WEIGHT_RANGES.length} (${REQUIR
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
-    ` | Ledger: surface-950 ${findings.surface950.length} file(s), white/black ${findings.whiteBlack.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
+    ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
 );
 
 if (contrastFails === 0 && fontWeightFails === 0 && gatesFailed === 0) {
