@@ -399,4 +399,20 @@ test('scrubPopiaValue and scrubPopiaObjectInPlace strip all POPIA_SCRUB_KEYS and
   assert.equal(inPlaceResult, inPlaceTarget);
   assert.equal('owner_id' in inPlaceTarget, false);
   assert.equal(inPlaceTarget.notes[0], 'Call [REDACTED_PHONE]');
+
+  // Prototype-pollution keys (__proto__, constructor, prototype) are stripped in both modes
+  const protoPayload = JSON.parse(
+    '{"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2},"erfNumber":"1042"}',
+  ) as Record<string, unknown>;
+  const scrubbedProtoCopy = scrubPopiaValue(protoPayload, { popia: SERVER_POPIA_PROFILE });
+  assert.equal(Object.prototype.hasOwnProperty.call(scrubbedProtoCopy, '__proto__'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(scrubbedProtoCopy, 'constructor'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(scrubbedProtoCopy, 'prototype'), false);
+  assert.equal(scrubbedProtoCopy.erfNumber, '1042');
+
+  scrubPopiaObjectInPlace(protoPayload, { popia: SERVER_POPIA_PROFILE });
+  assert.equal(Object.prototype.hasOwnProperty.call(protoPayload, '__proto__'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(protoPayload, 'constructor'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(protoPayload, 'prototype'), false);
+  assert.equal(protoPayload.erfNumber, '1042');
 });

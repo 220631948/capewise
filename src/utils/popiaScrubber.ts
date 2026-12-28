@@ -139,9 +139,16 @@ function buildEffectiveKeySet(extraScrubKeys?: Iterable<string>): ReadonlySet<st
   return merged;
 }
 
+const UNSAFE_OBJECT_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 /**
  * Recursively return a POPIA-scrubbed copy of any value:
  * - Removes all POPIA_SCRUB_KEYS (plus any extraScrubKeys) at every nesting depth
+ * - Drops prototype-pollution keys (__proto__, constructor, prototype)
  * - Applies scrubPopiaText() to every string value at every nesting depth
  * - Safe against circular references
  */
@@ -180,12 +187,14 @@ export function scrubPopiaValue<T>(
     const record = current as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     seen.set(current, out);
-    for (const key of Object.keys(record)) {
-      if (scrubKeys.has(key)) {
+    const safeEntries: Array<[string, unknown]> = [];
+    for (const [key, val] of Object.entries(record)) {
+      if (UNSAFE_OBJECT_KEYS.has(key) || scrubKeys.has(key)) {
         continue;
       }
-      out[key] = walk(record[key]);
+      safeEntries.push([key, walk(val)]);
     }
+    Object.assign(out, Object.fromEntries(safeEntries));
     return out;
   };
 
@@ -195,6 +204,7 @@ export function scrubPopiaValue<T>(
 /**
  * Recursively scrub an object/array/string in place:
  * - Deletes all POPIA_SCRUB_KEYS (plus any extraScrubKeys) at every nesting depth
+ * - Deletes prototype-pollution keys (__proto__, constructor, prototype)
  * - Replaces every string value at every nesting depth with scrubPopiaText()
  * - Safe against circular references
  */
@@ -229,17 +239,18 @@ export function scrubPopiaObjectInPlace<T>(
     }
 
     const record = current as Record<string, unknown>;
-    for (const key of Object.keys(record)) {
-      if (scrubKeys.has(key)) {
-        delete record[key];
-      } else {
-        const nextVal = record[key];
-        if (typeof nextVal === 'string') {
-          record[key] = scrubPopiaText(nextVal, popiaProfile);
-        } else if (nextVal && typeof nextVal === 'object') {
-          walk(nextVal);
-        }
+    const updatedStringEntries: Array<[string, string]> = [];
+    for (const [key, nextVal] of Object.entries(record)) {
+      if (UNSAFE_OBJECT_KEYS.has(key) || scrubKeys.has(key)) {
+        Reflect.deleteProperty(record, key);
+      } else if (typeof nextVal === 'string') {
+        updatedStringEntries.push([key, scrubPopiaText(nextVal, popiaProfile)]);
+      } else if (nextVal && typeof nextVal === 'object') {
+        walk(nextVal);
       }
+    }
+    if (updatedStringEntries.length > 0) {
+      Object.assign(record, Object.fromEntries(updatedStringEntries));
     }
     return current;
   };
