@@ -594,7 +594,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             placeholder="Ask a spatial query in Cape Town..."
             aria-label="Spatial analysis query"
             disabled={isRunning}
-            className="flex-1 min-w-0 h-10 px-3 text-xs rounded-xl bg-surface-100 border border-surface-200 text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
+            className="flex-1 min-w-0 h-10 px-3 text-xs rounded-xl bg-surface-100 border border-border-control text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
           />
           <div className="flex items-center gap-1 shrink-0">
             {isRunning ? (
@@ -886,7 +886,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             size="sm"
             onClick={handleSaveToWorkspace}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 rounded-lg"
+            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save to Workspace</span>

@@ -38,6 +38,9 @@
  *     immediately drive live MapLibre layer filters and Zoom to Fit Results.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Defaulted watchlistsHook and mapFiltersHook props, merged
+ *     filters.zoning with filters.zonings, and persisted areaMin/areaMax on
+ *     watchlist save.
  *   - 2026-12-24: Fixed handleSaveWatchlistConfirm to save all selected locations
  *     (municipalities), propertyTypes, allotmentAreas, and zonings into matching
  *     WatchlistFilters fields with alertsEnabled: true; surfaced active suburb and
@@ -160,9 +163,10 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   onClose,
   className,
   onZoomToFit,
-  watchlistsHook,
+  watchlistsHook = useWatchlists,
+  mapFiltersHook = useMapFilters,
 }) => {
-  const { filters, setFilters, clearFilters, activeCount } = useMapFilters();
+  const { filters, setFilters, clearFilters, activeCount } = mapFiltersHook();
 
   const {
     availableMunicipalities,
@@ -239,13 +243,26 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
     item: string,
     key: 'locations' | 'propertyTypes' | 'features' | 'allotmentAreas' | 'zonings' | 'zoning'
   ) => {
-    const newArr = arr.includes(item) ? arr.filter(i => i !== item) : arr.concat([item]);
+    const isRemoving = arr.includes(item);
+    const newArr = isRemoving ? arr.filter(i => i !== item) : arr.concat([item]);
     if (key === 'locations') setFilters({ locations: newArr });
-    else if (key === 'zoning') setFilters({ zoning: newArr });
+    else if (key === 'zoning') {
+      setFilters(
+        isRemoving
+          ? { zoning: newArr, zonings: filters.zonings.filter((z) => z !== item) }
+          : { zoning: newArr },
+      );
+    }
     else if (key === 'propertyTypes') setFilters({ propertyTypes: newArr });
     else if (key === 'features') setFilters({ features: newArr });
     else if (key === 'allotmentAreas') setFilters({ allotmentAreas: newArr });
-    else if (key === 'zonings') setFilters({ zonings: newArr });
+    else if (key === 'zonings') {
+      setFilters(
+        isRemoving
+          ? { zonings: newArr, zoning: filters.zoning.filter((z) => z !== item) }
+          : { zonings: newArr },
+      );
+    }
   };
 
   const handleSaveWatchlist = () => {
@@ -270,14 +287,27 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
         watchlistFilters.allotmentAreas = [...filters.allotmentAreas];
         watchlistFilters.allotmentArea = filters.allotmentAreas[0];
       }
-      if (filters.zonings.length > 0) {
-        watchlistFilters.zonings = [...filters.zonings];
-        watchlistFilters.zoning = filters.zonings[0];
+      const mergedZonings = Array.from(
+        new Set(
+          [...filters.zonings, ...filters.zoning]
+            .map((z) => z.trim())
+            .filter(Boolean),
+        ),
+      );
+      if (mergedZonings.length > 0) {
+        watchlistFilters.zonings = mergedZonings;
+        watchlistFilters.zoning = mergedZonings[0];
       }
-      if (filters.priceMin !== null && !Number.isNaN(filters.priceMin)) {
+      if (filters.areaMin !== null && Number.isFinite(filters.areaMin) && filters.areaMin >= 0) {
+        watchlistFilters.areaMin = filters.areaMin;
+      }
+      if (filters.areaMax !== null && Number.isFinite(filters.areaMax) && filters.areaMax >= 0) {
+        watchlistFilters.areaMax = filters.areaMax;
+      }
+      if (filters.priceMin !== null && Number.isFinite(filters.priceMin) && filters.priceMin >= 0) {
         watchlistFilters.minPrice = filters.priceMin;
       }
-      if (filters.priceMax !== null && !Number.isNaN(filters.priceMax)) {
+      if (filters.priceMax !== null && Number.isFinite(filters.priceMax) && filters.priceMax >= 0) {
         watchlistFilters.maxPrice = filters.priceMax;
       }
 
@@ -359,7 +389,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               onChange={(e) => setAiQuery(e.target.value)}
               placeholder="e.g. commercial in Cape Town"
               aria-label="Natural language filter query"
-              className="flex-1 min-w-0 text-xs min-h-[44px] bg-elevated border border-border-default/80 rounded-xl px-2.5 py-2 text-fg-primary placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+              className="flex-1 min-w-0 text-xs min-h-[44px] bg-elevated border border-border-control/80 rounded-xl px-2.5 py-2 text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               onKeyDown={(e) => e.key === 'Enter' && handleAiQuery()}
             />
             <Button
@@ -504,7 +534,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                   onChange={() =>
                     toggleArrayItem(filters.propertyTypes, t, 'propertyTypes')
                   }
-                  className="w-4 h-4 text-primary-600 border-surface-300 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer accent-primary-500"
+                  className="w-4 h-4 text-primary-600 border-border-control rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer accent-primary-500"
                 />
                 <span className="text-xs font-medium text-fg-secondary group-hover:text-fg-primary">
                   {t}
@@ -545,7 +575,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onChange={(e) =>
                   setFilters({ areaMin: parseNumericInput(e.target.value) })
                 }
-                className="w-full min-h-[44px] rounded-xl border border-border-default/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div className="space-y-1">
@@ -565,7 +595,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onChange={(e) =>
                   setFilters({ areaMax: parseNumericInput(e.target.value) })
                 }
-                className="w-full min-h-[44px] rounded-xl border border-border-default/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -619,7 +649,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onChange={(e) =>
                   setFilters({ priceMin: parseNumericInput(e.target.value) })
                 }
-                className="w-full min-h-[44px] rounded-xl border border-border-default/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div className="space-y-1">
@@ -639,7 +669,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onChange={(e) =>
                   setFilters({ priceMax: parseNumericInput(e.target.value) })
                 }
-                className="w-full min-h-[44px] rounded-xl border border-border-default/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control/80 bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
