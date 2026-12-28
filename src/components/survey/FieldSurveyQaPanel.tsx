@@ -30,7 +30,7 @@
  *   - Role-gated QA approve/reject workflow
  *
  * DEPENDENCIES:
- *   - @/contexts/AuthContext (useAuth)
+ *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/services/surveyClient
  *   - @/utils/apiConfig (fetchWithAuthRetry)
  *   - @/components/ui (Button, Badge, Card, Skeleton, CollectionStateView, DataStatusBanner)
@@ -62,7 +62,7 @@ import {
 } from 'lucide-react';
 import { Button, Badge, Card, Skeleton, CollectionStateView } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import {
   canPerformSurveyQaReview,
@@ -183,7 +183,9 @@ export const FieldSurveyQaPanel: React.FC<FieldSurveyQaPanelProps> = ({
   parcelLabel,
   className = '',
 }) => {
-  const { role, claims } = useAuth();
+  const auth = useOptionalAuth();
+  const role = auth?.role ?? null;
+  const claims = auth?.claims ?? null;
   const tenantId = typeof claims?.tenantId === 'string' ? claims.tenantId : undefined;
   const isQaReviewer = canPerformSurveyQaReview(role);
 

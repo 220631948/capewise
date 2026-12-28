@@ -28,7 +28,7 @@
  *   - Offline outbox status & flush controls
  *
  * DEPENDENCIES:
- *   - @/contexts/AuthContext (useAuth)
+ *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/services/surveyClient
  *   - @/services/surveyOutboxService
  *   - @/utils/exifSanitizer
@@ -62,7 +62,7 @@ import {
 } from 'lucide-react';
 import { Button, Badge } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
-import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import {
   ACCESS_STATUS_OPTIONS,
   BLOCKAGE_REASON_OPTIONS,
@@ -110,8 +110,8 @@ export const FieldCaptureSheet: React.FC<FieldCaptureSheetProps> = ({
   isLocating,
   onRecaptureGps,
 }) => {
-  const { claims } = useAuth();
-  const tenantId = typeof claims?.tenantId === 'string' ? claims.tenantId : undefined;
+  const auth = useOptionalAuth();
+  const tenantId = typeof auth?.claims?.tenantId === 'string' ? auth.claims.tenantId : undefined;
 
   const [manualParcelId, setManualParcelId] = useState('');
   const [accessStatus, setAccessStatus] = useState<AccessStatusValue>('full_access');
