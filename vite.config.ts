@@ -16,6 +16,7 @@
  *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
  *       vendor-charts: recharts, d3
  *       vendor-firebase: firebase, @firebase/*
+ *       vendor-sentry: @sentry/*, @sentry-internal/*
  *       vendor-radix : @radix-ui/*
  *       vendor-motion: motion
  *       vendor-icons : lucide-react
@@ -86,6 +87,8 @@
  *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
  *     code-split per route (keeping 40+ authenticated workspace/routeManifest
  *     icons out of the eager `/` landing preload graph).
+ *   - 2026-12-27: Added vendor-sentry chunk group matching /@sentry/ so the
+ *     dynamically imported @sentry/react SDK emits into an isolated async chunk.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -162,6 +165,13 @@ function manualChunks(id: string): string | undefined {
     id.includes('/@firebase/')
   ) {
     return 'vendor-firebase';
+  }
+  // ── Sentry client SDK (dynamically imported via src/lib/sentry.ts) ─────────
+  if (
+    id.includes('/@sentry/') ||
+    id.includes('/@sentry-internal/')
+  ) {
+    return 'vendor-sentry';
   }
   // ── Algolia search ─────────────────────────────────────────────────────────
   if (
@@ -261,6 +271,7 @@ export default defineConfig(() => {
               },
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
               { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },
+              { name: 'vendor-sentry', test: /\/@sentry(?:-internal)?\//, priority: 10 },
               { name: manualChunks, debugName: 'manual-chunks' },
             ],
           },

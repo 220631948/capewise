@@ -70,6 +70,7 @@ const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
 
 const FORBIDDEN_EAGER_CHUNKS = [
   { label: 'vendor-firebase', pattern: /\/vendor-firebase-[^/]+\.js$/ },
+  { label: 'vendor-sentry', pattern: /\/vendor-sentry-[^/]+\.js$/ },
   { label: 'mapLayerRegistry', pattern: /\/mapLayerRegistry-[^/]+\.js$/ },
   { label: 'coctHeritageBoundaries', pattern: /\/coctHeritageBoundaries-[^/]+\.js$/ },
   { label: 'vendor-radix', pattern: /\/vendor-radix-[^/]+\.js$/ },
@@ -137,6 +138,7 @@ test('detector catches forbidden eager preloads in a known-bad manifest fixture'
     <html><head>
       <script type="module" crossorigin src="/assets/index-abc.js"></script>
       <link rel="modulepreload" crossorigin href="/assets/vendor-firebase-123.js">
+      <link rel="modulepreload" crossorigin href="/assets/vendor-sentry-321.js">
       <link rel="modulepreload" crossorigin href="/assets/mapLayerRegistry-456.js">
       <link rel="modulepreload" crossorigin href="/assets/vendor-ui-789.js">
       <link rel="modulepreload" crossorigin href="/assets/mapsDiagnostics-012.js">
@@ -145,7 +147,7 @@ test('detector catches forbidden eager preloads in a known-bad manifest fixture'
   const violations = findForbiddenEagerPreloads(badHtml);
   assert.deepEqual(
     violations.map((v) => v.forbidden).sort(),
-    ['mapLayerRegistry', 'mapsDiagnostics', 'vendor-firebase', 'vendor-ui-'],
+    ['mapLayerRegistry', 'mapsDiagnostics', 'vendor-firebase', 'vendor-sentry', 'vendor-ui-'],
   );
 });
 
@@ -156,7 +158,7 @@ test('dist/index.html exists from production build', () => {
   );
 });
 
-test('dist/index.html eager preloads exclude vendor-firebase, mapLayerRegistry, coctHeritageBoundaries, unused vendor-radix, vendor-ui-, and mapsDiagnostics', () => {
+test('dist/index.html eager preloads exclude vendor-firebase, vendor-sentry, mapLayerRegistry, coctHeritageBoundaries, unused vendor-radix, vendor-ui-, and mapsDiagnostics', () => {
   const html = fs.readFileSync(buildIndex, 'utf8');
   const eagerAssets = extractEagerJsAssets(html);
   assert.ok(eagerAssets.length > 0, 'Expected at least one eager JS asset in index.html');

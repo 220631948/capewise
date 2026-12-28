@@ -2,27 +2,32 @@
  * ============================================================
  * FILE: src/lib/sentry.ts
  * PURPOSE:
- *   Frontend Sentry error tracking and telemetry client for CapeWise.
- *   Initializes Sentry for React 19, attaches privacy & POPIA data
- *   scrubbing guards, and configures lightweight performance tracing.
+ *   Lazy dynamic frontend Sentry error tracking facade for CapeWise.
+ *   Keeps @sentry/react out of the eager entry bundle via single-flight
+ *   dynamic import, queues pre-init exceptions/messages in a bounded
+ *   in-memory buffer, and attaches privacy & POPIA data scrubbing guards.
  *
  * RESPONSIBILITIES:
- *   - Initialize @sentry/react with DSN, environment, and release
+ *   - Keep configuration resolution and POPIA redaction synchronous
+ *   - Defer @sentry/react loading after first paint when telemetry is enabled
+ *   - Avoid downloading @sentry/react entirely when disabled (missing DSN,
+ *     VITE_DISABLE_SENTRY=true, or localhost without opt-in)
+ *   - Buffer up to 25 pre-init captureException / captureMessage / React 19
+ *     error handler calls and flush them in FIFO order after Sentry.init()
  *   - Scrub sensitive personal data, ownership info, API keys, and
  *     truncate GPS coordinates to 2 decimal places (POPIA compliance)
- *   - Export Sentry instance, ErrorBoundary, and error capture helpers
  *
  * ARCHITECTURE ROLE:
- *   Client-side observability layer under src/lib/ for application monitoring.
+ *   Client-side observability facade under src/lib/ for application monitoring.
  *
  * KEY ELEMENTS:
- *   - initSentry: bootstrap function called during app mount
- *   - scrubPopiaAndSecrets: deep string/object sanitization pipeline
- *   - SentryErrorBoundary: React component crash boundary
- *   - captureException / captureMessage: safe error dispatch wrappers
+ *   - initSentry: synchronous bootstrap that schedules deferred SDK load
+ *   - captureException / captureMessage: lazy-loading error dispatch wrappers
+ *   - reactErrorHandler: lightweight React 19 createRoot error hook factory
+ *   - beforeSendScrubber / scrubText / truncateCoordinates: POPIA guards
  *
  * DEPENDENCIES:
- *   - @sentry/react
+ *   - @sentry/react (types only at top level; dynamic import at runtime)
  *   - ../utils/popiaScrubber (CLIENT_POPIA_PROFILE)
  *   - ../utils/sentryScrubber (scrubSentryText, scrubSentryEvent)
  *
@@ -33,6 +38,10 @@
  *     Sanitized, anonymized Sentry error and transaction payloads
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Converted static @sentry/react import to a single-flight
+ *     lazy dynamic facade with a 25-entry pre-init queue, lightweight
+ *     reactErrorHandler factory, and removed unused SentryErrorBoundary /
+ *     default exports so @sentry/react splits into an async vendor-sentry chunk.
  *   - 2026-12-26: Added configurable release/environment resolution (VITE_SENTRY_RELEASE /
  *     VITE_SENTRY_ENVIRONMENT), optional localhost opt-in (VITE_SENTRY_ENABLE_DEV=true),
  *     and exported reactErrorHandler for React 19 createRoot hooks.
@@ -42,12 +51,46 @@
  *   - 2026-11-01: Initial implementation with POPIA scrubbing and React 19 support
  *
  * AI AGENT NOTES:
+ *   - Never add a top-level runtime import of @sentry/react in this file;
+ *     keep it strictly `import type` + dynamic `import('@sentry/react')`.
  *   - Never log raw API keys, bearer tokens, erf owner names, or full-precision coordinates
  * ============================================================
  */
-import * as Sentry from '@sentry/react';
+import type * as Sentry from '@sentry/react';
+import type { ErrorInfo } from 'react';
 import { CLIENT_POPIA_PROFILE } from '../utils/popiaScrubber';
 import { scrubSentryEvent, scrubSentryText } from '../utils/sentryScrubber';
+
+type SentryModule = typeof import('@sentry/react');
+type CaptureExceptionHint = Parameters<typeof Sentry.captureException>[1];
+type CaptureMessageContext = Parameters<typeof Sentry.captureMessage>[1];
+
+export interface ReactErrorInfoLike {
+  componentStack?: string | null | undefined;
+}
+
+type PendingSentryEvent =
+  | {
+      kind: 'exception';
+      exception: unknown;
+      hint?: CaptureExceptionHint;
+    }
+  | {
+      kind: 'message';
+      message: string;
+      captureContext?: CaptureMessageContext;
+    }
+  | {
+      kind: 'reactError';
+      error: unknown;
+      errorInfo: ReactErrorInfoLike;
+      callback?: (error: unknown, errorInfo: ReactErrorInfoLike, eventId: string) => void;
+    };
+
+export const MAX_PRE_INIT_QUEUE_SIZE = 25;
+
+const DEFERRED_LOAD_IDLE_TIMEOUT_MS = 2000;
+const DEFERRED_LOAD_FALLBACK_DELAY_MS = 50;
 
 export interface ClientSentryEnv {
   VITE_SENTRY_DSN?: string;
@@ -191,17 +234,176 @@ export function getClientSentryConfig(
   };
 }
 
+// ── Lazy single-flight SDK loader & bounded pre-init queue ──────────────────
+
+const defaultSentryLoader = (): Promise<SentryModule> => import('@sentry/react');
+
+let sentryLoader: () => Promise<SentryModule> = defaultSentryLoader;
+let sentryModulePromise: Promise<SentryModule | null> | null = null;
+let loadedSentryModule: SentryModule | null = null;
+let sentryInitialized = false;
+let initResolved = false;
+let activeConfig: ClientSentryConfig | null = null;
+let cancelScheduledLoad: (() => void) | null = null;
+const pendingQueue: PendingSentryEvent[] = [];
+
+function clearScheduledLoad(): void {
+  if (cancelScheduledLoad) {
+    const cancel = cancelScheduledLoad;
+    cancelScheduledLoad = null;
+    cancel();
+  }
+}
+
+function resolveActiveConfig(): ClientSentryConfig | null {
+  if (initResolved) {
+    return activeConfig;
+  }
+  const config = getClientSentryConfig();
+  if (!config.enabled || !config.dsn) {
+    return null;
+  }
+  activeConfig = config;
+  return config;
+}
+
+function enqueuePendingEvent(entry: PendingSentryEvent): void {
+  if (pendingQueue.length >= MAX_PRE_INIT_QUEUE_SIZE) {
+    return;
+  }
+  pendingQueue.push(entry);
+}
+
+function flushPendingQueue(sentry: SentryModule): void {
+  const queued = pendingQueue.splice(0, pendingQueue.length);
+  for (const entry of queued) {
+    try {
+      if (entry.kind === 'exception') {
+        sentry.captureException(entry.exception, entry.hint);
+      } else if (entry.kind === 'message') {
+        sentry.captureMessage(entry.message, entry.captureContext);
+      } else if (entry.kind === 'reactError') {
+        if (typeof sentry.reactErrorHandler === 'function') {
+          const handler = sentry.reactErrorHandler(entry.callback);
+          handler(entry.error, entry.errorInfo);
+        } else {
+          sentry.captureException(entry.error, {
+            extra: {
+              componentStack: entry.errorInfo.componentStack,
+            },
+          });
+        }
+      }
+    } catch {
+      // Never allow telemetry flush failures to disrupt application execution.
+    }
+  }
+}
+
+/**
+ * Single-flight dynamic import and initialization of `@sentry/react`.
+ * Swallows import failures (offline/ad-blocker) and safely clears the queue.
+ */
+function loadAndInitSentry(): Promise<SentryModule | null> {
+  clearScheduledLoad();
+
+  const config = resolveActiveConfig();
+  if (!config) {
+    return Promise.resolve(null);
+  }
+
+  if (loadedSentryModule && sentryInitialized) {
+    flushPendingQueue(loadedSentryModule);
+    return Promise.resolve(loadedSentryModule);
+  }
+
+  if (!sentryModulePromise) {
+    let loadPromise: Promise<SentryModule>;
+    try {
+      loadPromise = sentryLoader();
+    } catch (err) {
+      loadPromise = Promise.reject(err);
+    }
+
+    sentryModulePromise = loadPromise
+      .then((mod) => {
+        loadedSentryModule = mod;
+        if (!sentryInitialized && activeConfig) {
+          mod.init({
+            dsn: activeConfig.dsn,
+            environment: activeConfig.environment,
+            release: activeConfig.release,
+            // Lightweight performance tracing: 10% in production, 100% in non-prod
+            tracesSampleRate: activeConfig.tracesSampleRate,
+            ignoreErrors: [/websocket/i],
+            beforeSend: beforeSendScrubber,
+          });
+          sentryInitialized = true;
+        }
+        flushPendingQueue(mod);
+        return mod;
+      })
+      .catch(() => {
+        sentryModulePromise = null;
+        pendingQueue.length = 0;
+        return null;
+      });
+  }
+
+  return sentryModulePromise;
+}
+
+function scheduleDeferredSentryLoad(): void {
+  if (loadedSentryModule || sentryModulePromise || cancelScheduledLoad) {
+    return;
+  }
+
+  const runLoad = () => {
+    cancelScheduledLoad = null;
+    void loadAndInitSentry();
+  };
+
+  type IdleGlobal = {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  const idleGlobal = globalThis as unknown as IdleGlobal;
+
+  if (typeof idleGlobal.requestIdleCallback === 'function') {
+    const handle = idleGlobal.requestIdleCallback(runLoad, {
+      timeout: DEFERRED_LOAD_IDLE_TIMEOUT_MS,
+    });
+    cancelScheduledLoad = () => {
+      idleGlobal.cancelIdleCallback?.(handle);
+    };
+    return;
+  }
+
+  const timer = setTimeout(runLoad, DEFERRED_LOAD_FALLBACK_DELAY_MS);
+  if (typeof timer === 'object' && timer !== null && 'unref' in timer && typeof timer.unref === 'function') {
+    timer.unref();
+  }
+  cancelScheduledLoad = () => {
+    clearTimeout(timer);
+  };
+}
+
 /**
  * Initialize client-side Sentry error tracking and tracing.
  * Strictly optional: no-op when VITE_SENTRY_DSN is unset or disabled on localhost.
+ * When enabled, schedules a single-flight dynamic import of `@sentry/react`
+ * after first paint so the SDK stays out of the initial JS bundle.
  */
 export function initSentry(
   env?: ClientSentryEnv,
   hostname?: string
 ): boolean {
   const config = getClientSentryConfig(env, hostname);
+  initResolved = true;
 
   if (!config.dsn) {
+    activeConfig = null;
+    clearScheduledLoad();
     console.warn('[Sentry] No DSN provided, telemetry disabled');
     return false;
   }
@@ -210,25 +412,123 @@ export function initSentry(
     // Sentry active telemetry is gated off on localhost by default
     // (opt in locally with VITE_SENTRY_ENABLE_DEV=true) to prevent
     // net::ERR_INTERNET_DISCONNECTED and console noise during local runs.
+    activeConfig = null;
+    clearScheduledLoad();
     return false;
   }
 
-  Sentry.init({
-    dsn: config.dsn,
-    environment: config.environment,
-    release: config.release,
-    // Lightweight performance tracing: 10% in production, 100% in non-prod
-    tracesSampleRate: config.tracesSampleRate,
-    ignoreErrors: [/websocket/i],
-    beforeSend: beforeSendScrubber,
-  });
-
+  activeConfig = config;
+  scheduleDeferredSentryLoad();
   return true;
 }
 
-export const captureException = Sentry.captureException;
-export const captureMessage = Sentry.captureMessage;
-export const SentryErrorBoundary = Sentry.ErrorBoundary;
-export const reactErrorHandler = Sentry.reactErrorHandler;
+/**
+ * Capture an exception. Delegates directly when `@sentry/react` is loaded;
+ * otherwise enqueues in a bounded buffer and triggers immediate SDK loading
+ * when telemetry is enabled.
+ */
+export function captureException(
+  exception: unknown,
+  hint?: CaptureExceptionHint
+): string {
+  if (loadedSentryModule && sentryInitialized) {
+    return loadedSentryModule.captureException(exception, hint);
+  }
+  if (!resolveActiveConfig()) {
+    return '';
+  }
+  enqueuePendingEvent({ kind: 'exception', exception, hint });
+  void loadAndInitSentry();
+  return '';
+}
 
-export default Sentry;
+/**
+ * Capture a message. Delegates directly when `@sentry/react` is loaded;
+ * otherwise enqueues in a bounded buffer and triggers immediate SDK loading
+ * when telemetry is enabled.
+ */
+export function captureMessage(
+  message: string,
+  captureContext?: CaptureMessageContext
+): string {
+  if (loadedSentryModule && sentryInitialized) {
+    return loadedSentryModule.captureMessage(message, captureContext);
+  }
+  if (!resolveActiveConfig()) {
+    return '';
+  }
+  enqueuePendingEvent({ kind: 'message', message, captureContext });
+  void loadAndInitSentry();
+  return '';
+}
+
+/**
+ * Lightweight factory returning a React 19 `onUncaughtError` / `onRecoverableError`
+ * callback. Forwards directly to `@sentry/react`'s `reactErrorHandler` once loaded,
+ * or queues the error with `errorInfo.componentStack` and triggers immediate SDK load.
+ */
+export function reactErrorHandler<T extends ReactErrorInfoLike = ErrorInfo>(
+  callback?: (error: unknown, errorInfo: T, eventId: string) => void
+): (error: unknown, errorInfo: T) => void {
+  let boundSdkHandler: ((error: unknown, errorInfo: T) => void) | null = null;
+  let boundSdkModule: SentryModule | null = null;
+
+  return (error: unknown, errorInfo: T): void => {
+    if (loadedSentryModule && sentryInitialized) {
+      if (boundSdkModule !== loadedSentryModule || !boundSdkHandler) {
+        boundSdkModule = loadedSentryModule;
+        boundSdkHandler =
+          typeof loadedSentryModule.reactErrorHandler === 'function'
+            ? loadedSentryModule.reactErrorHandler<T>(callback)
+            : (err, info) => {
+                const eventId = loadedSentryModule!.captureException(err, {
+                  extra: { componentStack: info?.componentStack },
+                });
+                callback?.(err, info, eventId);
+              };
+      }
+      boundSdkHandler(error, errorInfo);
+      return;
+    }
+
+    if (!resolveActiveConfig()) {
+      return;
+    }
+
+    enqueuePendingEvent({
+      kind: 'reactError',
+      error,
+      errorInfo: {
+        ...errorInfo,
+        componentStack: errorInfo?.componentStack,
+      },
+      callback: callback as
+        | ((error: unknown, errorInfo: ReactErrorInfoLike, eventId: string) => void)
+        | undefined,
+    });
+    void loadAndInitSentry();
+  };
+}
+
+/**
+ * Test-only helper to override the dynamic `@sentry/react` loader.
+ */
+export function __setClientSentryLoaderForTests(
+  loader: (() => Promise<SentryModule>) | null
+): void {
+  sentryLoader = loader ?? defaultSentryLoader;
+}
+
+/**
+ * Test-only helper to reset in-memory lazy Sentry state and pending timers.
+ */
+export function __resetClientSentryForTests(): void {
+  clearScheduledLoad();
+  sentryLoader = defaultSentryLoader;
+  sentryModulePromise = null;
+  loadedSentryModule = null;
+  sentryInitialized = false;
+  initResolved = false;
+  activeConfig = null;
+  pendingQueue.length = 0;
+}
