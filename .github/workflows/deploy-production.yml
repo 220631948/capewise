@@ -1,48 +1,67 @@
 # ============================================================
 # FILE: .github/workflows/deploy-production.yml
 # PURPOSE:
-#   Production release pipeline: validate, deploy Azure App Service
-#   (Express bundle) and Firebase Hosting (SPA) in parallel, then run
-#   the post-deploy smoke test. Triggers on trunk pushes and manual
-#   dispatch with target selection.
+#   Production release pipeline: validate (lint, typecheck, tests,
+#   Cloud Functions build, and static rules/functions security tests),
+#   deploy Azure App Service (Express bundle), Firebase Hosting (SPA),
+#   and Firebase backend (Cloud Functions, Firestore rules/indexes,
+#   optional Storage rules), then run the post-deploy smoke test.
 #
 # RESPONSIBILITIES:
-#   - Gate releases on lint/typecheck/tests before any deploy
+#   - Gate releases on lint/typecheck/tests and Firebase backend checks
+#     before any deploy mutates production
 #   - Serialize production runs (no overlapping deploys)
+#   - Support targeted deploys (all, azure-only, firebase-only,
+#     firebase-backend-only), optional Storage rules opt-in, and dry_run
 #
 # ARCHITECTURE ROLE:
-#   Release executor; reads build artifacts from npm run build.
-#   Secrets AZURE_WEBAPP_PUBLISH_PROFILE + FIREBASE_SERVICE_ACCOUNT
-#   must be provisioned or deploy jobs fail (by design, loudly).
+#   Release executor; reads build artifacts from npm run build and
+#   functions/lib from npm --prefix functions run build.
+#   Secrets AZURE_WEBAPP_PUBLISH_PROFILE, FIREBASE_SERVICE_ACCOUNT
+#   (Hosting), and FIREBASE_BACKEND_SERVICE_ACCOUNT (Functions/Rules/Indexes)
+#   must be provisioned or live deploy jobs fail loudly.
 #
 # KEY ELEMENTS:
-#   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
+#   - jobs.validate_and_test
+#   - jobs.deploy_azure
+#   - jobs.deploy_firebase
+#   - jobs.deploy_firebase_backend
+#   - jobs.smoke_test
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - actions/checkout (SHA-pinned), actions/setup-node (SHA-pinned)
+#   - ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - ./.github/actions/run-gates (ESLint + npm run typecheck)
-#   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
+#   - azure/webapps-deploy (SHA-pinned), FirebaseExtended/action-hosting-deploy (SHA-pinned)
+#   - firebase-tools@15.40.0 (pinned CLI for Firebase backend deploy)
 #
 # DATA FLOW:
 #   Input:
-#     Trunk push or workflow_dispatch (target, skip_tests)
+#     workflow_dispatch (target, skip_tests, deploy_storage_rules, dry_run)
 #   Output:
-#     Live Azure API + Firebase SPA, verified by smoke test
+#     Live Azure API + Firebase SPA + Firebase Functions/Firestore rules & indexes,
+#     verified by smoke test (or dry-run validation summary without live mutations)
 #
 # CHANGE NOTES:
 #   - Concurrency group has no cancel: queued deploys serialize
 #     instead of aborting a live production rollout
-#   - Emergency skip_tests exists for hotfixes; default runs all gates
+#   - Emergency skip_tests exists for hotfixes; default runs all gates.
+#     Firebase backend build and static rules/functions security tests
+#     always run in validate_and_test and are never skipped.
 #   - 2026-12-24: pinned all external actions to 40-char commit SHAs and set
 #     persist-credentials: false on all checkout steps.
 #   - 2026-12-25: validate_and_test runs all discovered CI-safe tests via
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2026-12-28: added deploy_firebase_backend job, firebase-backend-only target,
+#     deploy_storage_rules guard (default false), dry_run flag, pre-deploy
+#     functions/rules validation, and smoke_test integration.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
 #   - Deploy secrets are settings-side; absence fails loud, not silent
+#   - Keep top-level permissions at contents: read and pin all external actions
 # ============================================================
 
 name: Production Deployment (Firebase & Azure)
@@ -59,8 +78,19 @@ on:
           - all
           - azure-only
           - firebase-only
+          - firebase-backend-only
       skip_tests:
         description: 'Skip Unit/Integration Tests (Emergency Hotfix Only)'
+        required: false
+        default: false
+        type: boolean
+      deploy_storage_rules:
+        description: 'Include Firebase Storage rules in backend deploy (requires provisioned Storage bucket)'
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: 'Validate Firebase backend targets and build artifacts without executing live deploys'
         required: false
         default: false
         type: boolean
@@ -88,6 +118,57 @@ jobs:
       - name: Run ESLint and TypeScript typecheck
         uses: ./.github/actions/run-gates
 
+      - name: Verify functions/lib is not tracked in git
+        shell: bash
+        run: |
+          set -euo pipefail
+          tracked="$(git ls-files functions/lib)"
+          if [ -n "$tracked" ]; then
+            echo "ERROR: Compiled Cloud Functions artifacts under functions/lib/ must not be tracked in git:" >&2
+            echo "$tracked" >&2
+            exit 1
+          fi
+
+      - name: Verify firebase.json functions.predeploy hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const cfg = JSON.parse(fs.readFileSync("firebase.json", "utf8"));
+            const predeploy = cfg?.functions?.predeploy;
+            const required = [
+              "npm --prefix functions ci",
+              "npm --prefix functions run build",
+            ];
+            if (!Array.isArray(predeploy)) {
+              console.error("ERROR: firebase.json functions.predeploy must be an array.");
+              process.exit(1);
+            }
+            const missing = required.filter((cmd) => !predeploy.includes(cmd));
+            if (missing.length > 0) {
+              console.error("ERROR: firebase.json functions.predeploy is missing required commands:", missing);
+              process.exit(1);
+            }
+            const ciIdx = predeploy.indexOf(required[0]);
+            const buildIdx = predeploy.indexOf(required[1]);
+            if (ciIdx > buildIdx) {
+              console.error("ERROR: firebase.json functions.predeploy must run npm ci before npm run build.");
+              process.exit(1);
+            }
+          '
+
+      - name: Install and build Cloud Functions
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix functions ci
+          npm --prefix functions run build
+
+      - name: Run static Firestore rules and Functions security tests
+        shell: bash
+        run: npx tsx --test scripts/firestore_rules.static.test.ts scripts/functions-security.test.ts
+
       - name: Run discovered test suites (test:all)
         if: ${{ !inputs.skip_tests }}
         run: npm run test:all
@@ -95,7 +176,7 @@ jobs:
   deploy_azure:
     name: Deploy to Azure App Service (Express API)
     needs: validate_and_test
-    if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' }}
+    if: ${{ !inputs.dry_run && (inputs.target == 'all' || inputs.target == 'azure-only') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -130,7 +211,7 @@ jobs:
   deploy_firebase:
     name: Deploy to Firebase Hosting (Vite SPA)
     needs: [validate_and_test, deploy_azure]
-    if: always() && needs.validate_and_test.result == 'success' && (needs.deploy_azure.result == 'success' || needs.deploy_azure.result == 'skipped') && (inputs.target == 'all' || inputs.target == 'firebase-only')
+    if: always() && !inputs.dry_run && needs.validate_and_test.result == 'success' && (needs.deploy_azure.result == 'success' || needs.deploy_azure.result == 'skipped') && (inputs.target == 'all' || inputs.target == 'firebase-only')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -158,10 +239,147 @@ jobs:
           projectId: capewise-fd-dev
           channelId: live
 
+  deploy_firebase_backend:
+    name: Deploy Firebase Backend (Functions, Rules & Indexes)
+    needs: validate_and_test
+    if: ${{ inputs.target == 'all' || inputs.target == 'firebase-backend-only' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js (functions)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install and build Cloud Functions
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix functions ci
+          npm --prefix functions run build
+
+      - name: Resolve and validate Firebase backend targets
+        id: backend_targets
+        shell: bash
+        env:
+          DEPLOY_STORAGE_RULES: ${{ inputs.deploy_storage_rules }}
+        run: |
+          set -euo pipefail
+          DEPLOY_TARGETS="functions,firestore:rules,firestore:indexes"
+          if [ "${DEPLOY_STORAGE_RULES}" = "true" ]; then
+            DEPLOY_TARGETS="${DEPLOY_TARGETS},storage"
+          fi
+
+          node -e '
+            const fs = require("node:fs");
+            const rc = JSON.parse(fs.readFileSync(".firebaserc", "utf8"));
+            if (rc?.projects?.default !== "capewise-fd-dev") {
+              console.error("ERROR: .firebaserc default project must be capewise-fd-dev.");
+              process.exit(1);
+            }
+            const cfg = JSON.parse(fs.readFileSync("firebase.json", "utf8"));
+            const requiredFiles = [
+              cfg?.firestore?.rules,
+              cfg?.firestore?.indexes,
+              "functions/lib/index.js",
+            ];
+            if (process.env.DEPLOY_STORAGE_RULES === "true") {
+              requiredFiles.push(cfg?.storage?.rules);
+            }
+            for (const file of requiredFiles) {
+              if (!file || !fs.existsSync(file)) {
+                console.error("ERROR: Required Firebase backend artifact missing:", file);
+                process.exit(1);
+              }
+            }
+          '
+
+          echo "targets=${DEPLOY_TARGETS}" >> "$GITHUB_OUTPUT"
+          echo "project=capewise-fd-dev" >> "$GITHUB_OUTPUT"
+          echo "Validated Firebase backend targets: ${DEPLOY_TARGETS} (project: capewise-fd-dev)"
+
+      - name: Dry-run validation summary (no live deploy)
+        if: ${{ inputs.dry_run }}
+        shell: bash
+        env:
+          DEPLOY_TARGETS: ${{ steps.backend_targets.outputs.targets }}
+          FIREBASE_PROJECT: ${{ steps.backend_targets.outputs.project }}
+        run: |
+          set -euo pipefail
+          echo "DRY RUN: Skipping live Firebase backend deploy."
+          echo "Would execute: firebase deploy --only ${DEPLOY_TARGETS} --project ${FIREBASE_PROJECT} --non-interactive"
+          {
+            echo "### Firebase Backend Deploy (Dry Run)"
+            echo "- **Project:** \`${FIREBASE_PROJECT}\`"
+            echo "- **Targets:** \`${DEPLOY_TARGETS}\`"
+            echo "- **Result:** Validation and \`functions/\` build succeeded; live \`firebase deploy\` skipped because \`dry_run=true\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install pinned firebase-tools CLI
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          FIREBASE_TOOLS_VERSION: '15.40.0'
+        run: |
+          set -euo pipefail
+          npm install -g "firebase-tools@${FIREBASE_TOOLS_VERSION}"
+          firebase --version
+
+      - name: Deploy Firebase backend targets
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          DEPLOY_TARGETS: ${{ steps.backend_targets.outputs.targets }}
+          FIREBASE_PROJECT: ${{ steps.backend_targets.outputs.project }}
+          FIREBASE_BACKEND_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_BACKEND_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_BACKEND_SERVICE_ACCOUNT}" ]; then
+            echo "ERROR: Secret FIREBASE_BACKEND_SERVICE_ACCOUNT is not configured in the production environment." >&2
+            echo "Provision a least-privilege GCP service account JSON scoped to ${FIREBASE_PROJECT} (see docs/engineering/domains/cloud-and-deployment.md)." >&2
+            exit 1
+          fi
+
+          SA_KEY_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/firebase-backend-sa.XXXXXX.json")"
+          chmod 600 "$SA_KEY_FILE"
+          trap 'rm -f "$SA_KEY_FILE"' EXIT
+
+          printf '%s' "${FIREBASE_BACKEND_SERVICE_ACCOUNT}" > "$SA_KEY_FILE"
+          unset FIREBASE_BACKEND_SERVICE_ACCOUNT
+
+          node -e '
+            const fs = require("node:fs");
+            try {
+              const sa = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (!sa.client_email || !sa.private_key) {
+                console.error("ERROR: FIREBASE_BACKEND_SERVICE_ACCOUNT JSON is missing client_email or private_key.");
+                process.exit(1);
+              }
+            } catch {
+              console.error("ERROR: FIREBASE_BACKEND_SERVICE_ACCOUNT is not valid JSON.");
+              process.exit(1);
+            }
+          ' "$SA_KEY_FILE"
+
+          export GOOGLE_APPLICATION_CREDENTIALS="$SA_KEY_FILE"
+          if ! firebase deploy --only "${DEPLOY_TARGETS}" --project "${FIREBASE_PROJECT}" --non-interactive; then
+            echo "ERROR: Firebase backend deployment failed for project ${FIREBASE_PROJECT} (targets: ${DEPLOY_TARGETS})." >&2
+            echo "Verify IAM roles on FIREBASE_BACKEND_SERVICE_ACCOUNT, Blaze billing plan status for Cloud Functions, and Storage bucket provisioning if deploy_storage_rules=true." >&2
+            exit 1
+          fi
+
   smoke_test:
     name: Post-Deployment Smoke Verification Gate
-    needs: [deploy_azure, deploy_firebase]
-    if: always() && (needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success')
+    needs: [deploy_azure, deploy_firebase, deploy_firebase_backend]
+    if: always() && !inputs.dry_run && (needs.deploy_azure.result == 'success' || needs.deploy_firebase.result == 'success' || needs.deploy_firebase_backend.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

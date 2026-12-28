@@ -32,7 +32,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
 - Playwright: `npx playwright test` (specs in `e2e-verification/`)
-- Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script.
+- Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script. Production CI/CD releases run via `.github/workflows/deploy-production.yml` (`target`: `all` | `azure-only` | `firebase-only` | `firebase-backend-only`; optional `dry_run` and `deploy_storage_rules` boolean inputs). Pre-deploy validation always checks untracked `functions/lib/`, `firebase.json` `functions.predeploy` hooks, `functions/` build, and `scripts/firestore_rules.static.test.ts` + `scripts/functions-security.test.ts` before `deploy_firebase_backend` deploys `functions`, `firestore:rules`, `firestore:indexes` (and optional `storage`) to `capewise-fd-dev` using `FIREBASE_BACKEND_SERVICE_ACCOUNT` (IAM roles documented in `docs/engineering/domains/cloud-and-deployment.md`).
 - There is **no** `npm test`. `test:security`/`test:cct`/`test:planning` do not exist (phantom-script hazard). `scripts/qa/verify-documented-scripts.mjs` fails on any `npm run <name>` cited in governance that `package.json` lacks.
 
 ## Entrypoints & boundaries

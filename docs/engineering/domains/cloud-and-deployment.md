@@ -1,17 +1,19 @@
 <!--
 FILE: docs/engineering/domains/cloud-and-deployment.md
 PURPOSE: Canonical provisioning, hosting, Azure API/Blob topology, and deploy runbook facts for
-  CapeWise (AGENTS.md §12 detail layer).
+  CapeWise (AGENTS.md → "Canonical detail layers" detail layer).
 CANONICAL-FOR: server.ts, firebase.json, .firebaserc, firebase-applet-config.json, scripts/**,
-  HANDOVER.md, vite.config.ts, .env.example
-LAST-VERIFIED: 2026-10-02
-CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/cloud-and-deployment.md during instruction-system refactor; fact corrections applied
+  HANDOVER.md, vite.config.ts, .env.example, .github/workflows/deploy-production.yml
+LAST-VERIFIED: 2026-12-28
+CHANGE NOTES:
+  - 2026-12-28: documented automated Firebase backend deployment job (`deploy_firebase_backend`) in `.github/workflows/deploy-production.yml`, target/dry-run/storage inputs, pre-deploy validation, and required least-privilege GCP IAM roles.
+  - 2026-10-02: promoted from .claude/rules/cloud-and-deployment.md during instruction-system refactor; fact corrections applied
 -->
 
 # Cloud and Deployment
 
 Full provisioning detail lives in `HANDOVER.md` at the repo root. Read it before changing
-infrastructure. AGENTS.md §12 carries the summary layer.
+infrastructure. `AGENTS.md` carries the summary layer.
 
 ## Topology at a glance
 
@@ -40,6 +42,52 @@ Releases are versioned; roll back from the Firebase console. Convenience wrapper
 Cloud Functions deploy separately with `--only functions` on runtime `nodejs24` and are
 independent of the Azure host. Deploying the Express API to Firebase App Hosting or Cloud
 Run is not planned: no Blaze billing upgrade.
+
+### Automated Firebase backend deployment (`.github/workflows/deploy-production.yml`)
+
+Production releases of Cloud Functions (`functions/`), Firestore security rules
+(`firestore.rules`), Firestore composite indexes (`firestore.indexes.json`), and optional
+Firebase Storage rules (`storage.rules`) are automated by the `deploy_firebase_backend` job
+in `.github/workflows/deploy-production.yml` under `environment: production`:
+
+- **Workflow dispatch inputs**:
+  - `target`: `all` (Azure + Firebase Hosting + Firebase backend), `azure-only`,
+    `firebase-only` (Hosting SPA only), or `firebase-backend-only` (Functions, Firestore
+    rules, Firestore indexes, and optional Storage rules without redeploying Azure or Hosting).
+  - `deploy_storage_rules` (boolean, default `false`): skips `storage` rules cleanly while
+    no Firebase Storage bucket is provisioned in `capewise-fd-dev`. Set to `true` once a
+    Storage bucket exists.
+  - `dry_run` (boolean, default `false`): runs `validate_and_test`, builds `functions/`,
+    validates `.firebaserc`, `firebase.json`, rules/index files, and `functions/lib/index.js`,
+    and logs the resolved `firebase deploy` command without modifying live Azure or Firebase
+    resources.
+- **Pre-deploy validation gate (`validate_and_test`)**:
+  - Always runs (not skipped by `skip_tests`): checks that `functions/lib/` is untracked in
+    git, verifies `firebase.json` `functions.predeploy` runs `npm --prefix functions ci`
+    before `npm --prefix functions run build`, compiles `functions/`, and executes
+    `scripts/firestore_rules.static.test.ts` and `scripts/functions-security.test.ts`.
+  - Any failure blocks `deploy_firebase_backend` before `firebase deploy` runs.
+- **CLI & post-deploy verification**:
+  - Installs a pinned version of `firebase-tools` (`15.40.0`) and runs
+    `firebase deploy --only <targets> --project capewise-fd-dev --non-interactive`.
+  - `smoke_test` runs after `deploy_azure`, `deploy_firebase`, or `deploy_firebase_backend`
+    succeeds (skipped when `dry_run` is `true`).
+- **Authentication & required GCP IAM roles (`FIREBASE_BACKEND_SERVICE_ACCOUNT`)**:
+  - Configure a dedicated least-privilege GCP service account JSON in the `production`
+    GitHub environment secret `FIREBASE_BACKEND_SERVICE_ACCOUNT` scoped to `capewise-fd-dev`
+    (kept separate from `FIREBASE_SERVICE_ACCOUNT`, which remains scoped to Firebase Hosting).
+  - Grant these IAM roles on `capewise-fd-dev`:
+    - `roles/cloudfunctions.developer` — deploy and update Cloud Functions
+    - `roles/run.admin` — manage Cloud Run services backing Gen 2 Cloud Functions (`firebase-functions/v2`)
+    - `roles/eventarc.admin` — manage Eventarc triggers for Firestore document events (`onPropertyCreated`, `onPropertyUpdated`)
+    - `roles/cloudbuild.builds.editor` and `roles/artifactregistry.writer` — build and push Gen 2 function container images
+    - `roles/iam.serviceAccountUser` — act as the Cloud Functions runtime service account
+    - `roles/firebaserules.admin` — publish `firestore.rules` and optional `storage.rules`
+    - `roles/datastore.indexAdmin` — deploy `firestore.indexes.json`
+    - `roles/firebase.viewer` and `roles/serviceusage.serviceUsageConsumer` — read project metadata and invoke enabled Firebase/GCP APIs
+  - Note: Cloud Functions Gen 2 deployment requires the Blaze billing plan on `capewise-fd-dev`,
+    and `deploy_storage_rules: true` requires a provisioned Firebase Storage bucket; the job
+    fails loudly with diagnostic guidance if IAM roles, billing, or bucket prerequisites are missing.
 
 ## Express API on Azure App Service
 
