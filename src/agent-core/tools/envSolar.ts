@@ -84,6 +84,7 @@ export const envSolarTool: CapeWiseTool<EnvSolarInput> = {
         },
       }],
       evidence: [],
+      claims: [],
     };
   },
 };

@@ -224,6 +224,15 @@ export function createOsmGeocoderTool(
         },
       ],
       evidence: [evidence],
+      claims: [
+        {
+          id: `${ctx.traceId}:osm_geocoder:coordinate`,
+          kind: 'coordinate',
+          summary: `Geocoded "${top.display_name}" at [${top.lon}, ${top.lat}]`,
+          value: `${top.lon},${top.lat}`,
+          evidenceIds: [evidence.id],
+        },
+      ],
     };
   };
 

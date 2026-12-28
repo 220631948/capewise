@@ -66,5 +66,6 @@ export { planHybrid, planSync } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
 export { planWithLlm } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
+export { verifyRunEvidence } from './evidenceGuardian';
 export * from './types';
 export type { AgentEngineDeps };

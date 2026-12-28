@@ -478,6 +478,7 @@ import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/servic
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import { createLiveCoctParcelLookup } from './src/server/parcelLookupAdapter.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -4941,10 +4942,12 @@ async function startServer() {
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
 
+      const boundFetch = globalThis.fetch.bind(globalThis);
       const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
+        fetch: boundFetch,
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        parcelLookup: createLiveCoctParcelLookup(boundFetch),
       });
 
       const run = await engine.run(

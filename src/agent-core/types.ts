@@ -94,6 +94,70 @@ export type AgentBadge =
   | 'partial'
   | 'general-knowledge';
 
+export type ClaimKind =
+  | 'valuation'
+  | 'zoning'
+  | 'area'
+  | 'coordinate'
+  | 'advisory';
+
+export const PROTECTED_CLAIM_KINDS: ReadonlySet<ClaimKind> = new Set<ClaimKind>([
+  'valuation',
+  'zoning',
+  'area',
+  'coordinate',
+]);
+
+export interface ClaimEntry {
+  id: string;
+  kind: ClaimKind;
+  summary: string;
+  value?: string | number | boolean | null;
+  unit?: string;
+  evidenceIds: string[];
+  fixtureBacked?: boolean;
+}
+
+export type ClaimLedger = ClaimEntry[];
+
+export type ClaimVerificationStatus =
+  | 'verified'
+  | 'unbacked'
+  | 'fixture-downgraded'
+  | 'advisory';
+
+export interface VerifiedClaimResult {
+  stepId: string;
+  toolName: string;
+  claim: ClaimEntry;
+  status: ClaimVerificationStatus;
+  reason?: string;
+  verifiedEvidenceIds: string[];
+}
+
+export interface StrippedEvidenceRecord {
+  stepId?: string;
+  toolName: string;
+  evidenceId: string;
+  reason: string;
+}
+
+export interface VerificationReport {
+  verifiedEvidence: EvidenceItem[];
+  strippedEvidence: StrippedEvidenceRecord[];
+  groundedEvidenceCount: number;
+  tier2EvidenceCount: number;
+  claims: VerifiedClaimResult[];
+  verifiedProtectedClaimsCount: number;
+  unbackedProtectedClaims: VerifiedClaimResult[];
+  fixtureClaims: VerifiedClaimResult[];
+  tier2Claims: VerifiedClaimResult[];
+  hasVerifiedGrounding: boolean;
+  hasTier2Content: boolean;
+  generalKnowledgeRequired: boolean;
+  warnings: string[];
+}
+
 export interface EvidenceItem {
   id: string;
   source: string;
@@ -112,6 +176,7 @@ export interface ToolResult {
     | { type: 'json'; data: unknown }
   >;
   evidence: EvidenceItem[];
+  claims?: ClaimLedger;
   annotations?: Record<string, unknown>;
 }
 
@@ -168,6 +233,7 @@ export interface AgentRunResult {
   totalCostCent: number;
   converged: boolean;
   badges: AgentBadge[];
+  verification?: VerificationReport;
 }
 
 export interface AgentEngineDeps {

@@ -234,15 +234,53 @@ export function createCctComparablesTool(
         normalizeComparable(f, input.center)
       );
 
-      const evidence = makeComparableEvidence(
-        ctx.traceId,
-        COCT_FEATURE_ENDPOINTS.parcels,
-        [
-          `Queried CoCT Property FeatureServer for parcels within ${radiusMeters}m of [${input.center[0]}, ${input.center[1]}]`,
-          'Comparables are spatial neighbours only; no sale price or market value is asserted',
-        ],
-        comparables.length
-      );
+      const evidence: EvidenceItem[] =
+        comparables.length > 0
+          ? [
+              makeComparableEvidence(
+                ctx.traceId,
+                COCT_FEATURE_ENDPOINTS.parcels,
+                [
+                  `Queried CoCT Property FeatureServer for parcels within ${radiusMeters}m of [${input.center[0]}, ${input.center[1]}]`,
+                  'Comparables are spatial neighbours only; no sale price or market value is asserted',
+                ],
+                comparables.length
+              ),
+            ]
+          : [];
+
+      const evidenceIds = evidence.map((e) => e.id);
+      const distinctZones = [
+        ...new Set(
+          comparables
+            .map((c) => c.zoningCode?.trim())
+            .filter((z): z is string => Boolean(z && z.toLowerCase() !== 'unknown'))
+        ),
+      ];
+      const claims =
+        comparables.length > 0
+          ? [
+              {
+                id: `${ctx.traceId}:cct_comparables:coordinate`,
+                kind: 'coordinate' as const,
+                summary: `${comparables.length} comparable parcel(s) within ${radiusMeters}m of [${input.center[0]}, ${input.center[1]}]`,
+                value: comparables.length,
+                unit: 'parcels',
+                evidenceIds,
+              },
+              ...(distinctZones.length > 0
+                ? [
+                    {
+                      id: `${ctx.traceId}:cct_comparables:zoning`,
+                      kind: 'zoning' as const,
+                      summary: `Comparable parcel zoning codes: ${distinctZones.join(', ')}`,
+                      value: distinctZones.join(', '),
+                      evidenceIds,
+                    },
+                  ]
+                : []),
+            ]
+          : [];
 
       return {
         content: [
@@ -262,7 +300,8 @@ export function createCctComparablesTool(
             text: `Found ${comparables.length} comparable candidate parcel(s) within ${radiusMeters}m of [${input.center.join(', ')}].`,
           },
         ],
-        evidence: [evidence],
+        evidence,
+        claims,
       };
     },
   };

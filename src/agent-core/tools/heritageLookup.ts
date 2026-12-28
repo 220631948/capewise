@@ -137,6 +137,15 @@ export function createHeritageLookupTool(
           { type: 'json', data: result },
         ],
         evidence: [evidence],
+        claims: [
+          {
+            id: `${ctx.traceId}:heritage_lookup:zoning`,
+            kind: 'zoning',
+            summary: `Heritage overlay status: ${locationPart}`,
+            value: result.verdict,
+            evidenceIds: [evidence.id],
+          },
+        ],
       };
     },
   };

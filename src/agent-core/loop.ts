@@ -60,6 +60,7 @@
 import { planHybrid, planSync } from './planner';
 import { findTool } from './tools/registry';
 import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
+import { verifyRunEvidence } from './evidenceGuardian';
 import type {
   AgentBadge,
   AgentPlanStep,
@@ -71,6 +72,7 @@ import type {
   CapeWiseTool,
   EvidenceItem,
   RunRequest,
+  VerificationReport,
 } from './types';
 
 export class AgentEngine {
@@ -165,7 +167,18 @@ export class AgentEngine {
           }
 
           const reservation = governor.reserve(tool.costEstimateCent);
-          const handlerInput = resolvedInput as Record<string, unknown>;
+          const baseInput =
+            resolvedInput && typeof resolvedInput === 'object'
+              ? (resolvedInput as Record<string, unknown>)
+              : {};
+          const handlerInput: Record<string, unknown> =
+            toolName === 'evidence_compile'
+              ? {
+                  ...baseInput,
+                  stepResults: [...stepResults],
+                  collectedEvidence: [...collectedEvidence],
+                }
+              : baseInput;
           result = await tool.handler(
             handlerInput,
             { ...ctx, traceId }
@@ -225,17 +238,44 @@ export class AgentEngine {
         badges.push('partial');
       }
 
-      const answer = this.answerFromSteps(stepResults, planned.steps, badges, collectedEvidence);
+      const compileStep = [...stepResults]
+        .reverse()
+        .find((s) => s.toolName === 'evidence_compile' && s.ok && s.result);
+      const compiledReport = compileStep?.result?.annotations?.verificationReport as
+        | VerificationReport
+        | undefined;
+      const verification =
+        compiledReport ??
+        verifyRunEvidence({
+          stepResults,
+          collectedEvidence,
+        });
+
+      const finalEvidence = verification.verifiedEvidence;
+      if (
+        verification.generalKnowledgeRequired &&
+        !badges.includes('general-knowledge')
+      ) {
+        badges.push('general-knowledge');
+      }
+
+      const answer = this.answerFromSteps(
+        stepResults,
+        planned.steps,
+        badges,
+        verification
+      );
 
       const runResult: AgentRunResult = {
         traceId,
         plan: planned,
         stepResults,
         answer,
-        evidence: collectedEvidence,
+        evidence: finalEvidence,
         totalCostCent: governor.getSpentCents(),
         converged: stepResults.length > 0 && stepResults.every((s) => s.ok),
-        badges,
+        badges: [...new Set(badges)],
+        verification,
       };
 
       await onEvent?.({
@@ -308,21 +348,23 @@ export class AgentEngine {
     steps: AgentStepResult[],
     _plannedSteps: AgentPlanStep[],
     badges: AgentBadge[],
-    evidence: EvidenceItem[] = []
+    verification: VerificationReport
   ): string {
     const successes = steps.filter((s) => s.ok);
+    const uniqueBadges = [...new Set(badges)];
     if (successes.length === 0) {
       return `I could not complete the request with the available tools. ${
-        badges.includes('general-knowledge')
+        uniqueBadges.includes('general-knowledge')
           ? 'This is general knowledge, not city data.'
           : ''
       }`;
     }
 
-    // D9: the agent must not present a figure as verified unless some tier-0 or
-    // tier-1 evidence backs it. A run whose only support is tier 2, or which
-    // produced no evidence at all, says so instead of reading as authoritative.
-    const grounded = evidence.filter((e) => e.tier === 0 || e.tier === 1);
+    // D9: the agent must not present a figure as verified unless EvidenceGuardian
+    // confirms Tier 0 or Tier 1 evidence backs every protected claim.
+    const grounded = verification.verifiedEvidence.filter(
+      (e) => e.tier === 0 || e.tier === 1
+    );
 
     // Only steps that produced human-readable text belong in the answer. A
     // json-only step (evidence_compile aggregates; the spatial tools return
@@ -337,21 +379,41 @@ export class AgentEngine {
         ? textLines
         : [`Completed ${successes.length} ${successes.length === 1 ? 'step' : 'steps'} with no prose output; see the sources below.`];
     const badgeSuffix =
-      badges.length > 0 ? ` [${[...new Set(badges)].join(', ')}]` : '';
+      uniqueBadges.length > 0 ? ` [${uniqueBadges.join(', ')}]` : '';
     const answer = lines.join('\n') + badgeSuffix;
 
     // Source line: what the answer rests on, with tier, so a figure can be traced.
-    const sourceLine =
-      grounded.length > 0
-        ? `\n\nSources (${grounded.length}): ` +
-          [...new Set(grounded.map((e) => `${e.source} [tier ${e.tier}]`))].join('; ')
-        : `\n\nSources: none. No tier-0 (computed) or tier-1 (open data) evidence was produced for this answer, so treat every figure above as unverified and confirm it against the municipal source.`;
+    let sourceLine: string;
+    if (verification.hasVerifiedGrounding) {
+      sourceLine =
+        `\n\nSources (${grounded.length}): ` +
+        [...new Set(grounded.map((e) => `${e.source} [tier ${e.tier}]`))].join('; ');
+    } else if (grounded.length === 0) {
+      sourceLine =
+        '\n\nSources: none. No tier-0 (computed) or tier-1 (open data) evidence was produced for this answer, so treat every figure above as unverified and confirm it against the municipal source.';
+    } else {
+      const warningSummary =
+        verification.warnings.length > 0
+          ? ` (${verification.warnings.join(' ')})`
+          : '';
+      sourceLine =
+        `\n\nSources: unverified. One or more protected claims lacked verified tier-0 (computed) or tier-1 (open data) evidence${warningSummary}, so treat every figure above as unverified and confirm it against the municipal source.`;
+    }
 
-    const advisory = '\n\nAdvisory: AI-generated insights are indicative and advisory. Always verify against official municipal certificates.';
     const composed = answer + sourceLine;
-    return composed.includes('AI-generated insights are indicative and advisory')
+    if (verification.hasTier2Content) {
+      const tier2Label =
+        '\n\nAI-generated insight: Tier 2 commentary is indicative and advisory. Always verify against official municipal certificates.';
+      return composed.includes('AI-generated insight')
+        ? composed
+        : composed + tier2Label;
+    }
+
+    const certificateNote =
+      '\n\nAlways verify against official municipal certificates.';
+    return composed.includes('Always verify against official municipal certificates')
       ? composed
-      : composed + advisory;
+      : composed + certificateNote;
   }
 }
 

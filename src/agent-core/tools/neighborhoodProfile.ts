@@ -221,25 +221,47 @@ export function createNeighborhoodProfileTool(
         false
       );
 
-      // Convert domain evidence items to agent-core EvidenceItem format
-      const evidenceItems: EvidenceItem[] = profile.evidence.map((item, idx) => ({
-        id: item.id || `${ctx.traceId}:neighborhood:${idx}`,
-        source: item.source,
-        sourceUrl: '',
-        toolName: 'neighborhood_profile',
-        capturedAt: deps.now().toISOString(),
-        geometryType: item.id.includes('straightline') ? 'polygon' : 'point',
-        confidence: item.tier === 0 ? 'high' : 'medium',
-        tier: (item.tier === 'provider' ? 1 : item.tier) as 0 | 1 | 2,
-        assertions: [item.claim],
-      }));
+      const isFixture = provider === 'fixture';
+
+      // Convert domain evidence items to agent-core EvidenceItem format.
+      // When falling back to static fixtures, omit Tier 1 / provider evidence
+      // so fixture data can never masquerade as live municipal or provider grounding.
+      const evidenceItems: EvidenceItem[] = isFixture
+        ? []
+        : profile.evidence.map((item, idx) => ({
+            id: item.id || `${ctx.traceId}:neighborhood:${idx}`,
+            source: item.source,
+            sourceUrl: '',
+            toolName: 'neighborhood_profile',
+            capturedAt: deps.now().toISOString(),
+            geometryType: item.id.includes('straightline') ? 'polygon' : 'point',
+            confidence: item.tier === 0 ? 'high' : 'medium',
+            tier: (item.tier === 'provider' ? 1 : item.tier) as 0 | 1 | 2,
+            assertions: [item.claim],
+          }));
+
+      const groundedIds = evidenceItems
+        .filter((e) => e.tier === 0 || e.tier === 1)
+        .map((e) => e.id);
+
+      const claims = [
+        {
+          id: `${ctx.traceId}:neighborhood:proximity`,
+          kind: 'coordinate' as const,
+          summary: `${profile.totalAmenitiesCount} amenities within ${profile.radiusMeters}m of [${input.center[0]}, ${input.center[1]}] (${provider})`,
+          value: profile.totalAmenitiesCount,
+          unit: 'amenities',
+          evidenceIds: isFixture ? [] : groundedIds,
+          ...(isFixture ? { fixtureBacked: true } : {}),
+        },
+      ];
 
       const nearestDesc = profile.nearestIndicators
         .filter(n => n.nearestPlaceName)
         .map(n => `${n.label}: ${n.nearestPlaceName} (${n.straightLineDistanceMeters}m)`)
         .join(', ');
 
-      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).`;
+      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).${isFixture ? ' (Static fixture fallback — not verified live provider data.)' : ''}`;
 
       return {
         content: [
@@ -254,6 +276,7 @@ export function createNeighborhoodProfileTool(
               nearestIndicators: profile.nearestIndicators,
               summaryText,
               provider: profile.provider,
+              fixtureBacked: isFixture,
             },
           },
           {
@@ -262,6 +285,11 @@ export function createNeighborhoodProfileTool(
           },
         ],
         evidence: evidenceItems,
+        claims,
+        annotations: {
+          provider: profile.provider,
+          fixtureBacked: isFixture,
+        },
       };
     },
   };

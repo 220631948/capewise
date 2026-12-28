@@ -156,6 +156,16 @@ export const spatialBufferTool: CapeWiseTool<SpatialBufferInput> = {
         },
       ],
       evidence: [evidence],
+      claims: [
+        {
+          id: `${ctx.traceId}:buffer:coordinate`,
+          kind: 'coordinate',
+          summary: `${input.radiusMeters}m radial buffer centered on [${input.center[0]}, ${input.center[1]}]`,
+          value: input.radiusMeters,
+          unit: 'm',
+          evidenceIds: [evidence.id],
+        },
+      ],
     };
   },
 };

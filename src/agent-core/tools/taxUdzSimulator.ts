@@ -160,6 +160,30 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
 • NPV of Tax Shelter: R ${amortization.npvTaxSavingsZar.toLocaleString()}
 ${eligibility ? `• Spatial Eligibility: ${eligibility.isEligible ? `ELIGIBLE (${eligibility.zoneName})` : `OUTSIDE UDZ (${eligibility.distanceMeters}m to ${eligibility.nearestZoneName})`}` : ''}`;
 
+      const claims = [
+        {
+          id: `${evidence[0].id}:valuation`,
+          kind: 'valuation' as const,
+          summary: `Computed SARS Section 13quad UDZ tax savings R ${amortization.totalTaxSavingsZar.toLocaleString()} (NPV R ${amortization.npvTaxSavingsZar.toLocaleString()})`,
+          value: amortization.totalTaxSavingsZar,
+          unit: 'ZAR',
+          evidenceIds: [evidence[0].id],
+        },
+        ...(eligibility
+          ? [
+              {
+                id: `${evidence[0].id}:zoning`,
+                kind: 'zoning' as const,
+                summary: eligibility.isEligible
+                  ? `Eligible within ${eligibility.zoneName}`
+                  : `Outside CoCT UDZ (${eligibility.distanceMeters}m to ${eligibility.nearestZoneName})`,
+                value: eligibility.isEligible ? eligibility.zoneName : 'OUTSIDE_UDZ',
+                evidenceIds: [evidence[0].id],
+              },
+            ]
+          : []),
+      ];
+
       return {
         content: [
           {
@@ -174,7 +198,8 @@ ${eligibility ? `• Spatial Eligibility: ${eligibility.isEligible ? `ELIGIBLE (
             text: textSummary
           }
         ],
-        evidence
+        evidence,
+        claims,
       };
     }
   };

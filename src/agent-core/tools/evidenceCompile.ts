@@ -42,65 +42,69 @@
  * ============================================================
  */
 import type {
+  AgentStepResult,
   AgentToolContext,
   CapeWiseTool,
   EvidenceItem,
   ToolResult,
+  VerificationReport,
 } from '../types';
+import { verifyRunEvidence } from '../evidenceGuardian';
 
 export interface EvidenceCompileInput {
-  items: EvidenceItem[];
+  items?: EvidenceItem[];
+  stepResults?: AgentStepResult[];
+  collectedEvidence?: EvidenceItem[];
+  mode?: 'verify-run';
   notes?: string;
 }
 
 export interface EvidenceCompileOutput {
   count: number;
   items: EvidenceItem[];
+  verification: VerificationReport;
   notes?: string;
 }
 
 export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> = {
   name: 'evidence_compile',
   description:
-    'Collect and de-duplicate evidence items from previous steps into the run evidence block.',
+    'Run the EvidenceGuardian verification pipeline over prior step outputs, claims, and collected evidence.',
   inputSchema: {
     type: 'object',
     properties: {
+      mode: { type: 'string', enum: ['verify-run'] },
       items: { type: 'array' },
       notes: { type: 'string' },
     },
-    required: ['items'],
+    required: [],
   },
   tier: 'evidence',
   costEstimateCent: 0,
   requiresAuth: true,
   egress: [],
   handler: (input, _ctx: AgentToolContext): ToolResult => {
-    const seen = new Set<string>();
-    const merged: EvidenceItem[] = [];
-    for (const item of input.items) {
-      if (seen.has(item.id)) continue;
-      seen.add(item.id);
-      merged.push(item);
-    }
+    const verification = verifyRunEvidence({
+      stepResults: Array.isArray(input.stepResults) ? input.stepResults : [],
+      collectedEvidence: Array.isArray(input.collectedEvidence)
+        ? input.collectedEvidence
+        : [],
+      extraEvidence: Array.isArray(input.items) ? input.items : [],
+    });
+
     const output: EvidenceCompileOutput = {
-      count: merged.length,
-      items: merged,
+      count: verification.verifiedEvidence.length,
+      items: verification.verifiedEvidence,
+      verification,
       notes: input.notes,
     };
-    // Only claim a count when something was actually compiled. The planner
-    // reaches this tool with an empty items array (it cannot know what earlier
-    // steps will collect), so an unconditional "Compiled 0 evidence items" line
-    // contradicted the Sources line that answerFromSteps derives from the real
-    // collected evidence.
+
     return {
-      content: [
-        { type: 'json', data: output },
-        ...(merged.length > 0
-          ? [{ type: 'text' as const, text: `Compiled ${merged.length} evidence items` }]
-          : []),
-      ],
-      evidence: merged,
+      content: [{ type: 'json', data: output }],
+      evidence: verification.verifiedEvidence,
+      annotations: {
+        verificationReport: verification,
+      },
     };
   },
 };

@@ -159,6 +159,7 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
           },
         ],
         evidence: [],
+        claims: [],
       };
     }
 
@@ -214,6 +215,15 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
         },
       ],
       evidence: [evidence],
+      claims: [
+        {
+          id: `${ctx.traceId}:sentinel2:${scene.id}:coordinate`,
+          kind: "coordinate",
+          summary: `Sentinel-2 L2A scene ${scene.id} covering bbox [${input.bbox.join(", ")}]`,
+          value: scene.id,
+          evidenceIds: [evidence.id],
+        },
+      ],
     };
   },
 };

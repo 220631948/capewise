@@ -51,7 +51,12 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import {
+  createEngine,
+  type AgentEngineDeps,
+  type AgentStreamEvent,
+} from '../../agent-core/index.ts';
+import { createLiveCoctParcelLookup } from '../parcelLookupAdapter.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
@@ -94,6 +99,7 @@ export interface AgentStreamRouteDeps {
   createEngine?: typeof createEngine;
   now?: () => number;
   fetchImpl?: typeof fetch;
+  parcelLookup?: AgentEngineDeps['parcelLookup'];
   ttlMs?: number;
 }
 
@@ -468,10 +474,13 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       let eventSeq = 0;
 
+      const abortableFetch = createAbortableFetch(baseFetch, abortController.signal);
       const engine = createEngineImpl({
-        fetch: createAbortableFetch(baseFetch, abortController.signal),
+        fetch: abortableFetch,
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        parcelLookup:
+          deps.parcelLookup ?? createLiveCoctParcelLookup(abortableFetch),
       });
 
       const primaryListener: AgentStreamListener = {

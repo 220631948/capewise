@@ -137,6 +137,19 @@ export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
         },
       ],
       evidence: [evidence],
+      claims:
+        summary.matched > 0
+          ? [
+              {
+                id: `${ctx.traceId}:intersection:coordinate`,
+                kind: 'coordinate',
+                summary: `${summary.matched} of ${summary.totalParcels} parcels intersect the computed buffer`,
+                value: summary.matched,
+                unit: 'parcels',
+                evidenceIds: [evidence.id],
+              },
+            ]
+          : [],
     };
   },
 };

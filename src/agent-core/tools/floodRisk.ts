@@ -289,6 +289,15 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
         },
       ],
       evidence: [evidence],
+      claims: [
+        {
+          id: `${ctx.traceId}:flood_risk:coordinate`,
+          kind: 'coordinate',
+          summary: `Flood pre-screen ${verdict} at [${lon}, ${lat}] (${distToCoastKm.toFixed(1)} km to coast)`,
+          value: verdict,
+          evidenceIds: [evidence.id],
+        },
+      ],
     };
   },
 };

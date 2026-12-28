@@ -46,6 +46,7 @@ import type {
   AgentEngineDeps,
   AgentToolContext,
   CapeWiseTool,
+  ClaimEntry,
   EvidenceItem,
   LngLat,
   ToolResult,
@@ -94,6 +95,7 @@ export function createParcelLookupTool(
             },
           ],
           evidence: [],
+          claims: [],
         };
       }
       const evidence: EvidenceItem = {
@@ -109,9 +111,64 @@ export function createParcelLookupTool(
           `Resolved parcel via ${input.erfNo ? `erf ${input.erfNo}` : 'point lookup'}`,
         ],
       };
+
+      const firstFeature =
+        feature.type === 'FeatureCollection' ? feature.features[0] : feature;
+      const props = (firstFeature?.properties ?? {}) as Record<string, unknown>;
+      const claims: ClaimEntry[] = [];
+      const erfLabel = String(props.PRTY_NMBR ?? input.erfNo ?? '').trim();
+
+      if (input.lngLat) {
+        claims.push({
+          id: `${ctx.traceId}:parcel-lookup:coordinate`,
+          kind: 'coordinate',
+          summary: `Parcel ${erfLabel || 'record'} located at [${input.lngLat[0]}, ${input.lngLat[1]}]`,
+          value: `${input.lngLat[0]},${input.lngLat[1]}`,
+          evidenceIds: [evidence.id],
+        });
+      }
+
+      const rawZoning = props.ZONING ?? props.zoningCode ?? props.CODE;
+      if (
+        rawZoning !== undefined &&
+        rawZoning !== null &&
+        String(rawZoning).trim().length > 0 &&
+        String(rawZoning).trim().toLowerCase() !== 'unknown'
+      ) {
+        claims.push({
+          id: `${ctx.traceId}:parcel-lookup:zoning`,
+          kind: 'zoning',
+          summary: `Parcel ${erfLabel || 'record'} zoning: ${String(rawZoning).trim()}`,
+          value: String(rawZoning).trim(),
+          evidenceIds: [evidence.id],
+        });
+      }
+
+      const rawArea = props.Shape__Area ?? props.extentSqm ?? props.areaSqm;
+      if (typeof rawArea === 'number' && Number.isFinite(rawArea) && rawArea > 0) {
+        claims.push({
+          id: `${ctx.traceId}:parcel-lookup:area`,
+          kind: 'area',
+          summary: `Parcel ${erfLabel || 'record'} area: ${Math.round(rawArea)} m²`,
+          value: rawArea,
+          unit: 'm2',
+          evidenceIds: [evidence.id],
+        });
+      }
+
+      const summaryParts = [
+        `Resolved CoCT parcel${erfLabel ? ` Erf ${erfLabel}` : ''}`,
+        props.OFC_SBRB_NAME ? `in ${String(props.OFC_SBRB_NAME)}` : '',
+        rawZoning ? `(zoning: ${String(rawZoning).trim()})` : '',
+      ].filter(Boolean);
+
       return {
-        content: [{ type: 'json', data: feature }],
+        content: [
+          { type: 'json', data: feature },
+          { type: 'text', text: summaryParts.join(' ') },
+        ],
         evidence: [evidence],
+        claims,
       };
     },
   };

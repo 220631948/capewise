@@ -178,22 +178,40 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       ...(el.tags && Object.keys(el.tags).length > 0 ? { tags: el.tags } : {}),
     }));
 
-    const evidence: EvidenceItem = {
-      id: `${ctx.traceId}:osm_query`,
-      source: 'osm',
-      sourceUrl,
-      toolName: 'osm_query',
-      capturedAt: new Date().toISOString(),
-      geometryType: 'point',
-      confidence: 'high',
-      tier: 1,
-      assertions: [
-        `Returned ${elements.length} OpenStreetMap element(s) via Overpass (${sourceUrl})`,
-        ...(typeof payload.remark === 'string'
-          ? [`Overpass remark: ${payload.remark}`]
-          : ['OSM data is © OpenStreetMap contributors (ODbL)']),
-      ],
-    };
+    const hasElements = elements.length > 0;
+    const evidence: EvidenceItem[] = hasElements
+      ? [
+          {
+            id: `${ctx.traceId}:osm_query`,
+            source: 'osm',
+            sourceUrl,
+            toolName: 'osm_query',
+            capturedAt: new Date().toISOString(),
+            geometryType: 'point',
+            confidence: 'high',
+            tier: 1,
+            assertions: [
+              `Returned ${elements.length} OpenStreetMap element(s) via Overpass (${sourceUrl})`,
+              ...(typeof payload.remark === 'string'
+                ? [`Overpass remark: ${payload.remark}`]
+                : ['OSM data is © OpenStreetMap contributors (ODbL)']),
+            ],
+          },
+        ]
+      : [];
+
+    const claims = hasElements
+      ? [
+          {
+            id: `${ctx.traceId}:osm_query:coordinate`,
+            kind: 'coordinate' as const,
+            summary: `Returned ${elements.length} OpenStreetMap element(s) via Overpass`,
+            value: elements.length,
+            unit: 'elements',
+            evidenceIds: evidence.map((e) => e.id),
+          },
+        ]
+      : [];
 
     return {
       content: [
@@ -206,7 +224,8 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
           data: { count: elements.length, elements: compact, remark: payload.remark },
         },
       ],
-      evidence: [evidence],
+      evidence,
+      claims,
     };
   };
 

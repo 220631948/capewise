@@ -89,14 +89,14 @@ Available tools in the registry (all 19 registered tools):
    Input: { erfNo: string, suburb: string, parcelSg26?: string }
 18. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
    Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
-19. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
-   Input: { items: unknown[], notes?: string }
+19. evidence_compile: Terminal step that runs the EvidenceGuardian verification pipeline over all prior step results, claims, and collected evidence.
+   Input: { mode?: "verify-run", notes?: string }
 
 PLANNING RULES:
 - Coordinates are standard WGS84 EPSG:4326: [longitude, latitude]. Cape Town is around lng: 18.42, lat: -33.92. Never emit [0, 0].
 - Cap total steps at 1 to 7 steps plus 1 terminal evidence_compile step (maximum 8 steps).
 - Steps can reference outputs of strictly earlier steps via JSON reference: { "$step": "1", "field": "geometry" }.
-- Terminal step MUST always be evidence_compile with { items: [], notes: "..." }.
+- Terminal step MUST always be evidence_compile with { mode: "verify-run", notes: "..." }.
 - Output MUST be valid JSON conforming to the requested schema.
 `;
 

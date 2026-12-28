@@ -354,7 +354,8 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
     assert.match(run.answer, /Green Point HPOZ/);
     assert.match(run.answer, /1 official approval\(s\)/);
     assert.match(run.answer, /Sources \(\d+\):/);
-    assert.match(run.answer, /AI-generated insights are indicative and advisory/);
+    assert.match(run.answer, /Always verify against official municipal certificates/);
+    assert.ok(!run.answer.includes('AI-generated insight'));
   });
 
   it('rejects Null-Island [0, 0] in heritage_lookup', async () => {

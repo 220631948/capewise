@@ -104,6 +104,7 @@ export function createDevelopmentPrecedentTool(
             },
           ],
           evidence: [],
+          claims: [],
         };
       }
 
@@ -149,12 +150,46 @@ export function createDevelopmentPrecedentTool(
                 },
               ];
 
+        const claims =
+          result.evidenceTier === 'TIER_1_OFFICIAL_REGISTER' &&
+          result.summary &&
+          evidence.length > 0
+            ? [
+                ...(result.summary.totalRecordedValueZar != null
+                  ? [
+                      {
+                        id: `${ctx.traceId}:development_precedent:valuation`,
+                        kind: 'valuation' as const,
+                        summary: `Recorded building work value for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): R${result.summary.totalRecordedValueZar.toLocaleString('en-ZA')}`,
+                        value: result.summary.totalRecordedValueZar,
+                        unit: 'ZAR',
+                        evidenceIds: [evidence[0].id],
+                      },
+                    ]
+                  : []),
+                ...(result.summary.totalRecordedAreaM2 != null &&
+                result.summary.totalRecordedAreaM2 > 0
+                  ? [
+                      {
+                        id: `${ctx.traceId}:development_precedent:area`,
+                        kind: 'area' as const,
+                        summary: `Recorded new building work area: ${result.summary.totalRecordedAreaM2} m²`,
+                        value: result.summary.totalRecordedAreaM2,
+                        unit: 'm2',
+                        evidenceIds: [evidence[0].id],
+                      },
+                    ]
+                  : []),
+              ]
+            : [];
+
         return {
           content: [
             { type: 'text', text: summary },
             { type: 'json', data: result },
           ],
           evidence,
+          claims,
         };
       } catch (err) {
         if (err instanceof DevelopmentPrecedentInputError) {

@@ -87,6 +87,7 @@ export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
     }
+    const evidenceId = `ai-summary-${lon.toFixed(4)}-${lat.toFixed(4)}`;
     return {
       content: [{
         type: 'json',
@@ -99,7 +100,7 @@ export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
         },
       }],
       evidence: [{
-        id: `ai-summary-${lon.toFixed(4)}-${lat.toFixed(4)}`,
+        id: evidenceId,
         source: 'gemini-area-summary',
         sourceUrl: '',
         toolName: 'gemini_area_summary',
@@ -108,6 +109,12 @@ export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
         confidence: 'low',
         tier: 2,
         assertions: ['Tier-2 interpretation only; facts must cite Tier-0/1 evidence ids.'],
+      }],
+      claims: [{
+        id: `${evidenceId}:advisory`,
+        kind: 'advisory',
+        summary: `AI-synthesized neighborhood area summary around [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
+        evidenceIds: [evidenceId],
       }],
     };
   },

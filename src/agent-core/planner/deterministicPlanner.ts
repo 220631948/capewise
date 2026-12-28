@@ -455,8 +455,8 @@ export function plan(request: RunRequest): AgentPlan {
   steps.push({
     stepId: String(steps.length + 1),
     toolName: 'evidence_compile',
-    input: { items: [], notes: `Intents plan for '${query}'` },
-    rationale: 'Bound the run evidence block.',
+    input: { mode: 'verify-run', notes: `Intents plan for '${query}'` },
+    rationale: 'Verify prior step claims and evidence through EvidenceGuardian.',
   });
 
   return { intent, query, steps };
@@ -475,7 +475,7 @@ function fallback(
         stepId: '1',
         toolName: 'evidence_compile',
         input: {
-          items: [],
+          mode: 'verify-run',
           notes: 'No supported intent matched.',
         },
         rationale: detail ?? 'Query not actionable with available tools (unknown intent).',

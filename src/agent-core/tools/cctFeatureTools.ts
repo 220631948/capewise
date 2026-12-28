@@ -58,6 +58,7 @@ import type { FeatureCollection } from 'geojson';
 import type {
   AgentToolContext,
   CapeWiseTool,
+  ClaimEntry,
   EvidenceItem,
   LngLat,
   ToolResult,
@@ -158,19 +159,52 @@ export function createCctFeatureTools(
         fetcher
       );
       const summary = summarize(fc);
+      const hasFeatures = fc.features.length > 0;
+      const evidence: EvidenceItem[] = hasFeatures
+        ? [
+            makeEvidence(
+              ctx.traceId,
+              'cct_parcels',
+              COCT_FEATURE_ENDPOINTS.parcels,
+              [`Returned ${summary.featureCount} parcels from CoCT Property layer`]
+            ),
+          ]
+        : [];
+      const evidenceIds = evidence.map((e) => e.id);
+      const claims: ClaimEntry[] = [];
+      if (hasFeatures) {
+        claims.push({
+          id: `${ctx.traceId}:cct_parcels:coordinate`,
+          kind: 'coordinate',
+          summary: `Resolved ${fc.features.length} CoCT parcel(s) within query geometry`,
+          value: fc.features.length,
+          unit: 'parcels',
+          evidenceIds,
+        });
+        const zones = [
+          ...new Set(
+            fc.features
+              .map((f) => String(f.properties?.ZONING ?? '').trim())
+              .filter((z) => z.length > 0 && z.toLowerCase() !== 'unknown')
+          ),
+        ];
+        if (zones.length > 0) {
+          claims.push({
+            id: `${ctx.traceId}:cct_parcels:zoning`,
+            kind: 'zoning',
+            summary: `Parcel zoning codes: ${zones.join(', ')}`,
+            value: zones.join(', '),
+            evidenceIds,
+          });
+        }
+      }
       return {
         content: [
           { type: 'json', data: { features: fc.features, ...summary } },
           { type: 'text', text: `Found ${summary.featureCount} parcels` },
         ],
-        evidence: [
-          makeEvidence(
-            ctx.traceId,
-            'cct_parcels',
-            COCT_FEATURE_ENDPOINTS.parcels,
-            [`Returned ${summary.featureCount} parcels from CoCT Property layer`]
-          ),
-        ],
+        evidence,
+        claims,
       };
     },
   };
@@ -199,24 +233,44 @@ export function createCctFeatureTools(
         { center: input.lngLat, maxFeatures: 5 },
         fetcher
       );
-      const zoneCode =
+      const rawZoneCode =
         fc.features[0]?.properties?.CODE ??
         fc.features[0]?.properties?.ZONING_CODE ??
-        fc.features[0]?.properties?.INT_ZONE_CODE ??
-        'unknown';
+        fc.features[0]?.properties?.INT_ZONE_CODE;
+      const zoneCode =
+        rawZoneCode !== undefined && rawZoneCode !== null && String(rawZoneCode).trim().length > 0
+          ? String(rawZoneCode).trim()
+          : 'unknown';
+      const isVerifiedZone =
+        fc.features.length > 0 && zoneCode.toLowerCase() !== 'unknown';
+      const evidence: EvidenceItem[] = isVerifiedZone
+        ? [
+            makeEvidence(
+              ctx.traceId,
+              'cct_zoning',
+              COCT_FEATURE_ENDPOINTS.zoning,
+              [`Zone code resolved: ${zoneCode}`]
+            ),
+          ]
+        : [];
+      const claims: ClaimEntry[] = isVerifiedZone
+        ? [
+            {
+              id: `${ctx.traceId}:cct_zoning:zoning`,
+              kind: 'zoning',
+              summary: `Zoning code at [${input.lngLat[0]}, ${input.lngLat[1]}]: ${zoneCode}`,
+              value: zoneCode,
+              evidenceIds: evidence.map((e) => e.id),
+            },
+          ]
+        : [];
       return {
         content: [
           { type: 'json', data: summarize(fc) },
-          { type: 'text', text: `Zoning code at point: ${String(zoneCode)}` },
+          { type: 'text', text: `Zoning code at point: ${zoneCode}` },
         ],
-        evidence: [
-          makeEvidence(
-            ctx.traceId,
-            'cct_zoning',
-            COCT_FEATURE_ENDPOINTS.zoning,
-            [`Zone code resolved: ${String(zoneCode)}`]
-          ),
-        ],
+        evidence,
+        claims,
       };
     },
   };
@@ -249,6 +303,49 @@ export function createCctFeatureTools(
         },
         fetcher
       );
+      const hasFeatures = fc.features.length > 0;
+      const evidence: EvidenceItem[] = hasFeatures
+        ? [
+            makeEvidence(
+              ctx.traceId,
+              'cct_valuations',
+              COCT_FEATURE_ENDPOINTS.parcels,
+              [
+                `Resolved ${fc.features.length} CoCT parcel registry record(s); market/statutory valuation not published on Property FeatureServer`,
+              ]
+            ),
+          ]
+        : [];
+      const evidenceIds = evidence.map((e) => e.id);
+      const claims: ClaimEntry[] = [];
+      if (hasFeatures) {
+        const zones = [
+          ...new Set(
+            fc.features
+              .map((f) => String(f.properties?.ZONING ?? '').trim())
+              .filter((z) => z.length > 0 && z.toLowerCase() !== 'unknown')
+          ),
+        ];
+        if (zones.length > 0) {
+          claims.push({
+            id: `${ctx.traceId}:cct_valuations:zoning`,
+            kind: 'zoning',
+            summary: `Parcel registry zoning: ${zones.join(', ')}`,
+            value: zones.join(', '),
+            evidenceIds,
+          });
+        }
+        if (input.lngLat) {
+          claims.push({
+            id: `${ctx.traceId}:cct_valuations:coordinate`,
+            kind: 'coordinate',
+            summary: `Resolved ${fc.features.length} parcel registry record(s) at [${input.lngLat[0]}, ${input.lngLat[1]}]`,
+            value: fc.features.length,
+            unit: 'records',
+            evidenceIds,
+          });
+        }
+      }
       return {
         content: [
           { type: 'json', data: fc.features.map((f) => f.properties) },
@@ -257,16 +354,8 @@ export function createCctFeatureTools(
             text: `Resolved ${fc.features.length} parcel registry record(s); valuation figures are not exposed by this endpoint`,
           },
         ],
-        evidence: [
-          makeEvidence(
-            ctx.traceId,
-            'cct_valuations',
-            COCT_FEATURE_ENDPOINTS.parcels,
-            [
-              `Resolved ${fc.features.length} CoCT parcel registry record(s); market/statutory valuation not published on Property FeatureServer`,
-            ]
-          ),
-        ],
+        evidence,
+        claims,
       };
     },
   };
