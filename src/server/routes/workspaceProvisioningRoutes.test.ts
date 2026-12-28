@@ -851,8 +851,16 @@ test('POST /api/workspace/auto-provision Express middleware enforces requireAuth
   });
   const authApp = express();
   authApp.use(express.json());
+  const authTestLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   authApp.post(
     '/api/workspace/auto-provision',
+    authTestLimiter,
     requireAuth,
     createAutoProvisionWorkspaceHandler({
       getDb: () => db,
