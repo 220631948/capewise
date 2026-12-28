@@ -93,6 +93,7 @@ import { useTenantOverlaySource } from '../../hooks/useTenantOverlaySource';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
+import { useMapTheme, type VectorThemeConfig } from '@/contexts/MapThemeContext';
 import { layerDataRights } from '@/registry/mapLayerRegistry';
 import { getSchemeColours } from '@/services/colourSchemeService';
 import { resolveApiUrl } from '../../utils/apiConfig';
@@ -362,8 +363,28 @@ function inferFieldType(value: unknown): string {
   return 'string';
 }
 
-export function buildSymbologyLabelLayer(layerId: string, config: LayerSymbologyConfig['labelConfig'], sourceId: string): LayerProps | null {
+const DEFAULT_LIGHT_LABEL_COLORS = new Set(['#1e293b', '#0f172a', '#000000', '#000']);
+const DEFAULT_LIGHT_HALO_COLORS = new Set(['#ffffff', '#fff', '#f8fafc']);
+
+export function buildSymbologyLabelLayer(
+  layerId: string,
+  config: LayerSymbologyConfig['labelConfig'],
+  sourceId: string,
+  themeColors?: Pick<VectorThemeConfig, 'labelColor' | 'haloColor' | 'highContrast'>
+): LayerProps | null {
   if (!config?.enabled) return null;
+  const isDarkOrHighContrast = Boolean(themeColors?.highContrast);
+  const rawTextColor = config.textColor?.trim();
+  const rawHaloColor = config.haloColor?.trim();
+  const resolvedTextColor =
+    !rawTextColor || (isDarkOrHighContrast && DEFAULT_LIGHT_LABEL_COLORS.has(rawTextColor.toLowerCase()))
+      ? (themeColors?.labelColor ?? rawTextColor ?? '#1e293b')
+      : rawTextColor;
+  const resolvedHaloColor =
+    !rawHaloColor || (isDarkOrHighContrast && DEFAULT_LIGHT_HALO_COLORS.has(rawHaloColor.toLowerCase()))
+      ? (themeColors?.haloColor ?? rawHaloColor ?? '#ffffff')
+      : rawHaloColor;
+
   return {
     id: `layer-${layerId}-symbology-label`,
     type: 'symbol',
@@ -378,8 +399,8 @@ export function buildSymbologyLabelLayer(layerId: string, config: LayerSymbology
       'text-allow-overlap': config.allowOverlap,
     } as any,
     paint: {
-      'text-color': config.textColor,
-      'text-halo-color': config.haloColor,
+      'text-color': resolvedTextColor,
+      'text-halo-color': resolvedHaloColor,
       'text-halo-width': config.haloWidth,
     } as any,
   };
@@ -389,15 +410,15 @@ export const ActiveVectorLayer: React.FC<{
   layerId: string;
   opacity?: number;
   useVectorTiles?: boolean;
-  themeConfig?: {
-    cadastreColor: string;
-    cadastreWidth: number;
-    cadastreOpacity: number;
-    highContrast: boolean;
-  };
+  themeConfig?: Partial<Pick<VectorThemeConfig, 'cadastreColor' | 'cadastreWidth' | 'cadastreOpacity' | 'highContrast' | 'labelColor' | 'haloColor'>>;
   symbologyConfig?: LayerSymbologyConfig;
   onRetry?: () => void;
 }> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, symbologyConfig, onRetry }) => {
+  const { vectorThemeConfig, isDarkSurface } = useMapTheme();
+  const effectiveThemeConfig = useMemo<VectorThemeConfig>(
+    () => (themeConfig ? { ...vectorThemeConfig, ...themeConfig } : vectorThemeConfig),
+    [themeConfig, vectorThemeConfig]
+  );
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
   const publishFields = useLayerSymbologyStore((state) => state.publishFields);
 
@@ -599,8 +620,21 @@ export const ActiveVectorLayer: React.FC<{
     if (layerId === 'cct-udz-boundary' || layerId === 'udz') {
       return '#7c3aed';
     }
-    return buildZoningOutlineExpression(!!themeConfig?.highContrast);
-  }, [layerId, themeConfig?.highContrast]);
+    return buildZoningOutlineExpression(Boolean(effectiveThemeConfig.highContrast || isDarkSurface));
+  }, [layerId, effectiveThemeConfig.highContrast, isDarkSurface]);
+
+  const symbologyLabelLayer = useMemo(
+    () =>
+      effectiveSymbology?.labelConfig
+        ? buildSymbologyLabelLayer(
+            layerId,
+            effectiveSymbology.labelConfig,
+            `src-${layerId}`,
+            effectiveThemeConfig
+          )
+        : null,
+    [effectiveSymbology?.labelConfig, layerId, effectiveThemeConfig]
+  );
 
   // Symbology-driven paint overrides (when a symbology config is active for this layer)
   const effectiveSymbologyFillPaint = useMemo(() => {
@@ -722,21 +756,21 @@ export const ActiveVectorLayer: React.FC<{
             type="fill"
             source-layer="properties"
             paint={{
-              'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
+              'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isCadastre ? 'transparent' : (config.color || 'transparent')),
               'fill-opacity': effectiveFillOpacity,
               'fill-opacity-transition': { duration: 300 },
-              'fill-outline-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
+              'fill-outline-color': isCadastre ? effectiveThemeConfig.cadastreColor : (config.outlineColor || config.color),
             }}
           />
-          {(config.outlineWidth || themeConfig) && (
+          {(config.outlineWidth || effectiveThemeConfig) && (
             <Layer
               id={`layer-${layerId}-line`}
               type="line"
               source-layer="properties"
               paint={{
-                'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
-                'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
-                'line-opacity': isCadastre && themeConfig ? themeConfig.cadastreOpacity * opacity : opacity,
+                'line-color': isCadastre ? effectiveThemeConfig.cadastreColor : (config.outlineColor || config.color),
+                'line-width': isCadastre ? effectiveThemeConfig.cadastreWidth : (config.outlineWidth || 1),
+                'line-opacity': isCadastre ? effectiveThemeConfig.cadastreOpacity * opacity : opacity,
                 'line-opacity-transition': { duration: 300 },
               } as any}
             />
@@ -810,21 +844,21 @@ export const ActiveVectorLayer: React.FC<{
           paint={{
             'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isThematic
               ? (thematicFill as any)
-              : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'))),
+              : (isCadastre ? 'transparent' : (config.color || 'transparent'))),
             'fill-opacity': effectiveFillOpacity,
             'fill-opacity-transition': { duration: 300 },
-            'fill-outline-color': isThematic ? thematicOutline : (isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color)),
+            'fill-outline-color': isThematic ? thematicOutline : (isCadastre ? effectiveThemeConfig.cadastreColor : (config.outlineColor || config.color)),
           }}
         />
-        {(config.outlineWidth || themeConfig) && (
+        {(config.outlineWidth || effectiveThemeConfig) && (
           <Layer
             id={`layer-${layerId}-line`}
             type="line"
             source-layer={sourceLayer}
             paint={{
-              'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
-              'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
-              'line-opacity': isCadastre && themeConfig ? themeConfig.cadastreOpacity * opacity : opacity,
+              'line-color': isCadastre ? effectiveThemeConfig.cadastreColor : (config.outlineColor || config.color),
+              'line-width': isCadastre ? effectiveThemeConfig.cadastreWidth : (config.outlineWidth || 1),
+              'line-opacity': isCadastre ? effectiveThemeConfig.cadastreOpacity * opacity : opacity,
               'line-opacity-transition': { duration: 300 },
             } as any}
           />
@@ -849,29 +883,29 @@ export const ActiveVectorLayer: React.FC<{
             paint={{
               'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isThematic
                 ? (thematicFill as any)
-                : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'))),
+                : (isCadastre ? 'transparent' : (config.color || 'transparent'))),
               'fill-opacity': effectiveFillOpacity,
               'fill-opacity-transition': { duration: 300 },
               'fill-outline-color': isThematic
                 ? thematicOutline
-                : (isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color)),
+                : (isCadastre ? effectiveThemeConfig.cadastreColor : (config.outlineColor || config.color)),
             }}
           />
-          {(config.outlineWidth || themeConfig) && (
+          {(config.outlineWidth || effectiveThemeConfig) && (
              <Layer
                 id={`layer-${layerId}-line`}
                 type="line"
                 minzoom={config.minzoom}
                 maxzoom={config.maxzoom}
                 paint={{
-                   'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
-                   'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
-                   'line-opacity': isCadastre && themeConfig ? themeConfig.cadastreOpacity * opacity : opacity,
+                   'line-color': isCadastre ? effectiveThemeConfig.cadastreColor : (config.outlineColor || config.color),
+                   'line-width': isCadastre ? effectiveThemeConfig.cadastreWidth : (config.outlineWidth || 1),
+                   'line-opacity': isCadastre ? effectiveThemeConfig.cadastreOpacity * opacity : opacity,
                    'line-opacity-transition': { duration: 300 }
                 } as any}
              />
           )}
-          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`)}
+          {symbologyLabelLayer && <Layer {...symbologyLabelLayer} />}
         </Source>
       ) : (
         <Source 
@@ -919,8 +953,8 @@ export const ActiveVectorLayer: React.FC<{
                   750,
                   40
                 ],
-                'circle-stroke-width': themeConfig?.highContrast ? 4 : 3,
-                'circle-stroke-color': themeConfig?.highContrast ? '#ffffff' : '#ffffff',
+                'circle-stroke-width': effectiveThemeConfig.highContrast ? 4 : 3,
+                'circle-stroke-color': '#ffffff',
                 'circle-opacity': 0.9,
                 'circle-stroke-opacity': 1,
                 'circle-opacity-transition': { duration: 300 }
@@ -948,7 +982,7 @@ export const ActiveVectorLayer: React.FC<{
             filter={['!', ['has', 'point_count']]}
             paint={{
               ...(effectiveSymbologyCirclePaint ?? {
-                'circle-color': themeConfig?.cadastreColor || '#6366f1',
+                'circle-color': effectiveThemeConfig.cadastreColor || '#6366f1',
                 'circle-radius': 8,
                 'circle-stroke-width': 2,
                 'circle-stroke-color': '#fff',
@@ -987,7 +1021,7 @@ export const ActiveVectorLayer: React.FC<{
               })
             } as any} 
           />
-          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`)}
+          {symbologyLabelLayer && <Layer {...symbologyLabelLayer} />}
         </Source>
       )}
     </>

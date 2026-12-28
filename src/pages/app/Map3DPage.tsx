@@ -68,6 +68,7 @@ import {
   Menu,
 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
+import { MapThemeProvider, useMapTheme, MINIMAP_TILE_URLS } from '@/contexts/MapThemeContext';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
 import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOverlay';
@@ -155,11 +156,12 @@ export const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
   }
 ];
 
-export const Map3DPage: React.FC = () => {
+const Map3DPageContent: React.FC = () => {
   useRouteMeta({ title: '3D Map Explorer — CapeWise GIS' });
   const { activeProject } = useWorkspace();
   const [webglAvailable] = useState(() => isWebGL2Available());
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
+  const { canvasBackground, isDarkSurface, setBaseMapOverride } = useMapTheme();
   const { isMotionReduced } = useMotionPreference();
   const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
 
@@ -176,7 +178,9 @@ export const Map3DPage: React.FC = () => {
   });
 
   const [activeViewpoint, setActiveViewpoint] = useState<string | null>(null);
-  const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
+  const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE' | 'DARK'>(() =>
+    isDarkSurface ? 'DARK' : 'HYBRID'
+  );
   const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
   const [hasMoreHotspotsBelow, setHasMoreHotspotsBelow] = useState(false);
 
@@ -213,6 +217,12 @@ export const Map3DPage: React.FC = () => {
           tileSize: 256,
           attribution: '© Esri, Maxar, Earthstar Geographics'
         },
+        'esri-dark-gray': {
+          type: 'raster' as const,
+          tiles: [MINIMAP_TILE_URLS.dark],
+          tileSize: 256,
+          attribution: '© Esri, HERE, Garmin, OpenStreetMap contributors'
+        },
         'carto-labels': {
           type: 'raster' as const,
           tiles: [
@@ -223,13 +233,20 @@ export const Map3DPage: React.FC = () => {
       },
       layers: [
         {
-          id: 'esri-satellite-layer',
+          id: 'background',
+          type: 'background' as const,
+          paint: {
+            'background-color': canvasBackground
+          }
+        },
+        {
+          id: mapMode === 'DARK' ? 'esri-dark-gray-layer' : 'esri-satellite-layer',
           type: 'raster' as const,
-          source: 'esri-satellite',
+          source: mapMode === 'DARK' ? 'esri-dark-gray' : 'esri-satellite',
           minzoom: 0,
           maxzoom: 22
         },
-        ...(mapMode === 'HYBRID'
+        ...(mapMode === 'HYBRID' || mapMode === 'DARK'
           ? [
               {
                 id: 'carto-labels-layer',
@@ -242,7 +259,15 @@ export const Map3DPage: React.FC = () => {
           : [])
       ]
     }),
-    [mapMode]
+    [mapMode, canvasBackground]
+  );
+
+  const handleSelectMapMode = useCallback(
+    (mode: 'HYBRID' | 'SATELLITE' | 'DARK') => {
+      setMapMode(mode);
+      setBaseMapOverride(mode === 'DARK' ? 'dark' : mode === 'HYBRID' ? 'hybrid' : 'satellite');
+    },
+    [setBaseMapOverride]
   );
 
   const openWorkspaceMenu = () => {
@@ -410,7 +435,7 @@ export const Map3DPage: React.FC = () => {
               pitch: camera.tilt,
               bearing: camera.heading,
             }}
-            style={{ width: '100%', height: '100%' }}
+            style={{ width: '100%', height: '100%', backgroundColor: canvasBackground }}
             mapStyle={mapStyle}
             maxPitch={85}
             onMove={(e) => {
@@ -432,7 +457,7 @@ export const Map3DPage: React.FC = () => {
           {/* Collapsible mobile bottom-sheet (<640px, collapsed by default) / top-left desktop slot */}
           <ViewportHudBottomSheet
             title="Cape Town 3D Explorer"
-            summary={`${mapMode === 'HYBRID' ? 'Hybrid' : 'Satellite'} · ${CAPE_TOWN_VIEWPOINTS.length} Hotspots`}
+            summary={`${mapMode === 'HYBRID' ? 'Hybrid' : mapMode === 'DARK' ? 'Dark' : 'Satellite'} · ${CAPE_TOWN_VIEWPOINTS.length} Hotspots`}
             icon={<Globe className="h-4 w-4 text-primary-500" />}
             desktopZone="top-left"
             defaultMobileOpen={false}
@@ -488,11 +513,11 @@ export const Map3DPage: React.FC = () => {
               <div className="flex items-center justify-between gap-2 border-t border-surface-200 dark:border-surface-300 pt-3 mt-1">
                 <span className="text-xs font-semibold text-surface-600">Basemap Mode</span>
                 <div className="flex bg-surface-50 dark:bg-surface-100 rounded-lg p-0.5 border border-surface-200 dark:border-surface-300 gap-1">
-                  {(['HYBRID', 'SATELLITE'] as const).map(mode => (
+                  {(['HYBRID', 'SATELLITE', 'DARK'] as const).map(mode => (
                     <button
                       key={mode}
                       type="button"
-                      onClick={() => setMapMode(mode)}
+                      onClick={() => handleSelectMapMode(mode)}
                       aria-pressed={mapMode === mode}
                       className={`min-h-[44px] sm:min-h-[36px] text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                         mapMode === mode
@@ -500,7 +525,7 @@ export const Map3DPage: React.FC = () => {
                           : 'text-surface-600 hover:text-surface-900 hover:bg-surface-200'
                       }`}
                     >
-                      {mode === 'HYBRID' ? 'Hybrid' : 'Satellite'}
+                      {mode === 'HYBRID' ? 'Hybrid' : mode === 'DARK' ? 'Dark' : 'Satellite'}
                     </button>
                   ))}
                 </div>
@@ -668,5 +693,11 @@ export const Map3DPage: React.FC = () => {
     </div>
   );
 };
+
+export const Map3DPage: React.FC = () => (
+  <MapThemeProvider>
+    <Map3DPageContent />
+  </MapThemeProvider>
+);
 
 export default Map3DPage;

@@ -601,6 +601,8 @@ import { MapSearchZone } from './map/MapSearchZone';
 import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
 import { MapStatusZone } from './map/MapStatusZone';
+import { MapThemeProvider, useMapTheme } from '@/contexts/MapThemeContext';
+import type { UnifiedBaseStyle } from '@/types/spatial';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -699,9 +701,21 @@ export function resolveFocusErfHandoff(focusErf: unknown): FocusErfHandoffResolu
   return { kind: 'focusErf', parcel: enrichedErf };
 }
 
-export const MapPage = () => {
+const MapPageContent: React.FC<{
+  sessionBinding: ReturnType<typeof useMapSessionBinding>;
+}> = ({ sessionBinding }) => {
   useRouteMeta({ title: 'Interactive Map — CapeWise GIS' });
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
+  const {
+    mapTheme,
+    baseMap,
+    isDarkSurface,
+    canvasBackground,
+    vectorThemeConfig: themeConfig,
+    overrides: mapThemeOverrides,
+    setBaseMapOverride: setBaseMap,
+    setMapThemeOverride: setMapTheme,
+  } = useMapTheme();
   const mapRef = useRef<any>(null);
   if (!mapRef.current) mapRef.current = createMapRefBridge();
   const drawRef = useRef<MapboxDraw>(null);
@@ -719,7 +733,7 @@ export const MapPage = () => {
     initialSession,
     activeLayers, setActiveLayersRaw,
     urlOverrides,
-  } = useMapSessionBinding();
+  } = sessionBinding;
   const importLayerParam = useMemo(
     () => parseImportLayerParam(searchParams),
     [searchParams],
@@ -784,7 +798,6 @@ export const MapPage = () => {
   const {
     viewState, setViewState,
     viewportBBox, setViewportBBox,
-    mapTheme, setMapTheme,
     layerOpacities, setLayerOpacities,
     showHillshade, setShowHillshade,
     projectMaskGeoJson, setProjectMaskGeoJson,
@@ -845,9 +858,6 @@ export const MapPage = () => {
     { showErrorToast: false },
   );
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
-  const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
-    () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
-  );
 
   // Slice 1 Stage 1: map runtime + lifecycle state extracted to
   // src/pages/app/map/useMapRuntime.ts (commit 3). Loaders, effects and
@@ -2604,58 +2614,6 @@ export const MapPage = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [setActiveLayers, profile]);
 
-  const themeConfig = useMemo(() => {
-    switch (mapTheme) {
-      case 'dark-intelligence':
-        return {
-          cadastreColor: '#38bdf8', // sky-400
-          cadastreWidth: 1.2,
-          cadastreOpacity: 0.8,
-          basinOpacity: 0.1,
-          highContrast: true,
-          labelColor: '#94a3b8',
-          basemapSaturation: -1,
-          basemapContrast: 0.1,
-          basemapBrightness: 0.8,
-          invertBasemap: true,
-          selectionColor: '#fbbf24'
-        };
-      case 'high-contrast-review':
-        return {
-          cadastreColor: '#fbbf24', // amber-400
-          cadastreWidth: 2.0,
-          cadastreOpacity: 1,
-          basinOpacity: 0.2,
-          highContrast: true,
-          labelColor: '#ffffff',
-          basemapSaturation: -1,
-          basemapContrast: 0.3,
-          basemapBrightness: 1,
-          invertBasemap: false,
-          selectionColor: '#f59e0b'
-        };
-      default: // analyst-neutral
-        return {
-          cadastreColor: '#f43f5e', // rose-500 erf outline visible on satellite/hybrid
-          cadastreWidth: 1.5,
-          cadastreOpacity: 1,
-          basinOpacity: 0.3,
-          highContrast: false,
-          labelColor: '#1e293b',
-          basemapSaturation: 0,
-          basemapContrast: 0,
-          basemapBrightness: 1,
-          invertBasemap: false,
-          selectionColor: '#ef4444'
-        };
-    }
-  }, [mapTheme]);
-
-  
-  
-
-  
-
   const handleSelectLayer = useCallback((layerId: string | null) => {
     setSelectedLayerId(layerId);
     setTimeout(() => {
@@ -2763,7 +2721,7 @@ export const MapPage = () => {
       }
       initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState, urlOverrides, importLayerParam]);
+  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setBaseMap, setViewState, urlOverrides, importLayerParam]);
 
   const handleToggleLayer = useCallback((layerId: string) => {
     setActiveLayers((prev) => {
@@ -2824,7 +2782,7 @@ export const MapPage = () => {
 
   const lastSyncedThemeRef = useRef<string>('');
   useEffect(() => {
-    if (isLighthouseAudit) return;
+    if (isLighthouseAudit || !mapThemeOverrides.hasExplicitMapTheme) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       if (mapTheme !== prefs.mapTheme && lastSyncedThemeRef.current !== mapTheme) {
@@ -2835,11 +2793,11 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [mapTheme, updatePreferences, isLighthouseAudit]);
+  }, [mapTheme, mapThemeOverrides.hasExplicitMapTheme, updatePreferences, isLighthouseAudit]);
 
   const lastSyncedBaseMapRef = useRef<string>('');
   useEffect(() => {
-    if (isLighthouseAudit) return;
+    if (isLighthouseAudit || !mapThemeOverrides.hasExplicitBaseMap) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       if (baseMap !== prefs.baseMap && lastSyncedBaseMapRef.current !== baseMap) {
@@ -2850,7 +2808,7 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [baseMap, updatePreferences, isLighthouseAudit]);
+  }, [baseMap, mapThemeOverrides.hasExplicitBaseMap, updatePreferences, isLighthouseAudit]);
 
   useEffect(() => {
     if (isLighthouseAudit) return;
@@ -4772,11 +4730,11 @@ export const MapPage = () => {
         id: 'background',
         type: 'background' as const,
         paint: {
-          'background-color': mapTheme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
+          'background-color': canvasBackground
         }
       }
     ]
-  }), [mapTheme]);
+  }), [canvasBackground]);
 
   const memoizedInteractiveLayerIds = useMemo(() => {
     if (!isMapReady) return [];
@@ -4801,22 +4759,6 @@ export const MapPage = () => {
     () => (showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
     [showHillshade]
   );
-
-  const getMapStyle = useCallback((theme: string) => ({
-    version: 8 as const,
-    sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
-    sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
-    layers: [
-      {
-        id: 'background',
-        type: 'background' as const,
-        paint: {
-          'background-color': theme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
-        }
-      }
-    ]
-  }), []);
 
   // Stable callbacks and memoized payloads for memoized workspace panels
   // (MapWorkspacePanels, MapRightRail, RightDetailDrawer) so high-frequency
@@ -5560,10 +5502,10 @@ export const MapPage = () => {
               ? "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
               : baseMap === 'terrain'
               ? "https://tile.opentopomap.org/{z}/{x}/{y}.png"
-              : mapTheme === 'dark-intelligence' || baseMap === 'dark'
-              ? "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
               : baseMap === 'streets'
               ? "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
+              : isDarkSurface
+              ? "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
               : "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
           ]} 
           tileSize={256} 
@@ -5810,7 +5752,6 @@ export const MapPage = () => {
                sources={sourceManagerSources} 
                activeLayerIds={sourceManagerActiveLayers} 
                layerOpacities={layerOpacities}
-               themeConfig={themeConfig}
             />
           </Suspense>
         )}
@@ -5886,7 +5827,7 @@ export const MapPage = () => {
             <SuburbBoundaryLayer
               visible={activeLayers.includes('suburb_boundaries')}
               bbox={viewportBBox}
-              themeKey={mapTheme}
+              themeKey={isDarkSurface ? 'dark-intelligence' : mapTheme}
             />
           </Suspense>
         )}
@@ -6434,7 +6375,6 @@ export const MapPage = () => {
                     <ActiveVectorLayer
                       layerId={layer.id}
                       opacity={layerOpacities[layer.id] ?? 1}
-                      themeConfig={themeConfig}
                       symbologyConfig={layerSymbologyConfigs[layer.id]}
                     />
                   </Suspense>
@@ -6977,8 +6917,6 @@ export const MapPage = () => {
               onRemoveInjectedLayer={handleRemoveInjectedLayer}
               onUpdateInjectedLayerOpacity={handleUpdateInjectedLayerOpacity}
               viewportBBox={viewportBBox}
-              mapTheme={mapTheme}
-              getMapStyle={getMapStyle}
               handleMiniMapClick={handleMiniMapClick}
               isMapReady={isMapReady}
               isPanelExpanded={isPanelExpanded}
@@ -7745,5 +7683,22 @@ export const MapPage = () => {
       </Suspense>
       </div>
     </MapWorkspaceProvider>
+  );
+};
+
+export const MapPage: React.FC = () => {
+  const sessionBinding = useMapSessionBinding();
+  return (
+    <MapThemeProvider
+      defaultLightBaseMap={(sessionBinding.initialSession.baseMap as UnifiedBaseStyle) || 'hybrid'}
+      initialBaseMap={
+        sessionBinding.urlOverrides.hasBaseMap
+          ? (sessionBinding.initialSession.baseMap as UnifiedBaseStyle)
+          : undefined
+      }
+      hasInitialBaseMapOverride={sessionBinding.urlOverrides.hasBaseMap}
+    >
+      <MapPageContent sessionBinding={sessionBinding} />
+    </MapThemeProvider>
   );
 };

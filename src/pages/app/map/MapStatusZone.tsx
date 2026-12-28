@@ -102,8 +102,6 @@ export interface MapStatusZoneProps {
   onRemoveInjectedLayer: (id: string) => void;
   onUpdateInjectedLayerOpacity: (id: string, opacity: number) => void;
   viewportBBox: [number, number, number, number] | null;
-  mapTheme: string;
-  getMapStyle: (theme: string) => any;
   handleMiniMapClick: (lng: number, lat: number) => void;
   isMapReady: boolean;
   isPanelExpanded: boolean;
@@ -137,8 +135,6 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   onRemoveInjectedLayer,
   onUpdateInjectedLayerOpacity,
   viewportBBox,
-  mapTheme,
-  getMapStyle,
   handleMiniMapClick,
   isMapReady,
   isPanelExpanded,
@@ -286,8 +282,6 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
               <OverviewMiniMap
                 mainViewState={viewState}
                 viewportBBox={viewportBBox}
-                mapTheme={mapTheme}
-                getMapStyle={getMapStyle}
                 onMiniMapClick={handleMiniMapClick}
               />
             </Suspense>

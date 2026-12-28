@@ -55,6 +55,7 @@ import {
   useHudExclusiveExpandSubscription,
 } from '@/store/overlayRegistryStore';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
+import { useMapTheme } from '@/contexts/MapThemeContext';
 
 const MIN_MINIMAP_WIDTH = 160;
 const MAX_MINIMAP_WIDTH = 400;
@@ -74,8 +75,6 @@ interface OverviewMiniMapProps {
     zoom: number;
   };
   viewportBBox: [number, number, number, number] | null;
-  mapTheme: string;
-  getMapStyle: (theme: string) => any;
   onMiniMapClick?: (lng: number, lat: number) => void;
   className?: string;
   style?: React.CSSProperties;
@@ -84,48 +83,44 @@ interface OverviewMiniMapProps {
 export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   mainViewState,
   viewportBBox,
-  mapTheme,
-  getMapStyle,
   onMiniMapClick,
   className,
   style
 }) => {
+  const { canvasBackground, miniMapTileUrl } = useMapTheme();
   const isOpen = useOverlayRegistry((s) => s.isMiniMapOpen);
   const setIsOpen = useOverlayRegistry((s) => s.setMiniMapOpen);
   const [isMiniMapReady, setIsMiniMapReady] = useState(false);
   const [tileError, setTileError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
 
-  const miniMapStyle = useMemo(() => {
-    const baseStyle = getMapStyle(mapTheme);
-    const hasSources = baseStyle?.sources && Object.keys(baseStyle.sources).length > 0;
-    if (hasSources) {
-      return baseStyle;
-    }
-    const basemapTileUrl =
-      mapTheme === 'dark-intelligence'
-        ? 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
-        : 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
-    return {
-      ...baseStyle,
+  const miniMapStyle = useMemo(
+    () => ({
+      version: 8 as const,
       sources: {
-        ...(baseStyle?.sources || {}),
         'overview-basemap': {
           type: 'raster' as const,
-          tiles: [basemapTileUrl],
+          tiles: [miniMapTileUrl],
           tileSize: 256,
         },
       },
       layers: [
-        ...(baseStyle?.layers || []),
+        {
+          id: 'background',
+          type: 'background' as const,
+          paint: {
+            'background-color': canvasBackground,
+          },
+        },
         {
           id: 'overview-basemap-layer',
           type: 'raster' as const,
           source: 'overview-basemap',
         },
       ],
-    };
-  }, [getMapStyle, mapTheme]);
+    }),
+    [canvasBackground, miniMapTileUrl]
+  );
 
   // Reset tile readiness when collapsed, and guard against stuck blank tiles when expanded
   useEffect(() => {
@@ -486,8 +481,8 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           )}
 
           {/* Compass / Center Overlay Badge on Map */}
-          <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-surface-900/85 backdrop-blur px-2.5 py-1 rounded-full border border-surface-700/60 shadow-md">
-            <span className="text-[11px] font-mono tabular-nums text-surface-300 font-medium">
+          <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-elevated/90 backdrop-blur px-2.5 py-1 rounded-full border border-border-default/70 shadow-md">
+            <span className="text-[11px] font-mono tabular-nums text-fg-secondary font-medium">
               COCT • {mainViewState.latitude.toFixed(4)}, {mainViewState.longitude.toFixed(4)}
             </span>
           </div>

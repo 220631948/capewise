@@ -76,16 +76,13 @@ import { Source, Layer } from 'react-map-gl/maplibre';
 import { MapSourceContract } from '../../contracts/MapSourceContract';
 import { resolveCanonicalId } from '../../registry/mapLayerRegistry';
 import { ZONING_OPACITY } from './ThematicStyles';
+import { useMapTheme, type VectorThemeConfig } from '@/contexts/MapThemeContext';
 
 interface SourceManagerProps {
   sources: MapSourceContract[];
   activeLayerIds: string[];
   layerOpacities?: Record<string, number>;
-  themeConfig?: {
-    cadastreColor?: string;
-    cadastreWidth?: number;
-    cadastreOpacity?: number;
-  };
+  themeConfig?: Partial<Pick<VectorThemeConfig, 'cadastreColor' | 'cadastreWidth' | 'cadastreOpacity' | 'labelColor' | 'haloColor'>>;
 }
 
 function layerHierarchyScore(source: MapSourceContract): number {
@@ -132,6 +129,12 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
   layerOpacities = {},
   themeConfig
 }) => {
+  const { vectorThemeConfig } = useMapTheme();
+  const effectiveThemeConfig = useMemo(
+    () => (themeConfig ? { ...vectorThemeConfig, ...themeConfig } : vectorThemeConfig),
+    [themeConfig, vectorThemeConfig]
+  );
+
   const orderedSources = useMemo(() => {
     const copy = [...sources];
     copy.sort((a, b) => layerHierarchyScore(a) - layerHierarchyScore(b));
@@ -160,14 +163,14 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
                   const updatedPaint = { ...layer.paint } as any;
 
                   // Apply theme overrides for cadastre layers with thematic caps
-                  if (source.category === 'cadastre' && themeConfig) {
+                  if (source.category === 'cadastre' && effectiveThemeConfig) {
                      if (layer.id.includes('fill')) {
-                       const capped = Math.min(ZONING_OPACITY.cadastreFill, (themeConfig.cadastreOpacity || 0.08));
+                       const capped = Math.min(ZONING_OPACITY.cadastreFill, (effectiveThemeConfig.cadastreOpacity || 0.08));
                        updatedPaint['fill-opacity'] = capped * opacity;
                      }
                      if (layer.id.includes('line')) {
-                       updatedPaint['line-color'] = themeConfig.cadastreColor || updatedPaint['line-color'];
-                       updatedPaint['line-width'] = themeConfig.cadastreWidth || updatedPaint['line-width'];
+                       updatedPaint['line-color'] = effectiveThemeConfig.cadastreColor || updatedPaint['line-color'];
+                       updatedPaint['line-width'] = effectiveThemeConfig.cadastreWidth || updatedPaint['line-width'];
                        updatedPaint['line-opacity'] = opacity;
                      }
                   } else if (typeOpacityKey) {
