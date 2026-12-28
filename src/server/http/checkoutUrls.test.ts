@@ -55,6 +55,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
+import { ACTIVE_POLICY_VERSION } from '../../legal/policyVersions.ts';
 import {
   DEFAULT_APP_BASE_URL,
   INVALID_REDIRECT_URL_CODE,
@@ -332,6 +333,7 @@ test(
       PAYFAST_PASSPHRASE: 'test-signing-phrase',
       PAYFAST_SANDBOX: 'true',
       PAYMENT_HMAC_SECRET: 'test-hmac-secret',
+      AUDIT_IP_SALT: 'test-checkout-audit-salt',
     };
 
     const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
@@ -394,6 +396,8 @@ test(
           buyerEmail: 'test@capewise.co.za',
           returnUrl: 'https://capewise.co.za/commercial/success',
           cancelUrl: 'https://capewise.co.za/commercial/cancel?erfNumber=1234',
+          termsAccepted: true,
+          policyVersion: ACTIVE_POLICY_VERSION,
         }),
       });
       assert.equal(acceptedRes.status, 200);

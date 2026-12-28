@@ -63,6 +63,12 @@ import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Mail, MapPin, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { MarketingOptInCheckbox } from '@/components/legal/MarketingOptInCheckbox';
+import {
+  ACTIVE_POLICY_VERSION,
+  MARKETING_OPT_IN_VERSION,
+  PRIVACY_POLICY_VERSION,
+} from '@/legal/policyVersions';
 
 const INTENTS = [
   {
@@ -114,6 +120,7 @@ export const PilotInterestPage: React.FC = () => {
   const [erfNumber, setErfNumber] = useState<string>(() => (searchParams.get('erf') ?? '').trim());
   const [suburb, setSuburb] = useState('');
   const [note, setNote] = useState('');
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [status, setStatus] = useState<Status>('idle');
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -137,6 +144,10 @@ export const PilotInterestPage: React.FC = () => {
           suburb: suburb.trim(),
           note: note.trim(),
           source: leadSource,
+          policyVersion: ACTIVE_POLICY_VERSION,
+          privacyPolicyVersion: PRIVACY_POLICY_VERSION,
+          marketingOptIn,
+          marketingOptInVersion: MARKETING_OPT_IN_VERSION,
         }),
       });
 
@@ -314,6 +325,13 @@ export const PilotInterestPage: React.FC = () => {
               />
             </div>
 
+            <MarketingOptInCheckbox
+              id="pilot-marketing-opt-in"
+              checked={marketingOptIn}
+              onCheckedChange={setMarketingOptIn}
+              variant="editorial"
+            />
+
             {status === 'error' && (
               <div
                 role="alert"
@@ -334,8 +352,17 @@ export const PilotInterestPage: React.FC = () => {
 
             <p className="flex items-start gap-2 text-xs text-surface-300 leading-relaxed">
               <MapPin className="mt-0.5 w-3.5 h-3.5 shrink-0" />
-              We store only what you type here plus the page it came from — no account, no payment
-              details, no location tracking.
+              <span>
+                We store only what you type here plus the page it came from — no account, no payment
+                details, no location tracking. By submitting, your enquiry is handled under our{' '}
+                <Link
+                  to="/privacy"
+                  className="font-medium text-primary-400 underline underline-offset-2 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded-sm"
+                >
+                  Privacy Policy
+                </Link>
+                .
+              </span>
             </p>
           </form>
         )}

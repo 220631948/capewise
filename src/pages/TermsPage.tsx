@@ -149,10 +149,35 @@ export const TermsPage: React.FC = () => {
           </ul>
         </section>
 
+        <section id="refunds" className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-3">
+          <h2 className="text-xl font-bold text-surface-50">3. Refund &amp; Cancellation Terms</h2>
+          <p className="text-sm text-surface-300 leading-relaxed">
+            For single-parcel commercial dossiers and recurring workspace subscriptions, electronic
+            cancellation and refund requests are handled in line with the Electronic Communications
+            and Transactions Act (ECTA) and the Consumer Protection Act (CPA):
+          </p>
+          <ul className="space-y-2 text-sm text-surface-300 list-disc pl-5">
+            <li>
+              <strong className="text-surface-100">Single-Parcel Dossiers:</strong> If a generated
+              dossier fails to deliver or contains a verified technical defect, lodge a refund
+              request via the{' '}
+              <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+                Support &amp; FAQ page
+              </Link>{' '}
+              with your order reference.
+            </li>
+            <li>
+              <strong className="text-surface-100">Recurring Subscriptions:</strong> Workspace
+              administrators may cancel auto-renewal at any time from Billing Settings; access
+              continues until the end of the current paid billing period.
+            </li>
+          </ul>
+        </section>
+
         <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 flex items-start gap-3">
           <Info className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
           <div className="space-y-3">
-            <h2 className="text-xl font-bold text-surface-50">3. Related Governance Pages</h2>
+            <h2 className="text-xl font-bold text-surface-50">4. Related Governance Pages</h2>
             <p className="text-sm text-surface-300 leading-relaxed">
               Review how personal information is handled in our{' '}
               <Link to="/privacy" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">

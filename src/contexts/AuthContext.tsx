@@ -120,8 +120,11 @@ function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
   }
 }
 
+import type { ConsentSubmissionPayload } from '@/legal/policyVersions';
+
 export interface AuthSignInOptions {
   deferPersonalWorkspaceProvisioning?: boolean;
+  consent?: ConsentSubmissionPayload;
 }
 
 interface AuthContextType {
@@ -134,7 +137,7 @@ interface AuthContextType {
   signInWithGoogle: (options?: AuthSignInOptions) => Promise<User>;
   signUpWithEmail: (email: string, pass: string, options?: AuthSignInOptions) => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
-  provisionPersonalWorkspace?: (firebaseUser?: User | null) => Promise<void>;
+  provisionPersonalWorkspace?: (firebaseUser?: User | null, consent?: ConsentSubmissionPayload) => Promise<void>;
   logout: () => Promise<void>;
   isSuperAdmin: () => boolean;
   hasPermission: (permission: string) => boolean;
@@ -651,7 +654,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, []);
 
-  const provisionPersonalWorkspace = useCallback(async (firebaseUser?: User | null) => {
+  const provisionPersonalWorkspace = useCallback(async (firebaseUser?: User | null, consent?: ConsentSubmissionPayload) => {
     beginWorkspaceProvisioning();
     try {
       const targetUser = firebaseUser ?? getLoadedFirebaseModule()?.auth.currentUser ?? userRef.current;
@@ -676,6 +679,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
+        ...(consent
+          ? {
+              body: JSON.stringify({
+                consent,
+                termsAccepted: consent.termsAccepted,
+                policyVersion: consent.policyVersion,
+                marketingOptIn: consent.marketingOptIn,
+              }),
+            }
+          : {}),
       });
 
       const data = await response.json().catch(() => ({}));
@@ -752,22 +765,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     return controller.start();
   }, [user, isAuthReady]);
-  const shouldAutoProvision = true;
-  const signInWithGoogle = useCallback(async () => {
-    setIsProvisioningWorkspace(true);
+  const signInWithGoogle = useCallback(async (options?: AuthSignInOptions) => {
+    const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
+    if (shouldAutoProvision) {
+      setIsProvisioningWorkspace(true);
+    }
     try {
       await initializeAuthListener();
       const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
       const resultUser = await firebaseSignInWithGoogle();
       setGoogleAccessToken(getCachedGoogleAccessToken());
       if (resultUser && shouldAutoProvision) {
-        await provisionPersonalWorkspace(resultUser);
+        await provisionPersonalWorkspace(resultUser, options?.consent);
       }
       return auth.currentUser || resultUser;
     } finally {
       endWorkspaceProvisioning();
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning, shouldAutoProvision]);
+  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning]);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string, options?: AuthSignInOptions) => {
     const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
@@ -789,7 +804,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           console.error('[AuthContext] User document sync failed on sign-up:', err);
         }
         if (shouldAutoProvision) {
-          await provisionPersonalWorkspace(result.user);
+          await provisionPersonalWorkspace(result.user, options?.consent);
         }
       }
     } finally {

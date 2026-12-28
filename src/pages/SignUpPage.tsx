@@ -57,6 +57,9 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { LegalConsentCheckbox } from '@/components/legal/LegalConsentCheckbox';
+import { MarketingOptInCheckbox } from '@/components/legal/MarketingOptInCheckbox';
+import { buildConsentSubmission } from '@/legal/policyVersions';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
@@ -97,6 +100,8 @@ export const SignUpPage = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
@@ -138,6 +143,11 @@ export const SignUpPage = () => {
   const handleRetryWorkspaceProvisioning = async () => {
     const currentUser = auth.currentUser || user;
     if (!currentUser) return;
+    if (!termsAccepted) {
+      setError('Please accept the Terms of Use and Privacy Policy to continue.');
+      document.getElementById('signup-legal-consent')?.focus();
+      return;
+    }
     try {
       setError('');
       setProvisioningFailed(false);
@@ -146,7 +156,8 @@ export const SignUpPage = () => {
       if (!provisionPersonalWorkspace) {
         throw new Error('Workspace provisioning is unavailable.');
       }
-      await provisionPersonalWorkspace(currentUser);
+      const consent = buildConsentSubmission({ termsAccepted: true, marketingOptIn });
+      await provisionPersonalWorkspace(currentUser, consent);
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       navigate(resolveTargetDestination(), { replace: true });
@@ -161,6 +172,11 @@ export const SignUpPage = () => {
 
   const handleEmailSignUp = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!termsAccepted) {
+      setError('Please accept the Terms of Use and Privacy Policy to create an account.');
+      document.getElementById('signup-legal-consent')?.focus();
+      return;
+    }
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
       setErrorField('confirmPassword');
@@ -175,15 +191,17 @@ export const SignUpPage = () => {
       isProvisioningRef.current = true;
       setIsLoading(true);
       setIsProvisioning(true);
+      const consent = buildConsentSubmission({ termsAccepted: true, marketingOptIn });
       await signUpWithEmail(email, password, {
         deferPersonalWorkspaceProvisioning: isInviteClaimFlow,
+        consent,
       });
       const activeUser = auth.currentUser;
       if (!activeUser) {
         throw new Error('Account created, but session could not be verified.');
       }
       if (!isInviteClaimFlow) {
-        await provisionPersonalWorkspace(activeUser);
+        await provisionPersonalWorkspace(activeUser, consent);
       }
       isProvisioningRef.current = false;
       setIsProvisioning(false);
@@ -205,6 +223,11 @@ export const SignUpPage = () => {
   };
 
   const handleGoogleSignUp = async () => {
+    if (!termsAccepted) {
+      setError('Please accept the Terms of Use and Privacy Policy before continuing with Google SSO.');
+      document.getElementById('signup-legal-consent')?.focus();
+      return;
+    }
     setError('');
     setErrorField(null);
     setProvisioningFailed(false);
@@ -212,15 +235,17 @@ export const SignUpPage = () => {
     setIsGoogleLoading(true);
     setIsProvisioning(true);
     try {
+      const consent = buildConsentSubmission({ termsAccepted: true, marketingOptIn });
       const signedInUser = await signInWithGoogle({
         deferPersonalWorkspaceProvisioning: isInviteClaimFlow,
+        consent,
       });
       const activeUser = signedInUser || auth.currentUser;
       if (!activeUser) {
         throw new Error('Google sign-up completed, but session could not be verified.');
       }
       if (!isInviteClaimFlow) {
-        await provisionPersonalWorkspace(activeUser);
+        await provisionPersonalWorkspace(activeUser, consent);
       }
       isProvisioningRef.current = false;
       setIsProvisioning(false);
@@ -335,6 +360,20 @@ export const SignUpPage = () => {
                     </button>
                   </div>
                 </div>
+                <div className="space-y-3 pt-1">
+                  <LegalConsentCheckbox
+                    id="signup-legal-consent"
+                    checked={termsAccepted}
+                    onCheckedChange={setTermsAccepted}
+                    variant="editorial"
+                  />
+                  <MarketingOptInCheckbox
+                    id="signup-marketing-opt-in"
+                    checked={marketingOptIn}
+                    onCheckedChange={setMarketingOptIn}
+                    variant="editorial"
+                  />
+                </div>
                 {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
               </div>
               {provisioningFailed && (auth.currentUser || user) ? (
@@ -342,12 +381,12 @@ export const SignUpPage = () => {
                   type="button"
                   onClick={handleRetryWorkspaceProvisioning}
                   className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
-                  disabled={isProvisioning}
+                  disabled={isProvisioning || !termsAccepted}
                 >
                   {isProvisioning ? 'Setting up workspace...' : 'Retry Workspace Setup'}
                 </Button>
               ) : (
-                <Button type="submit" className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading || isProvisioning}>
+                <Button type="submit" className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading || isProvisioning || !termsAccepted}>
                   {isProvisioning ? 'Setting up workspace...' : isLoading ? AUTH_COPY.signUpBusy : AUTH_COPY.signUpAction}
                 </Button>
               )}
@@ -367,7 +406,7 @@ export const SignUpPage = () => {
               variant="outline" 
               className="w-full border-white/5 bg-white/5 hover:bg-white/10 text-white min-h-[56px] rounded-2xl transition-all" 
               onClick={handleGoogleSignUp}
-              disabled={isLoading || isGoogleLoading}
+              disabled={isLoading || isGoogleLoading || !termsAccepted}
             >
               <div className="flex items-center justify-center gap-3 font-semibold">
                 <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">

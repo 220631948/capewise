@@ -645,6 +645,12 @@ service cloud.firestore {
       allow read, write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Centralized Consent Ledger (append-only, server Admin SDK writes only) ──
+    match /consent_ledger/{recordId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Append-only via server Admin SDK; client mutations forbidden
+    }
+
     // ─── Diagnostics ─────────────────────────────────────────────────
     match /diagnostics/{docId} {
       allow read: if isSuperAdmin();

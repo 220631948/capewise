@@ -79,6 +79,8 @@ import {
   DossierTierComparisonTable,
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
+import { LegalConsentCheckbox } from '@/components/legal/LegalConsentCheckbox';
+import { ACTIVE_POLICY_VERSION, buildConsentSubmission } from '@/legal/policyVersions';
 import {
   X,
   Check,
@@ -171,6 +173,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const acknowledgedRef = React.useRef(acknowledged);
+  acknowledgedRef.current = acknowledged;
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -226,6 +230,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           ...(targetSuburb ? { suburb: targetSuburb } : {}),
         }).toString();
 
+        const consent = buildConsentSubmission({ termsAccepted: acknowledgedRef.current });
+
         const response = await fetch(resolveApiUrl('/api/commercial/checkout/snapshot'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -237,6 +243,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
+            consent,
+            termsAccepted: consent.termsAccepted,
+            policyVersion: ACTIVE_POLICY_VERSION,
           }),
         });
 
@@ -598,23 +607,16 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 }}
               />
 
-              {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
-              <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-elevated/50">
-                <input
-                  type="checkbox"
-                  id="checkout-acknowledge"
-                  checked={acknowledged}
-                  onChange={(e) => setAcknowledged(e.target.checked)}
-                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-border-control rounded focus-visible:ring-2 focus-visible:ring-primary-500"
-                  aria-label={acknowledgementCopy}
-                />
-                <label
-                  htmlFor="checkout-acknowledge"
-                  className="text-xs leading-relaxed text-fg-secondary cursor-pointer"
-                >
-                  {acknowledgementCopy}
-                </label>
-              </div>
+              {/* Acknowledgement & legal consent gate: profile-specific dossier scope + /terms, /privacy, and refund terms */}
+              <LegalConsentCheckbox
+                id="checkout-acknowledge"
+                checked={acknowledged}
+                onCheckedChange={setAcknowledged}
+                variant="surface"
+                includeRefundDisclosure
+                advisoryNote={acknowledgementCopy}
+                ariaLabel={acknowledgementCopy}
+              />
 
               {/* Buyer email — required server-side (server.ts MISSING_CHECKOUT_FIELDS).
                   Without a real address every checkout POST 400'd before a

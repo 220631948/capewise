@@ -53,6 +53,7 @@ import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
 } from './workspaceProvisioningRoutes.ts';
+import { ACTIVE_POLICY_VERSION } from '../../legal/policyVersions.ts';
 
 function createMockFirestore() {
   const store = new Map<string, Map<string, Record<string, any>>>();
@@ -580,6 +581,10 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
   });
 
   const req: unknown = {
+    body: {
+      termsAccepted: true,
+      policyVersion: ACTIVE_POLICY_VERSION,
+    },
     auth: {
       decodedToken: { uid: 'user-solo-1', email: 'alex@capewise.test', name: 'Alex' },
       identity: { uid: 'user-solo-1', email: 'alex@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
@@ -640,6 +645,10 @@ test('auto-provision is idempotent: calling twice returns original personal tena
   });
 
   const req: unknown = {
+    body: {
+      termsAccepted: true,
+      policyVersion: ACTIVE_POLICY_VERSION,
+    },
     auth: {
       decodedToken: { uid: 'user-idemp-2', email: 'sam@capewise.test' },
       identity: { uid: 'user-idemp-2', email: 'sam@capewise.test', role: null, isSuperAdmin: false, tenantId: null },

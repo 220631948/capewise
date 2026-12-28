@@ -58,10 +58,16 @@ import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { validateRequiredLegalConsent } from '../../legal/policyVersions.ts';
+import {
+  ConsentLedgerService,
+  FirestoreConsentLedgerStore,
+} from '../../services/consent/ConsentLedgerService.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
   getAdminAuth: () => Auth | null;
+  getConsentLedgerService?: () => ConsentLedgerService;
 }
 
 function nonEmptyString(value: unknown): string | null {
@@ -342,9 +348,45 @@ export function createAutoProvisionWorkspaceHandler(
         });
       }
 
+      // Enforce verifiable POPIA legal consent before provisioning a new personal workspace.
+      const consentValidation = validateRequiredLegalConsent(req.body);
+      if (!consentValidation.ok) {
+        return res.status(consentValidation.status).json({
+          error: consentValidation.error,
+          code: consentValidation.code,
+        });
+      }
+
+      const consentLedger = deps.getConsentLedgerService
+        ? deps.getConsentLedgerService()
+        : new ConsentLedgerService(new FirestoreConsentLedgerStore(db));
+      const rawIp =
+        (typeof req.headers?.['x-forwarded-for'] === 'string'
+          ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+          : null) ||
+        req.ip ||
+        null;
+      const userAgent = typeof req.headers?.['user-agent'] === 'string' ? req.headers['user-agent'] : null;
+
       // Deterministic per-uid personal tenant ID guarantees idempotency even under concurrent requests.
       const tenantId = canonicalPersonalTenantId;
       const workspaceName = derivePersonalWorkspaceName(displayName, email);
+
+      await consentLedger.recordConsent({
+        uid,
+        email,
+        tenantId,
+        flow: 'account_signup',
+        policyVersion: consentValidation.consent.policyVersion,
+        termsVersion: consentValidation.consent.termsVersion,
+        privacyVersion: consentValidation.consent.privacyVersion,
+        termsAccepted: true,
+        marketingOptIn: consentValidation.consent.marketingOptIn,
+        marketingOptInVersion: consentValidation.consent.marketingOptInVersion,
+        acceptedAt: consentValidation.consent.acceptedAt,
+        rawIp,
+        userAgent,
+      });
 
       await db.collection('tenants').doc(tenantId).set(
         {

@@ -72,6 +72,8 @@ import {
 } from 'lucide-react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { LegalConsentCheckbox } from '@/components/legal/LegalConsentCheckbox';
+import { ACTIVE_POLICY_VERSION, buildConsentSubmission } from '@/legal/policyVersions';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { formatRoleLabel } from '@/utils/displayCopy';
@@ -231,6 +233,9 @@ export const JoinPage: React.FC = () => {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isSendingVerification, setIsSendingVerification] = useState(false);
   const [verificationSentMessage, setVerificationSentMessage] = useState<string | null>(null);
+  const [consentStatusLoading, setConsentStatusLoading] = useState(false);
+  const [hasRecordedActiveConsent, setHasRecordedActiveConsent] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
 
   const autoRedeemAttemptedRef = useRef<string | null>(null);
 
@@ -290,10 +295,61 @@ export const JoinPage: React.FC = () => {
     void loadPreview();
   }, [loadPreview]);
 
+  // Check existing ledger entries before prompting returning users on workspace join flows.
+  useEffect(() => {
+    if (!user || !isAuthReady) {
+      setHasRecordedActiveConsent(false);
+      setConsentStatusLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setConsentStatusLoading(true);
+
+    const checkConsentStatus = async () => {
+      try {
+        const activeUser = auth.currentUser || user;
+        const idToken = await activeUser.getIdToken();
+        const response = await fetch('/api/consent/status', {
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!cancelled) {
+          setHasRecordedActiveConsent(Boolean(response.ok && data?.hasActiveConsent === true));
+        }
+      } catch {
+        if (!cancelled) {
+          setHasRecordedActiveConsent(false);
+        }
+      } finally {
+        if (!cancelled) {
+          setConsentStatusLoading(false);
+        }
+      }
+    };
+
+    void checkConsentStatus();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isAuthReady]);
+
+  const isConsentSatisfied = hasRecordedActiveConsent || termsAccepted;
+
   const redeemInvite = useCallback(
     async (confirmPersonalWorkspaceUpgrade: boolean, forceTokenRefresh = false) => {
       const activeUser = auth.currentUser || user;
       if (!activeUser || !inviteCode) return;
+      if (!isConsentSatisfied) {
+        setClaimError({
+          code: 'CONSENT_REQUIRED',
+          title: 'Accept terms to join workspace',
+          description:
+            'Please review and accept the current Terms of Use and Privacy Policy before redeeming this invitation.',
+          recoveryHint: 'Tick the consent checkbox below and try again.',
+        });
+        return;
+      }
 
       setIsRedeeming(true);
       setClaimError(null);
@@ -304,6 +360,7 @@ export const JoinPage: React.FC = () => {
           await activeUser.reload();
         }
         const idToken = await activeUser.getIdToken(forceTokenRefresh);
+        const consent = buildConsentSubmission({ termsAccepted: true });
         const response = await fetch('/api/invite/validate', {
           method: 'POST',
           headers: {
@@ -313,6 +370,9 @@ export const JoinPage: React.FC = () => {
           body: JSON.stringify({
             inviteCode,
             confirmPersonalWorkspaceUpgrade,
+            consent,
+            termsAccepted: true,
+            policyVersion: ACTIVE_POLICY_VERSION,
           }),
         });
 
@@ -353,17 +413,20 @@ export const JoinPage: React.FC = () => {
         setIsRedeeming(false);
       }
     },
-    [inviteCode, navigate, preview?.emailHint, preview?.role, preview?.tenantName, refreshCustomClaims, user],
+    [inviteCode, isConsentSatisfied, navigate, preview?.emailHint, preview?.role, preview?.tenantName, refreshCustomClaims, user],
   );
 
-  // Automatically redeem for brand-new tenantless accounts returning from sign-up/sign-in.
-  // Existing personal-workspace accounts ALWAYS require explicit confirmation first.
+  // Automatically redeem ONLY for tenantless accounts that already have recorded
+  // acceptance for the active policy version. Accounts without active consent
+  // must explicitly accept Terms of Use and Privacy Policy before redeeming.
   useEffect(() => {
     if (
       !inviteCode ||
       !preview?.valid ||
       !isAuthReady ||
       authLoading ||
+      consentStatusLoading ||
+      !hasRecordedActiveConsent ||
       !user ||
       isRedeeming ||
       claimSuccess ||
@@ -379,7 +442,8 @@ export const JoinPage: React.FC = () => {
       return;
     }
 
-    // Only auto-redeem when the signed-in account has no tenant claim yet.
+    // Only auto-redeem when the signed-in account has no tenant claim yet
+    // and already has an active policy consent entry in the ledger.
     if (!claims?.tenantId) {
       autoRedeemAttemptedRef.current = attemptKey;
       void redeemInvite(false);
@@ -389,7 +453,9 @@ export const JoinPage: React.FC = () => {
     claimError,
     claimSuccess,
     claims?.tenantId,
+    consentStatusLoading,
     hasPersonalWorkspaceClaim,
+    hasRecordedActiveConsent,
     inviteCode,
     isAuthReady,
     isRedeeming,
@@ -704,10 +770,19 @@ export const JoinPage: React.FC = () => {
                       </p>
                     </div>
 
+                    {!hasRecordedActiveConsent && (
+                      <LegalConsentCheckbox
+                        id="join-upgrade-consent"
+                        checked={termsAccepted}
+                        onCheckedChange={setTermsAccepted}
+                        variant="editorial"
+                      />
+                    )}
+
                     <Button
                       type="button"
                       onClick={() => void redeemInvite(true)}
-                      disabled={isRedeeming}
+                      disabled={isRedeeming || consentStatusLoading || !isConsentSatisfied}
                       className="w-full min-h-[50px] font-semibold rounded-xl"
                     >
                       {isRedeeming ? 'Joining organization...' : `Confirm & join ${targetOrgName}`}
@@ -738,10 +813,18 @@ export const JoinPage: React.FC = () => {
                     <p className="text-xs text-surface-200 text-center">
                       Signed in as <span className="font-mono text-surface-50">{user.email}</span>
                     </p>
+                    {!hasRecordedActiveConsent && (
+                      <LegalConsentCheckbox
+                        id="join-redeem-consent"
+                        checked={termsAccepted}
+                        onCheckedChange={setTermsAccepted}
+                        variant="editorial"
+                      />
+                    )}
                     <Button
                       type="button"
                       onClick={() => void redeemInvite(false)}
-                      disabled={isRedeeming}
+                      disabled={isRedeeming || consentStatusLoading || !isConsentSatisfied}
                       className="w-full min-h-[50px] font-semibold rounded-xl"
                     >
                       {isRedeeming ? 'Accepting invitation...' : `Accept invitation & join ${targetOrgName}`}

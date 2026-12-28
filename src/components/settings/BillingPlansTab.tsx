@@ -66,6 +66,8 @@ import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { LegalConsentCheckbox } from '@/components/legal/LegalConsentCheckbox';
+import { ACTIVE_POLICY_VERSION, buildConsentSubmission } from '@/legal/policyVersions';
 import { useToast } from '@/components/ui/useToast';
 import {
   listPublicPlans,
@@ -180,6 +182,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [pspConfigured, setPspConfigured] = useState(true);
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
   const [pendingPlanChange, setPendingPlanChange] = useState<SubscriptionPlanDefinition | null>(null);
+  const [billingConsentAccepted, setBillingConsentAccepted] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -275,12 +278,14 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   }, [loadBillingData]);
 
   const handleConfirmPlanChange = async () => {
-    if (!pendingPlanChange) return;
+    if (!pendingPlanChange || !billingConsentAccepted) return;
     const planId = pendingPlanChange.id as PaidPlanTier;
     const isPaidToPaid = Boolean(
       subscription && subscription.planId !== 'free' && subscription.status === 'active'
     );
+    const consent = buildConsentSubmission({ termsAccepted: true });
     setPendingPlanChange(null);
+    setBillingConsentAccepted(false);
     setCheckoutError(null);
     setUpgradingPlan(planId);
     try {
@@ -305,6 +310,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           planId,
           returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
           cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
+          consent,
+          termsAccepted: true,
+          policyVersion: ACTIVE_POLICY_VERSION,
         }),
       });
 
@@ -867,9 +875,13 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       <ConfirmDialog
         open={Boolean(pendingPlanChange)}
         onOpenChange={(open) => {
-          if (!open) setPendingPlanChange(null);
+          if (!open) {
+            setPendingPlanChange(null);
+            setBillingConsentAccepted(false);
+          }
         }}
         onConfirm={handleConfirmPlanChange}
+        confirmDisabled={!billingConsentAccepted}
         title={
           pendingPlanChange
             ? `${pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar ? 'Downgrade' : 'Upgrade'} to ${pendingPlanChange.name}`
@@ -887,7 +899,15 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               ? `Confirm Upgrade to ${pendingPlanChange.name}`
               : 'Confirm'
         }
-      />
+      >
+        <LegalConsentCheckbox
+          id="billing-plan-consent"
+          checked={billingConsentAccepted}
+          onCheckedChange={setBillingConsentAccepted}
+          variant="surface"
+          includeRefundDisclosure
+        />
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={showCancelConfirm}

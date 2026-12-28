@@ -569,6 +569,16 @@ import {
   AuditAuthorizationError,
 } from './src/services/audit/AuditLogService.ts';
 import {
+  ConsentLedgerService,
+  FirestoreConsentLedgerStore,
+  InMemoryConsentLedgerStore,
+} from './src/services/consent/ConsentLedgerService.ts';
+import {
+  ACTIVE_POLICY_VERSIONS,
+  validateLeadConsent,
+  validateRequiredLegalConsent,
+} from './src/legal/policyVersions.ts';
+import {
   TenantInviteService,
   FirestoreTenantInviteStore,
   TenantInviteError,
@@ -1058,9 +1068,53 @@ async function startServer() {
     return new AuditLogService(new FirestoreAuditLogStore(getDb()));
   };
 
+  const inMemoryConsentLedgerStore = new InMemoryConsentLedgerStore();
+  const getConsentLedgerService = (): ConsentLedgerService => {
+    const db = getDb();
+    const isOfflineEmulatorSentinel = process.env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:1';
+    return new ConsentLedgerService(
+      db && !isOfflineEmulatorSentinel
+        ? new FirestoreConsentLedgerStore(db)
+        : inMemoryConsentLedgerStore,
+    );
+  };
+
+  const extractClientIp = (req: express.Request): string | null => {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
+      return forwarded.split(',')[0]?.trim() || null;
+    }
+    return req.ip || null;
+  };
+
   const getTenantInviteService = (): TenantInviteService => {
     return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
   };
+
+  // Query authenticated subject's active legal consent status before prompting returning users.
+  app.get('/api/consent/status', requireAuth(), async (req, res) => {
+    const db = getDb();
+    if (!db) {
+      return res.status(503).json({
+        error: 'Consent store temporarily unavailable',
+        code: 'CONSENT_STORE_UNAVAILABLE',
+      });
+    }
+    try {
+      const { decodedToken } = (req as AuthedRequest).auth;
+      const status = await getConsentLedgerService().getActiveConsentStatus({
+        uid: decodedToken.uid,
+        email: decodedToken.email || null,
+      });
+      return res.json({
+        ...status,
+        policyVersions: ACTIVE_POLICY_VERSIONS,
+      });
+    } catch (err) {
+      console.error('[CONSENT] Failed to query subject consent status:', err);
+      return sendSafeError(res, err, { message: 'Unable to check consent status.' });
+    }
+  });
 
   // PBI-032/PBI-039: Commercial payment gateway instance.
   // Provider resolution is env-aware (PayFast > Stripe > Mock > null) so that
@@ -2892,6 +2946,14 @@ async function startServer() {
       const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
       const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
 
+      const consentValidation = validateRequiredLegalConsent(body);
+      if (!consentValidation.ok) {
+        return res.status(consentValidation.status).json({
+          error: consentValidation.error,
+          code: consentValidation.code,
+        });
+      }
+
       // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
       if (body.planId !== undefined) {
         const tenantId = getAuthorizedTenantId(res);
@@ -2946,6 +3008,22 @@ async function startServer() {
             code: 'PSP_NOT_CONFIGURED',
           });
         }
+        await getConsentLedgerService().recordConsent({
+          uid: uid ? String(uid) : null,
+          email: String(buyerEmail),
+          tenantId,
+          flow: 'subscription_checkout',
+          policyVersion: consentValidation.consent.policyVersion,
+          termsVersion: consentValidation.consent.termsVersion,
+          privacyVersion: consentValidation.consent.privacyVersion,
+          termsAccepted: true,
+          marketingOptIn: consentValidation.consent.marketingOptIn,
+          marketingOptInVersion: consentValidation.consent.marketingOptInVersion,
+          acceptedAt: consentValidation.consent.acceptedAt,
+          rawIp: extractClientIp(req),
+          userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+          metadata: { planId: String(body.planId) },
+        });
         const subStore = new SubscriptionStore({ db });
         const existingSub = await subStore.getSubscription(tenantId).catch(() => null);
         if (existingSub?.gatewaySubscriptionToken) {
@@ -3018,6 +3096,24 @@ async function startServer() {
           code: 'PSP_NOT_CONFIGURED',
         });
       }
+      await getConsentLedgerService().recordConsent({
+        uid: uid ? String(uid) : null,
+        email: String(buyerEmail),
+        flow: 'commercial_snapshot_checkout',
+        policyVersion: consentValidation.consent.policyVersion,
+        termsVersion: consentValidation.consent.termsVersion,
+        privacyVersion: consentValidation.consent.privacyVersion,
+        termsAccepted: true,
+        marketingOptIn: consentValidation.consent.marketingOptIn,
+        marketingOptInVersion: consentValidation.consent.marketingOptInVersion,
+        acceptedAt: consentValidation.consent.acceptedAt,
+        rawIp: extractClientIp(req),
+        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+        metadata: {
+          profile: String(profile),
+          erfNumber: String(erfNumber),
+        },
+      });
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -5520,10 +5616,18 @@ async function startServer() {
   app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    const { tenantName } = req.body;
+    const { tenantName } = req.body || {};
 
     if (!tenantName) {
        return res.status(400).json({error: "Missing tenantName"});
+    }
+
+    const consentValidation = validateRequiredLegalConsent(req.body);
+    if (!consentValidation.ok) {
+      return res.status(consentValidation.status).json({
+        error: consentValidation.error,
+        code: consentValidation.code,
+      });
     }
 
     try {
@@ -5533,6 +5637,22 @@ async function startServer() {
       const email = decodedToken.email || '';
 
       const tenantId = 'tenant_' + Math.random().toString(36).slice(2, 11);
+
+      await getConsentLedgerService().recordConsent({
+        uid,
+        email,
+        tenantId,
+        flow: 'tenant_registration',
+        policyVersion: consentValidation.consent.policyVersion,
+        termsVersion: consentValidation.consent.termsVersion,
+        privacyVersion: consentValidation.consent.privacyVersion,
+        termsAccepted: true,
+        marketingOptIn: consentValidation.consent.marketingOptIn,
+        marketingOptInVersion: consentValidation.consent.marketingOptInVersion,
+        acceptedAt: consentValidation.consent.acceptedAt,
+        rawIp: extractClientIp(req),
+        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+      });
       
       // Create Tenant
       await db.collection('tenants').doc(tenantId).set({
@@ -5604,6 +5724,7 @@ async function startServer() {
     createAutoProvisionWorkspaceHandler({
       getDb,
       getAdminAuth,
+      getConsentLedgerService,
     }),
   );
 
@@ -5706,15 +5827,14 @@ async function startServer() {
         });
       }
 
-      const lead = {
-        email,
-        intent,
-        source,
-        erfNumber: sanitizeAgentText(raw.erfNumber || '', 32).trim() || null,
-        suburb: sanitizeAgentText(raw.suburb || '', 120).trim() || null,
-        note: sanitizeAgentText(raw.note || '', 600).trim() || null,
-        createdAt: FieldValue.serverTimestamp(),
-      };
+      const consentValidation = validateLeadConsent(raw);
+      if (!consentValidation.ok) {
+        return res.status(consentValidation.status).json({
+          success: false,
+          error: consentValidation.error,
+          code: consentValidation.code,
+        });
+      }
 
       const db = getDb();
       if (!db) {
@@ -5722,6 +5842,41 @@ async function startServer() {
         e.status = 503; e.code = 'LEAD_STORE_UNAVAILABLE';
         throw e;
       }
+
+      const consentRecord = await getConsentLedgerService().recordConsent({
+        email,
+        flow: 'pilot_lead',
+        policyVersion: consentValidation.consent.policyVersion,
+        termsVersion: consentValidation.consent.termsVersion,
+        privacyVersion: consentValidation.consent.privacyVersion,
+        termsAccepted: consentValidation.consent.termsAccepted,
+        marketingOptIn: consentValidation.consent.marketingOptIn,
+        marketingOptInVersion: consentValidation.consent.marketingOptInVersion,
+        acceptedAt: consentValidation.consent.acceptedAt,
+        rawIp: extractClientIp(req),
+        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+        metadata: {
+          intent,
+          source,
+        },
+      });
+
+      const lead = {
+        email,
+        intent,
+        source,
+        erfNumber: sanitizeAgentText(raw.erfNumber || '', 32).trim() || null,
+        suburb: sanitizeAgentText(raw.suburb || '', 120).trim() || null,
+        note: sanitizeAgentText(raw.note || '', 600).trim() || null,
+        policyVersion: consentRecord.policyVersion,
+        privacyPolicyVersion: consentRecord.privacyVersion,
+        marketingOptIn: consentRecord.marketingOptIn,
+        marketingOptInVersion: consentRecord.marketingOptInVersion,
+        consentRecordId: consentRecord.id,
+        consentRecordedAt: consentRecord.recordedAt,
+        createdAt: FieldValue.serverTimestamp(),
+      };
+
       const ref = await db.collection('pilot_interest').add(lead);
       // PII discipline: log the write, never the address it belongs to.
       console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
@@ -7313,10 +7468,37 @@ async function startServer() {
         });
       }
 
+      const consentValidation = validateRequiredLegalConsent(req.body);
+      if (!consentValidation.ok) {
+        return res.status(consentValidation.status).json({
+          error: consentValidation.error,
+          code: consentValidation.code,
+        });
+      }
+
       const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
+
+      await getConsentLedgerService().recordConsent({
+        email: String(buyerEmail),
+        flow: 'commercial_snapshot_checkout',
+        policyVersion: consentValidation.consent.policyVersion,
+        termsVersion: consentValidation.consent.termsVersion,
+        privacyVersion: consentValidation.consent.privacyVersion,
+        termsAccepted: true,
+        marketingOptIn: consentValidation.consent.marketingOptIn,
+        marketingOptInVersion: consentValidation.consent.marketingOptInVersion,
+        acceptedAt: consentValidation.consent.acceptedAt,
+        rawIp: extractClientIp(req),
+        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+        metadata: {
+          profile: String(profile),
+          erfNumber: String(erfNumber),
+          suburb: String(suburb),
+        },
+      });
 
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
@@ -8136,6 +8318,14 @@ async function startServer() {
       return res.status(400).json({error: "Missing invite code", code: "MISSING_INVITE_CODE"});
     }
 
+    const consentValidation = validateRequiredLegalConsent(req.body);
+    if (!consentValidation.ok) {
+      return res.status(consentValidation.status).json({
+        error: consentValidation.error,
+        code: consentValidation.code,
+      });
+    }
+
     try {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2);
       // invite redemption acts on the verified caller's own uid.
@@ -8194,6 +8384,21 @@ async function startServer() {
           isPersonalWorkspaceUpgrade = true;
         }
       }
+
+      await getConsentLedgerService().recordConsent({
+        uid,
+        email: decodedToken.email || null,
+        flow: 'invite_redemption',
+        policyVersion: consentValidation.consent.policyVersion,
+        termsVersion: consentValidation.consent.termsVersion,
+        privacyVersion: consentValidation.consent.privacyVersion,
+        termsAccepted: true,
+        marketingOptIn: consentValidation.consent.marketingOptIn,
+        marketingOptInVersion: consentValidation.consent.marketingOptInVersion,
+        acceptedAt: consentValidation.consent.acceptedAt,
+        rawIp: extractClientIp(req),
+        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+      });
 
       const { invite, alreadyClaimed } = await inviteService.redeemInvite(cleanCode, {
         uid,
