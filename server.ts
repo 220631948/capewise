@@ -397,6 +397,14 @@ import cors from 'cors';
 import compression from 'compression';
 import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
 import {
+  InviteValidateLockoutTracker,
+  TenantSeatCapError,
+  checkAndReserveTenantSeatCapacity,
+  isPenalizedInviteValidateErrorCode,
+  releaseReservedTenantSeat,
+  resolveAllowedInviteClaimBaseUrl,
+} from './src/server/inviteHardening.ts';
+import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
   resolveCheckoutNotifyUrl,
@@ -793,6 +801,17 @@ const invitePreviewLimiter = rateLimit({
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
+
+const inviteValidateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many invitation validation attempts, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const inviteValidateLockout = new InviteValidateLockoutTracker();
 
 const billingLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -2090,14 +2109,37 @@ async function startServer() {
       tenantId: identity.tenantId || undefined,
     };
     const { tenantId, tenantName, role, maxUses, expiresInHours, targetEmail } = req.body || {};
+    const db = getDb();
+    if (!db) {
+      return res.status(500).json({ error: 'Database not initialized' });
+    }
+
+    const isSuper = requester.role === 'super_admin';
+    const callerTenantId = typeof requester.tenantId === 'string' ? requester.tenantId.trim() : '';
+    if (!isSuper && !callerTenantId) {
+      return res.status(403).json({ error: 'Tenant administrator must be bound to a valid tenantId to mint invitations', code: 'TENANT_REQUIRED' });
+    }
+    const requestedTenantId = typeof tenantId === 'string' ? tenantId.trim() : '';
+    if (!isSuper && requestedTenantId && requestedTenantId !== callerTenantId) {
+      return res.status(403).json({ error: 'Cannot mint invitations for other tenants', code: 'TENANT_MISMATCH' });
+    }
+    const effectiveTenantId = isSuper ? (requestedTenantId || callerTenantId || 'default') : callerTenantId;
+    const parsedMaxUses = maxUses !== undefined ? parseInt(String(maxUses), 10) : 1;
+    if (!Number.isInteger(parsedMaxUses) || parsedMaxUses < 1 || parsedMaxUses > 100) {
+      return res.status(400).json({ error: 'maxUses must be an integer between 1 and 100', code: 'INVALID_INVITE_PARAMS' });
+    }
 
     try {
+      const seatCheck = await checkAndReserveTenantSeatCapacity(db as any, effectiveTenantId, parsedMaxUses, {
+        reserveSeat: false,
+      });
+
       const inviteService = getTenantInviteService();
       const invite = await inviteService.createInvite(requester, {
-        tenantId,
-        tenantName,
+        tenantId: effectiveTenantId,
+        tenantName: tenantName || seatCheck.tenantName,
         role,
-        maxUses: maxUses !== undefined ? parseInt(String(maxUses), 10) : undefined,
+        maxUses: parsedMaxUses,
         expiresInHours: expiresInHours !== undefined ? parseInt(String(expiresInHours), 10) : undefined,
         targetEmail,
       });
@@ -2137,6 +2179,9 @@ async function startServer() {
         tenantId: invite.tenantId,
       });
     } catch (err) {
+      if (err instanceof TenantSeatCapError) {
+        return res.status(err.statusCode).json(err.toResponseBody());
+      }
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2311,11 +2356,14 @@ async function startServer() {
         targetEmail: emailRaw,
       });
 
-      const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
-        ? req.headers.origin
-        : (process.env.APP_BASE_URL || 'https://capewise.co.za');
+      const allowedBaseUrl = resolveAllowedInviteClaimBaseUrl(req.headers.origin, {
+        nodeEnv: process.env.NODE_ENV,
+        port: PORT,
+        corsOriginsEnv: process.env.CORS_ORIGINS,
+        appBaseUrl: process.env.APP_BASE_URL,
+      });
       const inviteUrl = `/join?invite=${encodeURIComponent(invite.code)}`;
-      const claimUrl = `${originHeader.replace(/\/$/, '')}${inviteUrl}`;
+      const claimUrl = `${allowedBaseUrl}${inviteUrl}`;
 
       const emailService = new InviteEmailService({ db });
       const dispatch = await emailService.sendInviteEmail({
@@ -2751,7 +2799,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
+  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2759,15 +2807,25 @@ async function startServer() {
     const isSuper = identity.isSuperAdmin;
     const callerTenantId = identity.tenantId ?? null;
 
-    const { email, displayName, role, tenantId } = req.body;
+    const { email: rawEmail, displayName, role, tenantId: rawTenantId } = req.body || {};
+    const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+    const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
 
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
+    }
+    if (!tenantId) {
+      return res.status(400).json({ error: 'Tenant ID is required.', code: 'TENANT_REQUIRED' });
+    }
+
+    let seatReserved = false;
     try {
       if (!isSuper && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot invite user for a different tenant" });
       }
 
       // Role allowlist: unknown roles are rejected outright, and only a
-      // super_admin may mint super_admin (domain-global per AGENTS.md 3).
+      // super_admin may mint super_admin (domain-global per AGENTS.md).
       const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
       if (!role || !ASSIGNABLE_ROLES.includes(role)) {
         return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
@@ -2775,6 +2833,12 @@ async function startServer() {
       if (!isSuper && role === 'super_admin') {
         return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
+
+      // Enforce transactional seat cap and reserve seat before creating user
+      const seatCheck = await checkAndReserveTenantSeatCapacity(db as any, tenantId, 1, {
+        reserveSeat: true,
+      });
+      seatReserved = true;
 
       // 1. Create user without password
       const user = await getAdminAuth()!.createUser({
@@ -2786,7 +2850,7 @@ async function startServer() {
       // 2. Set custom claims for tenant isolation
       await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
 
-      // 3. Log invite in /adminInvites collection
+      // 3. Log invite in legacy /adminInvites collection
       await db.collection('adminInvites').doc(user.uid).set({
         email,
         role,
@@ -2796,7 +2860,7 @@ async function startServer() {
         createdAt: FieldValue.serverTimestamp()
       });
 
-      // 4. Record the user in tenant mapping
+      // 4. Record the user in legacy tenant mapping
       await db.collection('tenantUsers').doc(user.uid).set({
         tenantId,
         role,
@@ -2804,11 +2868,39 @@ async function startServer() {
         createdAt: FieldValue.serverTimestamp()
       });
 
-      // 5. Generate setup link
-      const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
+      // 5. Generate onboarding password setup link and deliver via InviteEmailService
+      // (never expose raw password reset URLs in HTTP JSON responses)
+      const onboardingLink = await getAdminAuth()!.generatePasswordResetLink(email);
+      const emailService = new InviteEmailService({ db });
+      const dispatch = await emailService.sendInviteEmail({
+        inviteCode: `admin-${user.uid}`,
+        toEmail: email,
+        tenantId,
+        tenantName: seatCheck.tenantName,
+        role,
+        claimUrl: onboardingLink,
+        invitedByEmail: decodedToken.email ?? null,
+        expiresAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+      });
 
-      res.json({ success: true, inviteLink, message: "User invited successfully" });
+      res.json({
+        success: true,
+        uid: user.uid,
+        emailDispatched: dispatch.dispatched,
+        deliveryChannel: dispatch.channel,
+        message: "User invited successfully",
+      });
     } catch (err) {
+      if (seatReserved) {
+        try {
+          await releaseReservedTenantSeat(db as any, tenantId, 1);
+        } catch (rollbackErr) {
+          console.warn('[Admin Invite] Failed to roll back reserved tenant seat:', rollbackErr);
+        }
+      }
+      if (err instanceof TenantSeatCapError) {
+        return res.status(err.statusCode).json(err.toResponseBody());
+      }
       console.error('Invite Error', err);
       sendSafeError(res, err);
     }
@@ -8127,20 +8219,40 @@ async function startServer() {
     }
   });
 
-  app.post('/api/invite/validate', requireAuth(), async (req, res) => {
+  app.post('/api/invite/validate', inviteValidateLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
+    // Bearer verify + identity resolution handled by requireAuth (Phase 2);
+    // invite redemption acts on the verified caller's own uid.
+    const { decodedToken } = (req as AuthedRequest).auth;
+    const uid = decodedToken.uid;
+
+    const lockoutStatus = inviteValidateLockout.check(uid);
+    if (lockoutStatus.locked) {
+      res.setHeader('Retry-After', String(lockoutStatus.retryAfterSeconds));
+      return res.status(429).json({
+        error: 'Too many failed invitation attempts. Please wait before trying again.',
+        code: 'INVITE_VALIDATE_LOCKED',
+        retryAfterSeconds: lockoutStatus.retryAfterSeconds,
+      });
+    }
+
     const { inviteCode, confirmPersonalWorkspaceUpgrade } = req.body || {};
     if (!inviteCode || typeof inviteCode !== 'string') {
+      const failureStatus = inviteValidateLockout.recordFailure(uid);
+      if (failureStatus.locked) {
+        res.setHeader('Retry-After', String(failureStatus.retryAfterSeconds));
+        return res.status(429).json({
+          error: 'Too many failed invitation attempts. Please wait before trying again.',
+          code: 'INVITE_VALIDATE_LOCKED',
+          retryAfterSeconds: failureStatus.retryAfterSeconds,
+        });
+      }
       return res.status(400).json({error: "Missing invite code", code: "MISSING_INVITE_CODE"});
     }
 
     try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
-      // invite redemption acts on the verified caller's own uid.
-      const { decodedToken } = (req as AuthedRequest).auth;
-      const uid = decodedToken.uid;
       const cleanCode = inviteCode.trim().toUpperCase();
 
       console.log(`[API Invite] Verifying token: ${cleanCode} for UID: ${uid}`);
@@ -8326,6 +8438,8 @@ async function startServer() {
         console.warn('[API Invite] Failed to record audit log:', auditErr);
       }
 
+      inviteValidateLockout.recordSuccess(uid);
+
       res.json({
         success: true,
         message: `Welcome to ${tenantName}!`,
@@ -8338,6 +8452,17 @@ async function startServer() {
 
     } catch (err) {
       if (err instanceof TenantInviteError) {
+        if (isPenalizedInviteValidateErrorCode(err.code)) {
+          const failureStatus = inviteValidateLockout.recordFailure(uid);
+          if (failureStatus.locked) {
+            res.setHeader('Retry-After', String(failureStatus.retryAfterSeconds));
+            return res.status(429).json({
+              error: 'Too many failed invitation attempts. Please wait before trying again.',
+              code: 'INVITE_VALIDATE_LOCKED',
+              retryAfterSeconds: failureStatus.retryAfterSeconds,
+            });
+          }
+        }
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
       console.error("[API Invite Join Error]", err);

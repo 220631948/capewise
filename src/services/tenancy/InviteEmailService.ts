@@ -59,6 +59,19 @@ export interface InviteEmailServiceDeps {
   fetchImpl?: typeof fetch;
 }
 
+/**
+ * Escapes HTML special characters to prevent markup/attribute injection in
+ * outbound HTML email bodies.
+ */
+export function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export class InviteEmailService {
   private readonly db: InviteEmailServiceDeps['db'];
   private readonly env: Record<string, string | undefined>;
@@ -76,8 +89,9 @@ export class InviteEmailService {
     html: string;
   } {
     const safeTenant = payload.tenantName || payload.tenantId;
+    const subjectTenant = safeTenant.replace(/[\r\n]+/g, ' ').trim();
     const inviter = payload.invitedByEmail ? ` by ${payload.invitedByEmail}` : '';
-    const subject = `You're invited to join ${safeTenant} on CapeWise`;
+    const subject = `You're invited to join ${subjectTenant} on CapeWise`;
     const text = [
       `Hello,`,
       ``,
@@ -90,11 +104,18 @@ export class InviteEmailService {
       `This link expires on ${payload.expiresAt}.`,
     ].join('\n');
 
+    const escapedInviter = payload.invitedByEmail ? ` by ${escapeHtml(payload.invitedByEmail)}` : '';
+    const escapedTenant = escapeHtml(safeTenant);
+    const escapedRole = escapeHtml(payload.role);
+    const escapedClaimUrl = escapeHtml(payload.claimUrl);
+    const escapedInviteCode = escapeHtml(payload.inviteCode);
+    const escapedExpiresAt = escapeHtml(payload.expiresAt);
+
     const html = [
       `<p>Hello,</p>`,
-      `<p>You have been invited${inviter} to join the <strong>${safeTenant}</strong> workspace on CapeWise as a <strong>${payload.role}</strong>.</p>`,
-      `<p><a href="${payload.claimUrl}">Accept your single-use invitation</a></p>`,
-      `<p>Invite code: <code>${payload.inviteCode}</code><br/>Expires: ${payload.expiresAt}</p>`,
+      `<p>You have been invited${escapedInviter} to join the <strong>${escapedTenant}</strong> workspace on CapeWise as a <strong>${escapedRole}</strong>.</p>`,
+      `<p><a href="${escapedClaimUrl}">Accept your single-use invitation</a></p>`,
+      `<p>Invite code: <code>${escapedInviteCode}</code><br/>Expires: ${escapedExpiresAt}</p>`,
     ].join('');
 
     return { subject, text, html };
