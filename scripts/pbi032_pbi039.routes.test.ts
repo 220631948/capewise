@@ -38,7 +38,30 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
   const secretKey = 'test-secret-key-for-commercial-tokens';
   const mockDbState: Record<string, any> = {};
 
-  // Lightweight mock Firestore DB for transactional idempotency testing
+  // Lightweight mock Firestore DB for transactional idempotency and upgrade-lease testing
+  const createQuery = (colName: string, filters: Array<[string, string, any]> = []) => ({
+    where: (field: string, op: string, val: any) => createQuery(colName, [...filters, [field, op, val]]),
+    get: async () => {
+      const docs = Object.keys(mockDbState)
+        .filter((k) => k.startsWith(`${colName}/`))
+        .map((k) => ({
+          id: k.split('/')[1],
+          data: () => mockDbState[k],
+        }))
+        .filter((doc) => {
+          const d = doc.data();
+          return filters.every(([f, op, v]) => {
+            if (op === '==') return d[f] === v;
+            return true;
+          });
+        });
+      return {
+        empty: docs.length === 0,
+        docs,
+      };
+    },
+  });
+
   const mockDb = {
     collection: (colName: string) => ({
       doc: (docId: string) => ({
@@ -50,6 +73,7 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
           mockDbState[`${colName}/${docId}`] = data;
         },
       }),
+      where: (field: string, op: string, val: any) => createQuery(colName, [[field, op, val]]),
     }),
     runTransaction: async (updateFunction: (transaction: any) => Promise<any>) => {
       const transaction = {
@@ -140,10 +164,28 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
   });
 
   test('4c. Checkout: upgrade from Profile A to Profile B yields R251 delta', async () => {
+    const sg26 = 'C016000000001029000000';
+    mockDbState['commercial_transactions/ord_prior_123'] = {
+      pspReference: 'ord_prior_123',
+      sessionId: 'sess_prior_123',
+      amountZar: 199,
+      buyerEmail: 'investor@example.com',
+      uid: null,
+      sg26,
+      erfNumber: '1029',
+      suburb: 'Cafda Village, Retreat',
+      profile: 'TIER_1_FACTUAL',
+      status: 'PAID',
+      upgradedToOrderId: null,
+      reservedByReference: null,
+      reservedCheckoutUrl: null,
+      reservedSessionId: null,
+      reservationExpiresAt: null,
+    };
+
     const params: CreateCheckoutParams = {
       profile: 'TIER_2_FEASIBILITY',
-      upgradeFromOrderId: 'ord_prior_123',
-      priorPaidAmountZar: 199,
+      sg26,
       erfNumber: '1029',
       suburb: 'Cafda Village, Retreat',
       buyerEmail: 'investor@example.com',
@@ -155,6 +197,7 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
 
     assert.equal(session.amountZar, 251);
     assert.equal(session.isUpgrade, true);
+    assert.equal(session.upgradeFromOrderId, 'ord_prior_123');
   });
 
   // ---- Webhook (maps to POST /api/commercial/webhook/payment) ----
