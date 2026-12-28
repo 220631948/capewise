@@ -43,7 +43,12 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { enforceSearchAccess, type AuthGuardDeps, type RequesterIdentity } from '../src/server/authGuard.ts';
+import {
+  AuthenticationError,
+  enforceSearchAccess,
+  type AuthGuardDeps,
+  type RequesterIdentity,
+} from '../src/server/authGuard.ts';
 import { searchProperties, autocompleteProperties, type SearchApiClientLike } from '../src/backend/searchApi.ts';
 import {
   buildAlgoliaSearchFilters,
@@ -140,6 +145,33 @@ describe('enforceSearchAccess gate', () => {
       { query: {}, headers: { authorization: 'Bearer t' } } as never, undefined, depsFor(tenantA),
     );
     assert.equal(d.allowed, true);
+  });
+
+  it('disabled or deleted account (AuthenticationError) -> 401', async () => {
+    const deps: AuthGuardDeps = {
+      verifyToken: async () => ({ uid: 'uid-disabled' }) as never,
+      resolveIdentity: async () => {
+        throw new AuthenticationError('User account is disabled', 'auth/user-disabled');
+      },
+    };
+    const d = await enforceSearchAccess(
+      { query: {}, headers: { authorization: 'Bearer t' } } as never, 'tenant_a', deps,
+    );
+    assert.equal(d.allowed, false);
+    assert.equal((d as { status: number }).status, 401);
+  });
+
+  it('unexpected identity provider error -> rethrows for 500 handling', async () => {
+    const deps: AuthGuardDeps = {
+      verifyToken: async () => ({ uid: 'uid-outage' }) as never,
+      resolveIdentity: async () => {
+        throw new Error('Firebase Auth unavailable');
+      },
+    };
+    await assert.rejects(
+      () => enforceSearchAccess({ query: {}, headers: { authorization: 'Bearer t' } } as never, 'tenant_a', deps),
+      /Firebase Auth unavailable/,
+    );
   });
 });
 

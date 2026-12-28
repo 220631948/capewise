@@ -5,17 +5,25 @@
  *   Express middleware enforcing commercial plan entitlements and quotas (PBI-005).
  *
  * ARCHITECTURE:
- *   1. Chained AFTER requireAuth(). If unauthenticated, delegates downstream so
- *      requireAuth handles 401 (R1 defense).
- *   2. Inspects req.auth.token.plan first (low latency custom claims).
- *   3. If token claim is absent or non-pro, falls back to injected getSubscription(tenantId)
- *      to ensure eventually consistent claims do not lock out paying tenants.
+ *   1. Chained AFTER requireAuth(). Fails closed with 401 UNAUTHENTICATED if
+ *      req.auth or req.auth.identity is missing.
+ *   2. Inspects req.auth.decodedToken.plan first (low latency custom claims)
+ *      and only allows fast-path bypass when the claim satisfies requiredTier
+ *      (default 'pro') and quota enforcement is not requested.
+ *   3. Otherwise queries injected getSubscription(tenantId) to verify active
+ *      subscription state, ordered plan tier hierarchy (free < pro < team < enterprise),
+ *      and monthly quota usage.
  *   4. Blocks access with 402 Payment Required if plan/quota is insufficient.
  * ============================================================
  */
 
 import type { Request, Response, NextFunction } from 'express';
-import type { SubscriptionRecord, PlanTier } from '../services/billing/types.js';
+import {
+  VALID_PLAN_TIERS,
+  isPlanTier,
+  type SubscriptionRecord,
+  type PlanTier,
+} from '../services/billing/types.js';
 
 export interface EntitlementDeps {
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
@@ -26,15 +34,46 @@ export interface EntitlementOptions {
   enforceQuota?: boolean;
 }
 
+function getPlanTierRank(tier: unknown): number {
+  if (!isPlanTier(tier)) return -1;
+  return VALID_PLAN_TIERS.indexOf(tier);
+}
+
+export function meetsRequiredTier(currentTier: unknown, requiredTier: PlanTier): boolean {
+  const currentRank = getPlanTierRank(currentTier);
+  const requiredRank = getPlanTierRank(requiredTier);
+  return currentRank >= 0 && requiredRank >= 0 && currentRank >= requiredRank;
+}
+
+export interface EntitlementAuthContext {
+  identity?: {
+    tenantId?: string | null;
+    role?: string | null;
+    isSuperAdmin?: boolean;
+  };
+  decodedToken?: {
+    plan?: unknown;
+    [key: string]: unknown;
+  };
+}
+
 export function createRequireEntitlement(
   deps: EntitlementDeps,
   featureKey: string,
   options: EntitlementOptions = {}
 ) {
-  return async (req: Request & { auth?: any }, res: Response, next: NextFunction): Promise<void> => {
-    // 1. If unauthenticated, pass through to let requireAuth reject with 401
+  return async (
+    req: Request & { auth?: EntitlementAuthContext },
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    // 1. Fail closed if unauthenticated (missing req.auth or req.auth.identity)
     if (!req.auth || !req.auth.identity) {
-      return next();
+      res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+      return;
     }
 
     const { tenantId } = req.auth.identity;
@@ -46,17 +85,21 @@ export function createRequireEntitlement(
       return;
     }
 
-    // 2. Super admins bypass commercial quota checks
+    // 2. Super admins bypass commercial quota checks (strictly from verified server identity)
     if (req.auth.identity.role === 'super_admin' || req.auth.identity.isSuperAdmin) {
       return next();
     }
 
-    // 3. Fast-path: Token custom claim check
-    const tokenPlan = req.auth.token?.plan as PlanTier | undefined;
-    const isProTierToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
+    // 3. Fast-path: Verified decodedToken custom claim check
+    const minimumFastPathTier: PlanTier = options.requiredTier ?? 'pro';
+    const tokenPlan = req.auth.decodedToken?.plan;
+    const satisfiesTokenTier =
+      isPlanTier(tokenPlan) &&
+      tokenPlan !== 'free' &&
+      meetsRequiredTier(tokenPlan, minimumFastPathTier);
 
     // If quota check is requested, we must inspect usage state in store regardless of token tier
-    if (isProTierToken && !options.enforceQuota) {
+    if (satisfiesTokenTier && !options.enforceQuota) {
       return next();
     }
 
@@ -83,17 +126,15 @@ export function createRequireEntitlement(
         return;
       }
 
-      // Check tier requirement if specified
-      if (options.requiredTier && subscription.planId !== options.requiredTier) {
-        if (subscription.planId === 'free' && options.requiredTier !== 'free') {
-          res.status(402).json({
-            error: `Feature '${featureKey}' requires ${options.requiredTier} tier`,
-            code: 'TIER_UPGRADE_REQUIRED',
-            currentTier: subscription.planId,
-            requiredTier: options.requiredTier,
-          });
-          return;
-        }
+      // Check ordered tier hierarchy requirement if specified (free < pro < team < enterprise)
+      if (options.requiredTier && !meetsRequiredTier(subscription.planId, options.requiredTier)) {
+        res.status(402).json({
+          error: `Feature '${featureKey}' requires ${options.requiredTier} tier`,
+          code: 'TIER_UPGRADE_REQUIRED',
+          currentTier: subscription.planId,
+          requiredTier: options.requiredTier,
+        });
+        return;
       }
 
       // Check quota exhaustion if requested
@@ -113,7 +154,7 @@ export function createRequireEntitlement(
       }
 
       return next();
-    } catch (err: any) {
+    } catch {
       res.status(500).json({
         error: 'Failed to verify commercial entitlement',
         code: 'ENTITLEMENT_CHECK_FAILED',

@@ -548,6 +548,7 @@ import {
   enforceSearchAccess,
   evaluateAdminTargetAccess,
   extractBearerToken,
+  resolveActiveAuthClaims,
   resolveEffectiveTargetClaims,
   type AuthedRequest,
   type AuthGuardDeps,
@@ -944,41 +945,19 @@ async function startServer() {
     let tenantId: string | null = null;
     let claimSuperFlag = false;
 
-    // 1. Server-minted custom claims - the source firestore.rules trusts.
+    // 1. Live server-minted custom claims on an active, non-disabled account.
+    //    Disabled or deleted (auth/user-not-found) accounts throw AuthenticationError (401);
+    //    unexpected Firebase Admin errors propagate as 500 via next(err).
+    //    No stale JWT fallback and no Firestore profile fallback (M13).
     const adminAuth = getAdminAuth();
-    if (adminAuth && token?.uid) {
-      try {
-        const authUser = await adminAuth.getUser(token.uid);
-        const claims = (authUser && authUser.customClaims) || {};
-        if (typeof claims.role === 'string' && claims.role) role = claims.role;
-        // An explicit tenantId key (including null for platform admins) counts as
-        // resolved so we do not resurrect a stale tenant from the profile.
-        if (claims && typeof claims === 'object' && 'tenantId' in claims) {
-          tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
-        }
-        claimSuperFlag = claims.isSuperAdmin === true;
-      } catch (e) {
-        // Deleted/deactivated Auth accounts expose no claims; fall through.
-      }
+    const claims = await resolveActiveAuthClaims(token?.uid, adminAuth);
+    if (typeof claims.role === 'string' && claims.role) role = claims.role;
+    // An explicit tenantId key (including null for platform admins) counts as
+    // resolved so we do not resurrect a stale tenant from the profile.
+    if (claims && typeof claims === 'object' && 'tenantId' in claims) {
+      tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
     }
-
-    // 2. Claims embedded in the ID token itself (present once a custom token
-    //    minted by the dev-auth route has been exchanged client-side).
-    if (token) {
-      if (!role && typeof token.role === 'string' && token.role) {
-        role = token.role;
-      }
-      if (!tenantId && 'tenantId' in token) {
-        tenantId =
-          typeof token.tenantId === 'string' && token.tenantId
-            ? token.tenantId
-            : null;
-      }
-    }
-
-    // No profile fallback: authorization derives ONLY from verified custom claims.
-    // A stale /users or /user_profiles profile must never override or supplement
-    // claims — that would be a privilege escalation path (M13).
+    claimSuperFlag = claims.isSuperAdmin === true;
 
     const normalized = role === 'superadmin' ? 'super_admin' : role;
     const isSuperAdmin = claimSuperFlag || SUPER_ADMIN_ROLES.includes(normalized ?? '');
@@ -1005,7 +984,7 @@ async function startServer() {
         return;
       }
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
+        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken, true),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
       createRequireRole(roles, deps)(req, res, next);
@@ -1031,7 +1010,7 @@ async function startServer() {
         return;
       }
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
+        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken, true),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
       if (options.allowApiKey) {
@@ -1470,7 +1449,7 @@ async function startServer() {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
-      verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
+      verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken, true),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
     });
     if (searchAccess.allowed === false) {
@@ -7863,7 +7842,11 @@ async function startServer() {
   const objectionPackEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
     const db = getDb();
     if (!db) {
-      return next();
+      res.status(500).json({
+        error: 'Entitlement service unavailable: database not initialized',
+        code: 'ENTITLEMENT_STORE_UNAVAILABLE',
+      });
+      return;
     }
     const subStore = new SubscriptionStore({ db });
     createRequireEntitlement({ getSubscription: (tId) => subStore.getSubscription(tId) }, "objection-pack", { enforceQuota: true })(req, res, next);

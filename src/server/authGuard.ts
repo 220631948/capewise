@@ -38,6 +38,9 @@
  *           failures forwarded to Express error handling (500).
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added AuthenticationError and resolveActiveAuthClaims so
+ *     disabled/deleted accounts fail closed with 401 in createRequireAuth and
+ *     enforceSearchAccess while unexpected provider errors propagate as 500.
  *   - 2026-12-24: Added resolveEffectiveTargetClaims for fail-closed merging of
  *     Firebase Auth customClaims and Firestore users/{uid} profile data in
  *     POST /api/add-member target authorization checks.
@@ -86,6 +89,64 @@ export interface AuthGuardDeps {
   resolveIdentity: (decoded: DecodedIdToken) => Promise<RequesterIdentity>;
 }
 
+export class AuthenticationError extends Error {
+  readonly status = 401;
+  readonly code: string;
+
+  constructor(message: string, code = 'UNAUTHENTICATED') {
+    super(message);
+    this.name = 'AuthenticationError';
+    this.code = code;
+  }
+}
+
+export interface AuthUserLookupProvider {
+  getUser: (uid: string) => Promise<{
+    disabled?: boolean;
+    customClaims?: Record<string, unknown>;
+  }>;
+}
+
+/**
+ * Resolves live custom claims for a verified token UID directly from Firebase
+ * Auth, rejecting disabled or deleted accounts with AuthenticationError (401)
+ * and propagating unexpected provider failures (500). Never falls back to stale
+ * JWT claims or Firestore profiles.
+ */
+export async function resolveActiveAuthClaims(
+  uid: unknown,
+  adminAuth: AuthUserLookupProvider | null | undefined,
+): Promise<Record<string, unknown>> {
+  if (!adminAuth) {
+    throw new Error('Firebase Admin Auth not initialized');
+  }
+  if (typeof uid !== 'string' || !uid.trim()) {
+    throw new AuthenticationError('Invalid token: missing uid', 'auth/invalid-uid');
+  }
+  let authUser: { disabled?: boolean; customClaims?: Record<string, unknown> };
+  try {
+    authUser = await adminAuth.getUser(uid);
+  } catch (err: unknown) {
+    const errLike = err as { code?: unknown; errorInfo?: { code?: unknown } } | null;
+    const errCode =
+      typeof errLike?.code === 'string'
+        ? errLike.code
+        : typeof errLike?.errorInfo?.code === 'string'
+          ? errLike.errorInfo.code
+          : null;
+    if (errCode === 'auth/user-not-found') {
+      throw new AuthenticationError('User account no longer exists', 'auth/user-not-found');
+    }
+    throw err;
+  }
+  if (!authUser || authUser.disabled === true) {
+    throw new AuthenticationError('User account is disabled', 'auth/user-disabled');
+  }
+  return authUser.customClaims && typeof authUser.customClaims === 'object'
+    ? authUser.customClaims
+    : {};
+}
+
 export function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (typeof header !== 'string') return null;
@@ -120,7 +181,19 @@ export function createRequireAuth(
         });
         return;
       }
-      const identity = await deps.resolveIdentity(decoded);
+      let identity: RequesterIdentity;
+      try {
+        identity = await deps.resolveIdentity(decoded);
+      } catch (err) {
+        if (err instanceof AuthenticationError) {
+          res.status(401).json({
+            error: err.message,
+            ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
+          });
+          return;
+        }
+        throw err;
+      }
       (req as AuthedRequest).auth = { decodedToken: decoded, identity };
       next();
     } catch (err) {
@@ -182,7 +255,15 @@ export async function enforceSearchAccess(
   } catch {
     return { allowed: false, status: 401, error: 'invalid or expired token' };
   }
-  const identity = await deps.resolveIdentity(decoded);
+  let identity: RequesterIdentity;
+  try {
+    identity = await deps.resolveIdentity(decoded);
+  } catch (err) {
+    if (err instanceof AuthenticationError) {
+      return { allowed: false, status: 401, error: err.message };
+    }
+    throw err;
+  }
   if (tenantId && !identity.isSuperAdmin && identity.tenantId !== tenantId) {
     return { allowed: false, status: 403, error: 'requester identity does not match requested tenant' };
   }

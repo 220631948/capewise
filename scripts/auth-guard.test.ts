@@ -42,12 +42,15 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import type { Request, Response } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
+  AuthenticationError,
   extractBearerToken,
   createRequireAuth,
   createRequireRole,
+  resolveActiveAuthClaims,
   type AuthGuardDeps,
   type AuthedRequest,
 } from '../src/server/authGuard.ts';
@@ -248,4 +251,139 @@ test('guard delegates to the injected resolver with the verified token', async (
   await runGuard(handler, { authorization: 'Bearer good-token' });
   assert.equal(seen.length, 1);
   assert.equal(seen[0], DECODED, 'resolver must receive the verified decoded token');
+});
+
+test('requireAuth and requireRole return 401 for revoked tokens', async () => {
+  const revokedErr = Object.assign(new Error('Firebase ID token has been revoked.'), {
+    code: 'auth/id-token-revoked',
+  });
+  const deps: AuthGuardDeps = {
+    verifyToken: async () => {
+      throw revokedErr;
+    },
+    resolveIdentity: goodDeps.resolveIdentity,
+  };
+
+  const authOut = await runGuard(createRequireAuth(deps, { structuredErrors: true }), {
+    authorization: 'Bearer revoked-token',
+  });
+  assert.equal(authOut.status, 401);
+  assert.equal((authOut.body as { code?: string }).code, 'UNAUTHENTICATED');
+  assert.equal(authOut.nextCalled, false);
+
+  const roleOut = await runGuard(createRequireRole(['tenant_admin'], deps), {
+    authorization: 'Bearer revoked-token',
+  });
+  assert.equal(roleOut.status, 401);
+  assert.equal(roleOut.nextCalled, false);
+});
+
+test('resolveActiveAuthClaims rejects disabled accounts with AuthenticationError and createRequireAuth maps it to 401', async () => {
+  const disabledProvider = {
+    getUser: async () => ({
+      disabled: true,
+      customClaims: { role: 'super_admin', tenantId: 'tenant-a', isSuperAdmin: true },
+    }),
+  };
+
+  await assert.rejects(
+    () => resolveActiveAuthClaims('u-disabled', disabledProvider),
+    (err: unknown) => err instanceof AuthenticationError && err.status === 401 && err.code === 'auth/user-disabled',
+  );
+
+  const handler = createRequireAuth(
+    {
+      verifyToken: async () => DECODED,
+      resolveIdentity: async (decoded) => {
+        const claims = await resolveActiveAuthClaims(decoded.uid, disabledProvider);
+        return {
+          role: (claims.role as string) ?? null,
+          uid: decoded.uid,
+          email: decoded.email ?? null,
+          isSuperAdmin: claims.isSuperAdmin === true,
+          tenantId: (claims.tenantId as string) ?? null,
+        };
+      },
+    },
+    { structuredErrors: true },
+  );
+
+  const out = await runGuard(handler, { authorization: 'Bearer good-token' });
+  assert.equal(out.status, 401);
+  assert.equal((out.body as { code?: string }).code, 'UNAUTHENTICATED');
+  assert.equal(out.nextCalled, false);
+});
+
+test('resolveActiveAuthClaims rejects deleted accounts (auth/user-not-found) with AuthenticationError and maps to 401', async () => {
+  const deletedProvider = {
+    getUser: async () => {
+      throw Object.assign(new Error('No user record found'), { code: 'auth/user-not-found' });
+    },
+  };
+
+  await assert.rejects(
+    () => resolveActiveAuthClaims('u-deleted', deletedProvider),
+    (err: unknown) => err instanceof AuthenticationError && err.status === 401 && err.code === 'auth/user-not-found',
+  );
+
+  const handler = createRequireAuth({
+    verifyToken: async () => DECODED,
+    resolveIdentity: async (decoded) => {
+      await resolveActiveAuthClaims(decoded.uid, deletedProvider);
+      return { role: 'standard_user', uid: decoded.uid, email: null, isSuperAdmin: false, tenantId: 'tenant-a' };
+    },
+  });
+
+  const out = await runGuard(handler, { authorization: 'Bearer good-token' });
+  assert.equal(out.status, 401);
+  assert.equal(out.nextCalled, false);
+});
+
+test('resolveActiveAuthClaims propagates unexpected Firebase Auth provider errors as 500 via next(err)', async () => {
+  const outageProvider = {
+    getUser: async () => {
+      throw Object.assign(new Error('Firebase Auth backend unavailable'), { code: 'auth/internal-error' });
+    },
+  };
+
+  const handler = createRequireAuth({
+    verifyToken: async () => DECODED,
+    resolveIdentity: async (decoded) => {
+      await resolveActiveAuthClaims(decoded.uid, outageProvider);
+      return { role: 'standard_user', uid: decoded.uid, email: null, isSuperAdmin: false, tenantId: 'tenant-a' };
+    },
+  });
+
+  const out = await runGuard(handler, { authorization: 'Bearer good-token' });
+  assert.equal(out.status, null, 'Unexpected provider error must not be mapped to 401');
+  assert.equal(out.nextCalled, true);
+  assert.match(String((out.nextErr as Error).message), /Firebase Auth backend unavailable/);
+});
+
+test('server.ts wires verifyIdToken(idToken, true) in adminRequireRole, requireAuth, and /api/search', () => {
+  const serverSrc = fs.readFileSync('server.ts', 'utf8');
+
+  const adminRoleIdx = serverSrc.indexOf('const adminRequireRole');
+  assert.ok(adminRoleIdx !== -1);
+  assert.match(
+    serverSrc.slice(adminRoleIdx, adminRoleIdx + 800),
+    /adminAuth\.verifyIdToken\(idToken,\s*true\)/,
+    'adminRequireRole must enable checkRevoked=true',
+  );
+
+  const requireAuthIdx = serverSrc.indexOf('const requireAuth =');
+  assert.ok(requireAuthIdx !== -1);
+  assert.match(
+    serverSrc.slice(requireAuthIdx, requireAuthIdx + 1200),
+    /adminAuth\.verifyIdToken\(idToken,\s*true\)/,
+    'requireAuth must enable checkRevoked=true',
+  );
+
+  const searchIdx = serverSrc.indexOf("app.get('/api/search'");
+  assert.ok(searchIdx !== -1);
+  assert.match(
+    serverSrc.slice(searchIdx, searchIdx + 900),
+    /adminAuth!\.verifyIdToken\(idToken,\s*true\)/,
+    '/api/search enforceSearchAccess must enable checkRevoked=true',
+  );
 });
