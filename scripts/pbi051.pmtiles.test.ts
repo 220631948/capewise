@@ -4,13 +4,20 @@
  * PURPOSE:
  *   Red/green unit and contract tests for PBI-051 (serverless cadastral
  *   PMTiles). Covers pagination, feature validation, manifest/descriptor
- *   rules, the public descriptor route, and the client source-selection
- *   helper without downloading the real 851k-feature source.
+ *   rules, the public descriptor route, client source selection,
+ *   verifyPmtilesArchive, and scripts/pmtiles-smoke-test.ts against
+ *   deterministic offline PMTiles v3 fixtures.
  * ============================================================
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import zlib from 'node:zlib';
+import { execFile } from 'node:child_process';
+import geojsonvt from 'geojson-vt';
+import vtpbf from 'vt-pbf';
+import { Compression, TileType, zxyToTileId, type Header } from 'pmtiles';
 
 import {
   COCT_CADASTRE_OUT_FIELDS,
@@ -31,7 +38,17 @@ import {
   parseCadastreArchiveManifest,
   parseCadastrePmtilesDescriptor,
 } from '../src/services/tiles/pmtilesDescriptor';
-import { buildCoctPmtiles, parseTippecanoeVersion } from './tiles/build-coct-pmtiles';
+import { buildCoctPmtiles, parseTippecanoeVersion, verifyPmtilesArchive } from './tiles/build-coct-pmtiles';
+import {
+  computeSampleTile,
+  lonLatToTileXY,
+  main as runSmokeCliMain,
+  parseCliArgs,
+  redactUrl,
+  runPmtilesSmokeTest,
+  sanitizeErrorMessage,
+  validateMvtTileBytes,
+} from './pmtiles-smoke-test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -441,5 +458,518 @@ test('T12 build pipeline packs every fetched feature and writes a valid manifest
     assert.ok(seenArgs[0].includes('properties'));
   } finally {
     fs.rmSync(outputDir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------- Offline PMTiles v3 fixture helpers
+function encodeVarint(value: number): number[] {
+  const out: number[] = [];
+  let v = value;
+  while (v >= 0x80) {
+    out.push((v & 0x7f) | 0x80);
+    v = Math.floor(v / 128);
+  }
+  out.push(v & 0x7f);
+  return out;
+}
+
+function writeUint64LE(buf: Buffer, offset: number, value: number): void {
+  buf.writeUInt32LE(value >>> 0, offset);
+  buf.writeUInt32LE(Math.floor(value / 0x100000000) >>> 0, offset + 4);
+}
+
+interface FixtureTileEntry {
+  z: number;
+  x: number;
+  y: number;
+  data: Buffer;
+}
+
+interface PmtilesFixtureOptions {
+  minZoom?: number;
+  maxZoom?: number;
+  minLon?: number;
+  minLat?: number;
+  maxLon?: number;
+  maxLat?: number;
+  tileType?: TileType;
+  tileCompression?: Compression;
+  numAddressedTilesOverride?: number;
+  tiles?: FixtureTileEntry[];
+}
+
+function makeCapeTownMvtTile(z: number, x: number, y: number): Buffer {
+  const GeoJsonVtCtor = geojsonvt as unknown as new (
+    data: unknown,
+    options?: Record<string, unknown>,
+  ) => { getTile: (zoom: number, tileX: number, tileY: number) => unknown };
+  const tileIndex = new GeoJsonVtCtor(
+    {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { OBJECTID: 42, SG26_CODE: 'SG26-A-000042', ZONING: 'GR2' },
+          geometry: { type: 'Polygon', coordinates: [polygonRing] },
+        },
+      ],
+    },
+    { maxZoom: Math.max(z, 15), indexMaxZoom: Math.max(z, 15), buffer: 64 },
+  );
+  const tile = tileIndex.getTile(z, x, y);
+  assert.ok(tile, `expected geojson-vt tile at ${z}/${x}/${y}`);
+  return Buffer.from(vtpbf.fromGeojsonVt({ properties: tile as never }));
+}
+
+function buildPmtilesV3Fixture(options: PmtilesFixtureOptions = {}): Buffer {
+  const minZoom = options.minZoom ?? 8;
+  const maxZoom = options.maxZoom ?? 15;
+  const minLon = options.minLon ?? 18.35;
+  const minLat = options.minLat ?? -34.0;
+  const maxLon = options.maxLon ?? 18.5;
+  const maxLat = options.maxLat ?? -33.85;
+  const tileType = options.tileType ?? TileType.Mvt;
+  const tileCompression = options.tileCompression ?? Compression.None;
+  const rawTiles = options.tiles ?? [];
+
+  const sortedTiles = rawTiles
+    .map((entry) => ({
+      tileId: zxyToTileId(entry.z, entry.x, entry.y),
+      payload: tileCompression === Compression.Gzip ? zlib.gzipSync(entry.data) : entry.data,
+    }))
+    .sort((a, b) => a.tileId - b.tileId);
+
+  const dirBytes: number[] = [];
+  dirBytes.push(...encodeVarint(sortedTiles.length));
+
+  let lastId = 0;
+  for (const item of sortedTiles) {
+    dirBytes.push(...encodeVarint(item.tileId - lastId));
+    lastId = item.tileId;
+  }
+  for (let i = 0; i < sortedTiles.length; i += 1) {
+    dirBytes.push(...encodeVarint(1)); // runLength = 1
+  }
+  for (const item of sortedTiles) {
+    dirBytes.push(...encodeVarint(item.payload.byteLength));
+  }
+  let tileOffset = 0;
+  for (let i = 0; i < sortedTiles.length; i += 1) {
+    dirBytes.push(...encodeVarint(i === 0 ? tileOffset + 1 : 0));
+    tileOffset += sortedTiles[i].payload.byteLength;
+  }
+
+  const rootDir = Buffer.from(dirBytes);
+  const metadata = Buffer.from('{}', 'utf8');
+  const tileData = Buffer.concat(sortedTiles.map((item) => item.payload));
+
+  const headerSize = 127;
+  const rootDirectoryOffset = headerSize;
+  const jsonMetadataOffset = rootDirectoryOffset + rootDir.byteLength;
+  const tileDataOffset = jsonMetadataOffset + metadata.byteLength;
+  const numAddressedTiles = options.numAddressedTilesOverride ?? sortedTiles.length;
+
+  const header = Buffer.alloc(headerSize);
+  header.write('PMTiles', 0, 'ascii');
+  header.writeUInt8(3, 7); // spec version 3
+  writeUint64LE(header, 8, rootDirectoryOffset);
+  writeUint64LE(header, 16, rootDir.byteLength);
+  writeUint64LE(header, 24, jsonMetadataOffset);
+  writeUint64LE(header, 32, metadata.byteLength);
+  writeUint64LE(header, 40, 0); // leafDirectoryOffset
+  writeUint64LE(header, 48, 0); // leafDirectoryLength
+  writeUint64LE(header, 56, tileDataOffset);
+  writeUint64LE(header, 64, tileData.byteLength);
+  writeUint64LE(header, 72, numAddressedTiles);
+  writeUint64LE(header, 80, sortedTiles.length);
+  writeUint64LE(header, 88, sortedTiles.length);
+  header.writeUInt8(1, 96); // clustered
+  header.writeUInt8(Compression.None, 97); // internalCompression
+  header.writeUInt8(tileCompression, 98); // tileCompression
+  header.writeUInt8(tileType, 99);
+  header.writeUInt8(minZoom, 100);
+  header.writeUInt8(maxZoom, 101);
+  header.writeInt32LE(Math.round(minLon * 1e7), 102);
+  header.writeInt32LE(Math.round(minLat * 1e7), 106);
+  header.writeInt32LE(Math.round(maxLon * 1e7), 110);
+  header.writeInt32LE(Math.round(maxLat * 1e7), 114);
+  header.writeUInt8(minZoom, 118); // centerZoom
+  header.writeInt32LE(Math.round(((minLon + maxLon) / 2) * 1e7), 119);
+  header.writeInt32LE(Math.round(((minLat + maxLat) / 2) * 1e7), 123);
+
+  return Buffer.concat([header, rootDir, metadata, tileData]);
+}
+
+async function startRangeFixtureServer(
+  routes: Record<string, { status?: number; body: Buffer }>,
+): Promise<{ baseUrl: string; close: () => Promise<void> }> {
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const entry = routes[reqUrl.pathname];
+    if (!entry) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Not found');
+      return;
+    }
+    if (entry.status && entry.status >= 400) {
+      res.writeHead(entry.status, { 'Content-Type': 'text/plain' });
+      res.end(`Error ${entry.status}`);
+      return;
+    }
+    const total = entry.body.byteLength;
+    const rangeHeader = req.headers.range;
+    if (rangeHeader) {
+      const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader);
+      if (!match) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return;
+      }
+      const start = Number.parseInt(match[1], 10);
+      const requestedEnd = match[2] ? Number.parseInt(match[2], 10) : total - 1;
+      if (start >= total) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return;
+      }
+      const end = Math.min(requestedEnd, total - 1);
+      const slice = entry.body.subarray(start, end + 1);
+      res.writeHead(206, {
+        'Content-Type': 'application/octet-stream',
+        'Accept-Ranges': 'bytes',
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Content-Length': String(slice.byteLength),
+      });
+      res.end(slice);
+      return;
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(total),
+    });
+    res.end(entry.body);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  return {
+    baseUrl,
+    close: () => new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+  };
+}
+
+// ---------------------------------------------------------------- T13 verifyPmtilesArchive
+test('T13 verifyPmtilesArchive accepts valid zoom 8-15 MVT PMTiles v3 and rejects invalid archives', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pbi051-verify-'));
+  try {
+    const sample = lonLatToTileXY(18.425, -33.925, 8);
+    const mvtBytes = makeCapeTownMvtTile(8, sample.x, sample.y);
+
+    const validPath = path.join(tempDir, 'valid.pmtiles');
+    fs.writeFileSync(
+      validPath,
+      buildPmtilesV3Fixture({
+        minZoom: 8,
+        maxZoom: 15,
+        tiles: [{ z: 8, x: sample.x, y: sample.y, data: mvtBytes }],
+      }),
+    );
+    await verifyPmtilesArchive(validPath, { minzoom: 8, maxzoom: 15 });
+
+    const wrongZoomPath = path.join(tempDir, 'wrong-zoom.pmtiles');
+    fs.writeFileSync(
+      wrongZoomPath,
+      buildPmtilesV3Fixture({
+        minZoom: 6,
+        maxZoom: 12,
+        tiles: [{ z: 8, x: sample.x, y: sample.y, data: mvtBytes }],
+      }),
+    );
+    await assert.rejects(
+      verifyPmtilesArchive(wrongZoomPath, { minzoom: 8, maxzoom: 15 }),
+      /Archive zoom range is 6-12, expected 8-15/,
+    );
+
+    const pngPath = path.join(tempDir, 'png.pmtiles');
+    fs.writeFileSync(
+      pngPath,
+      buildPmtilesV3Fixture({
+        minZoom: 8,
+        maxZoom: 15,
+        tileType: TileType.Png,
+        tiles: [{ z: 8, x: sample.x, y: sample.y, data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) }],
+      }),
+    );
+    await assert.rejects(
+      verifyPmtilesArchive(pngPath, { minzoom: 8, maxzoom: 15 }),
+      /expected MVT/,
+    );
+
+    const emptyTilesPath = path.join(tempDir, 'empty.pmtiles');
+    fs.writeFileSync(
+      emptyTilesPath,
+      buildPmtilesV3Fixture({
+        minZoom: 8,
+        maxZoom: 15,
+        tiles: [],
+      }),
+    );
+    await assert.rejects(
+      verifyPmtilesArchive(emptyTilesPath, { minzoom: 8, maxzoom: 15 }),
+      /contains no addressed tiles/,
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------- T14 URL redaction & CLI parsing
+test('T14 redactUrl and sanitizeErrorMessage strip credentials, query params, and fragments', () => {
+  const sasUrl = 'https://user:pass@capewisefddev.blob.core.windows.net/app-uploads/parcels.pmtiles?sv=2024-01-01&sp=r&sig=placeholder-value#section';
+  const redacted = redactUrl(sasUrl);
+  assert.equal(redacted, 'https://capewisefddev.blob.core.windows.net/app-uploads/parcels.pmtiles');
+  assert.equal(redacted.includes('sig='), false);
+  assert.equal(redacted.includes('user:pass'), false);
+  assert.equal(redacted.includes('#section'), false);
+
+  const malformed = 'not-a-valid-url://user:pass@host/file.pmtiles?sig=placeholder-value#frag';
+  const redactedMalformed = redactUrl(malformed);
+  assert.equal(redactedMalformed.includes('sig='), false);
+  assert.equal(redactedMalformed.includes('user:pass'), false);
+
+  const safeErr = sanitizeErrorMessage(new Error(`GET ${sasUrl} failed`), sasUrl);
+  assert.equal(safeErr.includes('sig='), false);
+  assert.equal(safeErr.includes('placeholder-value'), false);
+  assert.equal(safeErr.includes('https://capewisefddev.blob.core.windows.net/app-uploads/parcels.pmtiles'), true);
+
+  assert.deepEqual(parseCliArgs(['https://example.test/a.pmtiles', '--tile', '10/564/614']), {
+    url: 'https://example.test/a.pmtiles',
+    tileOverride: { z: 10, x: 564, y: 614 },
+  });
+  assert.deepEqual(parseCliArgs(['https://example.test/a.pmtiles', '--z', '9']), {
+    url: 'https://example.test/a.pmtiles',
+    tileOverride: { z: 9, x: undefined, y: undefined },
+  });
+  assert.throws(() => parseCliArgs([]), /Missing required PMTiles archive URL/);
+  assert.throws(() => parseCliArgs(['https://example.test/a.pmtiles', '--x', '1']), /Both --x and --y/);
+});
+
+// ---------------------------------------------------------------- T15 sample tile & MVT validation
+test('T15 computeSampleTile derives in-bounds z8-15 tile and validateMvtTileBytes validates gzip/protobuf MVT', () => {
+  const header = {
+    minZoom: 8,
+    maxZoom: 15,
+    minLon: 18.35,
+    minLat: -34.0,
+    maxLon: 18.5,
+    maxLat: -33.85,
+    centerZoom: 8,
+    centerLon: 18.425,
+    centerLat: -33.925,
+  } as Header;
+
+  const sample = computeSampleTile(header);
+  assert.equal(sample.z, 8);
+  assert.deepEqual(sample, { z: 8, ...lonLatToTileXY(18.425, -33.925, 8) });
+
+  const mvtBytes = makeCapeTownMvtTile(sample.z, sample.x, sample.y);
+  const rawCheck = validateMvtTileBytes(mvtBytes);
+  assert.equal(rawCheck.ok, true);
+  if (rawCheck.ok) {
+    assert.equal(rawCheck.format, 'mvt');
+    assert.equal(rawCheck.layerCount, 1);
+  }
+
+  const gzipCheck = validateMvtTileBytes(zlib.gzipSync(mvtBytes));
+  assert.equal(gzipCheck.ok, true);
+  if (gzipCheck.ok) {
+    assert.equal(gzipCheck.format, 'gzip-mvt');
+    assert.equal(gzipCheck.layerCount, 1);
+  }
+
+  for (const [label, invalidBytes] of [
+    ['empty', Buffer.alloc(0)],
+    ['ASCII MVT\\x02', Buffer.from('MVT\x02')],
+    ['plain text', Buffer.from('not a vector tile')],
+    ['json error', Buffer.from('{"error":"forbidden"}')],
+    ['html error', Buffer.from('<html><body>error</body></html>')],
+    ['gzipped non-mvt', zlib.gzipSync(Buffer.from('not a vector tile'))],
+    ['corrupt gzip', Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xff, 0xff])],
+  ] as Array<[string, Buffer]>) {
+    const check = validateMvtTileBytes(invalidBytes);
+    assert.equal(check.ok, false, `expected failure for ${label}`);
+  }
+});
+
+// ---------------------------------------------------------------- T16 smoke test HTTP Range end-to-end
+test('T16 pmtiles-smoke-test passes on valid z8-15 MVT fixtures and fails closed without leaking sig=', async () => {
+  const sample = lonLatToTileXY(18.425, -33.925, 8);
+  const mvtBytes = makeCapeTownMvtTile(8, sample.x, sample.y);
+
+  const validRawArchive = buildPmtilesV3Fixture({
+    minZoom: 8,
+    maxZoom: 15,
+    tileCompression: Compression.None,
+    tiles: [{ z: 8, x: sample.x, y: sample.y, data: mvtBytes }],
+  });
+  const validGzipArchive = buildPmtilesV3Fixture({
+    minZoom: 8,
+    maxZoom: 15,
+    tileCompression: Compression.Gzip,
+    tiles: [{ z: 8, x: sample.x, y: sample.y, data: mvtBytes }],
+  });
+  const invalidPayloadArchive = buildPmtilesV3Fixture({
+    minZoom: 8,
+    maxZoom: 15,
+    tileCompression: Compression.None,
+    tiles: [{ z: 8, x: sample.x, y: sample.y, data: Buffer.from('MVT\x02') }],
+  });
+  const pngArchive = buildPmtilesV3Fixture({
+    minZoom: 8,
+    maxZoom: 15,
+    tileType: TileType.Png,
+    tiles: [{ z: 8, x: sample.x, y: sample.y, data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) }],
+  });
+  const emptyArchive = buildPmtilesV3Fixture({
+    minZoom: 8,
+    maxZoom: 15,
+    tiles: [],
+  });
+
+  const server = await startRangeFixtureServer({
+    '/valid-raw.pmtiles': { body: validRawArchive },
+    '/valid-gzip.pmtiles': { body: validGzipArchive },
+    '/invalid-payload.pmtiles': { body: invalidPayloadArchive },
+    '/png.pmtiles': { body: pngArchive },
+    '/empty.pmtiles': { body: emptyArchive },
+    '/forbidden.pmtiles': { status: 403, body: Buffer.from('Forbidden') },
+  });
+
+  const sasQuery = '?sv=2024-01-01&sp=r&sig=redacted-smoke-test-val';
+  const captureLogger = () => {
+    const lines: string[] = [];
+    return {
+      lines,
+      logger: {
+        log: (msg: string) => lines.push(msg),
+        error: (msg: string) => lines.push(msg),
+      },
+    };
+  };
+
+  try {
+    // 1. Valid uncompressed MVT archive at z=8
+    const rawCap = captureLogger();
+    const rawRes = await runPmtilesSmokeTest({
+      url: `${server.baseUrl}/valid-raw.pmtiles${sasQuery}`,
+      logger: rawCap.logger,
+    });
+    assert.equal(rawRes.exitCode, 0);
+    assert.equal(rawRes.ok, true);
+    assert.deepEqual(rawRes.tile, { z: 8, x: sample.x, y: sample.y });
+    assert.equal(rawCap.lines.join('\n').includes('sig='), false);
+    assert.equal(rawCap.lines.join('\n').includes('redacted-smoke-test-val'), false);
+
+    // 2. Valid gzip-compressed MVT archive at z=8
+    const gzipCap = captureLogger();
+    const gzipRes = await runPmtilesSmokeTest({
+      url: `${server.baseUrl}/valid-gzip.pmtiles${sasQuery}`,
+      logger: gzipCap.logger,
+    });
+    assert.equal(gzipRes.exitCode, 0);
+    assert.equal(gzipRes.ok, true);
+    assert.equal(gzipCap.lines.join('\n').includes('sig='), false);
+
+    // 3. Missing tile via CLI override -> exit 1
+    const missCap = captureLogger();
+    const missRes = await runPmtilesSmokeTest({
+      url: `${server.baseUrl}/valid-raw.pmtiles${sasQuery}`,
+      tileOverride: { z: 8, x: 0, y: 0 },
+      logger: missCap.logger,
+    });
+    assert.equal(missRes.exitCode, 1);
+    assert.equal(missRes.ok, false);
+    assert.equal(missCap.lines.join('\n').includes('sig='), false);
+
+    // 4. Invalid tile bytes (ASCII MVT\x02) -> exit 1
+    const badBytesCap = captureLogger();
+    const badBytesRes = await runPmtilesSmokeTest({
+      url: `${server.baseUrl}/invalid-payload.pmtiles${sasQuery}`,
+      logger: badBytesCap.logger,
+    });
+    assert.equal(badBytesRes.exitCode, 1);
+    assert.equal(badBytesRes.ok, false);
+    assert.equal(badBytesCap.lines.join('\n').includes('sig='), false);
+
+    // 5. Non-MVT tileType -> exit 1
+    const pngCap = captureLogger();
+    const pngRes = await runPmtilesSmokeTest({
+      url: `${server.baseUrl}/png.pmtiles${sasQuery}`,
+      logger: pngCap.logger,
+    });
+    assert.equal(pngRes.exitCode, 1);
+    assert.equal(pngCap.lines.join('\n').includes('sig='), false);
+
+    // 6. Zero addressed tiles -> exit 1
+    const emptyCap = captureLogger();
+    const emptyRes = await runPmtilesSmokeTest({
+      url: `${server.baseUrl}/empty.pmtiles${sasQuery}`,
+      logger: emptyCap.logger,
+    });
+    assert.equal(emptyRes.exitCode, 1);
+    assert.equal(emptyCap.lines.join('\n').includes('sig='), false);
+
+    // 7. HTTP 403 header fetch failure -> exit 1 and no sig=
+    const httpErrCap = captureLogger();
+    const httpErrRes = await runPmtilesSmokeTest({
+      url: `${server.baseUrl}/forbidden.pmtiles${sasQuery}`,
+      logger: httpErrCap.logger,
+    });
+    assert.equal(httpErrRes.exitCode, 1);
+    assert.equal(httpErrCap.lines.join('\n').includes('sig='), false);
+
+    // 8. Missing CLI argument -> exit 1 and no sig=
+    const noArgCap = captureLogger();
+    const noArgExit = await runSmokeCliMain([], noArgCap.logger);
+    assert.equal(noArgExit, 1);
+    assert.equal(noArgCap.lines.join('\n').includes('sig='), false);
+
+    // 9. End-to-end CLI process execution via tsx (async so the local HTTP server can respond)
+    const tsxBin = path.resolve(
+      process.cwd(),
+      'node_modules/.bin',
+      process.platform === 'win32' ? 'tsx.cmd' : 'tsx',
+    );
+    const runCli = (args: string[]) =>
+      new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+        execFile(tsxBin, args, { encoding: 'utf8' }, (error, stdout, stderr) => {
+          const status = error && typeof (error as { code?: unknown }).code === 'number'
+            ? (error as { code: number }).code
+            : error
+              ? 1
+              : 0;
+          resolve({ status, stdout, stderr });
+        });
+      });
+
+    const cliPass = await runCli([
+      'scripts/pmtiles-smoke-test.ts',
+      `${server.baseUrl}/valid-raw.pmtiles${sasQuery}`,
+    ]);
+    assert.equal(cliPass.status, 0, `expected exit 0, stderr=${cliPass.stderr}`);
+    assert.equal(`${cliPass.stdout}\n${cliPass.stderr}`.includes('sig='), false);
+
+    const cliFail = await runCli([
+      'scripts/pmtiles-smoke-test.ts',
+      `${server.baseUrl}/invalid-payload.pmtiles${sasQuery}`,
+    ]);
+    assert.equal(cliFail.status, 1, `expected exit 1, stdout=${cliFail.stdout}`);
+    assert.equal(`${cliFail.stdout}\n${cliFail.stderr}`.includes('sig='), false);
+  } finally {
+    await server.close();
   }
 });
