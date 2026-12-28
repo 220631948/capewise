@@ -53,6 +53,7 @@ import {
   GoogleAIBackend,
   InferenceMode,
 } from 'firebase/ai';
+import { scrubLlmTextAndObject } from '@/utils/popiaScrubber';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -115,13 +116,18 @@ async function generateViaFirebaseAiSdk(
     ? InferenceMode.PREFER_ON_DEVICE
     : InferenceMode.ONLY_IN_CLOUD;
 
+  const scrubbedPrompt = scrubLlmTextAndObject(prompt);
+  const scrubbedSystemInstruction = options?.systemInstruction
+    ? scrubLlmTextAndObject(options.systemInstruction)
+    : undefined;
+
   const modelConfig: any = inferenceMode === InferenceMode.PREFER_ON_DEVICE
     ? {
         mode: inferenceMode,
         inCloudParams: {
           model: modelName,
-          ...(options?.systemInstruction
-            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+          ...(scrubbedSystemInstruction
+            ? { systemInstruction: { role: 'system', parts: [{ text: scrubbedSystemInstruction }] } }
             : {}),
         },
         onDeviceParams: {}
@@ -129,15 +135,15 @@ async function generateViaFirebaseAiSdk(
     : {
         model: modelName,
         mode: inferenceMode,
-        ...(options?.systemInstruction
-          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+        ...(scrubbedSystemInstruction
+          ? { systemInstruction: { role: 'system', parts: [{ text: scrubbedSystemInstruction }] } }
           : {}),
       };
 
   const model = getGenerativeModel(ai, modelConfig);
 
   console.log(`[FirebaseAI/SDK] Generating via ${modelName} (mode: ${inferenceMode})...`);
-  const result = await model.generateContent(prompt);
+  const result = await model.generateContent(scrubbedPrompt);
   return result.response.text();
 }
 
@@ -159,13 +165,18 @@ async function* streamViaFirebaseAiSdk(
     ? InferenceMode.PREFER_ON_DEVICE
     : InferenceMode.ONLY_IN_CLOUD;
 
+  const scrubbedPrompt = scrubLlmTextAndObject(prompt);
+  const scrubbedSystemInstruction = options?.systemInstruction
+    ? scrubLlmTextAndObject(options.systemInstruction)
+    : undefined;
+
   const modelConfig: any = inferenceMode === InferenceMode.PREFER_ON_DEVICE
     ? {
         mode: inferenceMode,
         inCloudParams: {
           model: modelName,
-          ...(options?.systemInstruction
-            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+          ...(scrubbedSystemInstruction
+            ? { systemInstruction: { role: 'system', parts: [{ text: scrubbedSystemInstruction }] } }
             : {}),
         },
         onDeviceParams: {}
@@ -173,15 +184,15 @@ async function* streamViaFirebaseAiSdk(
     : {
         model: modelName,
         mode: inferenceMode,
-        ...(options?.systemInstruction
-          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+        ...(scrubbedSystemInstruction
+          ? { systemInstruction: { role: 'system', parts: [{ text: scrubbedSystemInstruction }] } }
           : {}),
       };
 
   const model = getGenerativeModel(ai, modelConfig);
 
   console.log(`[FirebaseAI/SDK] Streaming via ${modelName} (mode: ${inferenceMode})...`);
-  const result = await model.generateContentStream(prompt);
+  const result = await model.generateContentStream(scrubbedPrompt);
 
   for await (const chunk of result.stream) {
     yield chunk.text();

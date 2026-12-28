@@ -81,6 +81,7 @@ import type { ParcelRecord } from '@/types/domain';
 import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
+import { scrubLlmTextAndObject } from '@/utils/popiaScrubber';
 
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
 
@@ -119,22 +120,13 @@ export interface SpatialQueryFilters {
 
 export const geminiService = {
   /**
-   * PII Scrubber: Strips protected owner data before passing to LLM.
-   *
-   * `owner` is the field that actually exists on ErfRecord; the other names are
-   * defensive for parcel-shaped payloads from other sources. This matters
-   * because the insights prompt is built by JSON.stringify()ing the scrubbed
-   * object into a free-text string, which the server-side key scrubber cannot
-   * reach - so the field must be removed here, before serialisation.
+   * PII Scrubber: Strips all 11 protected owner/financial SCRUB_KEYS at every
+   * depth and redacts free-text POPIA identifiers (SA IDs, emails, SA phone
+   * numbers) via the shared scrubLlmTextAndObject() helper before passing to
+   * any LLM or serialising into a prompt.
    */
   scrubParcelData(parcel: Partial<ParcelRecord>): Partial<ParcelRecord> {
-    const cleanData = { ...parcel };
-    delete (cleanData as any).owner;
-    delete (cleanData as any).ownerName;
-    delete (cleanData as any).ownerType;
-    delete (cleanData as any).ownershipCategory;
-    delete (cleanData as any).idNumber;
-    return cleanData;
+    return scrubLlmTextAndObject(parcel);
   },
 
   /**

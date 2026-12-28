@@ -47,6 +47,7 @@
 
 import { validateDagPlan } from './dagValidator';
 import type { AgentPlan, RunRequest } from '../types';
+import { scrubLlmTextAndObject } from '../../utils/popiaScrubber';
 
 export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
@@ -135,12 +136,15 @@ export async function planWithLlm(
       },
     });
 
-    const prompt = `User Query: "${request.query}"\n` +
-      (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
-      (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
-      (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
-      (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
-      `Generate the optimal tool execution DAG plan.`;
+    const scrubbedRequest = scrubLlmTextAndObject(request);
+    const prompt = scrubLlmTextAndObject(
+      `User Query: "${scrubbedRequest.query}"\n` +
+      (scrubbedRequest.center ? `Center hint: [${scrubbedRequest.center[0]}, ${scrubbedRequest.center[1]}]\n` : '') +
+      (scrubbedRequest.radiusMeters ? `Radius hint: ${scrubbedRequest.radiusMeters}m\n` : '') +
+      (scrubbedRequest.erfNo ? `ERF No hint: ${scrubbedRequest.erfNo}\n` : '') +
+      (scrubbedRequest.suburb ? `Suburb hint: ${scrubbedRequest.suburb}\n` : '') +
+      `Generate the optimal tool execution DAG plan.`
+    );
 
     const response = await ai.models.generateContent({
       model: 'gemini-3-flash-preview',

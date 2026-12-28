@@ -22,24 +22,29 @@
  *   - CLIENT_EMAIL_PATTERN, SERVER_EMAIL_PATTERN
  *   - CLIENT_POPIA_TOKENS, SERVER_POPIA_TOKENS
  *   - CLIENT_POPIA_PROFILE, SERVER_POPIA_PROFILE
- *   - scrubPopiaText (exported)
+ *   - SCRUB_KEYS
+ *   - scrubPopiaText, scrubLlmTextAndObject (exported)
  *
  * DEPENDENCIES:
  *   - None (zero third-party or runtime-specific imports)
  *
  * DATA FLOW:
  *   Input:
- *     Free-text string and PopiaScrubOptions profile
+ *     Free-text string or structured object/array and PopiaScrubOptions profile
  *   Output:
- *     Redacted string with POPIA identifiers replaced by configured tokens
+ *     Redacted string or deep-scrubbed copy with SCRUB_KEYS removed and POPIA
+ *     identifiers replaced by configured tokens
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Extracted pure POPIA text scrubbing from src/lib/utils.ts
  *     and src/server/sentry.ts to eliminate regex duplication across runtimes.
+ *   - 2026-12-28: Extended SA_PHONE_PATTERN to match space/hyphen-formatted SA
+ *     phone numbers and added canonical SCRUB_KEYS + scrubLlmTextAndObject().
  *
  * AI AGENT NOTES:
  *   - Keep this module strictly free of clsx, tailwind-merge, and Sentry SDK imports.
  *   - Preserve replacement order (SA ID -> email -> phone) and existing profiles.
+ *   - Keep functions/src/popiaScrubber.ts in sync with SCRUB_KEYS and patterns here.
  * ============================================================
  */
 
@@ -55,7 +60,8 @@ export interface PopiaScrubOptions {
 }
 
 export const SA_ID_PATTERN = /\b\d{13}\b/g;
-export const SA_PHONE_PATTERN = /(?:\+27|0)\d{9}/g;
+export const SA_PHONE_PATTERN =
+  /(?:\+27(?:[\s-]?\(0\))?|(?<!\d)0)[\s-]?[1-9](?:[\s-]?\d){8}(?!\d)/g;
 
 export const CLIENT_EMAIL_PATTERN =
   /([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/gi;
@@ -85,6 +91,24 @@ export const SERVER_POPIA_PROFILE: PopiaScrubOptions = {
 };
 
 /**
+ * Canonical denylist of parcel/owner PII and sensitive financial keys
+ * that must never be sent to LLMs (POPIA / tenant isolation).
+ */
+export const SCRUB_KEYS: ReadonlySet<string> = new Set([
+  'owner',
+  'ownerName',
+  'ownerType',
+  'ownershipCategory',
+  'idNumber',
+  'owner_id',
+  'owner_email',
+  'titleDeedNumber',
+  'bondAmount',
+  'marketValue',
+  'purchasePrice',
+]);
+
+/**
  * Redact 13-digit SA IDs, email addresses, and South African phone numbers
  * from a text string using the provided POPIA token and email-pattern profile.
  */
@@ -97,7 +121,64 @@ export function scrubPopiaText(
   scrubbed = scrubbed.replace(SA_ID_PATTERN, options.tokens.id);
   // Remove emails
   scrubbed = scrubbed.replace(options.emailPattern, options.tokens.email);
-  // Remove phone numbers e.g. 0821234567, +27821234567
+  // Remove phone numbers e.g. 0821234567, 082 123 4567, +27 82-123-4567
   scrubbed = scrubbed.replace(SA_PHONE_PATTERN, options.tokens.phone);
   return scrubbed;
+}
+
+function scrubValueRecursive(
+  value: unknown,
+  options: PopiaScrubOptions,
+  seen: WeakMap<object, unknown>
+): unknown {
+  if (typeof value === 'string') {
+    return scrubPopiaText(value, options);
+  }
+
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+
+  if (seen.has(value)) {
+    return seen.get(value);
+  }
+
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    seen.set(value, out);
+    for (let i = 0; i < value.length; i += 1) {
+      out.push(scrubValueRecursive(value[i], options, seen));
+    }
+    return out;
+  }
+
+  if (value instanceof Date) {
+    return new Date(value.getTime());
+  }
+
+  const out: Record<string, unknown> = {};
+  seen.set(value, out);
+  for (const key of Object.keys(value)) {
+    if (SCRUB_KEYS.has(key)) {
+      continue;
+    }
+    out[key] = scrubValueRecursive(
+      (value as Record<string, unknown>)[key],
+      options,
+      seen
+    );
+  }
+  return out;
+}
+
+/**
+ * Zero-dependency LLM scrubber combining SCRUB_KEYS (all 11 fields) with
+ * scrubPopiaText(). Non-mutating: returns a scrubbed string or deep-scrubbed
+ * copy of objects/arrays safe to pass directly to Gemini models.
+ */
+export function scrubLlmTextAndObject<T>(
+  input: T,
+  options: PopiaScrubOptions = SERVER_POPIA_PROFILE
+): T {
+  return scrubValueRecursive(input, options, new WeakMap()) as T;
 }

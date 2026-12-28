@@ -54,7 +54,9 @@ import type * as SentryNode from '@sentry/node';
 
 import {
   CLIENT_POPIA_PROFILE,
+  SCRUB_KEYS,
   SERVER_POPIA_PROFILE,
+  scrubLlmTextAndObject,
   scrubPopiaText,
 } from '../popiaScrubber.ts';
 import {
@@ -99,6 +101,62 @@ test('scrubPopiaText applies client and server POPIA profiles with exact tokens 
     scrubPopiaText('Ref 123456789012 and 12345678901234', CLIENT_POPIA_PROFILE),
     'Ref 123456789012 and 12345678901234',
   );
+});
+
+test('scrubPopiaText redacts space- and hyphen-formatted SA phone numbers without false positives', () => {
+  const input =
+    'Call 082 123 4567, 082-123-4567, +27 82 123 4567, +27-82-123-4567, +27 (0) 82 123 4567, or 021 555 1234; coords -33.9249, 18.4241 on 2026-12-28';
+
+  assert.equal(
+    scrubPopiaText(input, SERVER_POPIA_PROFILE),
+    'Call [REDACTED_PHONE], [REDACTED_PHONE], [REDACTED_PHONE], [REDACTED_PHONE], [REDACTED_PHONE], or [REDACTED_PHONE]; coords -33.9249, 18.4241 on 2026-12-28',
+  );
+});
+
+test('scrubLlmTextAndObject strips all 11 SCRUB_KEYS recursively and redacts free-text PII without mutating input', () => {
+  assert.equal(SCRUB_KEYS.size, 11);
+
+  const original = {
+    erfNumber: '4021',
+    suburb: 'Claremont',
+    owner: 'Jan van der Merwe',
+    ownerName: 'Jan van der Merwe',
+    ownerType: 'INDIVIDUAL',
+    ownershipCategory: 'Private',
+    idNumber: '8001015009087',
+    owner_id: 'uid-99',
+    owner_email: 'jan@example.co.za',
+    titleDeedNumber: 'T12345/2021',
+    bondAmount: 2500000,
+    marketValue: 4200000,
+    purchasePrice: 3800000,
+    notes: 'Reach jan+alerts@example.co.za on 082 123 4567 or ID 8001015009087',
+    nested: {
+      titleDeedNumber: 'T999/2020',
+      contact: 'Alt phone +27-82-555-0199',
+      items: [{ owner_email: 'hidden@example.com', label: 'Call 021-555-1234' }],
+    },
+  };
+
+  const scrubbed = scrubLlmTextAndObject(original);
+
+  // Input must remain unmutated.
+  assert.equal(original.owner, 'Jan van der Merwe');
+  assert.equal(original.nested.titleDeedNumber, 'T999/2020');
+
+  for (const key of SCRUB_KEYS) {
+    assert.equal(key in scrubbed, false, `expected ${key} to be stripped`);
+  }
+  assert.equal(scrubbed.erfNumber, '4021');
+  assert.equal(scrubbed.suburb, 'Claremont');
+  assert.equal(
+    scrubbed.notes,
+    'Reach [REDACTED_EMAIL] on [REDACTED_PHONE] or ID [REDACTED_ID]',
+  );
+  assert.equal('titleDeedNumber' in scrubbed.nested, false);
+  assert.equal(scrubbed.nested.contact, 'Alt phone [REDACTED_PHONE]');
+  assert.equal('owner_email' in scrubbed.nested.items[0], false);
+  assert.equal(scrubbed.nested.items[0].label, 'Call [REDACTED_PHONE]');
 });
 
 test('scrubPopiaText preserves client vs server email regex behavior for + and % local parts', () => {

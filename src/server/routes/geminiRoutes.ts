@@ -65,7 +65,7 @@ import crypto from 'crypto';
 import type { Auth } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
-import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
+import { scrubObject, scrubLlmTextAndObject } from '../middleware/llmPayloadScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
@@ -188,9 +188,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
       });
 
       if (action === 'parseQuery') {
-        const result = await ai.models.generateContent({
-          model: "gemini-3-flash-preview",
-          contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
+        const parseQueryPrompt = scrubLlmTextAndObject(`Parse the following search query into spatial mapping filters JSON: "${payload.query}"
           
           The available filters are:
           - priceMin (number)
@@ -201,7 +199,10 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           - propertyExtentsMax (number in square meters)
           - keyword (string)
           
-          Return ONLY the JSON object.`,
+          Return ONLY the JSON object.`);
+        const result = await ai.models.generateContent({
+          model: "gemini-3-flash-preview",
+          contents: parseQueryPrompt,
           config: {
             responseMimeType: "application/json",
           }
@@ -209,7 +210,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
         const config: any = {
-          systemInstruction: payload.systemInstruction,
+          systemInstruction: typeof payload.systemInstruction === 'string'
+            ? scrubLlmTextAndObject(payload.systemInstruction)
+            : payload.systemInstruction,
         };
         
         let targetModel = payload.model || "gemini-2.5-flash";
@@ -226,9 +229,10 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
+        const scrubbedContents = scrubLlmTextAndObject(payload.prompt);
         const result = await ai.models.generateContent({
           model: targetModel,
-          contents: payload.prompt,
+          contents: scrubbedContents,
           config,
         });
 
@@ -531,12 +535,14 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const packHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(evidencePack)));
         const finalHash = [...new Uint8Array(packHash)].map(b => b.toString(16).padStart(2, '0')).join('');
 
-        // Prompt construction with scrubbed pack
-        const scrubbed = JSON.parse(JSON.stringify(evidencePack, (k, v) => {
-          if (['ownerName', 'ownerType', 'ownershipCategory', 'idNumber', 'userId', 'tenantId'].includes(k)) return undefined;
-          if (typeof v === 'string' && v.length > 500) return v.slice(0, 500);
-          return v;
-        }));
+        // Prompt construction with scrubbed pack (all 11 SCRUB_KEYS + userId/tenantId + POPIA text)
+        const scrubbed = scrubLlmTextAndObject(
+          JSON.parse(JSON.stringify(evidencePack, (k, v) => {
+            if (['userId', 'tenantId'].includes(k)) return undefined;
+            if (typeof v === 'string' && v.length > 500) return v.slice(0, 500);
+            return v;
+          })),
+        );
 
         const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) {
@@ -575,9 +581,14 @@ Return JSON only.`;
         for (let attempt = 0; attempt < 2; attempt++) {
           const { GoogleGenAI } = await import("@google/genai");
           const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
+          const attemptContents = scrubLlmTextAndObject(
+            attempt === 1
+              ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.`
+              : prompt,
+          );
           const summary = await ai.models.generateContent({
             model: "gemini-3-flash-preview",
-            contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
+            contents: attemptContents,
             config: { responseMimeType: "application/json", temperature: 0.2 },
           });
 
@@ -787,9 +798,10 @@ Your answers MUST adhere to the following rules:
 4. Recommend concrete technical or next-logical next checks (e.g., consulting the official City of Cape Town Zoning Map Viewer, requesting a Zoning Scheme Certificate, evaluating sub-surface soil conditions for slope stability, checking municipal service connection capacity, or filing physical Section 137 clearances).
 5. Structure your output with highly scannable Markdown headings, bullet points, and brief tables where appropriate to summarize zoning limits or potential overlay restrictions.`;
 
+      const scrubbedPromptMessage = scrubLlmTextAndObject(promptMessage);
       const response = await ai.models.generateContent({
         model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
-        contents: promptMessage,
+        contents: scrubbedPromptMessage,
         config: {
           systemInstruction,
           temperature: 0.2, // Keep it precise and less creative

@@ -301,6 +301,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { scrubLlmTextAndObject } from './src/utils/popiaScrubber.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -4841,9 +4842,10 @@ async function startServer() {
            Provide your detailed findings, reports, and recommendations in the 'insights' field as a clean, professionally formatted Markdown document.
          `;
          
+         const scrubbedSystemPrompt = scrubLlmTextAndObject(systemPrompt);
          const response = await ai.models.generateContent({
            model: "gemini-3.5-flash",
-           contents: systemPrompt,
+           contents: scrubbedSystemPrompt,
            config: {
              responseMimeType: "application/json",
              responseSchema: {
