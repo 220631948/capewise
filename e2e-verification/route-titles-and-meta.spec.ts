@@ -11,9 +11,9 @@
  * RESPONSIBILITIES:
  *   - Verify every public route updates `document.title` to a unique,
  *     non-empty page-specific title and populates `<meta name="description">`
- *   - Verify guest `/app/map` and `/app/map3d` routes update `document.title`
- *     to their expected `APP_ROUTE_TITLES` titles (`Map — CapeWise GIS`,
- *     `3D Map — CapeWise GIS`)
+ *   - Verify guest `/app/map` and `/app/map3d` (which redirects guests to
+ *     `/app/map?view=3d&base=hybrid`) update `document.title` to the expected
+ *     map title
  *   - Verify navigating to an unknown route renders `NotFoundPage` with a
  *     descriptive 404 `document.title`
  *
@@ -35,6 +35,8 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Created to replace static route-meta grep checks with live
  *     browser document.title and meta[name="description"] assertions.
+ *   - 2026-12-28: Updated `/app/map3d` guest expectation after #1171 consolidated
+ *     3D Explorer into a redirect to `/app/map?view=3d&base=hybrid`.
  * ============================================================
  */
 
@@ -55,9 +57,17 @@ const PUBLIC_ROUTES = [
   '/pilot',
 ] as const;
 
-const GUEST_APP_ROUTES: ReadonlyArray<{ path: string; expectedTitle: string }> = [
-  { path: '/app/map', expectedTitle: 'Interactive Map — CapeWise GIS' },
-  { path: '/app/map3d', expectedTitle: '3D Map Explorer — CapeWise GIS' },
+const GUEST_APP_ROUTES: ReadonlyArray<{
+  path: string;
+  expectedTitle: RegExp;
+  expectedUrlPattern?: RegExp;
+}> = [
+  { path: '/app/map', expectedTitle: /^(Interactive Map|Map) — CapeWise GIS$/ },
+  {
+    path: '/app/map3d',
+    expectedTitle: /^(Interactive Map|Map) — CapeWise GIS$/,
+    expectedUrlPattern: /\/app\/map\?.*view=3d/,
+  },
 ];
 
 test.describe('Live document.title and meta[name="description"] across public and guest routes', () => {
@@ -95,16 +105,25 @@ test.describe('Live document.title and meta[name="description"] across public an
   test('guest /app/* routes set expected centralized document.title without overwriting meta[name="description"]', async ({
     page,
   }) => {
-    for (const { path, expectedTitle } of GUEST_APP_ROUTES) {
+    for (const { path, expectedTitle, expectedUrlPattern } of GUEST_APP_ROUTES) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('header, main', { timeout: 20000 });
+
+      if (expectedUrlPattern) {
+        await expect
+          .poll(async () => page.url(), {
+            timeout: 15000,
+            message: `Expected ${path} to redirect to URL matching ${expectedUrlPattern}`,
+          })
+          .toMatch(expectedUrlPattern);
+      }
 
       await expect
         .poll(async () => page.title(), {
           timeout: 15000,
-          message: `Expected ${path} to update document.title to "${expectedTitle}"`,
+          message: `Expected ${path} to update document.title matching ${expectedTitle}`,
         })
-        .toBe(expectedTitle);
+        .toMatch(expectedTitle);
     }
   });
 

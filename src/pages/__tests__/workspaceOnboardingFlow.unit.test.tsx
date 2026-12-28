@@ -43,6 +43,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created to replace scripts/workspace-onboarding-flow.static.test.ts.
+ *   - 2026-12-28: Bound and restored JSDOM MutationObserver, EventTarget, and
+ *     NodeFilter in setupDom() so Radix Dialog FocusScope and aria-hidden work
+ *     under Node JSDOM.
  * ============================================================
  */
 
@@ -84,6 +87,9 @@ function setupDom(url = 'http://localhost/'): DomEnv {
     matchMedia: g.matchMedia,
     IntersectionObserver: g.IntersectionObserver,
     ResizeObserver: g.ResizeObserver,
+    MutationObserver: g.MutationObserver,
+    EventTarget: g.EventTarget,
+    NodeFilter: g.NodeFilter,
     HTMLElement: g.HTMLElement,
     SVGElement: g.SVGElement,
     Node: g.Node,
@@ -127,6 +133,9 @@ function setupDom(url = 'http://localhost/'): DomEnv {
   g.matchMedia = dom.window.matchMedia;
   g.IntersectionObserver = StubObserver;
   g.ResizeObserver = StubObserver;
+  g.MutationObserver = dom.window.MutationObserver;
+  g.EventTarget = dom.window.EventTarget;
+  g.NodeFilter = dom.window.NodeFilter;
   g.HTMLElement = dom.window.HTMLElement;
   g.SVGElement = dom.window.SVGElement;
   g.Node = dom.window.Node;
@@ -156,6 +165,9 @@ function setupDom(url = 'http://localhost/'): DomEnv {
       g.matchMedia = prev.matchMedia;
       g.IntersectionObserver = prev.IntersectionObserver;
       g.ResizeObserver = prev.ResizeObserver;
+      g.MutationObserver = prev.MutationObserver;
+      g.EventTarget = prev.EventTarget;
+      g.NodeFilter = prev.NodeFilter;
       g.HTMLElement = prev.HTMLElement;
       g.SVGElement = prev.SVGElement;
       g.Node = prev.Node;
