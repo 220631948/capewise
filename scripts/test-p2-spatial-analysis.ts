@@ -44,6 +44,8 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Replaced static `fs.readFileSync` substring buffer checks
  *     with executable geodesic buffer unit and HTTP integration tests.
+ *   - 2026-12-28: Replaced incomplete slash-only regex path escaping in P2
+ *     route auth-guard checks with direct substring extraction (CodeQL fix).
  *
  * AI AGENT NOTES:
  *   - Keep modular `@turf/*` imports only (never `@turf/turf` barrel).
@@ -357,13 +359,33 @@ const spatialRoutes = [
   { method: 'post', path: '/api/spatial/jobs/intersect' },
 ];
 
+function extractRouteMiddlewareChain(
+  source: string,
+  method: string,
+  routePath: string
+): string | null {
+  const markers = [`app.${method}('${routePath}'`, `app.${method}("${routePath}"`];
+  const startIdx = markers
+    .map((marker) => source.indexOf(marker))
+    .find((idx) => idx !== -1);
+  if (startIdx === undefined) return null;
+
+  const afterPath = source.slice(startIdx);
+  const arrowIdx = afterPath.indexOf('=>');
+  const fnIdx = afterPath.indexOf('function');
+  const endIdx =
+    arrowIdx !== -1 && fnIdx !== -1
+      ? Math.min(arrowIdx, fnIdx)
+      : arrowIdx !== -1
+        ? arrowIdx
+        : fnIdx;
+  return endIdx === -1 ? null : afterPath.slice(0, endIdx);
+}
+
 for (const ep of spatialRoutes) {
   test(`P2-server: ${ep.method.toUpperCase()} ${ep.path} has requireAuth()`, () => {
-    const escapedPath = ep.path.replace(/\//g, '\\/').replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
-    const regex = new RegExp(`app\\.${ep.method}\\(\\s*['"]${escapedPath}['"]([\\s\\S]*?)(?:=>|function)`);
-    const match = regex.exec(serverContent);
-    assert.ok(match, `${ep.path}: route must exist in server.ts`);
-    const middlewareChain = match[1];
+    const middlewareChain = extractRouteMiddlewareChain(serverContent, ep.method, ep.path);
+    assert.ok(middlewareChain, `${ep.path}: route must exist in server.ts`);
     assert.ok(
       middlewareChain.includes('requireAuth(') || middlewareChain.includes('adminRequireRole('),
       `${ep.path}: must have requireAuth() or adminRequireRole() guard`
