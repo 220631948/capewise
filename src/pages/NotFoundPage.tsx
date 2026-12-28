@@ -19,6 +19,8 @@
  * DATA FLOW:
  *   Input: none. Output: static 404 surface + document.title/meta description update.
  * CHANGE NOTES:
+ *   - 2026-12-27: Added public-editorial to the root container so bg-surface-950
+ *     resolves when rendered under /app manifest fallbacks outside PublicLayout.
  *   - 2026-12-21: Added useRouteMeta call so unknown paths set a descriptive
  *     404 page title instead of retaining the previous route's title.
  *   - 2026-12-21: Updated surface and text tokens to dark public-editorial
@@ -45,7 +47,7 @@ export const NotFoundPage: React.FC = () => {
   });
 
   return (
-    <div className="flex flex-1 min-h-[70vh] items-center justify-center bg-surface-950 text-surface-50 px-4 py-16">
+    <div className="public-editorial flex flex-1 min-h-[70vh] items-center justify-center bg-surface-950 text-surface-50 px-4 py-16">
       <div className="w-full max-w-lg text-center">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-400">404</p>
         <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-surface-50 sm:text-4xl">

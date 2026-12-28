@@ -575,7 +575,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <span className="text-sm font-black text-state-success">
                         R{DOSSIER_TIERS[selectedProfile].priceZar}
                       </span>
-                      <span className="text-[9px] text-surface-500 block font-mono">one-time</span>
+                      <span className="text-caption text-surface-500 block font-mono">one-time</span>
                     </div>
                   </div>
                   {checkoutError && (
@@ -726,7 +726,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                         ? `R${dossier.municipalRates.promulgatedModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
                     </span>
-                    <span className="text-[9px] text-surface-400 block mt-0.5">
+                    <span className="text-caption text-surface-400 block mt-0.5">
                       {dossier.municipalRates.promulgatedModel.description}
                     </span>
                   </div>
@@ -740,7 +740,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                         ? `R${dossier.municipalRates.interimUniformModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
                     </span>
-                    <span className="text-[9px] text-surface-400 block mt-0.5">
+                    <span className="text-caption text-surface-400 block mt-0.5">
                       {dossier.municipalRates.interimUniformModel.description}
                     </span>
                   </div>
@@ -819,7 +819,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <p className="text-[10px] text-state-success font-mono">
                         Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
                       </p>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-solid text-state-success-on-solid">
+                      <span className="px-1.5 py-0.5 rounded text-caption font-bold bg-state-success-solid text-state-success-on-solid">
                         ACTIVE
                       </span>
                     </div>
@@ -833,7 +833,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       {sealState === 'registering' ? (
                         <>
                           <span
-                            className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin"
+                            className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"
                             aria-hidden="true"
                           />
                           Registering seal on ledger…
@@ -873,10 +873,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <p className="text-[10px] text-surface-500 leading-tight">
                   {dossier.legalAndProvenance.statutoryDisclaimer}
                 </p>
-                <p className="text-[9px] text-surface-400 font-mono">
+                <p className="text-caption text-surface-400 font-mono">
                   {dossier.legalAndProvenance.dataLicenseAttribution}
                 </p>
-                <div className="pt-2 border-t border-border-default text-[9px] text-surface-400 leading-tight">
+                <div className="pt-2 border-t border-border-default text-caption text-surface-400 leading-tight">
                   <span className="font-semibold text-surface-500 uppercase tracking-wider block mb-0.5">
                     Statutory Environmental Flood & Coastal Setback Screening Notice (National Water Act & Integrated Coastal Management Act):
                   </span>

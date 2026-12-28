@@ -371,7 +371,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
               className="relative group cursor-pointer shrink-0 rounded-full focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2"
             >
               {user?.photoURL ? (
-                <img src={user.photoURL} alt={user.displayName || 'Avatar'} className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-sm transition-opacity group-hover:opacity-80" />
+                <img src={user.photoURL} alt={user.displayName || 'Avatar'} className="h-20 w-20 rounded-full object-cover border-4 border-elevated shadow-sm transition-opacity group-hover:opacity-80" />
               ) : (
                 <div className="h-20 w-20 rounded-full bg-surface-700 text-white flex items-center justify-center text-2xl font-bold shadow-sm transition-opacity group-hover:opacity-80">
                   {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}

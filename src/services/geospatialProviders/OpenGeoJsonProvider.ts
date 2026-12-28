@@ -122,7 +122,16 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
     let nullIslandCount = 0;
     const sanitizedFeatures: Feature[] = [];
 
-    const inspectCoordinates = (coords: unknown): void => {
+    const inspectFeatureCoordinates = (
+      coords: unknown,
+      state: {
+        hasNullIsland: boolean;
+        minLng: number;
+        minLat: number;
+        maxLng: number;
+        maxLat: number;
+      }
+    ): void => {
       if (
         Array.isArray(coords) &&
         coords.length >= 2 &&
@@ -132,9 +141,13 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
         const lng = coords[0];
         const lat = coords[1];
 
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+          throw new Error(`Coordinates must be finite numbers: [${lng}, ${lat}]`);
+        }
+
         // Null-Island check: within 0.0001 of 0,0
         if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) {
-          nullIslandCount++;
+          state.hasNullIsland = true;
           return;
         }
 
@@ -143,21 +156,55 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
           throw new Error(`Coordinates out of EPSG:4326 bounds: [${lng}, ${lat}]`);
         }
 
-        if (lng < minLng) minLng = lng;
-        if (lat < minLat) minLat = lat;
-        if (lng > maxLng) maxLng = lng;
-        if (lat > maxLat) maxLat = lat;
+        if (lng < state.minLng) state.minLng = lng;
+        if (lat < state.minLat) state.minLat = lat;
+        if (lng > state.maxLng) state.maxLng = lng;
+        if (lat > state.maxLat) state.maxLat = lat;
       } else if (Array.isArray(coords)) {
         for (const item of coords) {
-          inspectCoordinates(item);
+          inspectFeatureCoordinates(item, state);
         }
       }
+    };
+
+    const inspectGeometry = (
+      geometry: Geometry,
+      state: {
+        hasNullIsland: boolean;
+        minLng: number;
+        minLat: number;
+        maxLng: number;
+        maxLat: number;
+      }
+    ): void => {
+      if (geometry.type === 'GeometryCollection') {
+        for (const child of geometry.geometries) {
+          inspectGeometry(child, state);
+        }
+        return;
+      }
+      inspectFeatureCoordinates((geometry as Geometry & { coordinates?: unknown }).coordinates, state);
     };
 
     for (const feature of collection.features) {
       if (!feature.geometry) continue;
       try {
-        inspectCoordinates((feature.geometry as Geometry & { coordinates?: unknown }).coordinates);
+        const featureState = {
+          hasNullIsland: false,
+          minLng: Infinity,
+          minLat: Infinity,
+          maxLng: -Infinity,
+          maxLat: -Infinity
+        };
+        inspectGeometry(feature.geometry, featureState);
+        if (featureState.hasNullIsland) {
+          nullIslandCount++;
+          continue;
+        }
+        if (featureState.minLng < minLng) minLng = featureState.minLng;
+        if (featureState.minLat < minLat) minLat = featureState.minLat;
+        if (featureState.maxLng > maxLng) maxLng = featureState.maxLng;
+        if (featureState.maxLat > maxLat) maxLat = featureState.maxLat;
         sanitizedFeatures.push(feature);
       } catch (err: unknown) {
         return {

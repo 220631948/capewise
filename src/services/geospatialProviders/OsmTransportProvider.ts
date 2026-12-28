@@ -77,6 +77,26 @@ export interface PropertyTransitSummary {
   attribution: string;
 }
 
+export function classifyTransitOsmTags(
+  tags?: Record<string, string | undefined>
+): 'bus_stop' | 'train_station' | 'taxi_rank' | null {
+  if (!tags) return null;
+  if (tags.railway === 'station' || tags.railway === 'halt') {
+    return 'train_station';
+  }
+  if (tags.amenity === 'taxi') {
+    return 'taxi_rank';
+  }
+  if (
+    tags.highway === 'bus_stop' ||
+    tags.amenity === 'bus_station' ||
+    tags.public_transport === 'platform'
+  ) {
+    return 'bus_stop';
+  }
+  return null;
+}
+
 export class OsmTransportProvider implements GeospatialDataProvider {
   public readonly id = 'osm-transport-provider';
   public readonly name = 'OpenStreetMap Transit & Walkability';
@@ -90,11 +110,63 @@ export class OsmTransportProvider implements GeospatialDataProvider {
   ];
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
+    const startMs = Date.now();
+    const probeQuery = '[out:json][timeout:5];out count;';
+    const results = await Promise.allSettled(
+      this.OVERPASS_MIRRORS.map(async (mirror) => {
+        const res = await fetch(mirror, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': 'CapeWise-GIS/2.0'
+          },
+          body: `data=${encodeURIComponent(probeQuery)}`,
+          signal: AbortSignal.timeout(4000)
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return mirror;
+      })
+    );
+
+    const latencyMs = Date.now() - startMs;
+    const healthyCount = results.filter((r) => r.status === 'fulfilled').length;
+    const totalCount = this.OVERPASS_MIRRORS.length;
+    const lastChecked = new Date().toISOString();
+
+    if (healthyCount === totalCount) {
+      return {
+        status: 'ready',
+        message: `All ${totalCount} Overpass mirrors operational`,
+        lastChecked,
+        latencyMs
+      };
+    }
+
+    if (healthyCount > 0) {
+      return {
+        status: 'degraded',
+        message: `${healthyCount}/${totalCount} Overpass mirrors operational`,
+        lastChecked,
+        latencyMs
+      };
+    }
+
+    const failureDetails = results
+      .map((r, idx) =>
+        r.status === 'rejected'
+          ? `${this.OVERPASS_MIRRORS[idx]}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`
+          : null
+      )
+      .filter(Boolean)
+      .join('; ');
+
     return {
-      status: 'ready',
-      message: 'Overpass transit query service operational with rotated mirrors',
-      lastChecked: new Date().toISOString(),
-      latencyMs: 15
+      status: 'offline',
+      message: `All Overpass mirrors unreachable (${failureDetails})`,
+      lastChecked,
+      latencyMs
     };
   }
 
@@ -232,23 +304,11 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         node["amenity"="bus_station"](around:${radiusMeters},${lat},${lon});
         node["amenity"="taxi"](around:${radiusMeters},${lat},${lon});
         node["public_transport"="platform"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="school"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="college"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="university"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="clinic"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="hospital"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="doctors"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="pharmacy"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="supermarket"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="convenience"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="police"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="fire_station"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="place_of_worship"](around:${radiusMeters},${lat},${lon});
-        node["leisure"="park"](around:${radiusMeters},${lat},${lon});
-        node["shop"="supermarket"](around:${radiusMeters},${lat},${lon});
       );
       out body 40;
     `.trim();
+
+    const errors: string[] = [];
 
     for (const mirror of this.OVERPASS_MIRRORS) {
       try {
@@ -262,36 +322,50 @@ export class OsmTransportProvider implements GeospatialDataProvider {
           signal: AbortSignal.timeout(6000)
         });
 
-        if (!res.ok) continue;
+        if (!res.ok) {
+          errors.push(`${mirror}: HTTP ${res.status}`);
+          continue;
+        }
 
         const data = await res.json();
-        if (!Array.isArray(data.elements)) continue;
+        if (!Array.isArray(data.elements)) {
+          errors.push(`${mirror}: malformed Overpass response`);
+          continue;
+        }
 
-        return data.elements.map((el: any) => {
+        const records: TransitAmenityRecord[] = [];
+        for (const el of data.elements) {
+          const kind = classifyTransitOsmTags(el?.tags);
+          if (!kind) continue;
+
           const elLon = el.lon;
           const elLat = el.lat;
+          if (!Number.isFinite(elLon) || !Number.isFinite(elLat)) continue;
+
           const dist = Math.round(haversineMeters(lat, lon, elLat, elLon));
+          const defaultName =
+            kind === 'bus_stop'
+              ? 'Bus Stop'
+              : kind === 'train_station'
+                ? 'Train Station'
+                : 'Taxi Rank';
+          const name = el.tags?.name || defaultName;
 
-          let kind: TransitAmenityRecord['type'] = 'bus_stop';
-          if (el.tags?.railway === 'station' || el.tags?.railway === 'halt') kind = 'train_station';
-          else if (el.tags?.amenity === 'taxi') kind = 'taxi_rank';
-          else if (el.tags?.public_transport === 'platform') kind = 'bus_stop';
-
-          const name = el.tags?.name || (kind === 'bus_stop' ? 'Bus Stop' : 'Transit Node');
-
-          return {
+          records.push({
             id: `osm_${el.id}`,
             name,
             type: kind,
             coordinates: [elLon, elLat] as [number, number],
             distanceMeters: dist
-          };
-        });
-      } catch {
-        // Rotate to next mirror
+          });
+        }
+        return records;
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        errors.push(`${mirror}: ${detail}`);
       }
     }
 
-    return [];
+    throw new Error(`Overpass transit query failed across all mirrors (${errors.join('; ')})`);
   }
 }

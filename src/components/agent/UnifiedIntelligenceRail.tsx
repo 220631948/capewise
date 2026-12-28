@@ -841,7 +841,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             <Badge
                               variant="outline"
                               className={cn(
-                                'text-[9px] px-1.5 py-0 uppercase tracking-wider font-semibold',
+                                'text-caption px-1.5 py-0 uppercase tracking-wider font-semibold',
                                 item.tier === 0 && 'border-surface-400 text-surface-600',
                                 item.tier === 1 && 'border-primary-500 text-primary-600 dark:text-primary-400',
                                 item.tier === 2 && 'border-state-success text-state-success'
