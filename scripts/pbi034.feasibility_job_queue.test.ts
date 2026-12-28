@@ -409,3 +409,149 @@ test('12. Missing req.auth returns HTTP 401 UNAUTHENTICATED', async () => {
     code: 'UNAUTHENTICATED',
   });
 });
+
+test('13. Production mode fails closed with HTTP 501 NOT_IMPLEMENTED and never returns Claremont SR1 stub', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    const store = new MemoryPermitwiseJobStore();
+    const deps = { store, autoProcessAsync: false };
+
+    const res = createMockRes();
+    const req: any = {
+      auth: createMockAuth({ tenantId: 'tenant-prod', uid: 'user-prod' }),
+      body: { sg26: 'C01600070000102900000' },
+      headers: {},
+      query: {},
+    };
+    await PermitwiseJobService.handleEnqueueAssessmentJob(req, res.res, deps);
+    assert.strictEqual(res.state.status, 501);
+    assert.strictEqual(res.state.body.code, 'NOT_IMPLEMENTED');
+    assert.strictEqual(store.size, 0, 'Production 501 must not enqueue any stub job');
+
+    // Defense in depth: even if executeJobRunner is invoked directly in production,
+    // it must never emit hardcoded Claremont SR1 output.
+    const enqueued = await PermitwiseJobService.enqueueJob(
+      {
+        tenantId: 'tenant-prod',
+        userId: 'user-prod',
+        sg26: 'C01600070000102900000',
+      },
+      deps
+    );
+    const executed = await PermitwiseJobService.executeJobRunner(enqueued.jobId, deps);
+    assert.strictEqual(executed.status, 'FAILED');
+    assert.strictEqual(executed.error?.code, 'NOT_IMPLEMENTED');
+    assert.strictEqual(executed.result, undefined);
+  } finally {
+    if (prevNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+  }
+});
+
+test('14. MemoryPermitwiseJobStore enforces maxEntries cap with LRU eviction', async () => {
+  const store = new MemoryPermitwiseJobStore({ maxEntries: 3, ttlMs: 60_000 });
+  const deps = { store, autoProcessAsync: false };
+
+  const j1 = await PermitwiseJobService.enqueueJob(
+    { tenantId: 't1', userId: 'u1', sg26: 'C01600070000102900001', force: true },
+    deps
+  );
+  const j2 = await PermitwiseJobService.enqueueJob(
+    { tenantId: 't1', userId: 'u1', sg26: 'C01600070000102900002', force: true },
+    deps
+  );
+  const j3 = await PermitwiseJobService.enqueueJob(
+    { tenantId: 't1', userId: 'u1', sg26: 'C01600070000102900003', force: true },
+    deps
+  );
+
+  // Touch j1 so j2 becomes least-recently-used.
+  assert.ok(await store.getJob(j1.jobId));
+
+  const j4 = await PermitwiseJobService.enqueueJob(
+    { tenantId: 't1', userId: 'u1', sg26: 'C01600070000102900004', force: true },
+    deps
+  );
+
+  assert.strictEqual(store.size, 3, 'Store size must never exceed maxEntries');
+  assert.strictEqual(await store.getJob(j2.jobId), null, 'Least-recently-used job j2 must be evicted');
+  assert.ok(await store.getJob(j1.jobId), 'Recently accessed job j1 must remain');
+  assert.ok(await store.getJob(j3.jobId), 'Recent job j3 must remain');
+  assert.ok(await store.getJob(j4.jobId), 'Newly inserted job j4 must remain');
+});
+
+test('15. MemoryPermitwiseJobStore evicts expired entries after TTL', async () => {
+  const store = new MemoryPermitwiseJobStore({ maxEntries: 10, ttlMs: 25 });
+  const deps = { store, autoProcessAsync: false };
+
+  const { jobId } = await PermitwiseJobService.enqueueJob(
+    { tenantId: 't1', userId: 'u1', sg26: 'C01600070000102900000' },
+    deps
+  );
+  assert.strictEqual(store.size, 1);
+
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  assert.strictEqual(await store.getJob(jobId), null, 'Expired job must return null');
+  assert.strictEqual(store.size, 0, 'Expired job must be pruned from store');
+});
+
+test('16. PermitwiseJobService HTTP 500 handlers redact internal error messages in production', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    const failingStore: any = {
+      saveJob: async () => {
+        throw new Error('SECRET_DB_HOST_10.0.0.42:5432 connection refused');
+      },
+      getJob: async () => {
+        throw new Error('SECRET_DB_HOST_10.0.0.42:5432 connection refused');
+      },
+      findActiveJobByDedupeHash: async () => {
+        throw new Error('SECRET_DB_HOST_10.0.0.42:5432 connection refused');
+      },
+      listStalledJobs: async () => [],
+    };
+
+    const statusRes = createMockRes();
+    const statusReq: any = {
+      auth: createMockAuth({ tenantId: 'tenant-prod', uid: 'user-prod' }),
+      params: { jobId: 'job-pw-123' },
+      headers: {},
+    };
+    await PermitwiseJobService.handleGetJobStatus(statusReq, statusRes.res, { store: failingStore });
+    assert.strictEqual(statusRes.state.status, 500);
+    assert.strictEqual(statusRes.state.body.code, 'JOB_STATUS_ERROR');
+    assert.ok(
+      !String(statusRes.state.body.error).includes('SECRET_DB_HOST'),
+      'Production 500 response must redact raw internal error message'
+    );
+
+    const enqueueRes = createMockRes();
+    const enqueueReq: any = {
+      get auth() {
+        throw new Error('SECRET_INTERNAL_AUTH_DRIVER_ERROR');
+      },
+      body: { sg26: 'C01600070000102900000' },
+      headers: {},
+      query: {},
+    };
+    await PermitwiseJobService.handleEnqueueAssessmentJob(enqueueReq, enqueueRes.res, { store: failingStore });
+    assert.strictEqual(enqueueRes.state.status, 500);
+    assert.strictEqual(enqueueRes.state.body.code, 'JOB_ENQUEUE_ERROR');
+    assert.ok(
+      !String(enqueueRes.state.body.error).includes('SECRET_INTERNAL_AUTH_DRIVER_ERROR'),
+      'Production 500 enqueue error response must redact raw internal error message'
+    );
+  } finally {
+    if (prevNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+  }
+});

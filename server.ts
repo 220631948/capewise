@@ -353,12 +353,21 @@ import {
 initServerSentry();
 
 let activeHttpServer: http.Server | null = null;
+let stalledJobRecoveryTimer: ReturnType<typeof setInterval> | null = null;
+
+const UPSTREAM_TIMEOUT_MS = 10_000;
+const STALLED_JOB_RECOVERY_INTERVAL_MS = 60_000;
+const STALLED_JOB_THRESHOLD_MS = 60_000;
 
 // Capture unhandled rejections / uncaught exceptions (while suppressing benign
 // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
 registerServerProcessErrorHandlers({
   onShutdown: async (signal) => {
     console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+    if (stalledJobRecoveryTimer) {
+      clearInterval(stalledJobRecoveryTimer);
+      stalledJobRecoveryTimer = null;
+    }
     if (activeHttpServer) {
       await new Promise<void>((resolve) => {
         activeHttpServer?.close(() => resolve());
@@ -1802,7 +1811,7 @@ async function startServer() {
       url.searchParams.append("fov", fov as string);
       url.searchParams.append("return_error_code", "true");
 
-      const response = await fetch(url.toString());
+      const response = await fetch(url.toString(), { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
       if (!response.ok) {
         res.setHeader('Content-Type', 'image/png');
         return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
@@ -1851,7 +1860,7 @@ async function startServer() {
       url.searchParams.append("key", apiKey);
       url.searchParams.append("location", `${lat},${lng}`);
       
-      const response = await fetch(url.toString());
+      const response = await fetch(url.toString(), { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
       if (!response.ok) {
          return res.status(response.status).json({ error: "Upstream status " + response.status });
       }
@@ -3990,7 +3999,8 @@ async function startServer() {
       const response = await fetch(`https://tile.googleapis.com/v1/createSession?key=${apiKey}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
 
       const data = await response.json();
@@ -4041,7 +4051,7 @@ async function startServer() {
 
     try {
       const url = buildMapsTileUrl({ session, z, x, y, apiKey });
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
       
       if (!response.ok) {
         res.setHeader('Content-Type', 'image/png');
@@ -4084,7 +4094,7 @@ async function startServer() {
       url.searchParams.append("location", locStr);
       url.searchParams.append("source", "outdoor");
 
-      const response = await fetch(url.toString());
+      const response = await fetch(url.toString(), { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
       const data = await response.json();
       res.json(data);
     } catch (err) {
@@ -4142,7 +4152,7 @@ async function startServer() {
      }
 
        const url = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'HIGH' });
-       const response = await fetch(url);
+       const response = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
        if (!response.ok) {
          return res.status(503).json({
            status: 'unavailable',
@@ -4208,7 +4218,7 @@ async function startServer() {
       
       try {
         const url = buildElevationUrl({ lat, lng, apiKey });
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
         
         const responseText = await response.text();
         
@@ -4296,7 +4306,8 @@ async function startServer() {
               'X-Goog-Api-Key': apiKey,
               'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.businessStatus,places.primaryType,places.id,places.name,places.rating,places.userRatingCount,places.priceLevel,places.accessibilityOptions'
            },
-           body: JSON.stringify(body)
+           body: JSON.stringify(body),
+           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
         
         if (!response.ok) {
@@ -4346,7 +4357,8 @@ async function startServer() {
               'Content-Type': 'application/json',
               'X-Goog-Api-Key': apiKey,
            },
-           body: JSON.stringify(body)
+           body: JSON.stringify(body),
+           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
         const data = await response.json();
         // Graceful fallback for restricted API keys (API_KEY_HTTP_REFERRER_BLOCKED) — return empty suggestions as 200
@@ -4388,7 +4400,8 @@ async function startServer() {
                     regionCode: "ZA",
                     addressLines: Array.isArray(addressLines) ? addressLines : [addressLines]
                 }
-            })
+            }),
+            signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
         if (!response.ok) {
           return res.status(200).json({
@@ -4428,7 +4441,8 @@ async function startServer() {
               'X-Goog-Api-Key': apiKey,
               'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.businessStatus,places.primaryType,places.id,places.name'
            },
-           body: JSON.stringify(body)
+           body: JSON.stringify(body),
+           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
          });
         const data = await response.json();
         res.status(response.status).json(data);
@@ -4476,7 +4490,8 @@ async function startServer() {
            headers: {
               'X-Goog-Api-Key': apiKey,
               'X-Goog-FieldMask': 'id,name,displayName,formattedAddress,location,viewport,types,primaryType,rating,userRatingCount,priceLevel,websiteUri'
-           }
+           },
+           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
 
         if (!response.ok) {
@@ -4517,7 +4532,7 @@ async function startServer() {
 
       try {
         const url = buildPlacePhotoUrl({ photoName, maxwidth, apiKey });
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
         
         if (!response.ok) {
            return res.status(response.status).send(await response.text());
@@ -4553,7 +4568,8 @@ async function startServer() {
             destinations: [{ waypoint: { location: { latLng: destination } } }],
             travelMode,
             routingPreference: 'TRAFFIC_AWARE'
-          })
+          }),
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
         const data = await response.json();
         res.json(data);
@@ -4659,7 +4675,7 @@ async function startServer() {
   (async () => {
     try {
       const wcgUrl = "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query?where=1%3D1&outFields=OBJECTID,PRCL_KEY,TAG_VALUE,MUNICNAME,DISTRICT_N,GEOM_AREA,CSG_link,RD_name&f=geojson&resultRecordCount=300";
-      const response = await fetch(wcgUrl);
+      const response = await fetch(wcgUrl, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
       if (response.ok) {
         const data = await response.json();
         if (data && data.features && data.features.length > 0) {
@@ -6034,79 +6050,28 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // P2: Spatial async job endpoints (buffer / intersect) — enqueue jobs that
-  // clients poll via GET /api/permitwise/jobs/:jobId (existing route, tenant-isolated).
-  // Reuses PermitwiseJobService for bounded execution, de-duplication, retries,
-  // and stalled-job recovery.
+  // P2: Spatial async job endpoints (buffer / intersect) — fail closed with
+  // HTTP 501 NOT_IMPLEMENTED until asynchronous spatial execution is built.
+  // Callers should use the synchronous /api/spatial/buffer and
+  // /api/spatial/intersect endpoints above.
   // ---------------------------------------------------------------------------
 
-  // POST /api/spatial/jobs/buffer — enqueue async buffer job
-  app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    try {
-      const { identity } = (req as any).auth;
-      const tenantId = identity.tenantId || null;
-      const userId = (req as any).auth.decodedToken.uid;
-      const { center, radiusMeters, steps, force } = req.body || {};
-      if (!center || !Array.isArray(center) || center.length !== 2) {
-        return res.status(400).json({ error: 'center [longitude, latitude] is required', code: 'MISSING_CENTER' });
-      }
-      if (!Number.isFinite(radiusMeters) || radiusMeters <= 0 || radiusMeters > 50000) {
-        return res.status(400).json({ error: 'radiusMeters must be > 0 and <= 50000', code: 'INVALID_RADIUS' });
-      }
-      assertSpatialCoord(center, 'center');
-
-      const proposal: Record<string, unknown> = {
-        operation: 'buffer',
-        center,
-        radiusMeters,
-        steps: steps ?? 64,
-      };
-      const result = await PermitwiseJobService.enqueueJob(
-        { tenantId, userId, sg26: 'spatial-buffer-' + crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26), proposal, force: Boolean(force) },
-        {}
-      );
-      res.status(202).json({
-        ...result,
-        operation: 'buffer',
-        crs: 'EPSG:4326',
-        provenance: spatialProvenance(),
-      });
-    } catch (err) {
-      const status = err.status || 500;
-      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
-    }
+  // POST /api/spatial/jobs/buffer — fail closed (not implemented)
+  app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), (_req, res) => {
+    res.status(501).json({
+      error: 'Asynchronous spatial buffer jobs are not implemented in this deployment. Use POST /api/spatial/buffer for synchronous buffer computation.',
+      code: 'NOT_IMPLEMENTED',
+      alternative: '/api/spatial/buffer',
+    });
   });
 
-  // POST /api/spatial/jobs/intersect — enqueue async intersect job
-  app.post('/api/spatial/jobs/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    try {
-      const { identity } = (req as any).auth;
-      const tenantId = identity.tenantId || null;
-      const userId = (req as any).auth.decodedToken.uid;
-      const { feature1, feature2, force } = req.body || {};
-      if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
-        return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
-      }
-
-      const proposal: Record<string, unknown> = {
-        operation: 'intersect',
-        feature1,
-        feature2,
-      };
-      const result = await PermitwiseJobService.enqueueJob(
-        { tenantId, userId, sg26: 'spatial-intersect-' + crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26), proposal, force: Boolean(force) },
-        {}
-      );
-      res.status(202).json({
-        ...result,
-        operation: 'intersect',
-        crs: 'EPSG:4326',
-        provenance: spatialProvenance(),
-      });
-    } catch (err) {
-      const status = err.status || 500;
-      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Intersect job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
-    }
+  // POST /api/spatial/jobs/intersect — fail closed (not implemented)
+  app.post('/api/spatial/jobs/intersect', planningLimiter, requireAuth({ structuredErrors: true }), (_req, res) => {
+    res.status(501).json({
+      error: 'Asynchronous spatial intersection jobs are not implemented in this deployment. Use POST /api/spatial/intersect for synchronous intersection computation.',
+      code: 'NOT_IMPLEMENTED',
+      alternative: '/api/spatial/intersect',
+    });
   });
 
   // 3. 15-Minute-City Accessibility API (Feature 3)
@@ -9046,6 +9011,16 @@ async function startServer() {
     const status = (err as { status?: number; statusCode?: number }).status || (err as { status?: number; statusCode?: number }).statusCode || 500;
     res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
   });
+  if (stalledJobRecoveryTimer) {
+    clearInterval(stalledJobRecoveryTimer);
+  }
+  stalledJobRecoveryTimer = setInterval(() => {
+    void PermitwiseJobService.recoverStalledJobs(STALLED_JOB_THRESHOLD_MS).catch((err) => {
+      console.error('[PermitwiseJobService] Stalled job recovery failed:', err);
+    });
+  }, STALLED_JOB_RECOVERY_INTERVAL_MS);
+  stalledJobRecoveryTimer.unref();
+
   activeHttpServer = httpServer;
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);

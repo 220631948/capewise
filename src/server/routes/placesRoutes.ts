@@ -89,6 +89,7 @@ import { haversineMeters } from '../../utils/haversine.ts';
 export const DEFAULT_NEARBY_SEARCH_CONCURRENCY = 3;
 const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_IN_FLIGHT_CATEGORY_FETCHES = 1000;
+const UPSTREAM_TIMEOUT_MS = 8_000;
 
 type CategoryFetchOutcome =
   | { status: 'ok'; category: AmenityCategory; places: PlaceRecord[]; fetchedAt: string }
@@ -368,7 +369,8 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
           'X-Goog-Api-Key': apiKey,
           'X-Goog-FieldMask': 'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating'
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
 
       const data = await response.json();
@@ -905,6 +907,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
           'X-Goog-Api-Key': apiKey,
           'X-Goog-FieldMask': DETAILS_FIELD_MASK,
         },
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
 
       if (!gRes.ok) {

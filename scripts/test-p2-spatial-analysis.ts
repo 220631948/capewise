@@ -135,26 +135,32 @@ test('P2-server: intersect returns intersects boolean', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Job enqueue endpoints
+// Job enqueue endpoints (fail closed with HTTP 501 NOT_IMPLEMENTED)
 // ---------------------------------------------------------------------------
 
-test('P2-server: spatial jobs/buffer enqueue returns 202', () => {
-  assertContains('P2 jobs/buffer route', serverContent, "app.post('/api/spatial/jobs/buffer'");
-  assertContains('P2 jobs/buffer status 202', serverContent, 'res.status(202).json');
+test('P2-server: spatial jobs/buffer fails closed with 501 NOT_IMPLEMENTED and points to /api/spatial/buffer', () => {
+  const match = /app\.post\(\s*['"]\/api\/spatial\/jobs\/buffer['"]([\s\S]*?)\}\);/.exec(serverContent);
+  assert.ok(match, 'P2 jobs/buffer route must exist');
+  const handlerBody = match[1];
+  assertContains('P2 jobs/buffer status 501', handlerBody, 'res.status(501).json');
+  assertContains('P2 jobs/buffer NOT_IMPLEMENTED code', handlerBody, "code: 'NOT_IMPLEMENTED'");
+  assertContains('P2 jobs/buffer alternative route', handlerBody, '/api/spatial/buffer');
+  assertNotContains('P2 jobs/buffer must not call PermitwiseJobService.enqueueJob', handlerBody, 'PermitwiseJobService.enqueueJob');
 });
 
-test('P2-server: spatial jobs/intersect enqueue returns 202', () => {
-  assertContains('P2 jobs/intersect route', serverContent, "app.post('/api/spatial/jobs/intersect'");
-  assertContains('P2 jobs/intersect status 202', serverContent, 'res.status(202).json');
+test('P2-server: spatial jobs/intersect fails closed with 501 NOT_IMPLEMENTED and points to /api/spatial/intersect', () => {
+  const match = /app\.post\(\s*['"]\/api\/spatial\/jobs\/intersect['"]([\s\S]*?)\}\);/.exec(serverContent);
+  assert.ok(match, 'P2 jobs/intersect route must exist');
+  const handlerBody = match[1];
+  assertContains('P2 jobs/intersect status 501', handlerBody, 'res.status(501).json');
+  assertContains('P2 jobs/intersect NOT_IMPLEMENTED code', handlerBody, "code: 'NOT_IMPLEMENTED'");
+  assertContains('P2 jobs/intersect alternative route', handlerBody, '/api/spatial/intersect');
+  assertNotContains('P2 jobs/intersect must not call PermitwiseJobService.enqueueJob', handlerBody, 'PermitwiseJobService.enqueueJob');
 });
 
-test('P2-server: job enqueue uses PermitwiseJobService', () => {
-  assertContains('P2 job service enqueue', serverContent, 'PermitwiseJobService.enqueueJob');
-});
-
-test('P2-server: job enqueue includes dedupe hash', () => {
-  assertContains('P2 job dedupe hash', serverContent, 'crypto.createHash(');
-  assertContains('P2 job dedupe hash', serverContent, '.digest(');
+test('P2-server: stalled job recovery runs on interval and clears on shutdown', () => {
+  assertContains('P2 stalled job recovery interval', serverContent, 'PermitwiseJobService.recoverStalledJobs');
+  assertContains('P2 stalled job recovery clearInterval', serverContent, 'clearInterval(stalledJobRecoveryTimer)');
 });
 
 test('P2-server: GET /api/permitwise/jobs/:jobId exists for polling', () => {

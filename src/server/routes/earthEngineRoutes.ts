@@ -69,6 +69,8 @@ import {
 } from '../googleApiUrl.ts';
 import type { RequestHandler } from 'express';
 
+const UPSTREAM_TIMEOUT_MS = 8_000;
+
 /** GET /api/earth-engine/status — credential presence, never credential value. */
 export function createEarthEngineStatusHandler(): RequestHandler {
   return (_req, res) => {
@@ -165,7 +167,7 @@ export function createEarthEngineTileHandler(): RequestHandler {
 
     try {
       const eeUrl = buildEarthEngineTileUrl({ mapId, z, x, y, apiKey });
-      const imgRes = await fetch(eeUrl);
+      const imgRes = await fetch(eeUrl, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
       if (!imgRes.ok) throw new Error(`EE API returned HTTP ${imgRes.status}`);
 
       const arrayBuffer = await imgRes.arrayBuffer();

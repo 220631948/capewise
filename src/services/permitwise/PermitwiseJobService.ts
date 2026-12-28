@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { isValidSg26, normalizeSg26 } from './sg26';
 import type { AuthedRequest } from '../../server/authGuard';
+import { safeErrorMessage } from '../../server/http/sendSafeError';
 
 export { isValidSg26 };
 
@@ -97,20 +98,77 @@ export interface IPermitwiseJobStore {
   listStalledJobs(staleThresholdMs: number): Promise<PermitwiseJobRecord[]>;
 }
 
+export interface MemoryPermitwiseJobStoreOptions {
+  maxEntries?: number;
+  ttlMs?: number;
+}
+
+export const DEFAULT_MAX_JOB_STORE_ENTRIES = 500;
+export const DEFAULT_JOB_STORE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+interface StoredJobEntry {
+  record: PermitwiseJobRecord;
+  expiresAt: number;
+}
+
 export class MemoryPermitwiseJobStore implements IPermitwiseJobStore {
-  private jobs = new Map<string, PermitwiseJobRecord>();
+  private jobs = new Map<string, StoredJobEntry>();
+  private readonly maxEntries: number;
+  private readonly ttlMs: number;
+
+  constructor(options: MemoryPermitwiseJobStoreOptions = {}) {
+    this.maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_JOB_STORE_ENTRIES);
+    this.ttlMs = Math.max(1, options.ttlMs ?? DEFAULT_JOB_STORE_TTL_MS);
+  }
+
+  private pruneExpired(now = Date.now()): void {
+    for (const [jobId, entry] of this.jobs.entries()) {
+      if (entry.expiresAt <= now) {
+        this.jobs.delete(jobId);
+      }
+    }
+  }
+
+  public get size(): number {
+    this.pruneExpired();
+    return this.jobs.size;
+  }
 
   public async saveJob(job: PermitwiseJobRecord): Promise<void> {
-    this.jobs.set(job.jobId, { ...job });
+    const now = Date.now();
+    this.pruneExpired(now);
+    // Delete first so re-insertion refreshes LRU recency order.
+    if (this.jobs.has(job.jobId)) {
+      this.jobs.delete(job.jobId);
+    }
+    this.jobs.set(job.jobId, {
+      record: { ...job },
+      expiresAt: now + this.ttlMs,
+    });
+    while (this.jobs.size > this.maxEntries) {
+      const oldestKey = this.jobs.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.jobs.delete(oldestKey);
+    }
   }
 
   public async getJob(jobId: string): Promise<PermitwiseJobRecord | null> {
-    const job = this.jobs.get(jobId);
-    return job ? { ...job } : null;
+    const entry = this.jobs.get(jobId);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      this.jobs.delete(jobId);
+      return null;
+    }
+    // Refresh LRU recency on read.
+    this.jobs.delete(jobId);
+    this.jobs.set(jobId, entry);
+    return { ...entry.record };
   }
 
   public async findActiveJobByDedupeHash(dedupeHash: string): Promise<PermitwiseJobRecord | null> {
-    for (const job of this.jobs.values()) {
+    this.pruneExpired();
+    for (const entry of this.jobs.values()) {
+      const job = entry.record;
       if (job.dedupeHash === dedupeHash && (job.status === 'QUEUED' || job.status === 'RUNNING')) {
         return { ...job };
       }
@@ -120,8 +178,10 @@ export class MemoryPermitwiseJobStore implements IPermitwiseJobStore {
 
   public async listStalledJobs(staleThresholdMs: number): Promise<PermitwiseJobRecord[]> {
     const now = Date.now();
+    this.pruneExpired(now);
     const stalled: PermitwiseJobRecord[] = [];
-    for (const job of this.jobs.values()) {
+    for (const entry of this.jobs.values()) {
+      const job = entry.record;
       if (job.status === 'RUNNING' && job.startedAt) {
         const startedTime = new Date(job.startedAt).getTime();
         if (now - startedTime > staleThresholdMs) {
@@ -283,6 +343,19 @@ export class PermitwiseJobService {
     }
 
     if (job.status === 'COMPLETED' || job.status === 'CANCELLED') {
+      return job;
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      job.status = 'FAILED';
+      job.error = {
+        code: 'NOT_IMPLEMENTED',
+        message: 'Asynchronous PermitWise feasibility execution is not enabled in production.',
+        stage: job.currentStage,
+        retryable: false,
+      };
+      job.completedAt = new Date().toISOString();
+      await store.saveJob(job);
       return job;
     }
 
@@ -451,6 +524,14 @@ export class PermitwiseJobService {
       }
       const { tenantId, userId } = authResult;
 
+      if (process.env.NODE_ENV === 'production') {
+        res.status(501).json({
+          error: 'Asynchronous PermitWise feasibility assessment jobs are not implemented in production.',
+          code: 'NOT_IMPLEMENTED',
+        });
+        return;
+      }
+
       const { sg26, proposal, webhookUrl, force } = (req.body ?? {}) as {
         sg26?: string;
         proposal?: Record<string, unknown>;
@@ -480,9 +561,8 @@ export class PermitwiseJobService {
 
       res.status(202).json(result);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({
-        error: `Failed to enqueue assessment job: ${message}`,
+        error: safeErrorMessage(err, { status: 500, message: 'Failed to enqueue assessment job.' }),
         code: 'JOB_ENQUEUE_ERROR',
       });
     }
@@ -554,9 +634,8 @@ export class PermitwiseJobService {
         error: job.error,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({
-        error: `Failed to fetch job status: ${message}`,
+        error: safeErrorMessage(err, { status: 500, message: 'Failed to fetch job status.' }),
         code: 'JOB_STATUS_ERROR',
       });
     }
