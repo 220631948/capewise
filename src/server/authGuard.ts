@@ -65,6 +65,7 @@
  */
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
+import { isAuthAccountRejectedError } from './authStatusCache.ts';
 
 export interface RequesterIdentity {
   role: string | null;
@@ -124,6 +125,13 @@ export function createRequireAuth(
       (req as AuthedRequest).auth = { decodedToken: decoded, identity };
       next();
     } catch (err) {
+      if (isAuthAccountRejectedError(err)) {
+        res.status(401).json({
+          error: err.message,
+          ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
+        });
+        return;
+      }
       next(err);
     }
   };
@@ -182,7 +190,15 @@ export async function enforceSearchAccess(
   } catch {
     return { allowed: false, status: 401, error: 'invalid or expired token' };
   }
-  const identity = await deps.resolveIdentity(decoded);
+  let identity: RequesterIdentity;
+  try {
+    identity = await deps.resolveIdentity(decoded);
+  } catch (err) {
+    if (isAuthAccountRejectedError(err)) {
+      return { allowed: false, status: 401, error: err.message };
+    }
+    throw err;
+  }
   if (tenantId && !identity.isSuperAdmin && identity.tenantId !== tenantId) {
     return { allowed: false, status: 403, error: 'requester identity does not match requested tenant' };
   }

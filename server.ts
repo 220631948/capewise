@@ -538,7 +538,16 @@ import {
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
-import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
+import {
+  createRequireEntitlement,
+  invalidateEntitlementCache,
+} from "./src/server/requireEntitlement.ts";
+import {
+  AuthAccountRejectedError,
+  clearAuthStatusCache,
+  createCachedAuthVerifier,
+  invalidateAuthStatusCache,
+} from './src/server/authStatusCache.ts';
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
@@ -930,7 +939,7 @@ async function startServer() {
    */
   const resolveRequesterIdentity = async (
     decodedToken: unknown,
-    opts: { db?: FirebaseFirestore.Firestore | null } = {},
+    _opts: { db?: FirebaseFirestore.Firestore | null } = {},
   ): Promise<{
     role: string | null;
     uid: string | null;
@@ -939,53 +948,38 @@ async function startServer() {
     isSuperAdmin: boolean;
     isTenantAdmin: boolean;
   }> => {
-    const token = decodedToken as { uid?: string; email?: string; role?: string; tenantId?: string | null; isSuperAdmin?: boolean; [key: string]: unknown };
+    const token = decodedToken as { uid?: string; email?: string; [key: string]: unknown } | null | undefined;
+    const uid = typeof token?.uid === 'string' && token.uid.trim() ? token.uid.trim() : null;
+    if (!uid) {
+      throw new AuthAccountRejectedError('Missing user identifier', 'UNAUTHENTICATED');
+    }
+
+    const adminAuth = getAdminAuth();
+    if (!adminAuth) {
+      throw new Error('Firebase Admin Auth not initialized');
+    }
+
+    // 1. Live or short-TTL cached Firebase Auth status and server-minted custom claims.
+    // Disabled/deleted accounts throw AuthAccountRejectedError (401); upstream
+    // lookup failures propagate (500) with no stale JWT claim fallback.
+    const authVerifier = createCachedAuthVerifier({ adminAuth });
+    const status = await authVerifier.getUserStatus(uid);
+    const claims = status.customClaims || {};
+
     let role: string | null = null;
     let tenantId: string | null = null;
-    let claimSuperFlag = false;
-
-    // 1. Server-minted custom claims - the source firestore.rules trusts.
-    const adminAuth = getAdminAuth();
-    if (adminAuth && token?.uid) {
-      try {
-        const authUser = await adminAuth.getUser(token.uid);
-        const claims = (authUser && authUser.customClaims) || {};
-        if (typeof claims.role === 'string' && claims.role) role = claims.role;
-        // An explicit tenantId key (including null for platform admins) counts as
-        // resolved so we do not resurrect a stale tenant from the profile.
-        if (claims && typeof claims === 'object' && 'tenantId' in claims) {
-          tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
-        }
-        claimSuperFlag = claims.isSuperAdmin === true;
-      } catch (e) {
-        // Deleted/deactivated Auth accounts expose no claims; fall through.
-      }
+    if (typeof claims.role === 'string' && claims.role) role = claims.role;
+    if (claims && typeof claims === 'object' && 'tenantId' in claims) {
+      tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
     }
-
-    // 2. Claims embedded in the ID token itself (present once a custom token
-    //    minted by the dev-auth route has been exchanged client-side).
-    if (token) {
-      if (!role && typeof token.role === 'string' && token.role) {
-        role = token.role;
-      }
-      if (!tenantId && 'tenantId' in token) {
-        tenantId =
-          typeof token.tenantId === 'string' && token.tenantId
-            ? token.tenantId
-            : null;
-      }
-    }
-
-    // No profile fallback: authorization derives ONLY from verified custom claims.
-    // A stale /users or /user_profiles profile must never override or supplement
-    // claims — that would be a privilege escalation path (M13).
+    const claimSuperFlag = claims.isSuperAdmin === true;
 
     const normalized = role === 'superadmin' ? 'super_admin' : role;
     const isSuperAdmin = claimSuperFlag || SUPER_ADMIN_ROLES.includes(normalized ?? '');
     return {
       role: normalized,
-      uid: token.uid ?? null,
-      email: token.email ?? null,
+      uid,
+      email: typeof token?.email === 'string' ? token.email : null,
       tenantId,
       isSuperAdmin,
       isTenantAdmin: isSuperAdmin || normalized === 'tenant_admin' || normalized === 'owner',
@@ -1004,8 +998,14 @@ async function startServer() {
         res.status(500).json({ error: 'Firebase Admin not initialized' });
         return;
       }
+      const authVerifier = createCachedAuthVerifier({
+        adminAuth: {
+          verifyIdToken: (idToken, checkRevoked) => adminAuth.verifyIdToken(idToken, checkRevoked),
+          getUser: (uid) => adminAuth.getUser(uid),
+        },
+      });
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
+        verifyToken: (idToken) => authVerifier.verifyToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
       createRequireRole(roles, deps)(req, res, next);
@@ -1030,8 +1030,14 @@ async function startServer() {
         });
         return;
       }
+      const authVerifier = createCachedAuthVerifier({
+        adminAuth: {
+          verifyIdToken: (idToken, checkRevoked) => adminAuth.verifyIdToken(idToken, checkRevoked),
+          getUser: (uid) => adminAuth.getUser(uid),
+        },
+      });
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
+        verifyToken: (idToken) => authVerifier.verifyToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
       if (options.allowApiKey) {
@@ -1469,8 +1475,9 @@ async function startServer() {
     if (extractBearerToken(req) && !adminAuth) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
+    const searchAuthVerifier = adminAuth ? createCachedAuthVerifier({ adminAuth }) : null;
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
-      verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
+      verifyToken: (idToken) => searchAuthVerifier!.verifyToken(idToken),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
     });
     if (searchAccess.allowed === false) {
@@ -1920,6 +1927,7 @@ async function startServer() {
       }
 
       await getAdminAuth()!.setCustomUserClaims(user.uid, { role: assignedRole, tenantId });
+      invalidateAuthStatusCache(user.uid);
       
       await db.collection('tenants').doc(tenantId).collection('users').doc(user.uid).set({
         email,
@@ -2716,6 +2724,7 @@ async function startServer() {
 
       // 2. Set custom claims for tenant isolation
       await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
+      invalidateAuthStatusCache(user.uid);
 
       // 3. Create user profile in firestore
       await db.collection('user_profiles').doc(user.uid).set({
@@ -2776,6 +2785,7 @@ async function startServer() {
 
       // 2. Set custom claims for tenant isolation
       await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
+      invalidateAuthStatusCache(user.uid);
 
       // 3. Log invite in /adminInvites collection
       await db.collection('adminInvites').doc(user.uid).set({
@@ -2808,7 +2818,10 @@ async function startServer() {
   const forcePasswordResetHandler = createForcePasswordResetHandler({
     isInitialized: () => Boolean(getAdminApp() && getDb()),
     getUser: (uid) => getAdminAuth()!.getUser(uid),
-    revokeRefreshTokens: (uid) => getAdminAuth()!.revokeRefreshTokens(uid),
+    revokeRefreshTokens: async (uid) => {
+      await getAdminAuth()!.revokeRefreshTokens(uid);
+      invalidateAuthStatusCache(uid);
+    },
     generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
   });
 
@@ -3114,6 +3127,10 @@ async function startServer() {
           return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
         }
 
+        if (tenantId) {
+          invalidateEntitlementCache(tenantId);
+        }
+
         return res.status(200).json({
           received: true,
           success: subResult.success,
@@ -3415,6 +3432,7 @@ async function startServer() {
         const updated = await subStore.cancelSubscriptionAtPeriodEnd(tenantId, {
           requiresManualReconciliation,
         });
+        invalidateEntitlementCache(tenantId);
         const { decodedToken, identity } = (req as AuthedRequest).auth;
 
         try {
@@ -3525,6 +3543,7 @@ async function startServer() {
         }
 
         const updated = await subStore.resumeSubscription(tenantId);
+        invalidateEntitlementCache(tenantId);
         const { decodedToken, identity } = (req as AuthedRequest).auth;
 
         try {
@@ -3666,6 +3685,7 @@ async function startServer() {
           }
 
           const updated = await subStore.updateSubscriptionPlan(tenantId, targetPlan.id);
+          invalidateEntitlementCache(tenantId);
 
           try {
             await getAuditLogService().logEvent({
@@ -5541,6 +5561,7 @@ async function startServer() {
       // Set custom claims
       const claims = { role: 'tenant_admin', tenantId };
       await getAdminAuth()!.setCustomUserClaims(uid, claims);
+      invalidateAuthStatusCache(uid);
 
       // Save to Firestore (users + user_profiles)
       const firestoreUser = {
@@ -7863,7 +7884,11 @@ async function startServer() {
   const objectionPackEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
     const db = getDb();
     if (!db) {
-      return next();
+      res.status(500).json({
+        error: 'Database not initialized',
+        code: 'ENTITLEMENT_CHECK_FAILED',
+      });
+      return;
     }
     const subStore = new SubscriptionStore({ db });
     createRequireEntitlement({ getSubscription: (tId) => subStore.getSubscription(tId) }, "objection-pack", { enforceQuota: true })(req, res, next);
@@ -8006,6 +8031,7 @@ async function startServer() {
       // Set custom claims which can be checked by firestore.rules
       const claims = { role: targetRole, tenantId: sanitizedTenantId };
       await getAdminAuth()!.setCustomUserClaims(uid, claims);
+      invalidateAuthStatusCache(uid);
 
       // Create custom token so the client can optionally refresh claims immediately
       const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
@@ -8218,6 +8244,7 @@ async function startServer() {
       // Apply Custom Custom User Claims
       const claims = { role, tenantId };
       await getAdminAuth()!.setCustomUserClaims(uid, claims);
+      invalidateAuthStatusCache(uid);
 
       // Generate a fresh claims Custom JWT Token
       const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
@@ -8364,6 +8391,7 @@ async function startServer() {
 
       const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
       await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
+      invalidateAuthStatusCache(targetUser.uid);
 
       const firestoreUser = {
         uid: targetUser.uid,
@@ -8775,6 +8803,7 @@ async function startServer() {
                   role: 'tenant_admin',
                   tenantId: usr3Data?.tenantId || 'tenant_cct_01'
                 });
+                invalidateAuthStatusCache(newAuthUser.uid);
                 await db.collection('user_profiles').doc(newAuthUser.uid).set({
                   ...usr3Data,
                   uid: newAuthUser.uid,
@@ -8845,6 +8874,11 @@ async function startServer() {
         sqlHostConfigured: Boolean(process.env.SQL_HOST),
       });
       actionsTaken.push(...syncResult.actionsTaken);
+      if (targetUid) {
+        invalidateAuthStatusCache(targetUid);
+      } else {
+        clearAuthStatusCache();
+      }
 
       res.json({
         success: true,
