@@ -192,11 +192,11 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
                </div>
                <p className="text-[10px] text-surface-500 truncate mt-0.5">{place.formattedAddress}</p>
                <div className="flex items-center gap-2 mt-1.5">
-                  <span className="text-[9px] font-extrabold uppercase text-primary-400 tracking-tighter">
+                  <span className="text-caption font-extrabold uppercase text-primary-400 tracking-tighter">
                     {place.primaryType?.replace('_', ' ')}
                   </span>
                   {place.userRatingCount > 0 && (
-                    <span className="text-[9px] text-surface-400 font-mono">
+                    <span className="text-caption text-surface-400 font-mono">
                       ({place.userRatingCount} reviews)
                     </span>
                   )}
