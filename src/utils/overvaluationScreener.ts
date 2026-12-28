@@ -272,10 +272,10 @@ export function evaluateOvervaluationScreening(
       )
     : null;
 
-  let verdict: ObjectionStrengthVerdict = 'WEAK';
-  let verdictLabel = 'Weak';
-  let verdictHeadline = 'Limited financial case for a formal valuation objection';
-  let verdictRationale = '';
+  let verdict: ObjectionStrengthVerdict;
+  let verdictLabel: string;
+  let verdictHeadline: string;
+  let verdictRationale: string;
 
   const hasCriticalGvAnomaly =
     gv2022JumpPct !== null &&
