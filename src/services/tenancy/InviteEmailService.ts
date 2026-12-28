@@ -59,6 +59,15 @@ export interface InviteEmailServiceDeps {
   fetchImpl?: typeof fetch;
 }
 
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export class InviteEmailService {
   private readonly db: InviteEmailServiceDeps['db'];
   private readonly env: Record<string, string | undefined>;
@@ -90,11 +99,18 @@ export class InviteEmailService {
       `This link expires on ${payload.expiresAt}.`,
     ].join('\n');
 
+    const escapedInviter = escapeHtml(inviter);
+    const escapedTenant = escapeHtml(safeTenant);
+    const escapedRole = escapeHtml(payload.role);
+    const escapedClaimUrl = escapeHtml(payload.claimUrl);
+    const escapedInviteCode = escapeHtml(payload.inviteCode);
+    const escapedExpiresAt = escapeHtml(payload.expiresAt);
+
     const html = [
       `<p>Hello,</p>`,
-      `<p>You have been invited${inviter} to join the <strong>${safeTenant}</strong> workspace on CapeWise as a <strong>${payload.role}</strong>.</p>`,
-      `<p><a href="${payload.claimUrl}">Accept your single-use invitation</a></p>`,
-      `<p>Invite code: <code>${payload.inviteCode}</code><br/>Expires: ${payload.expiresAt}</p>`,
+      `<p>You have been invited${escapedInviter} to join the <strong>${escapedTenant}</strong> workspace on CapeWise as a <strong>${escapedRole}</strong>.</p>`,
+      `<p><a href="${escapedClaimUrl}">Accept your single-use invitation</a></p>`,
+      `<p>Invite code: <code>${escapedInviteCode}</code><br/>Expires: ${escapedExpiresAt}</p>`,
     ].join('');
 
     return { subject, text, html };

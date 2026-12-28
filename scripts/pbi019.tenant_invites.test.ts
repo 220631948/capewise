@@ -453,8 +453,31 @@ test('TenantInviteService - list and revoke invites with strict tenant isolation
     }
   );
 
-  // Verify 48-bit (12-char hex) CSPRNG code format INV-XXXXXXXXXXXX
-  assert.strictEqual(/^INV-[0-9A-F]{12}$/.test(invA.code), true, `Expected INV-<12 hex chars>, got ${invA.code}`);
+  // Verify 128-bit (32-char hex) CSPRNG code format INV-<32 hex chars>
+  assert.strictEqual(/^INV-[0-9A-F]{32}$/.test(invA.code), true, `Expected INV-<32 hex chars>, got ${invA.code}`);
+
+  // Verify backward-compatible lookup & redemption for active legacy 48-bit codes
+  const legacy48BitCode = 'INV-A1B2C3D4E5F6';
+  await store.createInvite({
+    code: legacy48BitCode,
+    tenantId: 'tenant-alpha',
+    tenantName: 'Alpha',
+    role: 'standard_user',
+    email: null,
+    targetEmail: null,
+    active: true,
+    usedCount: 0,
+    maxUses: 1,
+    claimedBy: [],
+    createdByUid: 'adm-1',
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  const legacyFetched = await service.getInvite(legacy48BitCode);
+  assert.ok(legacyFetched, 'Legacy 48-bit invite code must remain retrievable until expiry');
+  const legacyRedeemed = await service.redeemInvite(legacy48BitCode, { uid: 'legacy-user-1' });
+  assert.strictEqual(legacyRedeemed.alreadyClaimed, false);
+  assert.strictEqual(legacyRedeemed.invite.tenantId, 'tenant-alpha');
 });
 
 test('server.ts - no hardcoded COCT-MEM-998 or PRO-CAPE-101 fallback invite creation', () => {

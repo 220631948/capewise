@@ -403,6 +403,12 @@ import {
   resolveOptionalCheckoutRedirectUrl,
   validateCheckoutRedirectUrl,
 } from './src/server/http/checkoutUrls.ts';
+import {
+  buildInviteClaimUrl,
+  calculatePendingInviteSeats,
+  createInviteValidateRateLimiters,
+  evaluateTenantSeatCapacity,
+} from './src/server/http/invitePipeline.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -793,6 +799,11 @@ const invitePreviewLimiter = rateLimit({
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
+
+const {
+  preAuthLimiter: inviteValidatePreAuthLimiter,
+  perUserLimiter: inviteValidateLimiter,
+} = createInviteValidateRateLimiters();
 
 const billingLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -2082,23 +2093,134 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  const evaluateInviteSeatCap = async (
+    db: FirebaseFirestore.Firestore,
+    targetTenantId: string,
+    requestedUses: number,
+    isSuperAdmin: boolean,
+    isOpenMultiUse: boolean,
+  ) => {
+    const tenantSnap = await db.collection('tenants').doc(targetTenantId).get();
+    if (!tenantSnap.exists) {
+      return { tenantExists: false as const, tenantName: targetTenantId };
+    }
+    const tenantData = tenantSnap.data() || {};
+    const subStore = new SubscriptionStore({ db });
+    const subscription = await subStore.getSubscription(targetTenantId);
+    const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
+    const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
+    const currentUsers = Number(tenantData.currentUsers ?? 1);
+    const existingInvites = await getTenantInviteService().listInvites({ role: 'super_admin' }, targetTenantId);
+    const pendingSeats = calculatePendingInviteSeats(existingInvites);
+    const evaluation = evaluateTenantSeatCapacity({
+      currentUsers,
+      pendingSeats,
+      maxUsers,
+      requestedUses,
+      isSuperAdmin,
+      isOpenMultiUse,
+    });
+    return {
+      tenantExists: true as const,
+      tenantName: typeof tenantData.name === 'string' && tenantData.name ? tenantData.name : targetTenantId,
+      evaluation,
+    };
+  };
+
+  app.post('/api/admin/invites', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin || identity.role === 'super_admin';
     const requester = {
       uid: decodedToken.uid,
       role: identity.role || 'standard_user',
       tenantId: identity.tenantId || undefined,
     };
     const { tenantId, tenantName, role, maxUses, expiresInHours, targetEmail } = req.body || {};
+    const parsedMaxUses = maxUses !== undefined ? parseInt(String(maxUses), 10) : 1;
+    const parsedExpiresInHours = expiresInHours !== undefined ? parseInt(String(expiresInHours), 10) : undefined;
+    const requestedTenantId = typeof tenantId === 'string' ? tenantId.trim() : '';
+    const effectiveTenantId = isSuper ? (requestedTenantId || requester.tenantId || 'default') : (requester.tenantId || '');
 
     try {
+      const db = getDb();
+      if (db && effectiveTenantId && (!isSuper ? (!requestedTenantId || requestedTenantId === requester.tenantId) : true)) {
+        const isOpenMultiUse =
+          Number.isInteger(parsedMaxUses) &&
+          parsedMaxUses > 1 &&
+          !(typeof targetEmail === 'string' && targetEmail.trim().length > 0);
+        const seatCheck = await evaluateInviteSeatCap(
+          db,
+          effectiveTenantId,
+          Number.isInteger(parsedMaxUses) && parsedMaxUses > 0 ? parsedMaxUses : 1,
+          isSuper,
+          isOpenMultiUse,
+        );
+        if (!seatCheck.tenantExists && !isSuper) {
+          try {
+            await getAuditLogService().logEvent({
+              tenantId: effectiveTenantId,
+              action: 'tenant.invite.rejected',
+              outcome: 'denied',
+              actor: {
+                uid: decodedToken.uid,
+                email: decodedToken.email,
+                role: identity.role || undefined,
+                rawIp: req.ip,
+              },
+              resourceType: 'tenant_invite',
+              metadata: { reason: 'TENANT_NOT_FOUND', endpoint: '/api/admin/invites' },
+            });
+          } catch (auditErr) {
+            console.warn('[Admin Invites] Failed to record audit log:', auditErr);
+          }
+          return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
+        }
+        if (seatCheck.tenantExists && !seatCheck.evaluation.allowed) {
+          try {
+            await getAuditLogService().logEvent({
+              tenantId: effectiveTenantId,
+              action: 'tenant.invite.rejected',
+              outcome: 'denied',
+              actor: {
+                uid: decodedToken.uid,
+                email: decodedToken.email,
+                role: identity.role || undefined,
+                rawIp: req.ip,
+              },
+              resourceType: 'tenant_invite',
+              metadata: {
+                reason: seatCheck.evaluation.code,
+                endpoint: '/api/admin/invites',
+                currentUsers: seatCheck.evaluation.currentUsers,
+                pendingSeats: seatCheck.evaluation.pendingSeats,
+                requestedSeats: seatCheck.evaluation.requestedSeats,
+                maxUsers: seatCheck.evaluation.maxUsers,
+              },
+            });
+          } catch (auditErr) {
+            console.warn('[Admin Invites] Failed to record audit log:', auditErr);
+          }
+          return res.status(seatCheck.evaluation.statusCode || 409).json({
+            error: seatCheck.evaluation.error,
+            code: seatCheck.evaluation.code || 'SEAT_LIMIT_REACHED',
+            upgradeRequired: true,
+            upgradeUrl: '/app/settings?tab=billing',
+            currentUsers: seatCheck.evaluation.currentUsers,
+            pendingSeats: seatCheck.evaluation.pendingSeats,
+            requestedSeats: seatCheck.evaluation.requestedSeats,
+            availableSeats: seatCheck.evaluation.availableSeats,
+            maxUsers: seatCheck.evaluation.maxUsers,
+          });
+        }
+      }
+
       const inviteService = getTenantInviteService();
       const invite = await inviteService.createInvite(requester, {
         tenantId,
         tenantName,
         role,
-        maxUses: maxUses !== undefined ? parseInt(String(maxUses), 10) : undefined,
-        expiresInHours: expiresInHours !== undefined ? parseInt(String(expiresInHours), 10) : undefined,
+        maxUses: maxUses !== undefined ? parsedMaxUses : undefined,
+        expiresInHours: parsedExpiresInHours,
         targetEmail,
       });
 
@@ -2138,6 +2260,23 @@ async function startServer() {
       });
     } catch (err) {
       if (err instanceof TenantInviteError) {
+        try {
+          await getAuditLogService().logEvent({
+            tenantId: effectiveTenantId || 'platform',
+            action: 'tenant.invite.rejected',
+            outcome: 'denied',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'tenant_invite',
+            metadata: { reason: err.code, endpoint: '/api/admin/invites' },
+          });
+        } catch (auditErr) {
+          console.warn('[Admin Invites] Failed to record audit log:', auditErr);
+        }
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
       return sendSafeError(res, err, { message: 'Internal failure creating invite' });
@@ -2273,25 +2412,49 @@ async function startServer() {
     }
 
     try {
-      const tenantSnap = await db.collection('tenants').doc(resolvedTenantId).get();
-      if (!tenantSnap.exists) {
+      const seatCheck = await evaluateInviteSeatCap(
+        db,
+        resolvedTenantId,
+        1,
+        identity.isSuperAdmin,
+        false,
+      );
+      if (!seatCheck.tenantExists) {
         return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
       }
-      const tenantData = tenantSnap.data() || {};
-      const subStore = new SubscriptionStore({ db });
-      const subscription = await subStore.getSubscription(resolvedTenantId);
-      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
-      const currentUsers = Number(tenantData.currentUsers ?? 1);
-
-      if (currentUsers >= maxUsers) {
-        return res.status(409).json({
-          error: `Workspace seat limit reached (${currentUsers} of ${maxUsers} seats used). Upgrade your plan to add more team members.`,
-          code: 'SEAT_LIMIT_REACHED',
+      if (!seatCheck.evaluation.allowed) {
+        try {
+          await getAuditLogService().logEvent({
+            tenantId: resolvedTenantId,
+            action: 'tenant.invite.rejected',
+            outcome: 'denied',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'tenant_invite',
+            metadata: {
+              reason: seatCheck.evaluation.code,
+              endpoint: '/api/tenants/invites',
+              currentUsers: seatCheck.evaluation.currentUsers,
+              pendingSeats: seatCheck.evaluation.pendingSeats,
+              maxUsers: seatCheck.evaluation.maxUsers,
+            },
+          });
+        } catch (auditErr) {
+          console.warn('[Tenant Invites] Failed to record audit log:', auditErr);
+        }
+        return res.status(seatCheck.evaluation.statusCode || 409).json({
+          error: seatCheck.evaluation.error,
+          code: seatCheck.evaluation.code || 'SEAT_LIMIT_REACHED',
           upgradeRequired: true,
           upgradeUrl: '/app/settings?tab=billing',
-          currentUsers,
-          maxUsers,
+          currentUsers: seatCheck.evaluation.currentUsers,
+          pendingSeats: seatCheck.evaluation.pendingSeats,
+          availableSeats: seatCheck.evaluation.availableSeats,
+          maxUsers: seatCheck.evaluation.maxUsers,
         });
       }
 
@@ -2304,18 +2467,17 @@ async function startServer() {
       const inviteService = getTenantInviteService();
       const invite = await inviteService.createInvite(requester, {
         tenantId: resolvedTenantId,
-        tenantName: typeof tenantData.name === 'string' && tenantData.name ? tenantData.name : resolvedTenantId,
+        tenantName: seatCheck.tenantName,
         role: normalizedRequestedRole,
         maxUses: 1,
         expiresInHours: 72,
         targetEmail: emailRaw,
       });
 
-      const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
-        ? req.headers.origin
-        : (process.env.APP_BASE_URL || 'https://capewise.co.za');
-      const inviteUrl = `/join?invite=${encodeURIComponent(invite.code)}`;
-      const claimUrl = `${originHeader.replace(/\/$/, '')}${inviteUrl}`;
+      const { inviteUrl, claimUrl } = buildInviteClaimUrl(
+        invite.code,
+        getCheckoutUrlConfigFromEnv(PORT),
+      );
 
       const emailService = new InviteEmailService({ db });
       const dispatch = await emailService.sendInviteEmail({
@@ -2751,64 +2913,165 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
+  // Legacy admin invite endpoint redirected onto the canonical TenantInviteService + InviteEmailService pipeline.
+  // Never creates unverified Firebase Auth accounts or returns raw password reset links.
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner', 'super_admin']), async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const isSuper = identity.isSuperAdmin;
+    const isSuper = identity.isSuperAdmin || identity.role === 'super_admin';
     const callerTenantId = identity.tenantId ?? null;
+    const { email, role, tenantId } = req.body || {};
+    const emailRaw = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const requestedTenantId = typeof tenantId === 'string' ? tenantId.trim() : '';
+    const resolvedTenantId = isSuper ? (requestedTenantId || callerTenantId || '') : (callerTenantId || '');
 
-    const { email, displayName, role, tenantId } = req.body;
+    const logLegacyRejection = async (reason: string, targetTenant?: string | null) => {
+      try {
+        await getAuditLogService().logEvent({
+          tenantId: targetTenant || resolvedTenantId || 'platform',
+          action: 'tenant.invite.legacy_rejected',
+          outcome: 'denied',
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          resourceType: 'tenant_invite',
+          metadata: {
+            endpoint: '/api/admin/invite',
+            reason,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[Legacy Admin Invite] Failed to record rejection audit log:', auditErr);
+      }
+    };
 
     try {
-      if (!isSuper && callerTenantId !== tenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot invite user for a different tenant" });
+      if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
+        await logLegacyRejection('INVALID_EMAIL');
+        return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
+      }
+
+      if (!isSuper && (!callerTenantId || (requestedTenantId && callerTenantId !== requestedTenantId))) {
+        await logLegacyRejection('TENANT_MISMATCH', requestedTenantId || callerTenantId);
+        return res.status(403).json({ error: 'Forbidden: Cannot invite user for a different tenant', code: 'TENANT_MISMATCH' });
+      }
+
+      if (!resolvedTenantId) {
+        await logLegacyRejection('TENANT_REQUIRED');
+        return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
       }
 
       // Role allowlist: unknown roles are rejected outright, and only a
-      // super_admin may mint super_admin (domain-global per AGENTS.md 3).
+      // super_admin may mint super_admin.
       const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
       if (!role || !ASSIGNABLE_ROLES.includes(role)) {
-        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+        await logLegacyRejection('INVALID_ROLE', resolvedTenantId);
+        return res.status(400).json({ error: 'Invalid role: must be standard_user, tenant_admin, or super_admin', code: 'INVALID_ROLE' });
       }
       if (!isSuper && role === 'super_admin') {
-        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
+        await logLegacyRejection('ROLE_ESCALATION_FORBIDDEN', resolvedTenantId);
+        return res.status(403).json({ error: 'Forbidden: Only super_admin can assign super_admin', code: 'ROLE_ESCALATION_FORBIDDEN' });
       }
 
-      // 1. Create user without password
-      const user = await getAdminAuth()!.createUser({
-        email,
-        displayName,
-        emailVerified: false,
+      const seatCheck = await evaluateInviteSeatCap(db, resolvedTenantId, 1, isSuper, false);
+      if (!seatCheck.tenantExists) {
+        await logLegacyRejection('TENANT_NOT_FOUND', resolvedTenantId);
+        return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
+      }
+      if (!seatCheck.evaluation.allowed) {
+        await logLegacyRejection(seatCheck.evaluation.code || 'SEAT_LIMIT_REACHED', resolvedTenantId);
+        return res.status(seatCheck.evaluation.statusCode || 409).json({
+          error: seatCheck.evaluation.error,
+          code: seatCheck.evaluation.code || 'SEAT_LIMIT_REACHED',
+          upgradeRequired: true,
+          upgradeUrl: '/app/settings?tab=billing',
+          currentUsers: seatCheck.evaluation.currentUsers,
+          pendingSeats: seatCheck.evaluation.pendingSeats,
+          availableSeats: seatCheck.evaluation.availableSeats,
+          maxUsers: seatCheck.evaluation.maxUsers,
+        });
+      }
+
+      const inviteService = getTenantInviteService();
+      const invite = await inviteService.createInvite(
+        {
+          uid: decodedToken.uid,
+          role: isSuper ? 'super_admin' : 'tenant_admin',
+          tenantId: resolvedTenantId,
+        },
+        {
+          tenantId: resolvedTenantId,
+          tenantName: seatCheck.tenantName,
+          role,
+          maxUses: 1,
+          expiresInHours: 72,
+          targetEmail: emailRaw,
+        },
+      );
+
+      const { inviteUrl, claimUrl } = buildInviteClaimUrl(
+        invite.code,
+        getCheckoutUrlConfigFromEnv(PORT),
+      );
+
+      const emailService = new InviteEmailService({ db });
+      const dispatch = await emailService.sendInviteEmail({
+        inviteCode: invite.code,
+        toEmail: emailRaw,
+        tenantId: resolvedTenantId,
+        tenantName: invite.tenantName,
+        role: invite.role,
+        claimUrl,
+        invitedByEmail: decodedToken.email ?? null,
+        expiresAt: invite.expiresAt,
       });
 
-      // 2. Set custom claims for tenant isolation
-      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
+      try {
+        await getAuditLogService().logEvent({
+          tenantId: resolvedTenantId,
+          action: 'tenant.member.invited',
+          outcome: 'success',
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          resourceType: 'tenant_invite',
+          resourceId: invite.code,
+          metadata: {
+            targetEmail: emailRaw,
+            role: invite.role,
+            deliveryChannel: dispatch.channel,
+            legacyEndpoint: '/api/admin/invite',
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[Legacy Admin Invite] Failed to record audit log:', auditErr);
+      }
 
-      // 3. Log invite in /adminInvites collection
-      await db.collection('adminInvites').doc(user.uid).set({
-        email,
-        role,
-        tenantId,
-        invitedBy: decodedToken.uid,
-        status: 'pending',
-        createdAt: FieldValue.serverTimestamp()
+      return res.status(201).json({
+        success: true,
+        deprecated: true,
+        invite,
+        code: invite.code,
+        inviteUrl,
+        claimUrl,
+        emailDispatched: dispatch.dispatched,
+        deliveryChannel: dispatch.channel,
+        expiresAt: invite.expiresAt,
+        message: 'User invited via canonical email invitation pipeline',
       });
-
-      // 4. Record the user in tenant mapping
-      await db.collection('tenantUsers').doc(user.uid).set({
-        tenantId,
-        role,
-        email,
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      // 5. Generate setup link
-      const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
-
-      res.json({ success: true, inviteLink, message: "User invited successfully" });
     } catch (err) {
+      if (err instanceof TenantInviteError) {
+        await logLegacyRejection(err.code, resolvedTenantId);
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
+      }
       console.error('Invite Error', err);
       sendSafeError(res, err);
     }
@@ -8127,22 +8390,51 @@ async function startServer() {
     }
   });
 
-  app.post('/api/invite/validate', requireAuth(), async (req, res) => {
+  app.post('/api/invite/validate', inviteValidatePreAuthLimiter, requireAuth(), inviteValidateLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
+    const { decodedToken } = (req as AuthedRequest).auth;
+    const uid = decodedToken.uid;
+
+    const logFailedRedemption = async (
+      reason: string,
+      targetTenantId?: string,
+      codeForAudit?: string,
+    ) => {
+      try {
+        await getAuditLogService().logEvent({
+          tenantId: targetTenantId || 'platform',
+          action: 'tenant.invite.redeem_failed',
+          outcome: 'denied',
+          actor: {
+            uid,
+            email: decodedToken.email,
+            rawIp: req.ip,
+          },
+          resourceType: 'tenant_invite',
+          resourceId: codeForAudit,
+          metadata: {
+            reason,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[API Invite] Failed to record failed redemption audit log:', auditErr);
+      }
+    };
+
     const { inviteCode, confirmPersonalWorkspaceUpgrade } = req.body || {};
     if (!inviteCode || typeof inviteCode !== 'string') {
+      await logFailedRedemption('MISSING_INVITE_CODE');
       return res.status(400).json({error: "Missing invite code", code: "MISSING_INVITE_CODE"});
     }
+
+    let auditTenantId: string | undefined;
+    const cleanCode = inviteCode.trim().toUpperCase();
 
     try {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2);
       // invite redemption acts on the verified caller's own uid.
-      const { decodedToken } = (req as AuthedRequest).auth;
-      const uid = decodedToken.uid;
-      const cleanCode = inviteCode.trim().toUpperCase();
-
       console.log(`[API Invite] Verifying token: ${cleanCode} for UID: ${uid}`);
 
       // Invariant: Guard against silent rebinding: check caller's existing tenant in both users/{uid} and user_profiles/{uid}
@@ -8153,6 +8445,7 @@ async function startServer() {
       const existingTenantId =
         (existingCallerSnap.exists ? existingCallerSnap.data()?.tenantId : undefined) ||
         (existingProfileSnap.exists ? existingProfileSnap.data()?.tenantId : undefined);
+      auditTenantId = existingTenantId;
 
       const inviteService = getTenantInviteService();
       let isPersonalWorkspaceUpgrade = false;
@@ -8162,6 +8455,9 @@ async function startServer() {
       // server-side Firestore verification and explicit user confirmation.
       if (existingTenantId) {
         const preCheck = await inviteService.getInvite(cleanCode);
+        if (preCheck?.tenantId) {
+          auditTenantId = preCheck.tenantId;
+        }
         if (preCheck && preCheck.tenantId !== existingTenantId) {
           const existingTenantSnap = await db.collection('tenants').doc(existingTenantId).get();
           const existingTenantData = existingTenantSnap.exists ? existingTenantSnap.data() : null;
@@ -8172,6 +8468,7 @@ async function startServer() {
           );
 
           if (!eligiblePersonalUpgrade) {
+            await logFailedRedemption('CROSS_TENANT_REBIND_FORBIDDEN', preCheck.tenantId, cleanCode);
             return res.status(409).json({
               error: "Cross-tenant rebinding forbidden: An account cannot be rebound to another tenant without an authorized migration",
               code: "CROSS_TENANT_REBIND_FORBIDDEN"
@@ -8179,6 +8476,7 @@ async function startServer() {
           }
 
           if (confirmPersonalWorkspaceUpgrade !== true) {
+            await logFailedRedemption('PERSONAL_WORKSPACE_UPGRADE_CONFIRMATION_REQUIRED', preCheck.tenantId, cleanCode);
             return res.status(409).json({
               error: "Please confirm moving your active workspace from your personal workspace to this organization.",
               code: "PERSONAL_WORKSPACE_UPGRADE_CONFIRMATION_REQUIRED",
@@ -8338,8 +8636,10 @@ async function startServer() {
 
     } catch (err) {
       if (err instanceof TenantInviteError) {
+        await logFailedRedemption(err.code, auditTenantId, cleanCode);
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
+      await logFailedRedemption('INVITE_VALIDATION_ERROR', auditTenantId, cleanCode);
       console.error("[API Invite Join Error]", err);
       sendSafeError(res, err, { message: "Failed to process invitation" });
     }

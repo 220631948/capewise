@@ -752,9 +752,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     return controller.start();
   }, [user, isAuthReady]);
-  const shouldAutoProvision = true;
-  const signInWithGoogle = useCallback(async () => {
-    setIsProvisioningWorkspace(true);
+  const signInWithGoogle = useCallback(async (options?: AuthSignInOptions) => {
+    const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
+    if (shouldAutoProvision) {
+      setIsProvisioningWorkspace(true);
+    }
     try {
       await initializeAuthListener();
       const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
@@ -767,7 +769,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } finally {
       endWorkspaceProvisioning();
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning, shouldAutoProvision]);
+  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning]);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string, options?: AuthSignInOptions) => {
     const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;

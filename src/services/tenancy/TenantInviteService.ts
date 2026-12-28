@@ -432,7 +432,7 @@ export class TenantInviteService {
       throw new TenantInviteError('expiresInHours must be between 1 and 720 (30 days)', 'INVALID_INVITE_PARAMS', 400);
     }
 
-    const rawHex = randomBytes(6).toString('hex').toUpperCase();
+    const rawHex = randomBytes(16).toString('hex').toUpperCase();
     const code = `INV-${rawHex}`;
     const now = new Date();
     const expiresAt = new Date(now.getTime() + expiresInHours * 3600 * 1000).toISOString();
