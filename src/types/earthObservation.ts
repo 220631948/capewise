@@ -14,6 +14,10 @@
 
 export type Bbox = [number, number, number, number];
 
+export type EarthObservationProvider =
+  | 'Element84 Earth Search'
+  | 'Microsoft Planetary Computer';
+
 export interface NdviQueryInput {
   bbox: Bbox;
   date: string;
@@ -23,12 +27,13 @@ export interface NdviQueryInput {
 
 export interface EarthObservationProvenance {
   evidenceTier: 1;
-  provider: 'Element84 Earth Search';
+  provider: EarthObservationProvider;
   collection: 'sentinel-2-l2a';
   attribution: string;
   retrievedAt: string;
   sceneId: string;
   acquisitionDate: string;
+  itemUrl?: string;
   assetUrls: {
     red?: string;
     nir?: string;
@@ -40,6 +45,7 @@ export interface NormalizedStacScene {
   acquisitionDate: string;
   cloudCoverPercent: number;
   bbox?: Bbox;
+  itemUrl?: string;
   assets: {
     red?: string;
     nir?: string;
@@ -49,11 +55,11 @@ export interface NormalizedStacScene {
 }
 
 export interface TileUnavailableResponse {
-  code: 'TITILER_UNAVAILABLE' | 'TITILER_ERROR';
+  code: 'TITILER_UNAVAILABLE' | 'TITILER_ERROR' | 'TITILER_TIMEOUT';
   message: string;
   available: false;
   provenance: {
     evidenceTier: 1;
-    provider: 'Element84 Earth Search';
+    provider: EarthObservationProvider;
   };
 }

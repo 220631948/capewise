@@ -20,6 +20,7 @@
 import { stacSentinelProvider, type StacSceneSummary } from '@/services/geospatialProviders/StacSentinelProvider';
 import type {
   Bbox,
+  EarthObservationProvider,
   EarthObservationProvenance,
   NdviQueryInput,
   NormalizedStacScene
@@ -31,13 +32,38 @@ const MAX_TIMEOUT_MS = 10_000;
 const MAX_RESULTS = 20;
 
 /**
- * Raster COG hosts that Sentinel-2 L2A assets legitimately resolve to.
+ * Exact HTTPS hosts that Sentinel-2 L2A STAC items and COG assets legitimately resolve to.
  * Exact hosts only: a suffix match would accept `…amazonaws.com.evil.test`.
  */
 const NDVI_ASSET_HOST_ALLOWLIST: ReadonlySet<string> = new Set([
+  'earth-search.aws.element84.com',
+  'planetarycomputer.microsoft.com',
   'sentinel-cogs.s3.us-west-2.amazonaws.com',
   'ai4edataeuwest.blob.core.windows.net'
 ]);
+
+const PLANETARY_COMPUTER_HOSTS: ReadonlySet<string> = new Set([
+  'planetarycomputer.microsoft.com',
+  'ai4edataeuwest.blob.core.windows.net'
+]);
+
+export function detectNdviProvider(url: string): EarthObservationProvider {
+  try {
+    const parsed = new URL(url);
+    if (PLANETARY_COMPUTER_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return 'Microsoft Planetary Computer';
+    }
+  } catch {
+    // Fall through to default provider
+  }
+  return 'Element84 Earth Search';
+}
+
+export function getProviderAttribution(provider: EarthObservationProvider): string {
+  return provider === 'Microsoft Planetary Computer'
+    ? 'Copernicus Sentinel-2 (ESA) via Microsoft Planetary Computer'
+    : 'Copernicus Sentinel-2 (ESA) via Element84 Earth Search';
+}
 
 export function validateNdviAssetUrl(raw: string): string {
   let parsed: URL;
@@ -143,27 +169,55 @@ export function validateNdviTileQuery(input: Record<string, unknown>): void {
     parseDate(input.date);
   }
 
+  if (input.itemUrl !== undefined) {
+    validateNdviAssetUrl(String(input.itemUrl));
+  }
+
   if (input.assetUrl !== undefined) {
     validateNdviAssetUrl(String(input.assetUrl));
   }
 }
 
+export function toStacDatetimeRange(date: string): {
+  startIso: string;
+  endIso: string;
+  startMs: number;
+  endMs: number;
+  interval: string;
+} {
+  const [startDate, endDate = startDate] = date.split('/');
+  const startIso = `${startDate}T00:00:00.000Z`;
+  const endIso = `${endDate}T23:59:59.999Z`;
+  return {
+    startIso,
+    endIso,
+    startMs: Date.parse(startIso),
+    endMs: Date.parse(endIso),
+    interval: `${startIso}/${endIso}`
+  };
+}
+
 function dateRange(query: NdviQueryInput): { start: number; end: number } {
-  const [start, end = start] = query.date.split('/').map(value => Date.parse(`${value}T23:59:59.999Z`));
-  return { start, end };
+  const { startMs, endMs } = toStacDatetimeRange(query.date);
+  return { start: startMs, end: endMs };
 }
 
 export function normalizeStacScene(scene: StacSceneSummary, retrievedAt = new Date().toISOString()): NormalizedStacScene {
   const red = scene.assets.redUrl;
   const nir = scene.assets.nirUrl;
+  const provider: EarthObservationProvider =
+    scene.provider ??
+    detectNdviProvider(scene.itemUrl ?? red ?? nir ?? '');
+
   const provenance: EarthObservationProvenance = {
     evidenceTier: 1,
-    provider: 'Element84 Earth Search',
+    provider,
     collection: 'sentinel-2-l2a',
-    attribution: 'Copernicus Sentinel-2 (ESA) via Element84 STAC',
+    attribution: getProviderAttribution(provider),
     retrievedAt,
     sceneId: scene.id,
     acquisitionDate: scene.datetime,
+    ...(scene.itemUrl ? { itemUrl: scene.itemUrl } : {}),
     assetUrls: { red, nir }
   };
 
@@ -171,13 +225,20 @@ export function normalizeStacScene(scene: StacSceneSummary, retrievedAt = new Da
     id: scene.id,
     acquisitionDate: scene.datetime,
     cloudCoverPercent: scene.cloudCoverPercent,
+    ...(scene.itemUrl ? { itemUrl: scene.itemUrl } : {}),
     assets: { red, nir, visual: scene.assets.visualUrl },
     provenance
   };
 }
 
+export interface NdviSceneSearchContext {
+  date: string;
+  datetime: string;
+  maxCloudCover: number;
+}
+
 export interface NdviSceneSearch {
-  search: (bbox: Bbox, signal: AbortSignal) => Promise<StacSceneSummary[]>;
+  search: (bbox: Bbox, signal: AbortSignal, context?: NdviSceneSearchContext) => Promise<StacSceneSummary[]>;
   timeoutMs?: number;
 }
 
@@ -186,16 +247,28 @@ export class NdviStacService {
   private readonly timeoutMs: number;
 
   public constructor(options: Partial<NdviSceneSearch> = {}) {
-    this.search = options.search ?? ((bbox, _signal) => stacSentinelProvider.fetchStacScenes(bbox, 90));
+    this.search = options.search ?? ((bbox, signal, context) =>
+      stacSentinelProvider.fetchStacScenes(bbox, 90, {
+        datetime: context?.datetime,
+        maxCloudCover: context?.maxCloudCover,
+        signal
+      })
+    );
     this.timeoutMs = Math.min(Math.max(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1), MAX_TIMEOUT_MS);
   }
 
   public async searchScenes(query: NdviQueryInput): Promise<NormalizedStacScene[]> {
     const controller = new AbortController();
     let timeout: ReturnType<typeof setTimeout>;
+    const { start, end } = dateRange(query);
+    const { interval } = toStacDatetimeRange(query.date);
     try {
       const scenes = await Promise.race([
-        this.search(query.bbox, controller.signal),
+        this.search(query.bbox, controller.signal, {
+          date: query.date,
+          datetime: interval,
+          maxCloudCover: query.maxCloudCover
+        }),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => {
             controller.abort();
@@ -203,7 +276,6 @@ export class NdviStacService {
           }, this.timeoutMs);
         })
       ]);
-      const { start, end } = dateRange(query);
       return scenes
         .filter(scene => scene.cloudCoverPercent <= query.maxCloudCover)
         .filter(scene => {

@@ -1188,9 +1188,9 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     minZoom: 9,
     maxZoom: 18,
     style: { color: '#16a34a', fillOpacity: 0.5, lineWidth: 1, outlineColor: '#15803d', icon: 'trees' },
-    tileUrl: resolveApiUrl('/api/raster/stac/tiles/{z}/{x}/{y}?expression=(B08-B04)/(B08%2BB04)'),
+    tileUrl: resolveApiUrl('/api/raster/stac/tiles/{z}/{x}/{y}.png?itemUrl={itemUrl}&expression=(B08-B04)/(B08%2BB04)'),
     licenceDatasetId: 'DATA-030',
-    attribution: 'ESA Copernicus Sentinel-2 / Microsoft Planetary Computer',
+    attribution: 'ESA Copernicus Sentinel-2 / Element84 Earth Search & Microsoft Planetary Computer',
     legend: {
       type: 'color',
       items: [
@@ -1204,8 +1204,10 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Dynamic Sentinel-2 10m resolution NDVI raster showing vegetation density, canopy health, and urban greening',
     sourceId: 'sentinel2-l2a-stac',
     metadata: {
-      provider: 'Microsoft Planetary Computer / Copernicus',
+      provider: 'Element84 Earth Search / Microsoft Planetary Computer',
       resolution: '10m ground sampling distance',
+      sceneSearchEndpoint: resolveApiUrl('/api/raster/stac/ndvi'),
+      requiresDynamicItemUrl: true,
     },
   },
   {
@@ -1707,6 +1709,21 @@ export function layerDataRights(layerId: string): LayerDataRights {
   const canonical = resolveCanonicalId(layerId);
   const layer = MAP_LAYER_REGISTRY.find((l) => l.id === canonical);
   return layer?.rights ?? 'unverified';
+}
+
+/**
+ * Builds the concrete Sentinel-2 NDVI tile URL template for a dynamically resolved
+ * STAC item URL returned by `/api/raster/stac/ndvi`.
+ */
+export function resolveSentinel2NdviTileUrl(
+  itemUrl: string,
+  expression = '(B08-B04)/(B08+B04)'
+): string {
+  const params = new URLSearchParams({
+    itemUrl,
+    expression
+  });
+  return resolveApiUrl(`/api/raster/stac/tiles/{z}/{x}/{y}.png?${params.toString()}`);
 }
 
 export default mapLayerRegistry;

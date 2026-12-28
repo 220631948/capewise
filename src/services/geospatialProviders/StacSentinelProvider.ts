@@ -68,6 +68,7 @@ import {
   type GovernedResponse,
   type DataLifecycleState
 } from '@/services/DataGovernor';
+import type { EarthObservationProvider } from '@/types/earthObservation';
 import type { FeatureCollection } from 'geojson';
 import {
   filterDiscoveredLayers,
@@ -83,6 +84,8 @@ export interface StacSceneSummary {
   datetime: string;
   cloudCoverPercent: number;
   thumbnailUrl?: string;
+  itemUrl?: string;
+  provider?: EarthObservationProvider;
   assets: {
     redUrl?: string;
     nirUrl?: string;
@@ -90,6 +93,17 @@ export interface StacSceneSummary {
     sclUrl?: string;
   };
   properties?: Record<string, unknown>;
+}
+
+export interface StacSceneSearchOptions {
+  /** Explicit STAC RFC3339 datetime interval (overrides maxDays when provided). */
+  datetime?: string;
+  /** STAC-side eo:cloud_cover upper bound (0-100). */
+  maxCloudCover?: number;
+  /** AbortSignal forwarded to primary and fallback STAC catalog fetches. */
+  signal?: AbortSignal;
+  /** Optional fetch implementation override for testing. */
+  fetchImpl?: typeof fetch;
 }
 
 export interface PropertyEarthObservationSummary {
@@ -630,19 +644,26 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
   /**
    * Queries public STAC API endpoints (Element84 Earth Search / Planetary Computer)
-   * for recent Sentinel-2 L2A scenes intersecting a bounding box over maxDays.
+   * for Sentinel-2 L2A scenes intersecting a bounding box over an explicit datetime
+   * interval or maxDays lookback, with optional STAC-side cloud cover filtering and AbortSignal.
    */
   public async fetchStacScenes(
     bbox: [number, number, number, number],
-    maxDays: number = 90
+    maxDays: number = 90,
+    options?: StacSceneSearchOptions
   ): Promise<StacSceneSummary[]> {
     const [minLng, minLat, maxLng, maxLat] = bbox;
+    const fetchFn = options?.fetchImpl ?? fetch;
+    const signal = options?.signal;
 
-    const now = new Date();
-    const past = new Date(now.getTime() - maxDays * 24 * 60 * 60 * 1000);
-    const datetimeRange = `${past.toISOString()}/${now.toISOString()}`;
+    let datetimeRange = options?.datetime;
+    if (!datetimeRange) {
+      const now = new Date();
+      const past = new Date(now.getTime() - maxDays * 24 * 60 * 60 * 1000);
+      datetimeRange = `${past.toISOString()}/${now.toISOString()}`;
+    }
 
-    const body = {
+    const body: Record<string, unknown> = {
       collections: ['sentinel-2-l2a'],
       bbox: [minLng, minLat, maxLng, maxLat],
       datetime: datetimeRange,
@@ -650,20 +671,41 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       limit: 20
     };
 
-    try {
-      let res = await fetch(this.stacEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
+    if (typeof options?.maxCloudCover === 'number' && Number.isFinite(options.maxCloudCover)) {
+      body.query = {
+        'eo:cloud_cover': { lte: options.maxCloudCover }
+      };
+    }
 
-      if (!res.ok) {
+    const requestInit: RequestInit = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      ...(signal ? { signal } : {})
+    };
+
+    try {
+      let provider: EarthObservationProvider = 'Element84 Earth Search';
+      let catalogBaseUrl = 'https://earth-search.aws.element84.com/v1';
+      let res: Response | null = null;
+
+      try {
+        res = await fetchFn(this.stacEndpoint, requestInit);
+      } catch (primaryErr) {
+        if (signal?.aborted || (primaryErr instanceof Error && primaryErr.name === 'AbortError')) {
+          throw primaryErr;
+        }
+        res = null;
+      }
+
+      if (!res || !res.ok) {
+        if (signal?.aborted) {
+          throw new DOMException('STAC search aborted', 'AbortError');
+        }
         // Fallback to Microsoft Planetary Computer
-        res = await fetch(this.fallbackEndpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
-        });
+        provider = 'Microsoft Planetary Computer';
+        catalogBaseUrl = 'https://planetarycomputer.microsoft.com/api/stac/v1';
+        res = await fetchFn(this.fallbackEndpoint, requestInit);
       }
 
       if (!res.ok) {
@@ -673,20 +715,37 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       const json = await res.json();
       const features = (json.features as Record<string, any>[]) || [];
 
-      return features.map((scene: any) => ({
-        id: scene.id,
-        datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
-        cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
-        thumbnailUrl: scene.assets?.thumbnail?.href,
-        assets: {
-          redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
-          nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
-          visualUrl: scene.assets?.visual?.href,
-          sclUrl: scene.assets?.scl?.href
-        },
-        properties: scene.properties
-      }));
+      return features.map((scene: any) => {
+        const selfLink = Array.isArray(scene.links)
+          ? scene.links.find((link: { rel?: string; href?: string }) => link?.rel === 'self' && typeof link?.href === 'string')?.href
+          : undefined;
+        const collectionId = typeof scene.collection === 'string' && scene.collection.length > 0
+          ? scene.collection
+          : 'sentinel-2-l2a';
+        const fallbackItemUrl = typeof scene.id === 'string' && scene.id.length > 0
+          ? `${catalogBaseUrl}/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(scene.id)}`
+          : undefined;
+
+        return {
+          id: scene.id,
+          datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
+          cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
+          thumbnailUrl: scene.assets?.thumbnail?.href,
+          itemUrl: selfLink ?? fallbackItemUrl,
+          provider,
+          assets: {
+            redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
+            nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
+            visualUrl: scene.assets?.visual?.href,
+            sclUrl: scene.assets?.scl?.href
+          },
+          properties: scene.properties
+        };
+      });
     } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw err;
+      }
       console.warn('[StacSentinelProvider] Failed fetching STAC scenes:', err);
       return [];
     }
