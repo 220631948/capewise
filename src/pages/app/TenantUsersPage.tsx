@@ -82,7 +82,7 @@ import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { TenantInviteManager } from '@/components/admin/TenantInviteManager';
-import { normalizeRole, roleBadgeTone, canManageTeamMembers, canManageRoles } from '@/lib/roles';
+import { normalizeRole, roleBadgeTone, canManageTeamMembers } from '@/lib/roles';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 
@@ -331,7 +331,7 @@ export const TenantUsersPage: React.FC = () => {
                   Interactive Records ({filteredUsers.length} listed)
                 </h2>
               </div>
-              {(canManageRoles(profile?.role)) && (
+              {canManage && (
                 <button 
                   onClick={() => navigate('/app/roles')}
                   className="min-h-6 text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 rounded"

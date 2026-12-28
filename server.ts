@@ -701,6 +701,10 @@ import {
   createGetTenantBrandingHandler,
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
+import {
+  createUpdateTenantMemberRoleHandler,
+  createRemoveTenantMemberHandler,
+} from './src/server/routes/tenantMemberRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -2369,6 +2373,43 @@ async function startServer() {
       return sendSafeError(res, err, { message: 'Failed to create member invitation' });
     }
   });
+
+  const requireMemberTenant = createRequireAuthorizedTenant({
+    extractRequestedTenant: (req) => req.body?.tenantId ?? req.query?.tenantId,
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: false,
+    formatError: (failure) => {
+      if (failure.reason === 'cross_tenant') {
+        return { status: 403, body: { error: 'Cross-tenant member access denied', code: 'TENANT_MISMATCH' } };
+      }
+      return { status: 403, body: { error: 'Tenant context required', code: 'TENANT_REQUIRED' } };
+    },
+  });
+
+  const tenantMemberDeps = {
+    getDb,
+    getAdminAuth,
+    getAuditLogService,
+  };
+
+  app.patch(
+    '/api/tenants/members/:uid/role',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    requireDbInitialized,
+    requireMemberTenant,
+    createUpdateTenantMemberRoleHandler(tenantMemberDeps)
+  );
+
+  app.delete(
+    '/api/tenants/members/:uid',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    requireDbInitialized,
+    requireMemberTenant,
+    createRemoveTenantMemberHandler(tenantMemberDeps)
+  );
 
   const authDiagnosticsDeps: AuthDiagnosticsRouteDependencies = {
     getDb,
