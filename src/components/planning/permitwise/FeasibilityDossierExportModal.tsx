@@ -34,6 +34,7 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced raw API verification path with clickable /verify/<shortCode> portal link + copy action, and added direct Sign in CTA (/sign-in) in the guest notice banner.
  *   - 2026-12-25: Moved dossier compilation to POST /api/permitwise/parcels/:sg26/dossier/compile
  *     with AbortController cancellation, stale-dossier clearing on switch, and ErrorState retry UI.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
@@ -89,6 +90,8 @@ import {
   CreditCard,
   Lock,
   CheckCircle2,
+  ExternalLink,
+  LogIn,
 } from 'lucide-react';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
@@ -125,6 +128,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [isPreparingPreview, setIsPreparingPreview] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedSeal, setCopiedSeal] = useState(false);
+  const [copiedVerifyLink, setCopiedVerifyLink] = useState(false);
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
   const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
@@ -290,6 +294,17 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setTimeout(() => setCopiedSeal(false), 2000);
   };
 
+  const handleCopyVerifyLink = () => {
+    if (!sealInfo) return;
+    const url =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin}${sealInfo.verificationPath}`
+        : sealInfo.verificationPath;
+    navigator.clipboard?.writeText(url);
+    setCopiedVerifyLink(true);
+    setTimeout(() => setCopiedVerifyLink(false), 2000);
+  };
+
   // PBI-032: register the computed dossier in the server seal ledger so the
   // public /api/reports/verify endpoint can resolve the short code.
   // Injects Bearer token from Firebase Auth.
@@ -333,7 +348,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       }
 
       const shortCode = String(json.shortCode || dossier.legalAndProvenance.shortCode);
-      const verificationPath = String(json.verificationPath || `/api/reports/verify/${shortCode}`);
+      const verificationPath = `/verify/${encodeURIComponent(shortCode)}`;
       setSealInfo({ shortCode, verificationPath });
       setSealState('registered');
       dossier.legalAndProvenance.shortCode = shortCode;
@@ -815,13 +830,39 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 {/* Ledger Registration Surface */}
                 <div className="pt-1 border-t border-border-default space-y-1.5">
                   {sealState === 'registered' && sealInfo ? (
-                    <div className="flex items-center justify-between bg-state-success/10 border border-state-success/20 px-2.5 py-1.5 rounded-lg">
-                      <p className="text-[10px] text-state-success font-mono">
-                        Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
-                      </p>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-solid text-state-success-on-solid">
-                        ACTIVE
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-state-success/10 border border-state-success/20 px-2.5 py-1.5 rounded-lg">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-state-success font-mono min-w-0">
+                        <span>
+                          Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <a
+                          href={sealInfo.verificationPath}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 underline hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                        >
+                          <span>{sealInfo.verificationPath}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        </a>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleCopyVerifyLink}
+                          className="min-h-6 px-1.5 py-0.5 rounded text-[10px] font-medium text-state-success hover:bg-state-success/10 inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          {copiedVerifyLink ? (
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>{copiedVerifyLink ? 'Copied' : 'Copy link'}</span>
+                        </button>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-solid text-state-success-on-solid">
+                          ACTIVE
+                        </span>
+                      </div>
                     </div>
                   ) : isAuthenticated ? (
                     <button
@@ -851,6 +892,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                         <AlertCircle className="w-3.5 h-3.5 text-state-warning shrink-0" />
                         <span>Sign in required to anchor seal on server ledger & export institutional PDF.</span>
                       </div>
+                      <a
+                        href="/sign-in"
+                        className="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1 min-h-6 rounded-md bg-primary-600 hover:bg-primary-700 text-state-success-on-solid text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <LogIn className="w-3 h-3" aria-hidden="true" />
+                        <span>Sign in</span>
+                      </a>
                     </div>
                   )}
 

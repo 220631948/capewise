@@ -137,3 +137,30 @@ test('ReportSealStore: getSealByIdOrShortCode returns null for nonexistent seal'
   const notFound = await sealStore.getSealByIdOrShortCode('CW-UNKNOWN9');
   assert.equal(notFound, null);
 });
+
+test('ReportSealStore: getSealByArtifactSha256 resolves by pdfBinarySha256 (case-insensitive) and rejects invalid/missing digests', async () => {
+  const fakeDb = createFakeFirestore();
+  const sealStore = new ReportSealStore({ db: fakeDb as any });
+  const artifactSha = 'f'.repeat(64);
+  const sealedWithArtifact: ReportSealRecord = {
+    ...mockSeal,
+    pdfBinarySha256: artifactSha,
+  };
+
+  await sealStore.saveSeal(sealedWithArtifact);
+
+  const foundLower = await sealStore.getSealByArtifactSha256(artifactSha);
+  assert.ok(foundLower);
+  assert.equal(foundLower.id, mockSeal.id);
+  assert.equal(foundLower.shortCode, mockSeal.shortCode);
+
+  const foundUpper = await sealStore.getSealByArtifactSha256(`  ${artifactSha.toUpperCase()}  `);
+  assert.ok(foundUpper);
+  assert.equal(foundUpper.id, mockSeal.id);
+
+  const missing = await sealStore.getSealByArtifactSha256('e'.repeat(64));
+  assert.equal(missing, null);
+
+  const invalid = await sealStore.getSealByArtifactSha256('not-a-valid-sha256');
+  assert.equal(invalid, null);
+});

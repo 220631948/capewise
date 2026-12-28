@@ -19,6 +19,7 @@
  *   - Strict POPIA zero-PII presentation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Surfaced WebCrypto PDF dropzone at top level with standalone binary hash lookup (POST /api/reports/verify/artifact), separated HTTP/network verification errors from tamper alerts with Retry, added inline short-code validation, and replaced falsy R 0 valuation fallback with Not recorded.
  *   - 2026-12-21: Removed ThemeToggle from dark-locked public verification page.
  *   - 2026-12-11: Guard verifiedAt formatting against Invalid Date, prevent failed inflight cache responses from populating verification state, and strip internal ADR-0022 / PBI-042 markers from UI copy.
  *   - 2026-11-07: Added id/name attributes to seal query and file upload inputs to satisfy accessibility standards.
@@ -63,6 +64,7 @@ export const VerifyReportPage: React.FC = () => {
   });
 
   const [searchQuery, setSearchQuery] = useState(routeSealId || '');
+  const [searchValidationError, setSearchValidationError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verification, setVerification] = useState<SanitizedPublicVerification | null>(null);
@@ -71,9 +73,12 @@ export const VerifyReportPage: React.FC = () => {
   const [fileComputing, setFileComputing] = useState(false);
   const [computedFileSha, setComputedFileSha] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered'>('idle');
+  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered' | 'error'>('idle');
+  const [fileVerificationError, setFileVerificationError] = useState<string | null>(null);
+  const [unregisteredFileNotice, setUnregisteredFileNotice] = useState<{ message: string; guidance: string } | null>(null);
 
   const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification | null>>>(new Map());
+  const skipNextRouteFetchRef = useRef<string | null>(null);
 
   const fetchVerification = useCallback(async (identifier: string, artifactSha?: string) => {
     if (!identifier || identifier.trim().length < 6) return;
@@ -96,6 +101,9 @@ export const VerifyReportPage: React.FC = () => {
 
     setLoading(true);
     setError(null);
+    setUnregisteredFileNotice(null);
+    setFileVerificationError(null);
+    setFileVerificationStatus('idle');
 
     const promise = (async (): Promise<SanitizedPublicVerification | null> => {
       try {
@@ -142,6 +150,11 @@ export const VerifyReportPage: React.FC = () => {
   useEffect(() => {
     if (routeSealId) {
       setSearchQuery(routeSealId);
+      setSearchValidationError(null);
+      if (skipNextRouteFetchRef.current === routeSealId) {
+        skipNextRouteFetchRef.current = null;
+        return;
+      }
       fetchVerification(routeSealId);
     }
   }, [routeSealId, fetchVerification]);
@@ -149,10 +162,109 @@ export const VerifyReportPage: React.FC = () => {
   const handleSearchSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const clean = searchQuery.trim();
-    if (!clean) return;
+    if (!clean) {
+      setSearchValidationError('Please enter an 8-character shortcode (e.g. CW-A1B2C3D4) or 64-character SHA-256 hash.');
+      return;
+    }
+    if (clean.length < 6) {
+      setSearchValidationError('Seal identifier must be at least 6 characters (e.g. CW-A1B2C3D4 or a 64-character SHA-256 hash).');
+      return;
+    }
+    setSearchValidationError(null);
     navigate(`/verify/${clean}`);
     fetchVerification(clean);
   };
+
+  const verifyArtifactDigest = useCallback(async (hashHex: string) => {
+    setFileComputing(true);
+    setFileVerificationError(null);
+    setUnregisteredFileNotice(null);
+
+    const targetId = verification?.shortCode || verification?.sealId;
+
+    try {
+      if (targetId) {
+        const postRes = await fetch(`/api/reports/verify/${encodeURIComponent(targetId)}/artifact`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ artifactSha256: hashHex }),
+        });
+        const postData = await postRes.json().catch(() => ({} as Record<string, any>));
+
+        if (postRes.ok) {
+          if (postData.status === 'verified') {
+            setFileVerificationStatus('match');
+            setVerification(postData);
+          } else if (postData.status === 'tampered') {
+            setFileVerificationStatus('tampered');
+            setVerification(postData);
+          } else {
+            setFileVerificationStatus('error');
+            setFileVerificationError('Unexpected response from the verification service. Please click Retry.');
+          }
+        } else {
+          setFileVerificationStatus('error');
+          if (postRes.status === 429) {
+            setFileVerificationError('Verification rate limit reached. Please wait a moment and click Retry.');
+          } else if (postRes.status >= 500) {
+            setFileVerificationError('Verification service is temporarily unavailable. Your file digest is preserved — please click Retry.');
+          } else {
+            setFileVerificationError(
+              postData.error || `Verification service returned HTTP ${postRes.status}. Please click Retry.`
+            );
+          }
+        }
+        return;
+      }
+
+      // Standalone PDF-first lookup by binary SHA-256 hash
+      const postRes = await fetch('/api/reports/verify/artifact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artifactSha256: hashHex }),
+      });
+      const postData = await postRes.json().catch(() => ({} as Record<string, any>));
+
+      if (postRes.ok && postData.status === 'verified') {
+        setFileVerificationStatus('match');
+        setError(null);
+        setVerification(postData);
+        if (postData.shortCode) {
+          skipNextRouteFetchRef.current = postData.shortCode;
+          setSearchQuery(postData.shortCode);
+          setSearchValidationError(null);
+          navigate(`/verify/${postData.shortCode}`, { replace: true });
+        }
+      } else if (postRes.status === 404) {
+        setFileVerificationStatus('idle');
+        setVerification(null);
+        setUnregisteredFileNotice({
+          message: postData.attestationText || 'No registered seal matches this PDF file digest.',
+          guidance:
+            postData.guidance ||
+            'This PDF may have been altered, unregistered, or sealed before binary artifact binding. Enter the 8-character shortcode from the document footer above to compare against the registered seal.',
+        });
+      } else {
+        setFileVerificationStatus('error');
+        if (postRes.status === 429) {
+          setFileVerificationError('Verification rate limit reached. Please wait a moment and click Retry.');
+        } else if (postRes.status >= 500) {
+          setFileVerificationError('Verification service is temporarily unavailable. Your file digest is preserved — please click Retry.');
+        } else {
+          setFileVerificationError(
+            postData.error || `Verification service returned HTTP ${postRes.status}. Please click Retry.`
+          );
+        }
+      }
+    } catch (err: any) {
+      setFileVerificationStatus('error');
+      setFileVerificationError(
+        err?.message || 'Unable to connect to the verification service. Your file digest is preserved — please click Retry.'
+      );
+    } finally {
+      setFileComputing(false);
+    }
+  }, [verification, navigate]);
 
   const handleFileDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -176,42 +288,33 @@ export const VerifyReportPage: React.FC = () => {
       return;
     }
 
+    setError(null);
+    setUnregisteredFileNotice(null);
+    setFileVerificationError(null);
     setFileName(file.name);
     setFileComputing(true);
     setFileVerificationStatus('idle');
 
+    let hashHex: string;
     try {
       const arrayBuffer = await file.arrayBuffer();
       const hashBuffer = await window.crypto.subtle.digest('SHA-256', arrayBuffer);
       const hashArray = Array.from(new Uint8Array(hashBuffer));
-      const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-
+      hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
       setComputedFileSha(hashHex);
-
-      // Verify against current report seal or search query
-      const targetId = verification?.shortCode || verification?.sealId || searchQuery.trim();
-      if (targetId) {
-        const postRes = await fetch(`/api/reports/verify/${encodeURIComponent(targetId)}/artifact`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ artifactSha256: hashHex }),
-        });
-        const postData = await postRes.json();
-        if (postRes.ok && postData.status === 'verified') {
-          setFileVerificationStatus('match');
-          setVerification(postData);
-        } else {
-          setFileVerificationStatus('tampered');
-          if (postData.status) {
-            setVerification(postData);
-          }
-        }
-      }
     } catch (err: any) {
-      setError(`Failed to compute file digest: ${err?.message || String(err)}`);
-    } finally {
       setFileComputing(false);
+      setFileVerificationStatus('error');
+      setFileVerificationError(`Failed to compute file digest: ${err?.message || String(err)}`);
+      return;
     }
+
+    await verifyArtifactDigest(hashHex);
+  };
+
+  const handleRetryArtifactVerification = async () => {
+    if (!computedFileSha || fileComputing) return;
+    await verifyArtifactDigest(computedFileSha);
   };
 
   const verifiedTimestampLabel = formatVerificationTimestamp(verification?.verifiedAt);
@@ -247,9 +350,14 @@ export const VerifyReportPage: React.FC = () => {
                 name="sealId"
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (searchValidationError) setSearchValidationError(null);
+                }}
                 placeholder="Enter 8-digit shortcode (e.g. CW-A1B2C3D4) or 64-char SHA-256 hash"
                 aria-label="Seal identifier"
+                aria-invalid={searchValidationError ? 'true' : undefined}
+                aria-describedby={searchValidationError ? 'seal-identifier-error' : undefined}
                 className="w-full pl-10 pr-4 py-2.5 bg-surface-950 border border-border-control rounded-lg text-surface-100 placeholder:text-fg-placeholder placeholder:opacity-100 text-sm focus:outline-none focus:ring-2 focus:ring-state-success focus:border-transparent"
               />
             </div>
@@ -261,7 +369,122 @@ export const VerifyReportPage: React.FC = () => {
               {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Verify Certificate'}
             </button>
           </form>
+          {searchValidationError && (
+            <p
+              id="seal-identifier-error"
+              role="alert"
+              className="mt-2 text-xs text-state-error flex items-center gap-1.5"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{searchValidationError}</span>
+            </p>
+          )}
         </div>
+
+        {/* Top-Level Artifact Byte Verification Dropzone */}
+        <HeadingSection>
+          <div className="bg-surface-900 border border-surface-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <SectionHeading className="text-sm font-semibold text-surface-100">
+                  Verify Physical PDF Document
+                </SectionHeading>
+                <p className="text-xs text-surface-400">
+                  Drop any CapeWise PDF dossier to compute its SHA-256 fingerprint privately in your browser and verify authenticity without entering a seal code.
+                </p>
+              </div>
+              {fileVerificationStatus === 'match' && (
+                <Badge variant="success" emphasis="solid" className="gap-1 px-3 py-1 font-semibold self-start sm:self-auto">
+                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> PDF Verified Intact
+                </Badge>
+              )}
+              {fileVerificationStatus === 'tampered' && (
+                <Badge variant="destructive" emphasis="solid" className="gap-1 px-3 py-1 font-semibold self-start sm:self-auto">
+                  <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" /> Byte Mismatch
+                </Badge>
+              )}
+              {fileVerificationStatus === 'error' && (
+                <Badge variant="warning" emphasis="solid" className="gap-1 px-3 py-1 font-semibold self-start sm:self-auto">
+                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Verification Unavailable
+                </Badge>
+              )}
+            </div>
+
+            <div
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onDrop={handleFileDrop}
+              className="relative border-2 border-dashed border-surface-700 hover:border-state-success focus-within:border-state-success focus-within:ring-2 focus-within:ring-focus-ring rounded-xl transition-colors bg-surface-950/40"
+            >
+              <input
+                id="file-upload-input"
+                name="reportFile"
+                type="file"
+                accept="application/pdf"
+                onChange={handleFileSelect}
+                className="sr-only"
+              />
+              <label
+                htmlFor="file-upload-input"
+                className="block p-6 text-center cursor-pointer"
+              >
+                <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" aria-hidden="true" />
+                <span className="text-xs font-medium text-surface-200 block">
+                  {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
+                </span>
+                <span className="text-xs text-surface-300 block pt-1">
+                  Files are hashed privately in your browser — raw PDF bytes are never uploaded to the server.
+                </span>
+              </label>
+            </div>
+
+            {computedFileSha && (
+              <div className="bg-surface-950 p-3 rounded-lg border border-surface-800 text-xs font-mono space-y-1">
+                <span className="text-surface-400 block">Client Computed SHA-256 Digest:</span>
+                <span className="text-state-success break-all">{computedFileSha}</span>
+              </div>
+            )}
+
+            {fileVerificationStatus === 'error' && fileVerificationError && (
+              <InlineAlert
+                variant="warning"
+                title="Verification Unavailable"
+                titleAsHeading
+                titleClassName="font-semibold text-state-warning"
+                icon={<AlertTriangle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />}
+                className="rounded-xl p-4 gap-3"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-xs text-surface-200">{fileVerificationError}</p>
+                  {computedFileSha && (
+                    <button
+                      type="button"
+                      onClick={handleRetryArtifactVerification}
+                      disabled={fileComputing}
+                      className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-60 text-state-success-on-solid text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${fileComputing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                      Retry
+                    </button>
+                  )}
+                </div>
+              </InlineAlert>
+            )}
+
+            {unregisteredFileNotice && (
+              <InlineAlert
+                variant="warning"
+                title="PDF Digest Not Registered"
+                titleAsHeading
+                titleClassName="font-semibold text-state-warning"
+                icon={<AlertTriangle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />}
+                className="rounded-xl p-4 gap-3"
+              >
+                <p className="text-xs text-surface-200">{unregisteredFileNotice.message}</p>
+                <p className="text-xs text-surface-300 pt-1">{unregisteredFileNotice.guidance}</p>
+              </InlineAlert>
+            )}
+          </div>
+        </HeadingSection>
 
         {/* Error Alert */}
         {error && (
@@ -389,7 +612,9 @@ export const VerifyReportPage: React.FC = () => {
               <div>
                 <span className="text-xs text-surface-400 block">Municipal Valuation</span>
                 <span className="text-sm font-semibold text-surface-100 block pt-0.5">
-                  {verification.valuationZar ? `R ${verification.valuationZar.toLocaleString()}` : 'R 0'}
+                  {typeof verification.valuationZar === 'number' && Number.isFinite(verification.valuationZar)
+                    ? `R ${verification.valuationZar.toLocaleString()}`
+                    : 'Not recorded'}
                 </span>
               </div>
             </div>
@@ -443,66 +668,6 @@ export const VerifyReportPage: React.FC = () => {
                   </p>
                 </div>
               </div>
-            </div>
-            </HeadingSection>
-
-            {/* Artifact Byte Verification Dropzone */}
-            <HeadingSection>
-            <div className="pt-4 border-t border-surface-800 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <SectionHeading className="text-sm font-semibold text-surface-200">
-                    Verify Physical PDF Document
-                  </SectionHeading>
-                  <p className="text-xs text-surface-400">
-                    Drag and drop your PDF to compute its SHA-256 fingerprint client-side via WebCrypto.
-                  </p>
-                </div>
-                {fileVerificationStatus === 'match' && (
-                  <Badge variant="success" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
-                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> PDF Verified Intact
-                  </Badge>
-                )}
-                {fileVerificationStatus === 'tampered' && (
-                  <Badge variant="destructive" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
-                    <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" /> Byte Mismatch
-                  </Badge>
-                )}
-              </div>
-
-              <div
-                onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                onDrop={handleFileDrop}
-                className="relative border-2 border-dashed border-surface-700 hover:border-state-success focus-within:border-state-success focus-within:ring-2 focus-within:ring-focus-ring rounded-xl transition-colors bg-surface-950/40"
-              >
-                <input
-                  id="file-upload-input"
-                  name="reportFile"
-                  type="file"
-                  accept="application/pdf"
-                  onChange={handleFileSelect}
-                  className="sr-only"
-                />
-                <label
-                  htmlFor="file-upload-input"
-                  className="block p-6 text-center cursor-pointer"
-                >
-                  <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" aria-hidden="true" />
-                  <span className="text-xs font-medium text-surface-200 block">
-                    {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
-                  </span>
-                  <span className="text-xs text-surface-300 block pt-1">
-                    Files are hashed privately in your browser and never transmitted unencrypted.
-                  </span>
-                </label>
-              </div>
-
-              {computedFileSha && (
-                <div className="bg-surface-950 p-3 rounded-lg border border-surface-800 text-xs font-mono space-y-1">
-                  <span className="text-surface-400 block">Client Computed SHA-256 Digest:</span>
-                  <span className="text-state-success break-all">{computedFileSha}</span>
-                </div>
-              )}
             </div>
             </HeadingSection>
 

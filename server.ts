@@ -506,6 +506,7 @@ import { handleDossierReassessmentRequest } from './src/services/permitwise/Doss
 import {
   handleReportVerification,
   handleArtifactVerification,
+  handleStandaloneArtifactVerification,
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
 import { createAutoProvisionWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
@@ -6513,6 +6514,30 @@ async function startServer() {
   );
 
   // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
+  const mapLedgerMatchToSealRecord = (memMatch: ReturnType<typeof DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode>): ReportSealRecord | null => {
+    if (!memMatch) return null;
+    return {
+      id: memMatch.sha256Digest,
+      shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
+      parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
+      erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
+      allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
+      valuationZar:
+        typeof memMatch.metadata?.valuationZar === 'number'
+          ? memMatch.metadata.valuationZar
+          : (undefined as unknown as number),
+      monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
+      zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
+      coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
+      tenantId: memMatch.tenantId,
+      generatedAt: memMatch.createdAt,
+      expiresAt: null,
+      reportType: 'due_diligence_dossier',
+      canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
+      pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
+    } as ReportSealRecord;
+  };
+
   const reportSealVerificationDeps: ReportVerificationDeps = {
     getSeal: async (sealIdOrShortCode: string) => {
       const db = getDb();
@@ -6527,34 +6552,36 @@ async function startServer() {
       }
 
       // Memory ledger fallback (bounded LRU + O(1) indexed lookup)
-      const memMatch = DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode(sealIdOrShortCode);
-
-      if (memMatch) {
-        return {
-          id: memMatch.sha256Digest,
-          shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
-          parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
-          erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
-          allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
-          valuationZar: memMatch.metadata?.valuationZar || 0,
-          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
-          zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
-          coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
-          tenantId: memMatch.tenantId,
-          generatedAt: memMatch.createdAt,
-          expiresAt: null,
-          reportType: 'due_diligence_dossier',
-          canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
-          pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
-        } as ReportSealRecord;
+      return mapLedgerMatchToSealRecord(
+        DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode(sealIdOrShortCode)
+      );
+    },
+    getSealByArtifactSha256: async (artifactSha256: string) => {
+      const db = getDb();
+      if (db) {
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const record = await sealStore.getSealByArtifactSha256(artifactSha256);
+          if (record) return record;
+        } catch {
+          // Fall through to memory ledger on db error
+        }
       }
 
-      return null;
+      // Memory ledger fallback (bounded LRU + O(1) indexed pdfBinarySha256 lookup)
+      return mapLedgerMatchToSealRecord(
+        DOSSIER_VERIFICATION_LEDGER.findByArtifactSha256(artifactSha256)
+      );
     },
   };
 
   app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
     await handleReportVerification(req, res, reportSealVerificationDeps);
+  });
+
+  // 13A. Standalone PDF-First Binary Hash Lookup API
+  app.post("/api/reports/verify/artifact", planningLimiter, async (req, res) => {
+    await handleStandaloneArtifactVerification(req, res, reportSealVerificationDeps);
   });
 
   // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)

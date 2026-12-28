@@ -101,6 +101,7 @@ function makeSealRecord(digest: string, overrides: Partial<ReportSealRecord> = {
         zoningCode: 'SR1',
         valuationZar: 3500000,
       }),
+    ...(overrides.pdfBinarySha256 ? { pdfBinarySha256: overrides.pdfBinarySha256 } : {}),
   };
 }
 
@@ -401,4 +402,49 @@ test('benchmark: 404 miss latency remains flat O(1) across 1,000 entries', () =>
     fullMs < Math.max(smallMs * 10, 20),
     `Expected flat O(1) miss latency across 1,000 entries, got full=${fullMs.toFixed(2)}ms vs small=${smallMs.toFixed(2)}ms`
   );
+});
+
+test('O(1) artifactShaIndex resolves by pdfBinarySha256 and cleans up on LRU eviction and TTL expiration', () => {
+  let clock = 5_000;
+  const ledger = new DossierVerificationLedger(2, 10_000, () => clock);
+
+  const d1 = makeDigest('aaaa1111bbbb');
+  const d2 = makeDigest('cccc2222dddd');
+  const d3 = makeDigest('eeee3333ffff');
+  const pdfSha1 = makeDigest('1111aaaa2222', '1');
+  const pdfSha2 = makeDigest('3333bbbb4444', '2');
+  const pdfSha3 = makeDigest('5555cccc6666', '3');
+
+  ledger.set(d1, makeRecord(d1, { metadata: { erfNumber: '101', pdfBinarySha256: pdfSha1 } }));
+  ledger.set(d2, makeRecord(d2, { metadata: { erfNumber: '102', pdfBinarySha256: pdfSha2 } }));
+
+  assert.equal(ledger.getStats().artifactShaIndexSize, 2);
+  assert.equal(ledger.findByArtifactSha256(pdfSha1.toUpperCase())?.sha256Digest, d1);
+  assert.equal(ledger.findByArtifactSha256('invalid-digest'), undefined);
+
+  // Accessing d1 promoted it to MRU, so inserting d3 evicts d2 and cleans pdfSha2
+  ledger.set(d3, makeRecord(d3, { metadata: { erfNumber: '103', pdfBinarySha256: pdfSha3 } }));
+  assert.equal(ledger.findByArtifactSha256(pdfSha2), undefined);
+  assert.equal(ledger.findByArtifactSha256(pdfSha1)?.sha256Digest, d1);
+  assert.equal(ledger.findByArtifactSha256(pdfSha3)?.sha256Digest, d3);
+  assert.equal(ledger.getStats().artifactShaIndexSize, 2);
+
+  // Advance past TTL and verify lazy cleanup
+  clock = 20_000;
+  assert.equal(ledger.findByArtifactSha256(pdfSha1), undefined);
+  assert.equal(ledger.findByArtifactSha256(pdfSha3), undefined);
+  assert.equal(ledger.getStats().artifactShaIndexSize, 0);
+});
+
+test('reportSealRecordToLedgerRecord preserves pdfBinarySha256 on hydrated metadata', () => {
+  const digest = makeDigest('999988887777');
+  const pdfSha = makeDigest('fedcba987654', 'e');
+  const seal = makeSealRecord(digest, { pdfBinarySha256: pdfSha });
+  const hydrated = reportSealRecordToLedgerRecord(seal);
+
+  assert.equal(hydrated.metadata.pdfBinarySha256, pdfSha);
+
+  const ledger = new DossierVerificationLedger(5, 60_000);
+  ledger.set(hydrated.sha256Digest, hydrated);
+  assert.equal(ledger.findByArtifactSha256(pdfSha)?.sha256Digest, digest);
 });

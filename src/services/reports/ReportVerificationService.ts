@@ -70,6 +70,7 @@ export interface SanitizedPublicVerification {
 
 export interface ReportVerificationDeps {
   getSeal: (sealIdOrShortCode: string) => Promise<ReportSealRecord | null>;
+  getSealByArtifactSha256?: (artifactSha256: string) => Promise<ReportSealRecord | null>;
 }
 
 // ---------------------------------------------------------------------------
@@ -436,6 +437,83 @@ export async function handleArtifactVerification(
     const sanitized = sanitizePublicVerification(record, verification, {
       artifactSha256: artifactDigest,
       artifactMatches: matches,
+    });
+
+    res.json(sanitized);
+  } catch (err: any) {
+    res.status(500).json({
+      status: 'error',
+      error: 'An internal error occurred during artifact verification',
+      code: 'VERIFICATION_ERROR',
+      detail: err?.message || String(err),
+    });
+  }
+}
+
+/**
+ * Handles POST /api/reports/verify/artifact
+ * Standalone PDF-first lookup by client-computed 64-character SHA-256 binary digest.
+ * Returns POPIA-sanitized SanitizedPublicVerification with artifactVerified: true on match,
+ * or HTTP 404 (SEAL_NOT_FOUND) with recovery guidance when unregistered.
+ */
+export async function handleStandaloneArtifactVerification(
+  req: Request,
+  res: Response,
+  deps: ReportVerificationDeps
+): Promise<void> {
+  try {
+    const rawSha = req.body?.artifactSha256;
+    if (typeof rawSha !== 'string') {
+      res.status(400).json({
+        status: 'error',
+        error: 'A valid 64-character hexadecimal SHA-256 artifact digest is required',
+        code: 'INVALID_ARTIFACT_SHA256',
+      });
+      return;
+    }
+
+    const artifactDigest = rawSha.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(artifactDigest)) {
+      res.status(400).json({
+        status: 'error',
+        error: 'A valid 64-character hexadecimal SHA-256 artifact digest is required',
+        code: 'INVALID_ARTIFACT_SHA256',
+      });
+      return;
+    }
+
+    const record = deps.getSealByArtifactSha256
+      ? await deps.getSealByArtifactSha256(artifactDigest)
+      : null;
+
+    if (!record) {
+      res.status(404).json({
+        status: 'unregistered',
+        sealId: artifactDigest,
+        verifiedAt: new Date().toISOString(),
+        attestationText: 'No registered seal matches this PDF file digest.',
+        code: 'SEAL_NOT_FOUND',
+        guidance:
+          'This PDF may have been altered, unregistered, or sealed before binary artifact binding. Enter the 8-character shortcode from the document footer above to compare against the registered seal.',
+      });
+      return;
+    }
+
+    const verification: PublicVerificationResult = {
+      status: 'verified',
+      sealId: record.id,
+      shortCode: record.shortCode,
+      verifiedAt: new Date().toISOString(),
+      attestationText: 'Artefact digest matches sealed record — document intact',
+      integrityClaim: `SHA-256 of PDF bytes (${artifactDigest.slice(0, 16)}…) matches sealed record digest`,
+      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
+      sourceTruthClaim: 'Data sourced from City of Cape Town DMS 2015 and GV2025 roll',
+      professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
+    };
+
+    const sanitized = sanitizePublicVerification(record, verification, {
+      artifactSha256: artifactDigest,
+      artifactMatches: true,
     });
 
     res.json(sanitized);

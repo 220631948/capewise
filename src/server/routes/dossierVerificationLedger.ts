@@ -33,6 +33,8 @@
  *   Output: Bounded in-memory records or Firestore-hydrated VerificationLedgerRecord matches.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added O(1) artifactShaIndex secondary index and findByArtifactSha256
+ *     lookup for standalone PDF binary SHA-256 verification.
  *   - 2026-12-24: Created to replace unbounded DOSSIER_VERIFICATION_LEDGER Map and
  *     synchronous O(N) linear scans in server.ts, and add Firestore fallback on
  *     GET /api/planning/dossier/verify/:sha256.
@@ -77,6 +79,7 @@ export interface DossierLedgerStats {
   size: number;
   prefixIndexSize: number;
   shortCodeIndexSize: number;
+  artifactShaIndexSize: number;
 }
 
 interface LedgerEntry {
@@ -84,6 +87,7 @@ interface LedgerEntry {
   expiresAt: number;
   prefixKey: string | null;
   shortCodeKeys: string[];
+  artifactShaKey: string | null;
 }
 
 function normalizeKey(raw: string): string {
@@ -109,9 +113,18 @@ function extractShortCodeKeys(normalizedKey: string, record: VerificationLedgerR
   return Array.from(keys);
 }
 
+function extractArtifactShaKey(record: VerificationLedgerRecord): string | null {
+  const raw = record?.metadata?.pdfBinarySha256;
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const clean = normalizeKey(raw);
+  return /^[0-9a-f]{64}$/.test(clean) ? clean : null;
+}
+
 /**
  * Bounded LRU + timestamped TTL verification ledger with O(1) secondary indexes
- * by 8-character hex prefix and lowercase shortCode.
+ * by 8-character hex prefix, lowercase shortCode, and 64-character PDF binary SHA-256.
  */
 export class DossierVerificationLedger implements VerificationLedgerWritable {
   private readonly maxEntries: number;
@@ -120,6 +133,7 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
   private readonly store = new Map<string, LedgerEntry>();
   private readonly prefixIndex = new Map<string, Set<string>>();
   private readonly shortCodeIndex = new Map<string, Set<string>>();
+  private readonly artifactShaIndex = new Map<string, Set<string>>();
   private hits = 0;
   private misses = 0;
   private evictions = 0;
@@ -163,6 +177,9 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
     for (const shortCodeKey of existing.shortCodeKeys) {
       this.removeFromIndex(this.shortCodeIndex, shortCodeKey, primaryKey);
     }
+    if (existing.artifactShaKey !== null) {
+      this.removeFromIndex(this.artifactShaIndex, existing.artifactShaKey, primaryKey);
+    }
     if (countEviction) {
       this.evictions += 1;
     }
@@ -200,12 +217,14 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
 
     const prefixKey = extractPrefixKey(normalizedKey);
     const shortCodeKeys = extractShortCodeKeys(normalizedKey, value);
+    const artifactShaKey = extractArtifactShaKey(value);
 
     const entry: LedgerEntry = {
       value,
       expiresAt: this.now() + this.ttlMs,
       prefixKey,
       shortCodeKeys,
+      artifactShaKey,
     };
 
     this.store.set(normalizedKey, entry);
@@ -214,6 +233,9 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
     }
     for (const shortCodeKey of shortCodeKeys) {
       this.addToIndex(this.shortCodeIndex, shortCodeKey, normalizedKey);
+    }
+    if (artifactShaKey !== null) {
+      this.addToIndex(this.artifactShaIndex, artifactShaKey, normalizedKey);
     }
 
     return this;
@@ -252,6 +274,7 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
     this.store.clear();
     this.prefixIndex.clear();
     this.shortCodeIndex.clear();
+    this.artifactShaIndex.clear();
   }
 
   /**
@@ -341,6 +364,31 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
     return undefined;
   }
 
+  /**
+   * O(1) lookup by 64-character lowercase PDF binary SHA-256 digest.
+   */
+  findByArtifactSha256(artifactSha256: string): VerificationLedgerRecord | undefined {
+    const clean = normalizeKey(artifactSha256);
+    if (!/^[0-9a-f]{64}$/.test(clean)) {
+      this.misses += 1;
+      return undefined;
+    }
+
+    const bucket = this.artifactShaIndex.get(clean);
+    if (bucket) {
+      for (const candidateKey of Array.from(bucket)) {
+        const entry = this.readLiveEntry(candidateKey, true);
+        if (entry) {
+          this.hits += 1;
+          return entry.value;
+        }
+      }
+    }
+
+    this.misses += 1;
+    return undefined;
+  }
+
   get size(): number {
     return this.store.size;
   }
@@ -353,6 +401,7 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
       size: this.store.size,
       prefixIndexSize: this.prefixIndex.size,
       shortCodeIndexSize: this.shortCodeIndex.size,
+      artifactShaIndexSize: this.artifactShaIndex.size,
     };
   }
 }
@@ -385,9 +434,17 @@ export function reportSealRecordToLedgerRecord(record: ReportSealRecord): Verifi
     tenantId: record.tenantId,
     timestamp: record.generatedAt,
     shortCode: record.shortCode,
+    ...(record.pdfBinarySha256 ? { pdfBinarySha256: record.pdfBinarySha256 } : {}),
   };
 
-  const metadata = parsedMetadata ?? fallbackMetadata;
+  const metadata = parsedMetadata
+    ? {
+        ...parsedMetadata,
+        ...(record.pdfBinarySha256 && !parsedMetadata.pdfBinarySha256
+          ? { pdfBinarySha256: record.pdfBinarySha256 }
+          : {}),
+      }
+    : fallbackMetadata;
   const dossierId =
     typeof parsedMetadata?.dossierId === 'string' && parsedMetadata.dossierId.trim().length > 0
       ? parsedMetadata.dossierId

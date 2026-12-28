@@ -40,6 +40,7 @@ import {
   sanitizePublicVerification,
   handleReportVerification,
   handleArtifactVerification,
+  handleStandaloneArtifactVerification,
   type ReportVerificationDeps,
 } from '../src/services/reports/ReportVerificationService.ts';
 
@@ -322,11 +323,87 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     const getBlock = serverSrc.slice(getIdx, getIdx + 1200);
     assert.ok(getBlock.includes('planningLimiter'), 'GET verification route must be rate-limited via planningLimiter');
 
+    // Assert POST standalone artifact verification route is mounted with rate limiter
+    const standalonePostIdx = serverSrc.indexOf('app.post("/api/reports/verify/artifact"');
+    assert.notEqual(standalonePostIdx, -1, 'POST /api/reports/verify/artifact must be mounted');
+    const standalonePostBlock = serverSrc.slice(standalonePostIdx, standalonePostIdx + 1200);
+    assert.ok(standalonePostBlock.includes('planningLimiter'), 'POST standalone artifact route must be rate-limited via planningLimiter');
+    assert.ok(!standalonePostBlock.includes('requireAuth('), 'POST standalone artifact route must remain public');
+
     // Assert POST artifact verification route is mounted with rate limiter
     const postIdx = serverSrc.indexOf('app.post("/api/reports/verify/:sealId/artifact"');
     assert.notEqual(postIdx, -1, 'POST /api/reports/verify/:sealId/artifact must be mounted');
     const postBlock = serverSrc.slice(postIdx, postIdx + 1200);
     assert.ok(postBlock.includes('planningLimiter'), 'POST artifact route must be rate-limited via planningLimiter');
+  });
+
+  await t.test('11. POST /api/reports/verify/artifact resolves seal by pdfBinarySha256 with POPIA zero-PII sanitization', async () => {
+    let statusCode = 200;
+    let responseBody: any = null;
+
+    const mockReq: any = {
+      body: { artifactSha256: SAMPLE_PDF_SHA256.toUpperCase() },
+    };
+    const mockRes: any = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(body: any) {
+        responseBody = body;
+        return this;
+      },
+    };
+    const mockDeps: ReportVerificationDeps = {
+      getSeal: async () => null,
+      getSealByArtifactSha256: async (sha) => (sha === SAMPLE_PDF_SHA256 ? MOCK_SEAL_RECORD : null),
+    };
+
+    await handleStandaloneArtifactVerification(mockReq, mockRes, mockDeps);
+
+    assert.strictEqual(statusCode, 200);
+    assert.strictEqual(responseBody.status, 'verified');
+    assert.strictEqual(responseBody.artifactVerified, true);
+    assert.strictEqual(responseBody.shortCode, 'CW-A1B2C3D4');
+    const serialized = JSON.stringify(responseBody);
+    assert.strictEqual(serialized.includes('tenant-secret-uuid-999'), false, 'Must not leak tenantId');
+    assert.strictEqual(serialized.includes('user-secret-firebase-uid'), false, 'Must not leak userId');
+    assert.strictEqual(serialized.includes('Private Owner PII'), false, 'Must not leak ownerName');
+  });
+
+  await t.test('12. POST /api/reports/verify/artifact rejects invalid digest with 400 and returns 404 SEAL_NOT_FOUND with guidance when unregistered', async () => {
+    let statusCode = 200;
+    let responseBody: any = null;
+    const mockRes: any = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(body: any) {
+        responseBody = body;
+        return this;
+      },
+    };
+    const mockDeps: ReportVerificationDeps = {
+      getSeal: async () => null,
+      getSealByArtifactSha256: async () => null,
+    };
+
+    await handleStandaloneArtifactVerification({ body: { artifactSha256: 'short' } } as any, mockRes, mockDeps);
+    assert.strictEqual(statusCode, 400);
+    assert.strictEqual(responseBody.code, 'INVALID_ARTIFACT_SHA256');
+
+    statusCode = 200;
+    responseBody = null;
+    await handleStandaloneArtifactVerification(
+      { body: { artifactSha256: TAMPERED_PDF_SHA256 } } as any,
+      mockRes,
+      mockDeps
+    );
+    assert.strictEqual(statusCode, 404);
+    assert.strictEqual(responseBody.status, 'unregistered');
+    assert.strictEqual(responseBody.code, 'SEAL_NOT_FOUND');
+    assert.ok(responseBody.guidance && responseBody.guidance.includes('shortcode'));
   });
 
 });

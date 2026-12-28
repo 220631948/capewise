@@ -685,3 +685,145 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
     globalThis.fetch = origFetch;
   }
 });
+
+test('14. Guest banner renders direct Sign in link to /sign-in when unauthenticated', async () => {
+  const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 81,
+    departuresCount: 1,
+  });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ isEntitled: false }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeature,
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        const signInLink = Array.from(document.querySelectorAll('a')).find(
+          (a) => a.getAttribute('href') === '/sign-in'
+        );
+        assert.ok(signInLink, 'Guest banner must render a Sign in link routing to /sign-in');
+        assert.ok((signInLink.textContent || '').includes('Sign in'), 'Link must display Sign in label');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('15. Registered seal banner renders clickable /verify/<shortCode> link + Copy link button and never raw /api/reports/verify/... path', async () => {
+  const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 81,
+    departuresCount: 1,
+  });
+
+  const { auth } = await import('@/lib/firebase');
+  const origCurrentUserDesc = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+  Object.defineProperty(auth, 'currentUser', {
+    value: { uid: 'user-test-1', getIdToken: async () => 'fake-id-token' },
+    configurable: true,
+    writable: true,
+  });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/dossier') && init?.method === 'POST') {
+      return new Response(
+        JSON.stringify({
+          status: 'sealed',
+          sealId: serverDossier.legalAndProvenance.cryptographicSealSha256,
+          shortCode: 'CW-TEST9876',
+          verificationPath: '/api/reports/verify/CW-TEST9876',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({ isEntitled: false }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeature,
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        const registerBtn = findButtonByText(document, 'Register seal on verification ledger');
+        assert.ok(registerBtn, 'Authenticated user should see Register seal button');
+
+        await act(async () => {
+          registerBtn.click();
+        });
+        await flushMicrotasks();
+
+        const verifyLink = Array.from(document.querySelectorAll('a')).find(
+          (a) => a.getAttribute('href') === '/verify/CW-TEST9876'
+        );
+        assert.ok(verifyLink, 'Registered banner must display clickable /verify/<shortCode> link');
+        assert.ok(
+          !(document.body.textContent || '').includes('/api/reports/verify/'),
+          'Registered banner must never expose raw /api/reports/verify/... path'
+        );
+        assert.ok(findButtonByText(document, 'Copy link'), 'Registered banner must provide a Copy link button');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCurrentUserDesc) {
+      Object.defineProperty(auth, 'currentUser', origCurrentUserDesc);
+    } else {
+      Object.defineProperty(auth, 'currentUser', { value: null, configurable: true, writable: true });
+    }
+  }
+});
