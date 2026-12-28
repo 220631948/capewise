@@ -538,7 +538,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
             {planningSection.developmentRights.secondaryDwelling && (
               <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
                 <p className="text-xs font-bold text-surface-800 uppercase mb-2">
-                  Secondary Dwelling Feasibility (MPBL §35 "Granny Flat" Rights)
+                  Secondary Dwelling Feasibility (DMS Item 21(b) / Item 53 Rights)
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">

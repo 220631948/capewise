@@ -65,6 +65,7 @@
  */
 
 import { DMS_2015_RULES_MATRIX } from './dms2015RulesMatrix';
+import { defaultDmsScheduleRepository } from './DmsScheduleRepository';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
 import { isValidSg26 as isCanonicalSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
@@ -222,7 +223,7 @@ export class OpportunityScoringService {
       throw new Error('siteAreaSqm must be a finite positive number');
     }
     const code = typeof zoningCode === 'string' ? zoningCode.trim().toUpperCase() : '';
-    const rules = DMS_2015_RULES_MATRIX[code];
+    const rules = defaultDmsScheduleRepository.getZone(code) ?? DMS_2015_RULES_MATRIX[code];
     if (!rules || rules.maxCoveragePct === undefined || rules.maxFloorFactor === undefined || rules.maxHeightM === undefined) {
       throw new Error(`No complete DMS zoning envelope is available for ${code || 'the supplied zoning code'}`);
     }

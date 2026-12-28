@@ -84,13 +84,23 @@ test('dms2015RulesMatrix - resolves statutory SR1 base zone rights correctly', (
   assert.ok(primaryNames.includes('Private road'), 'SR1 primary uses must include Private road');
   assert.ok(primaryNames.includes('Home occupation'), 'SR1 primary uses must include Home occupation');
 
-  // Additional Use Rights (MPBL §35 second dwelling)
+  // Additional Use Rights (DMS Item 21(b) / Item 53 second dwelling, Item 25A third dwelling, 2025 SSRU)
   const additionalNames = sr1.additionalUses.map((u) => u.useName);
   assert.ok(additionalNames.includes('Second dwelling'), 'SR1 additional uses must include Second dwelling');
+  assert.ok(additionalNames.includes('Third dwelling'), 'SR1 additional uses must include Third dwelling');
+  assert.ok(additionalNames.includes('Small-scale rental units'), 'SR1 additional uses must include Small-scale rental units');
   assert.ok(additionalNames.includes('Bed and breakfast establishment'), 'SR1 additional uses must include Bed & breakfast');
 
   const secondDwelling = sr1.additionalUses.find((u) => u.useName === 'Second dwelling');
-  assert.ok(secondDwelling?.conditions?.includes('MPBL §35'), 'Second dwelling must reference MPBL §35 conditions');
+  assert.ok(
+    secondDwelling?.sectionReference?.includes('Item 21(b)') &&
+      secondDwelling?.sectionReference?.includes('Item 53'),
+    'Second dwelling must cite CoCT MPBL Item 21(b) / DMS Item 53'
+  );
+  assert.ok(
+    !secondDwelling?.conditions?.some((c) => c.includes('MPBL §35')),
+    'Second dwelling must not mis-cite MPBL §35'
+  );
 
   // Consent Uses
   const consentNames = sr1.consentUses.map((u) => u.useName);

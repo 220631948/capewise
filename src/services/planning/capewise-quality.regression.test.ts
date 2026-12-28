@@ -777,12 +777,12 @@ async function main(): Promise<void> {
     const sr1Bulk = calculateStatutoryBulk({ parcelAreaM2: 540, zoningCode: 'SR1' });
     assert.equal(sr1Bulk.floorFactor, 1.0);
     assert.equal(sr1Bulk.maxPermissibleHeightMeters, 10.0);
-    assert.equal(sr1Bulk.maxCoveragePercent, 50);
+    assert.equal(sr1Bulk.maxCoveragePercent, 100);
     assert.equal(sr1Bulk.gfaM2, 540);
-    assert.equal(sr1Bulk.maxCoverageFootprintM2, 270);
+    assert.equal(sr1Bulk.maxCoverageFootprintM2, 540);
     assert.equal(sr1Params.category, 'Single Residential');
     assert.equal(sr1Params.setbacks.streetMeters, 3.5);
-    assert.equal(sr1Params.setbacks.commonBoundaryMeters, 1.5);
+    assert.equal(sr1Params.setbacks.commonBoundaryMeters, 3.0);
     assert.ok(sr1Params.primaryUses.includes('Dwelling house'));
 
     // SR1 statutory 1500m² GFA cap on large parcel (2400m²)

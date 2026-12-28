@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Interactive statutory development rights and HPOZ clearance card for
  *   Cape Town parcels. Evaluates zoning envelope, secondary dwelling rights
- *   (MPBL §35), commercial bulk (FAR/height), and building line setbacks
+ *   (DMS Item 21(b) / Item 53), commercial bulk (FAR/height), and building line setbacks
  *   under the City of Cape Town Development Management Scheme (DMS 2015).
  *
  * RESPONSIBILITIES:
@@ -44,7 +44,7 @@
  *   - AA contrast compliance in light and dark modes.
  *
  * AI AGENT NOTES:
- *   - Secondary dwelling is an automatic primary right for SR1 and SR2 under MPBL §35.
+ *   - Secondary dwelling is an additional use right for SR1 (DMS Item 21(b)/53) and primary right for SR2 (Item 26(a)).
  *   - Always maintain advisory disclaimer: guidance only, not formal council approval.
  * ============================================================
  */
@@ -396,7 +396,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             <div className="flex items-center gap-2 rounded-lg border border-state-success/30 bg-state-success/10 px-3 py-2 text-state-success">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-state-success" />
               <div className="text-xs font-semibold">
-                <span className="font-bold">Second Dwelling: Permitted</span> (MPBL §35 Primary Right)
+                <span className="font-bold">Second Dwelling: Permitted</span> (DMS Item 21(b) / Item 53)
               </div>
             </div>
           ) : (

@@ -419,8 +419,8 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     const repo = new InMemoryDmsScheduleRepository();
     const pattern = /^CoCT MPBL Item \d+\([a-c]\)/;
 
-    // 10.1: Drift Guard on all 12 zones
-    assert.strictEqual(repo.zoneCodes.length, 12, 'Must have exactly 12 covered zones');
+    // 10.1: Drift Guard on all 23 canonical base zones
+    assert.strictEqual(repo.zoneCodes.length, 23, 'Must have exactly 23 covered canonical zones');
     for (const code of repo.zoneCodes) {
       const rules = repo.getZone(code);
       assert.ok(rules, `Zone rules must exist for ${code}`);
@@ -462,14 +462,14 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
   });
 
   // -------------------------------------------------------------------------
-  // Test Case 11: Additional Use Exceeding Scale Ceiling (Second dwelling > 120m²)
+  // Test Case 11: Additional Use Exceeding Scale Ceiling (Home child care > 6 children)
   // -------------------------------------------------------------------------
-  test('Case 11: Additional Use Exceeding Scale Ceiling (SR1 + Second dwelling + 150m²)', () => {
+  test('Case 11: Additional Use Exceeding Scale Ceiling (SR1 + Home child care + 9 children)', () => {
     const result = service.evaluatePrerequisites({
       sg26: VALID_SG26,
       zoningCode: 'SR1',
-      canonicalUse: 'Second dwelling',
-      scale: { floor_area_sqm: 150 },
+      canonicalUse: 'Home child care',
+      scale: { children: 9 },
     });
 
     assert.strictEqual(result.status, 'CLASSIFIED');
@@ -490,7 +490,7 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       'Section 42(b) Permanent Departure Application'
     );
     assert.ok(
-      departurePathway.notes?.includes('exceeds statutory maximum of 120'),
+      departurePathway.notes?.includes('exceeds statutory maximum of 6'),
       'Notes must detail the ceiling exceedance'
     );
 
@@ -502,14 +502,14 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
   });
 
   // -------------------------------------------------------------------------
-  // Test Case 12: Additional Use Satisfying Scale Ceiling (Second dwelling <= 120m²)
+  // Test Case 12: Additional Use Satisfying Scale Ceiling (Home child care <= 6 children)
   // -------------------------------------------------------------------------
-  test('Case 12: Additional Use Satisfying Scale Ceiling (SR1 + Second dwelling + 90m²)', () => {
+  test('Case 12: Additional Use Satisfying Scale Ceiling (SR1 + Home child care + 5 children)', () => {
     const result = service.evaluatePrerequisites({
       sg26: VALID_SG26,
       zoningCode: 'SR1',
-      canonicalUse: 'Second dwelling',
-      scale: { floor_area_sqm: 90 },
+      canonicalUse: 'Home child care',
+      scale: { children: 5 },
     });
 
     assert.strictEqual(result.status, 'CLASSIFIED');
@@ -571,13 +571,14 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     assert.strictEqual(resExceeded.conditionAssessment, 'EXCEEDED');
     assert.strictEqual(resExceeded.pathways.length, 2);
 
-    const resDwellingExceeded = service.evaluatePrerequisites({
+    const resChildCareExceeded = service.evaluatePrerequisites({
       sg26: VALID_SG26,
       zoningCode: 'SR1',
-      intentQuery: 'second dwelling 150 sqm',
+      canonicalUse: 'Home child care',
+      scale: { children: 8 },
     });
-    assert.strictEqual(resDwellingExceeded.primaryVerdict, 'DEPARTURE_REQUIRED');
-    assert.strictEqual(resDwellingExceeded.conditionAssessment, 'EXCEEDED');
+    assert.strictEqual(resChildCareExceeded.primaryVerdict, 'DEPARTURE_REQUIRED');
+    assert.strictEqual(resChildCareExceeded.conditionAssessment, 'EXCEEDED');
   });
 
   // -------------------------------------------------------------------------

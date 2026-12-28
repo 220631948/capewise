@@ -91,19 +91,19 @@ async function runTests() {
   assert(sr1.maxPermissibleHeightRoofMeters === 11.0, 'SR1 max height to roof pitch is 11.0m');
   assert(sr1.floorFactor === 1.0, 'SR1 floor factor is 1.0');
   assert(sr1.maxFloorSpaceCapM2 === 1500, 'SR1 statutory max floor space capped at 1500m²');
-  assert(sr1.maxCoveragePercent === 50, 'SR1 max site coverage is 50%');
+  assert(sr1.maxCoveragePercent === 100, 'SR1 has no fixed DMS Item 22 coverage cap (100%)');
   assert(sr1.setbacks.streetMeters === 3.5, 'SR1 street setback is 3.5m');
-  assert(sr1.setbacks.commonBoundaryMeters === 1.5, 'SR1 common boundary setback is 1.5m');
+  assert(sr1.setbacks.commonBoundaryMeters === 3.0, 'SR1 common boundary setback is 3.0m (DMS Item 22)');
   assert(sr1.setbacks.rearMeters === 3.0, 'SR1 rear setback is 3.0m');
 
   // Single Residential 2 (SR2)
   const sr2 = getDmsZoningParams('SR2');
   assert(sr2.code === 'SR2', 'SR2 zone code resolved');
   assert(sr2.maxPermissibleHeightMeters === 8.0, 'SR2 max height to wall plate is 8.0m');
-  assert(sr2.maxPermissibleHeightRoofMeters === 9.0, 'SR2 max height overall is 9.0m');
-  assert(sr2.maxCoveragePercent === 75, 'SR2 max site coverage is 75%');
+  assert(sr2.maxPermissibleHeightRoofMeters === 10.0, 'SR2 max height overall is 10.0m (DMS Item 27)');
+  assert(sr2.maxCoveragePercent === 100, 'SR2 has no fixed DMS Item 27 coverage cap (100%)');
   assert(sr2.setbacks.streetMeters === 1.0, 'SR2 street setback is 1.0m');
-  assert(sr2.setbacks.commonBoundaryMeters === 1.0, 'SR2 common boundary setback is 1.0m');
+  assert(sr2.setbacks.commonBoundaryMeters === 0.0, 'SR2 common boundary setback is 0.0m (DMS Item 27)');
 
   // General Residential 2 (GR2)
   const gr2 = getDmsZoningParams('GR2');
@@ -131,14 +131,14 @@ async function runTests() {
   assert(gb7.maxCoveragePercent === 100, 'GB7 max site coverage is 100%');
   assert(gb7.setbacks.streetMeters === 0.0, 'GB7 zero-line street setback');
 
-  // Mixed Use 2 (MU2)
+  // Mixed Use 2 (MU2) — DMS Item 64
   const mu2 = getDmsZoningParams('MU2');
   assert(mu2.code === 'MU2', 'MU2 zone code resolved');
   assert(mu2.maxPermissibleHeightMeters === 25.0, 'MU2 max permissible height is 25.0m');
-  assert(mu2.floorFactor === 2.5, 'MU2 floor factor is 2.5');
-  assert(mu2.maxCoveragePercent === 75, 'MU2 max site coverage is 75%');
+  assert(mu2.floorFactor === 4.0, 'MU2 floor factor is 4.0 (DMS Item 64)');
+  assert(mu2.maxCoveragePercent === 100, 'MU2 max site coverage is 100% (DMS Item 64)');
   assert(mu2.setbacks.streetMeters === 0.0, 'MU2 street setback is 0.0m');
-  assert(mu2.setbacks.commonBoundaryMeters === 0.0, 'MU2 common boundary zero-line up to 12m');
+  assert(mu2.setbacks.commonBoundaryMeters === 0.0, 'MU2 common boundary zero-line up to 10m');
 
   // General Industrial 1 (GI1)
   const gi1 = getDmsZoningParams('GI1');
@@ -151,7 +151,7 @@ async function runTests() {
 
   // Additional base zones coverage
   const gr1 = getDmsZoningParams('GR1');
-  assert(gr1.floorFactor === 0.7 && gr1.maxPermissibleHeightMeters === 10.0, 'GR1 floor factor 0.7 and 10.0m height');
+  assert(gr1.floorFactor === 0.75 && gr1.maxPermissibleHeightMeters === 8.0, 'GR1 floor factor 0.75 and 8.0m wall plate height');
 
   const gi2 = getDmsZoningParams('GI2');
   assert(gi2.floorFactor === 2.0 && gi2.maxPermissibleHeightMeters === 25.0, 'GI2 floor factor 2.0 and 25.0m height');
@@ -179,8 +179,8 @@ async function runTests() {
   assert(gb7Bulk.gfaM2 === 18000, `GB7 1500m² * 12.0 = ${gb7Bulk.gfaM2} m² GFA`);
 
   const mu2Bulk = calculateStatutoryBulk({ parcelAreaM2: 800, zoningCode: 'MU2' });
-  assert(mu2Bulk.gfaM2 === 2000, `MU2 800m² * 2.5 = ${mu2Bulk.gfaM2} m² GFA`);
-  assert(mu2Bulk.maxCoverageFootprintM2 === 600, 'MU2 800m² @ 75% coverage = 600m² footprint');
+  assert(mu2Bulk.gfaM2 === 3200, `MU2 800m² * 4.0 = ${mu2Bulk.gfaM2} m² GFA`);
+  assert(mu2Bulk.maxCoverageFootprintM2 === 800, 'MU2 800m² @ 100% coverage = 800m² footprint');
 
   const gi1Bulk = calculateStatutoryBulk({ parcelAreaM2: 3000, zoningCode: 'GI1' });
   assert(gi1Bulk.gfaM2 === 4500, `GI1 3000m² * 1.5 = ${gi1Bulk.gfaM2} m² GFA`);
@@ -402,11 +402,11 @@ async function runTests() {
   assert(retreatEnvelopeFeature.properties.floorFactor === 1.0, '5 Retreat Rd floor factor is 1.0');
   assert(retreatEnvelopeFeature.properties.gfaM2 === 540, '5 Retreat Rd statutory GFA is exactly 540m²');
   assert(retreatEnvelopeFeature.properties.isFloorSpaceCapped === false, '5 Retreat Rd is under 1500m² floor space cap');
-  assert(retreatEnvelopeFeature.properties.maxCoveragePercent === 50, '5 Retreat Rd max site coverage is 50%');
-  assert(retreatEnvelopeFeature.properties.maxCoverageFootprintM2 === 270, '5 Retreat Rd max site coverage footprint is 270m²');
+  assert(retreatEnvelopeFeature.properties.maxCoveragePercent === 100, '5 Retreat Rd has no fixed DMS Item 22 coverage cap (100%)');
+  assert(retreatEnvelopeFeature.properties.maxCoverageFootprintM2 === 540, '5 Retreat Rd max site coverage footprint reference is 540m²');
   assert(retreatEnvelopeFeature.properties.estimatedStoreys === 3, '5 Retreat Rd estimated storeys is 3');
   assert(retreatEnvelopeFeature.properties.setbacks.streetMeters === 3.5, '5 Retreat Rd street building line is 3.5m');
-  assert(retreatEnvelopeFeature.properties.setbacks.commonBoundaryMeters === 1.5, '5 Retreat Rd common setback is 1.5m');
+  assert(retreatEnvelopeFeature.properties.setbacks.commonBoundaryMeters === 3.0, '5 Retreat Rd common setback is 3.0m');
   assert(retreatEnvelopeFeature.properties.setbacks.rearMeters === 3.0, '5 Retreat Rd rear setback is 3.0m');
 
   // Brand styling verification

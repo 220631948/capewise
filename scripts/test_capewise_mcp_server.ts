@@ -192,10 +192,10 @@ async function runAllTests() {
   assert(env.maxPermissibleHeightRoofMeters === 11.0, 'SR1 max height to roof is 11.0m');
   assert(env.floorFactor === 1.0, 'SR1 floor factor is 1.0');
   assert(env.gfaM2 === 540, 'GFA is 540m²');
-  assert(env.maxCoveragePercent === 50, 'SR1 max site coverage is 50%');
-  assert(env.maxCoverageFootprintM2 === 270, 'Max coverage footprint is 270m²');
+  assert(env.maxCoveragePercent === 100, 'SR1 has no fixed DMS Item 22 coverage cap (100%)');
+  assert(env.maxCoverageFootprintM2 === 540, 'Max coverage footprint reference is 540m²');
   assert(env.setbacks.streetMeters === 3.5, 'Street building line setback is 3.5m');
-  assert(env.setbacks.commonBoundaryMeters === 1.5, 'Common boundary setback is 1.5m');
+  assert(env.setbacks.commonBoundaryMeters === 3.0, 'Common boundary setback is 3.0m (DMS Item 22)');
   assert(env.fillExtrusion.color === '#0e98d9', 'Fill extrusion color is brand cyan (#0e98d9)');
   assert(env.statutoryDisclaimer.includes('City of Cape Town'), 'Statutory advisory disclaimer is attached');
 

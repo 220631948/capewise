@@ -280,7 +280,7 @@ export class ConsolidationYieldService {
       consolidatedPermissibleGfa = unifiedEnvelope.permissibleGfaSqm;
       consolidatedMaxCoverageSqm = unifiedEnvelope.maxCoverageSqm;
       consolidatedMaxHeightMeters = unifiedEnvelope.maxHeightMeters;
-      // In Cape Town MPBL §35, consolidation allows additional units / townhouses
+      // Under CoCT MPBL Schedule 3 DMS Item 21(b) / Item 25A, SR erven allow additional dwellings
       consolidatedMaxUnits = primaryZoningCode.startsWith('SR')
         ? (totalBaselineArea >= 1000 ? 3 : 2)
         : Math.floor(totalBaselineArea / 100);

@@ -197,7 +197,8 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
 
   const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
 
-  assert.strictEqual(result.departuresRequiredCount, 6, 'All 6 parameters exceed envelope');
+  // SR1 has no fixed DMS Item 22 coverage cap (100%), so 5 of 6 parameters exceed envelope
+  assert.strictEqual(result.departuresRequiredCount, 5, '5 parameters exceed SR1 envelope (no fixed coverage cap)');
   assert.strictEqual(result.riskCategory, 'HIGH');
   assert.ok(result.approvalPathway.includes('Municipal Planning Tribunal'));
 
@@ -219,12 +220,12 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
   assert.strictEqual(floorDelta.deltaAbs, 0.5);
   assert.strictEqual(floorDelta.deltaPct, 50.0);
 
-  // 3. Coverage delta
+  // 3. Coverage delta (SR1 has no fixed DMS Item 22 coverage cap -> 100% ceiling)
   const coverageDelta = result.deltas.find((d) => d.dimension === 'COVERAGE');
   assert.ok(coverageDelta);
-  assert.strictEqual(coverageDelta.departureRequired, true);
-  assert.strictEqual(coverageDelta.deltaAbs, 10.0);
-  assert.strictEqual(coverageDelta.deltaPct, 20.0);
+  assert.strictEqual(coverageDelta.departureRequired, false);
+  assert.strictEqual(coverageDelta.statutoryLimit, 100);
+  assert.strictEqual(coverageDelta.deltaAbs, 0);
 
   // 4. Street setback delta
   const streetSetbackDelta = result.deltas.find((d) => d.dimension === 'STREET_SETBACK');
@@ -597,7 +598,7 @@ test('departure evaluation rejects an unresolvable zoning code instead of fabric
 });
 
 test('departure evaluation refuses to score a zone the DMS schedule does not carry', async () => {
-  for (const zoneCode of ['R1', 'MU3', 'NOTAZONE']) {
+  for (const zoneCode of ['ZZ9', 'UNKNOWN_ZONE', 'NOTAZONE']) {
     await test(zoneCode, async () => {
       const res = responseCapture();
       await handleDepartureEvaluationRequest(
