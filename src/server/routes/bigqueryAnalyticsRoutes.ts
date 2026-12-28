@@ -360,6 +360,30 @@ export interface BigQueryAnalyticsDependencies {
   hasCredentials?: () => boolean;
 }
 
+export function createBigQueryStatusHandler(
+  deps: Pick<BigQueryAnalyticsDependencies, 'hasCredentials'> = {},
+): RequestHandler {
+  const checkCredentials =
+    deps.hasCredentials ??
+    (() =>
+      Boolean(
+        process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.BIGQUERY_PROJECT_ID,
+      ));
+
+  return (_req: Request, res: Response) => {
+    const configured = checkCredentials();
+    return res.json({
+      configured,
+      maxBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
+      templates: Object.values(BIGQUERY_ANALYTICS_TEMPLATES).map((tmpl) => ({
+        id: tmpl.id,
+        title: tmpl.title,
+        defaultLimit: tmpl.defaultLimit,
+      })),
+    });
+  };
+}
+
 export function createBigQueryAnalyticsHandler(
   deps: BigQueryAnalyticsDependencies,
 ): RequestHandler {

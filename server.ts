@@ -677,6 +677,7 @@ import {
 } from './src/server/routes/valuationAppealPacket.ts';
 import {
   createBigQueryAnalyticsHandler,
+  createBigQueryStatusHandler,
   type BigQueryClientLike,
 } from './src/server/routes/bigqueryAnalyticsRoutes.ts';
 import {
@@ -5254,6 +5255,7 @@ async function startServer() {
   );
 
   // Geospatial Analytics via BigQuery (allowlisted parameterized templates only)
+  app.get('/api/analytics/bigquery/status', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), createBigQueryStatusHandler());
   app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), createBigQueryAnalyticsHandler({
     isAdminInitialized: () => Boolean(getAdminApp()),
     getBigQueryClient: () => bqClient as unknown as BigQueryClientLike | null,

@@ -51,7 +51,11 @@ import rateLimit from 'express-rate-limit';
 import fsp from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { getSuburbList } from '../../services/suburbRegistryService.ts';
-import type { SuburbListItem } from '../../types/suburb.ts';
+import type {
+  SuburbListItem,
+  SuburbSummaryResponse,
+  SuburbValuationBand,
+} from '../../types/suburb.ts';
 
 /** public/data/suburb-choropleth.geojson, written by `npm run data:suburbs`. */
 // Anchored on process.cwd(), matching how server.ts resolves its own assets
@@ -182,6 +186,137 @@ const MAX_PAGE_SIZE = 100;
 
 const SOURCE_LABEL =
   'City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025 (GV2025)';
+const PROVENANCE_BADGE = 'CCT Open Data Portal — municipal valuation roll GV2025';
+const COCT_TERMS_URL = 'https://www.capetown.gov.za/General/Terms-of-use-open-data';
+
+function percentile(sortedAsc: number[], p: number): number | null {
+  if (sortedAsc.length === 0) return null;
+  if (sortedAsc.length === 1) return Math.round(sortedAsc[0]);
+  const index = (p / 100) * (sortedAsc.length - 1);
+  const lower = Math.floor(index);
+  const upper = Math.ceil(index);
+  const weight = index - lower;
+  const val = sortedAsc[lower] * (1 - weight) + sortedAsc[upper] * weight;
+  return Math.round(val * 10) / 10;
+}
+
+const BAND_DEFINITIONS: ReadonlyArray<{
+  label: string;
+  minZar: number | null;
+  maxZar: number | null;
+}> = [
+  { label: '< R1M', minZar: null, maxZar: 1_000_000 },
+  { label: 'R1M – R2.5M', minZar: 1_000_000, maxZar: 2_500_000 },
+  { label: 'R2.5M – R5M', minZar: 2_500_000, maxZar: 5_000_000 },
+  { label: 'R5M – R10M', minZar: 5_000_000, maxZar: 10_000_000 },
+  { label: '> R10M', minZar: 10_000_000, maxZar: null },
+];
+
+export function computeSuburbSummary(rows: SuburbListItem[]): SuburbSummaryResponse {
+  const valuedRows = rows.filter(
+    (r): r is SuburbListItem & { medianValueZar: number } =>
+      typeof r.medianValueZar === 'number' && Number.isFinite(r.medianValueZar) && r.medianValueZar > 0,
+  );
+  const sortedValues = valuedRows.map((r) => r.medianValueZar).sort((a, b) => a - b);
+
+  const sortedZarPerSqm = rows
+    .map((r) => r.zarPerSqm)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+
+  const sortedValueChanges = rows
+    .map((r) => r.valueChangePct)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    .sort((a, b) => a - b);
+
+  const totalResidentialProperties = rows.reduce(
+    (acc, r) => acc + (typeof r.propertyCount === 'number' && Number.isFinite(r.propertyCount) ? r.propertyCount : 0),
+    0,
+  );
+
+  const metroMeanValueZar =
+    sortedValues.length > 0
+      ? Math.round(sortedValues.reduce((sum, v) => sum + v, 0) / sortedValues.length)
+      : null;
+
+  const p25 = percentile(sortedValues, 25);
+  const p50 = percentile(sortedValues, 50);
+  const p75 = percentile(sortedValues, 75);
+  const p90 = percentile(sortedValues, 90);
+  const medianSqm = percentile(sortedZarPerSqm, 50);
+  const medianChange = percentile(sortedValueChanges, 50);
+
+  const valuationBands: SuburbValuationBand[] = BAND_DEFINITIONS.map((band) => {
+    const matching = valuedRows.filter((r) => {
+      const val = r.medianValueZar;
+      const aboveMin = band.minZar === null ? true : val >= band.minZar;
+      const belowMax = band.maxZar === null ? true : val < band.maxZar;
+      return aboveMin && belowMax;
+    });
+    const propertyCount = matching.reduce((sum, r) => sum + (r.propertyCount || 0), 0);
+    const sharePct =
+      valuedRows.length > 0 ? Math.round((matching.length / valuedRows.length) * 1000) / 10 : 0;
+    return {
+      label: band.label,
+      minZar: band.minZar,
+      maxZar: band.maxZar,
+      suburbCount: matching.length,
+      propertyCount,
+      sharePct,
+    };
+  });
+
+  const topByMedianValue = [...valuedRows]
+    .sort((a, b) => b.medianValueZar - a.medianValueZar)
+    .slice(0, 10);
+
+  const rowsWithChange = rows.filter(
+    (r): r is SuburbListItem & { valueChangePct: number } =>
+      typeof r.valueChangePct === 'number' && Number.isFinite(r.valueChangePct),
+  );
+  const topMovers = [...rowsWithChange]
+    .sort((a, b) => b.valueChangePct - a.valueChangePct)
+    .slice(0, 10);
+  const bottomMovers = [...rowsWithChange]
+    .sort((a, b) => a.valueChangePct - b.valueChangePct)
+    .slice(0, 5);
+
+  const topByZarPerSqm = rows
+    .filter(
+      (r): r is SuburbListItem & { zarPerSqm: number } =>
+        typeof r.zarPerSqm === 'number' && Number.isFinite(r.zarPerSqm) && r.zarPerSqm > 0,
+    )
+    .sort((a, b) => b.zarPerSqm - a.zarPerSqm)
+    .slice(0, 10);
+
+  return {
+    kpis: {
+      totalSuburbs: rows.length,
+      valuedSuburbs: valuedRows.length,
+      totalResidentialProperties,
+      metroMedianValueZar: p50 !== null ? Math.round(p50) : null,
+      metroMeanValueZar,
+      metroMedianZarPerSqm: medianSqm !== null ? Math.round(medianSqm) : null,
+      metroMedianValueChangePct: medianChange,
+      p25ValueZar: p25 !== null ? Math.round(p25) : null,
+      p50ValueZar: p50 !== null ? Math.round(p50) : null,
+      p75ValueZar: p75 !== null ? Math.round(p75) : null,
+      p90ValueZar: p90 !== null ? Math.round(p90) : null,
+    },
+    valuationBands,
+    topByMedianValue,
+    topMovers,
+    bottomMovers,
+    topByZarPerSqm,
+    provenance: {
+      badge: PROVENANCE_BADGE,
+      source: SOURCE_LABEL,
+      termsUrl: COCT_TERMS_URL,
+      commercialClearanceApproved: false,
+    },
+    lastUpdated: new Date().toISOString(),
+  };
+}
 
 function isSortKey(value: string): value is SortKey {
   return (SORT_KEYS as readonly string[]).includes(value);
@@ -259,6 +394,22 @@ export function registerSuburbRoutes(app: Express): void {
       source: SOURCE_LABEL,
       lastUpdated: new Date().toISOString(),
     });
+  });
+
+  app.get('/api/suburbs/summary', suburbLimiter, async (_req: Request, res: Response) => {
+    let rows: SuburbListItem[];
+    try {
+      rows = await getSuburbList();
+    } catch (err) {
+      const timedOut = err instanceof Error && err.name === 'TimeoutError';
+      res.status(timedOut ? 504 : 502).json({
+        error: timedOut ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
+        detail: 'The City of Cape Town valuation roll did not respond in time.',
+      });
+      return;
+    }
+
+    res.json(computeSuburbSummary(rows));
   });
 
   app.get('/api/suburbs/choropleth', suburbLimiter, async (req: Request, res: Response) => {

@@ -222,9 +222,58 @@ describe('AccessibleChartContainer adoption across updated chart components', ()
   });
 
   test('AnalyticsPage wraps all 4 Recharts charts with 3 sibling sr-only tables and 1 table-free donut chart', () => {
+    const sampleSuburbs = [
+      {
+        suburb: 'Sea Point',
+        medianValueZar: 3400000,
+        zarPerSqm: 28500,
+        propertyCount: 1800,
+        valueChangePct: 13.3,
+        provenanceBadge: 'CCT Open Data Portal — municipal valuation roll GV2025',
+      },
+      {
+        suburb: 'Claremont',
+        medianValueZar: 4100000,
+        zarPerSqm: 22100,
+        propertyCount: 2450,
+        valueChangePct: 9.8,
+        provenanceBadge: 'CCT Open Data Portal — municipal valuation roll GV2025',
+      },
+    ];
+    const sampleSummary = {
+      kpis: {
+        totalSuburbs: 2,
+        valuedSuburbs: 2,
+        totalResidentialProperties: 4250,
+        metroMedianValueZar: 3750000,
+        metroMeanValueZar: 3750000,
+        metroMedianZarPerSqm: 25300,
+        metroMedianValueChangePct: 11.6,
+        p25ValueZar: 3575000,
+        p50ValueZar: 3750000,
+        p75ValueZar: 3925000,
+        p90ValueZar: 4030000,
+      },
+      valuationBands: [
+        { label: '< R1M', minZar: null, maxZar: 1000000, suburbCount: 0, propertyCount: 0, sharePct: 0 },
+        { label: 'R2.5M – R5M', minZar: 2500000, maxZar: 5000000, suburbCount: 2, propertyCount: 4250, sharePct: 100 },
+      ],
+      topByMedianValue: sampleSuburbs,
+      topMovers: sampleSuburbs,
+      bottomMovers: [sampleSuburbs[1]],
+      topByZarPerSqm: sampleSuburbs,
+      provenance: {
+        badge: 'CCT Open Data Portal — municipal valuation roll GV2025',
+        source: 'City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025 (GV2025)',
+        termsUrl: 'https://www.capetown.gov.za/General/Terms-of-use-open-data',
+        commercialClearanceApproved: false,
+      },
+      lastUpdated: '2026-12-27T00:00:00.000Z',
+    };
+
     const html = renderToStaticMarkup(
       <ProfileContext.Provider value={mockProfileContext}>
-        <AnalyticsPage />
+        <AnalyticsPage initialSummary={sampleSummary} initialSuburbs={sampleSuburbs} />
       </ProfileContext.Provider>,
     );
 
@@ -232,28 +281,28 @@ describe('AccessibleChartContainer adoption across updated chart components', ()
     assert.equal(
       countMatches(html, /<table class="sr-only">/g),
       3,
-      'should render 3 sibling sr-only tables (omitting redundant table on zoning donut chart)',
+      'should render 3 sibling sr-only tables (omitting redundant table on valuation tier donut chart)',
     );
     assert.ok(
-      html.includes('aria-label="Average valuation progression trend area chart.'),
-      'should label AreaChart',
+      html.includes('aria-label="GV2025 valuation band distribution bar chart.'),
+      'should label Valuation Band BarChart',
     );
     assert.ok(
-      html.includes('aria-label="Zoning classification share donut chart.'),
-      'should label PieChart',
+      html.includes('aria-label="Suburb valuation tier share donut chart.'),
+      'should label Valuation Tier PieChart',
     );
     assert.ok(
-      html.includes('aria-label="Investment segment share bar chart.'),
-      'should label vertical BarChart',
+      html.includes('aria-label="Top GV2022 to GV2025 suburb growth movers bar chart.'),
+      'should label Growth Movers BarChart',
     );
     assert.ok(
-      html.includes('aria-label="Sub-market valuation benchmark bar chart.'),
-      'should label sub-area BarChart',
+      html.includes('aria-label="Top suburbs by median GV2025 valuation bar chart.'),
+      'should label Top Suburbs Median BarChart',
     );
-    assert.ok(html.includes('<th scope="col">Year</th>'), 'should render AreaChart table headers');
-    assert.ok(html.includes('<th scope="col">Segment</th>'), 'should render vertical BarChart table headers');
-    assert.ok(html.includes('<th scope="col">Sub-Area</th>'), 'should render sub-area BarChart table headers');
-    assert.ok(html.includes('<th scope="row">2020</th>'), 'should render AreaChart row header');
+    assert.ok(html.includes('<th scope="col">Valuation Band</th>'), 'should render Valuation Band table headers');
+    assert.ok(html.includes('<th scope="col">Change (%)</th>'), 'should render Growth Movers table headers');
+    assert.ok(html.includes('<th scope="col">Median Valuation</th>'), 'should render Top Suburbs table headers');
+    assert.ok(html.includes('<th scope="row">Sea Point</th>'), 'should render live suburb row header');
   });
 
   test('FeatureVerificationPage wraps Predictive Analytics LineChart with role="img" and sibling sr-only table', () => {

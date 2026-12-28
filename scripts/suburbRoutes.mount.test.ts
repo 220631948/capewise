@@ -239,6 +239,64 @@ describe('suburbRoutes mount and HTTP contract', () => {
     assert.equal(timeoutRes.body.error, 'UPSTREAM_TIMEOUT');
   });
 
+  it('GET /api/suburbs/summary returns metro KPIs, valuation bands, top movers, and CoCT provenance', async () => {
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = String(input?.url ?? input);
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      return new Response(JSON.stringify(MOCK_ROLL_RESPONSE), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const app = buildTestApp();
+    const res = await requestJson(app, '/api/suburbs/summary');
+
+    assert.equal(res.status, 200);
+    assert.match(res.contentType ?? '', /application\/json/);
+    assert.equal(res.body.kpis.totalSuburbs, 2);
+    assert.equal(res.body.kpis.valuedSuburbs, 2);
+    assert.equal(res.body.kpis.totalResidentialProperties, 6000);
+    assert.equal(res.body.kpis.metroMeanValueZar, 2175000);
+    assert.ok(Array.isArray(res.body.valuationBands) && res.body.valuationBands.length === 5);
+    assert.equal(res.body.topByMedianValue[0].suburb, 'Sea Point');
+    assert.equal(res.body.topMovers[0].suburb, 'Sea Point');
+    assert.equal(res.body.provenance.commercialClearanceApproved, false);
+    assert.match(res.body.provenance.badge, /GV2025/);
+    assert.match(res.body.provenance.source, /City of Cape Town Open Data Portal/);
+  });
+
+  it('GET /api/suburbs/summary maps upstream failures to 502 and 504', async () => {
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = String(input?.url ?? input);
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      return new Response('Upstream error', { status: 503 });
+    }) as typeof fetch;
+
+    const app = buildTestApp();
+    const unavailableRes = await requestJson(app, '/api/suburbs/summary');
+    assert.equal(unavailableRes.status, 502);
+    assert.equal(unavailableRes.body.error, 'UPSTREAM_UNAVAILABLE');
+
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = String(input?.url ?? input);
+      if (url.startsWith('http://127.0.0.1:')) {
+        return originalFetch(input, init);
+      }
+      const timeoutErr = new Error('timed out');
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }) as typeof fetch;
+
+    const timeoutRes = await requestJson(app, '/api/suburbs/summary');
+    assert.equal(timeoutRes.status, 504);
+    assert.equal(timeoutRes.body.error, 'UPSTREAM_TIMEOUT');
+  });
+
   it('GET /api/suburbs/choropleth validates metric and returns non-404 FeatureCollection or 503', async () => {
     const app = buildTestApp();
 
