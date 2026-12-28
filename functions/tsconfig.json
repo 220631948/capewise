@@ -8,7 +8,10 @@
     "strict": true,
     "target": "es2022",
     "esModuleInterop": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "@google/genai": ["./node_modules/@google/genai"]
+    }
   },
   "compileOnSave": true,
   "include": ["src"]
