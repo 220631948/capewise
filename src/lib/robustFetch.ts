@@ -56,6 +56,7 @@
  * ============================================================
  */
 import { ApiError, useApiErrorStore } from './apiError';
+import { sanitizeLogValue } from './logSanitizer';
 async function logFailedRequest(url: string, method: string, status: number, latency: number, errorMsg: string) {
   try {
     const { db, auth } = await import('@/lib/firebase');
@@ -154,7 +155,12 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
           // Exponential backoff with full jitter (0.5x - 1.0x factor)
           const baseDelay = RETRY_DELAY_MS * Math.pow(2, i);
           const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
-          console.warn(`Fetch to ${url} failed with status ${response.status}, retrying in ${delay}ms...`);
+          console.warn(
+            'Fetch to %s failed with status %d, retrying in %dms...',
+            sanitizeLogValue(url),
+            response.status,
+            delay
+          );
 
           await abortableDelay(delay, signal);
           continue;
@@ -174,7 +180,7 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
       if (i < MAX_RETRIES - 1) {
         const baseDelay = RETRY_DELAY_MS * Math.pow(2, i);
         const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
-        console.warn(`Fetch to ${url} failed, retrying in ${delay}ms...`, error);
+        console.warn('Fetch to %s failed, retrying in %dms...', sanitizeLogValue(url), delay, error);
         await abortableDelay(delay, signal);
         continue;
       }
@@ -222,7 +228,12 @@ export async function fetchJson<T = any>(url: string, options: RequestInit = {})
     const text = await response.text();
     // Allow geojson which often returns as application/geo+json
     if (!contentType || (!contentType.includes("application/json") && !contentType.includes("application/geo+json"))) {
-        console.error(`Expected JSON but got ${contentType} from ${url}. Preview: ${text.substring(0, 500)}`);
+        console.error(
+          'Expected JSON but got %s from %s. Preview: %s',
+          sanitizeLogValue(contentType),
+          sanitizeLogValue(url),
+          sanitizeLogValue(text, 500)
+        );
         const apiError = new ApiError(`Expected JSON but got ${contentType} from ${url}`, status);
         setApiError(apiError);
         throw apiError;
@@ -231,7 +242,12 @@ export async function fetchJson<T = any>(url: string, options: RequestInit = {})
     try {
         return JSON.parse(text);
     } catch (e) {
-        console.error(`Failed to parse JSON from ${url}. Preview: ${text.substring(0, 500)}`, e);
+        console.error(
+          'Failed to parse JSON from %s. Preview: %s',
+          sanitizeLogValue(url),
+          sanitizeLogValue(text, 500),
+          e
+        );
         const apiError = new ApiError(`Failed to parse JSON from ${url}`, status);
         setApiError(apiError);
         throw apiError;

@@ -23,6 +23,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { format } from 'node:util';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import type { Request, Response, RequestHandler } from 'express';
@@ -678,5 +679,52 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         assert.equal(await res.text(), 'plain text data');
       }
     );
+  });
+
+  test('sanitizes url and content-type in proxy logs without newline injection or format expansion', async () => {
+    const logged: string[] = [];
+    const originalLog = console.log;
+    const originalWarn = console.warn;
+    console.log = (...args: unknown[]) => {
+      logged.push(format(...args));
+    };
+    console.warn = (...args: unknown[]) => {
+      logged.push(format(...args));
+    };
+
+    try {
+      const handlers = createProxyHandlers({
+        allowedDomains: TEST_ALLOWED_DOMAINS,
+        lookup: makePublicLookup(),
+        fetchImpl: async () =>
+          makeMockResponse('<html>blocked</html>', {
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          }),
+      });
+
+      await withTestServer(
+        (app) => {
+          app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+        },
+        async (baseUrl) => {
+          const maliciousUrl = 'https://evil.example/%s%d%o\r\n[PROXY] forged';
+          const res = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(maliciousUrl)}`);
+          assert.equal(res.status, 403);
+        }
+      );
+
+      assert.ok(logged.length >= 2, `Expected at least 2 proxy log lines, got ${logged.length}`);
+      for (const line of logged) {
+        assert.equal(line.includes('\r'), false, `Unexpected CR in log line: ${line}`);
+        assert.equal(line.includes('\n'), false, `Unexpected LF in log line: ${line}`);
+        assert.ok(line.startsWith('[PROXY]'), `Expected [PROXY] prefix in: ${line}`);
+      }
+      assert.ok(
+        logged.some((line) => line.includes('[PROXY] Blocked URL:') && line.includes('%s%d%o [PROXY] forged'))
+      );
+    } finally {
+      console.log = originalLog;
+      console.warn = originalWarn;
+    }
   });
 });

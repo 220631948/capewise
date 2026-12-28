@@ -269,7 +269,7 @@ export function prepareLayerExportGeoJSON(
               });
             }
           } catch (e) {
-            console.warn(`Error flattening ${ok}:`, e);
+            console.warn('Error flattening %s:', ok, e);
           }
         }
       });

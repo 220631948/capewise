@@ -39,6 +39,7 @@ import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import type { VerifiedEvidenceItem, EvidenceProvenance } from '../types/evidence.ts';
+import { sanitizeLogValue } from '../lib/logSanitizer.ts';
 
 const isSqlActive = (): boolean => {
   return !!process.env.SQL_HOST;
@@ -394,7 +395,11 @@ export async function updateFieldInspectionQa(
       verifierUid: reviewerUid,
     };
 
-    console.log(`[SURVEY-DB] Minted immutable VerifiedEvidenceItem ${evidenceId} for parcel ${inspection.parcelId}`);
+    console.log(
+      '[SURVEY-DB] Minted immutable VerifiedEvidenceItem %s for parcel %s',
+      sanitizeLogValue(evidenceId),
+      sanitizeLogValue(inspection.parcelId)
+    );
   }
 
   // Update SQL record

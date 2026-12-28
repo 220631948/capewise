@@ -354,7 +354,7 @@ export function registerServerProcessErrorHandlers(
     void Promise.resolve()
       .then(() => options.onShutdown?.(signal))
       .catch((err) => {
-        console.error(`[SERVER] Error during ${signal} shutdown:`, err);
+        console.error('[SERVER] Error during %s shutdown:', signal, err);
       })
       .finally(() => {
         void Promise.resolve(flush(flushTimeoutMs)).finally(() => {

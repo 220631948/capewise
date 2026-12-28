@@ -301,6 +301,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { sanitizeLogValue } from './src/lib/logSanitizer.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -1300,7 +1301,7 @@ async function startServer() {
     });
 
     const devLoginHandler = async (req: express.Request, res: express.Response) => {
-      console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
+      console.log('[DEV_LOGIN] Attempt received for: %s', sanitizeLogValue(req.body?.email));
       const { email, password } = req.body || {};
 
       const adminAuth = getAdminAuth();
@@ -1336,9 +1337,12 @@ async function startServer() {
         let customToken: string | null = null;
         try {
           customToken = await getAdminAuth()!.createCustomToken(match.uid, claims);
-          console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
+          console.log('[DEV_LOGIN] Successfully generated custom token for %s', sanitizeLogValue(match.email));
         } catch (tokenErr) {
-          console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
+          console.warn(
+            '[DEV_LOGIN] Custom token signing unavailable (%s). Using direct devUser authentication.',
+            sanitizeLogValue(tokenErr?.message)
+          );
         }
 
         return res.json({
@@ -1394,7 +1398,7 @@ async function startServer() {
         }
       }
 
-      console.log(`Processing GeoJSON for layer ${layerId}...`);
+      console.log('Processing GeoJSON for layer %s...', sanitizeLogValue(layerId));
       const featureCount = geojson.features?.length || 0;
       
       await layerRef.update({
@@ -1431,7 +1435,11 @@ async function startServer() {
       }
 
       const targetTenant = tenantId || callerTenantId;
-      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
+      console.log(
+        'Triggering vector tile recomputation for %s in tenant %s...',
+        sanitizeLogValue(dataCollection),
+        sanitizeLogValue(targetTenant)
+      );
       // In a real environment, this would call tippecanoe or a tile server API
       // Here we just simulate success
       setTimeout(async () => {
@@ -2385,7 +2393,10 @@ async function startServer() {
     if (!getAdminApp()) throw new Error("Firebase Admin not initialized");
     const db = getDb();
     
-    console.log(`[verifyOrProvisionUser] Checking existence of user ID '${targetUid}' across Firebase Auth, SQL, and Firestore...`);
+    console.log(
+      "[verifyOrProvisionUser] Checking existence of user ID '%s' across Firebase Auth, SQL, and Firestore...",
+      sanitizeLogValue(targetUid)
+    );
 
     // 1. Check if user already exists in Firebase Auth by UID, email, or alias
     let authUser: any = null;
@@ -2429,7 +2440,11 @@ async function startServer() {
 
       if (!authUser) {
         try {
-          console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${targetUid}' (${stub.email})...`);
+          console.log(
+            "[verifyOrProvisionUser] Auto-creating missing Auth stub user for '%s' (%s)...",
+            sanitizeLogValue(targetUid),
+            sanitizeLogValue(stub.email)
+          );
           // No password is minted: these stub accounts are only ever reached via
           // server-minted custom tokens (impersonation), never via password sign-in.
           // A static shared password would be a standing login credential.
@@ -2515,7 +2530,11 @@ async function startServer() {
               });
           }
         } catch (sqlErr) {
-          console.warn(`[verifyOrProvisionUser] SQL sync notice for '${targetUid}':`, sqlErr.message);
+          console.warn(
+            "[verifyOrProvisionUser] SQL sync notice for '%s': %s",
+            sanitizeLogValue(targetUid),
+            sanitizeLogValue(sqlErr?.message)
+          );
         }
       }
 
@@ -2546,7 +2565,11 @@ async function startServer() {
             await db.collection('user_profiles').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
           }
         } catch (fsErr) {
-          console.warn(`[verifyOrProvisionUser] Firestore profile notice for '${targetUid}':`, fsErr.message);
+          console.warn(
+            "[verifyOrProvisionUser] Firestore profile notice for '%s': %s",
+            sanitizeLogValue(targetUid),
+            sanitizeLogValue(fsErr?.message)
+          );
         }
       }
     }
@@ -4364,7 +4387,11 @@ async function startServer() {
         if (!response.ok) {
           const dataStr = JSON.stringify(data);
           if (dataStr.includes('API_KEY_HTTP_REFERRER_BLOCKED') || response.status === 403 || response.status === 400) {
-            console.warn(`[MAPS_AUTOCOMPLETE] Upstream ${response.status} — returning empty suggestions fallback (200):`, dataStr.slice(0,200));
+            console.warn(
+              '[MAPS_AUTOCOMPLETE] Upstream %d — returning empty suggestions fallback (200): %s',
+              response.status,
+              sanitizeLogValue(dataStr, 200)
+            );
             return res.status(200).json({ suggestions: [], fallback: true, reason: dataStr.slice(0,200) });
           }
         }
@@ -4737,7 +4764,7 @@ async function startServer() {
               }
             }
           } catch (e) {
-            console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
+            console.warn('[Vector Tiles] Firestore lookup error for %s', sanitizeLogValue(layerId), e);
           }
         }
 
@@ -5094,7 +5121,7 @@ async function startServer() {
       try {
         await session.transport.handleRequest(req, res, req.body);
       } catch (err: unknown) {
-        console.error('[MCP HTTP] Error processing POST for session', sessionId, err);
+        console.error('[MCP HTTP] Error processing POST for session %s', sanitizeLogValue(sessionId), err);
         if (!res.headersSent) {
           res.status(500).json({ error: 'Failed to process MCP request' });
         }
@@ -5218,7 +5245,12 @@ async function startServer() {
     try {
       await session.transport.handleRequest(req, res);
     } catch (err: unknown) {
-      console.error(`[MCP HTTP] Error processing ${req.method} for session`, sessionId, err);
+      console.error(
+        '[MCP HTTP] Error processing %s for session %s',
+        sanitizeLogValue(req.method),
+        sanitizeLogValue(sessionId),
+        err
+      );
       if (!res.headersSent) {
         res.status(500).json({ error: 'Failed to process MCP session request' });
       }
@@ -5724,7 +5756,12 @@ async function startServer() {
       }
       const ref = await db.collection('pilot_interest').add(lead);
       // PII discipline: log the write, never the address it belongs to.
-      console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
+      console.log(
+        '[LEADS] pilot interest recorded intent=%s source=%s id=%s',
+        sanitizeLogValue(intent),
+        sanitizeLogValue(source),
+        sanitizeLogValue(ref.id)
+      );
 
       res.json({ success: true, id: ref.id });
     } catch (err) {
@@ -5797,7 +5834,12 @@ async function startServer() {
 
       const ref = await db.collection('support_tickets').add(ticket);
       // PII discipline: log the ticket ID and category only, never email addresses or message bodies.
-      console.log(`[SUPPORT] ticket recorded id=${ref.id} category=${category} source=${source}`);
+      console.log(
+        '[SUPPORT] ticket recorded id=%s category=%s source=%s',
+        sanitizeLogValue(ref.id),
+        sanitizeLogValue(category),
+        sanitizeLogValue(source)
+      );
 
       res.status(201).json({
         success: true,
@@ -7818,8 +7860,9 @@ async function startServer() {
             });
           } catch (deliveryErr) {
             console.error(
-              `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
-              deliveryErr?.message || deliveryErr
+              '[Commercial Recovery] Unexpected delivery error for seal=%s: %s',
+              sanitizeLogValue(seal.id),
+              sanitizeLogValue(deliveryErr?.message || deliveryErr)
             );
           }
         }
@@ -7994,7 +8037,11 @@ async function startServer() {
 
       const targetRole = isSuper ? (role || 'tenant_admin') : 'tenant_admin';
 
-      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${sanitizedTenantId}`);
+      console.log(
+        '[API Onboard] Initializing secure server-side provisioning flow for UID: %s linking to Tenant: %s',
+        sanitizeLogValue(uid),
+        sanitizeLogValue(sanitizedTenantId)
+      );
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();
@@ -8052,7 +8099,7 @@ async function startServer() {
 
       // Commit the database updates with superadmin privileges
       await batch.commit();
-      console.log(`[API Onboard] Server-side database batch committed successfully for UID: ${uid}`);
+      console.log('[API Onboard] Server-side database batch committed successfully for UID: %s', sanitizeLogValue(uid));
 
       // Set custom claims which can be checked by firestore.rules
       const claims = { role: targetRole, tenantId: sanitizedTenantId };
@@ -8143,7 +8190,11 @@ async function startServer() {
       const uid = decodedToken.uid;
       const cleanCode = inviteCode.trim().toUpperCase();
 
-      console.log(`[API Invite] Verifying token: ${cleanCode} for UID: ${uid}`);
+      console.log(
+        '[API Invite] Verifying token: %s for UID: %s',
+        sanitizeLogValue(cleanCode),
+        sanitizeLogValue(uid)
+      );
 
       // Invariant: Guard against silent rebinding: check caller's existing tenant in both users/{uid} and user_profiles/{uid}
       const [existingCallerSnap, existingProfileSnap] = await Promise.all([
@@ -8205,7 +8256,13 @@ async function startServer() {
 
       const { tenantId, tenantName, role } = invite;
 
-      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
+      console.log(
+        '[API Invite] Token validated. Binding UID: %s to Tenant: %s (%s) with Role: %s',
+        sanitizeLogValue(uid),
+        sanitizeLogValue(tenantId),
+        sanitizeLogValue(tenantName),
+        sanitizeLogValue(role)
+      );
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();
@@ -8264,7 +8321,7 @@ async function startServer() {
       }, { merge: true });
 
       await batch.commit();
-      console.log(`[API Invite] Database updates successfully committed for UID: ${uid}`);
+      console.log('[API Invite] Database updates successfully committed for UID: %s', sanitizeLogValue(uid));
 
       // Apply Custom Custom User Claims
       const claims = { role, tenantId };
@@ -9065,7 +9122,7 @@ async function startServer() {
 
     // Explicit block for dev leaks to prevent confusing 404s
     app.get(['/src/*splat', '/node_modules/*splat', '/@vite/*splat', '/@fs/*splat'], (req, res) => {
-      console.warn(`[WARN] Blocked dev-mode request: ${req.path}`);
+      console.warn('[WARN] Blocked dev-mode request: %s', sanitizeLogValue(req.path));
       res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
     });
 

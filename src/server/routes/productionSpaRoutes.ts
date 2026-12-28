@@ -48,6 +48,7 @@ import type { Express, Request, Response } from 'express';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { renderMapShell as defaultRenderMapShell } from '../../entry-server.tsx';
+import { sanitizeLogValue } from '../../lib/logSanitizer.ts';
 
 export interface ProductionSpaRouteOptions {
   distPath: string;
@@ -66,7 +67,7 @@ export async function preloadProductionIndexHtml(distPath: string): Promise<Buff
     return await readFile(indexPath);
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
-      console.warn(`[INIT] Failed to preload ${indexPath}:`, err);
+      console.warn('[INIT] Failed to preload %s:', sanitizeLogValue(indexPath), err);
     }
     return null;
   }

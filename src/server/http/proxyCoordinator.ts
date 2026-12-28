@@ -30,6 +30,7 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { sanitizeLogValue } from '../../lib/logSanitizer.ts';
 
 export interface CachedProxyEntry {
   contentType: string;
@@ -596,7 +597,11 @@ function sendProxyOutcome(
     case 'disallowed_content_type': {
       const label = outcome.mediaType || 'unknown';
       res.setHeader('Content-Security-Policy', PROXY_SANDBOX_CSP);
-      console.warn(`[PROXY] Rejected disallowed upstream Content-Type (${label}) for ${url}`);
+      console.warn(
+        '[PROXY] Rejected disallowed upstream Content-Type (%s) for %s',
+        sanitizeLogValue(label),
+        sanitizeLogValue(url)
+      );
       const status = requestPrefersJson(req, url) ? 200 : 415;
       res.status(status).json({
         error: `Unsupported upstream Content-Type: ${label}`,
@@ -623,7 +628,9 @@ function sendProxyOutcome(
         }
       } else if (requestPrefersJson(req, url)) {
         console.warn(
-          `[PROXY] Expected JSON from upstream but got ${outcome.contentType} for ${url}. Returning fallback.`
+          '[PROXY] Expected JSON from upstream but got %s for %s. Returning fallback.',
+          sanitizeLogValue(outcome.contentType),
+          sanitizeLogValue(url)
         );
         res.status(200).json({
           error: `Expected JSON from upstream but got Content-Type: ${outcome.contentType}`,
@@ -681,7 +688,9 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
       if (isPrivateIpAddress(address, family)) {
         console.warn(
-          `[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${address}`
+          '[PROXY] Blocked private IP destination: %s -> %s',
+          sanitizeLogValue(parsedUrl.hostname),
+          sanitizeLogValue(address)
         );
         return { kind: 'private_ip', hostname: parsedUrl.hostname, ip: address };
       }
@@ -748,7 +757,12 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
           if ((response.status === 503 || response.status === 502) && attempt < maxAttempts) {
             console.warn(
-              `[PROXY] Upstream status ${response.status} for ${url}. Retrying attempt ${attempt}/${maxAttempts} in ${delayMs}ms...`
+              '[PROXY] Upstream status %d for %s. Retrying attempt %d/%d in %dms...',
+              response.status,
+              sanitizeLogValue(url),
+              attempt,
+              maxAttempts,
+              delayMs
             );
             clearTimeout(timeout);
             await abortableDelay(delayMs, upstreamSignal);
@@ -764,7 +778,11 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
           if (upstreamSignal.aborted) return { kind: 'aborted' };
           if (attempt === maxAttempts) throw fetchErr;
           console.warn(
-            `[PROXY] Fetch connection error for ${url}. Retrying attempt ${attempt}/${maxAttempts} in ${delayMs}ms...`
+            '[PROXY] Fetch connection error for %s. Retrying attempt %d/%d in %dms...',
+            sanitizeLogValue(url),
+            attempt,
+            maxAttempts,
+            delayMs
           );
           await abortableDelay(delayMs, upstreamSignal);
           if (upstreamSignal.aborted) return { kind: 'aborted' };
@@ -779,7 +797,11 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
       if (response.status >= 300 && response.status < 400) {
         if (responseTimeout) clearTimeout(responseTimeout);
-        console.warn(`[PROXY] Upstream redirect (${response.status}) for ${url} - not following`);
+        console.warn(
+          '[PROXY] Upstream redirect (%d) for %s - not following',
+          response.status,
+          sanitizeLogValue(url)
+        );
         return { kind: 'redirect', status: response.status };
       }
 
@@ -790,7 +812,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       if (!response.ok) {
         if (responseTimeout) clearTimeout(responseTimeout);
         void response.body?.cancel?.().catch(() => {});
-        console.warn(`[PROXY] Upstream status ${response.status} for ${url}`);
+        console.warn('[PROXY] Upstream status %d for %s', response.status, sanitizeLogValue(url));
         return {
           kind: 'upstream_status',
           status: response.status,
@@ -843,7 +865,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
             jsonValid: true,
           };
         } catch {
-          console.warn(`[PROXY] Failed to parse JSON from ${url}. Returning fallback.`);
+          console.warn('[PROXY] Failed to parse JSON from %s. Returning fallback.', sanitizeLogValue(url));
           return {
             kind: 'ok',
             contentType: responseContentType,
@@ -868,7 +890,11 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     } catch (err: unknown) {
       if (upstreamSignal.aborted) return { kind: 'aborted' };
       const message = err instanceof Error ? err.message : String(err);
-      console.warn('[PROXY_WARN] Upstream fetch unavailable:', message, url);
+      console.warn(
+        '[PROXY_WARN] Upstream fetch unavailable: %s %s',
+        sanitizeLogValue(message),
+        sanitizeLogValue(url)
+      );
       return { kind: 'unavailable', detail: message };
     }
   };
@@ -942,7 +968,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
   const proxyHandler: RequestHandler = async (req: Request, res: Response) => {
     const locals = res.locals as ProxyLocals;
     const url = locals.proxyUrl ?? extractProxyUrl(req);
-    console.log(`[PROXY] Requesting: ${url}`);
+    console.log('[PROXY] Requesting: %s', sanitizeLogValue(url));
 
     if (!url) {
       res.status(400).json({ error: 'Missing url parameter' });
@@ -956,14 +982,18 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       const validation = validateProxyTargetUrl(url, allowedDomains);
       if (validation.ok === false) {
         if (validation.invalidSyntax) {
-          console.warn('[PROXY_WARN] Upstream fetch unavailable: Invalid URL', url);
+          console.warn('[PROXY_WARN] Upstream fetch unavailable: Invalid URL %s', sanitizeLogValue(url));
           res
             .status(200)
             .json({ error: 'Upstream data unavailable', features: [], fallback: true });
           return;
         }
         if (validation.status === 403) {
-          console.warn(`[PROXY] Blocked URL: ${validation.error} (${url})`);
+          console.warn(
+            '[PROXY] Blocked URL: %s (%s)',
+            sanitizeLogValue(validation.error),
+            sanitizeLogValue(url)
+          );
           res.status(403).json({ error: validation.error, features: [], fallback: true });
           return;
         }

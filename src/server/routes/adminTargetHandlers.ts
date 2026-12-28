@@ -49,6 +49,7 @@ import {
   type TargetClaimsLike,
 } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { sanitizeLogValue } from '../../lib/logSanitizer.ts';
 
 export interface TargetUserRecord {
   uid: string;
@@ -91,7 +92,11 @@ export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestH
       const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
 
       if (!isSuper && !isTenantAdmin) {
-        console.warn(`[IMPERSONATION] Rejected request from uid: ${adminUid}, role: ${role}`);
+        console.warn(
+          '[IMPERSONATION] Rejected request from uid: %s, role: %s',
+          sanitizeLogValue(adminUid),
+          sanitizeLogValue(role)
+        );
         const msg = deps.forbiddenRoleError
           ? deps.forbiddenRoleError(role)
           : `Only administrators can impersonate. Detected role: ${role}`;
@@ -108,8 +113,9 @@ export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestH
         } catch (verifyErr: unknown) {
           const msg = verifyErr instanceof Error ? verifyErr.message : String(verifyErr);
           console.warn(
-            `[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`,
-            msg
+            "[IMPERSONATION] verifyOrProvisionUser warning for '%s': %s",
+            sanitizeLogValue(targetUid),
+            sanitizeLogValue(msg)
           );
         }
       }

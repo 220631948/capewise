@@ -176,6 +176,12 @@ export default defineConfig(
     },
   },
   {
+    files: ['src/server/**/*.ts', 'src/db/**/*.ts', 'src/lib/**/*.ts'],
+    rules: {
+      'custom-rules/no-dynamic-console-format': 'error',
+    },
+  },
+  {
     files: JSX_A11Y_LEGACY_ALLOWLIST,
     rules: jsxA11yLegacyWarnRules,
   },
@@ -189,6 +195,9 @@ export default defineConfig(
       },
     },
     plugins: {
+      'custom-rules': {
+        rules: localRules.rules,
+      },
       'unused-imports': unusedImports,
     },
     rules: {
@@ -202,6 +211,7 @@ export default defineConfig(
       'no-empty': 'off',
       'prefer-const': 'off',
       'no-control-regex': 'off',
+      'custom-rules/no-dynamic-console-format': 'error',
     },
   },
   {
@@ -273,6 +283,9 @@ export default defineConfig(
       },
     },
     plugins: {
+      'custom-rules': {
+        rules: localRules.rules,
+      },
       'unused-imports': unusedImports,
     },
     rules: {
@@ -283,6 +296,7 @@ export default defineConfig(
       'no-undefined': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
+      'custom-rules/no-dynamic-console-format': 'error',
     },
   }
 );
