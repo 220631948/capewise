@@ -832,7 +832,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <td className="py-2 px-4 font-semibold text-fg-primary flex items-center gap-1.5">
                     Year {row.year}
                     {row.year === 1 && (
-                      <span className="text-[9px] bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200 px-1 py-0.2 rounded font-bold">
+                      <span className="text-caption bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200 px-1 py-0.2 rounded font-bold">
                         Initial
                       </span>
                     )}
@@ -951,7 +951,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         </div>
 
         {showComplianceDetails && (
-          <div className="mt-4 pt-4 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in">
+          <div className="mt-4 pt-4 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-3">
             {amortization.sarsRequirements.map(req => (
               <div key={req.id} className="p-3 bg-muted rounded-lg border border-border-default">
                 <div className="flex items-center justify-between">
@@ -964,7 +964,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   {req.description}
                 </p>
                 {req.mandatoryForClaim && (
-                  <span className="inline-block mt-2 text-[9px] font-bold uppercase text-state-warning">
+                  <span className="inline-block mt-2 text-caption font-bold uppercase text-state-warning">
                     * Mandatory for annual tax submission
                   </span>
                 )}
