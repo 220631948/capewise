@@ -375,18 +375,20 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               >
                 {eo.lifecycleStatus}
               </Badge>
-              <Badge
-                size="xs"
-                uppercase
-                variant={
-                  eo.canopyHealthRating === 'EXCELLENT' ? 'success' :
-                  eo.canopyHealthRating === 'MODERATE' ? 'info' :
-                  eo.canopyHealthRating === 'SPARSE' ? 'warning' :
-                  'destructive'
-                }
-              >
-                {eo.canopyHealthRating} CANOPY
-              </Badge>
+              {eo.canopyHealthRating && (
+                <Badge
+                  size="xs"
+                  uppercase
+                  variant={
+                    eo.canopyHealthRating === 'EXCELLENT' ? 'success' :
+                    eo.canopyHealthRating === 'MODERATE' ? 'info' :
+                    eo.canopyHealthRating === 'SPARSE' ? 'warning' :
+                    'destructive'
+                  }
+                >
+                  {eo.canopyHealthRating} CANOPY
+                </Badge>
+              )}
             </div>
           )}
         </div>
@@ -397,29 +399,33 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <div>
                 <span className="text-[10px] text-surface-500 font-medium">Vegetation Index (NDVI):</span>
                 <span className="text-sm font-extrabold text-surface-900 ml-1.5">
-                  {eo.ndvi.toFixed(2)}
+                  {eo.ndvi !== null ? eo.ndvi.toFixed(2) : 'Unavailable'}
                 </span>
-                <span className="text-[10px] text-surface-400 ml-1">
-                  (Red: {eo.reflectanceRed.toFixed(2)}, NIR: {eo.reflectanceNir.toFixed(2)})
-                </span>
+                {eo.reflectanceRed !== null && eo.reflectanceNir !== null && (
+                  <span className="text-[10px] text-surface-400 ml-1">
+                    (Red: {eo.reflectanceRed.toFixed(2)}, NIR: {eo.reflectanceNir.toFixed(2)})
+                  </span>
+                )}
               </div>
               <div className="text-[10px] font-medium text-surface-600">
-                Heat Resilience: <span className="font-bold">{eo.urbanHeatResilienceIndex}</span>
+                Heat Resilience: <span className="font-bold">{eo.urbanHeatResilienceIndex ?? 'UNAVAILABLE'}</span>
               </div>
             </div>
 
-            <div className="w-full bg-surface-200 h-1.5 rounded-full overflow-hidden flex">
-              <div
-                className={cn(
-                  'h-full rounded-full transition-[color,background-color,border-color,opacity,transform] duration-300',
-                  eo.ndvi > 0.5 ? 'bg-state-success' :
-                  eo.ndvi >= 0.3 ? 'bg-layer-landuse' :
-                  eo.ndvi >= 0.1 ? 'bg-state-warning' :
-                  'bg-state-error'
-                )}
-                style={{ width: `${Math.max(5, Math.min(100, Math.round(((eo.ndvi + 1) / 2) * 100)))}%` }}
-              />
-            </div>
+            {eo.ndvi !== null && (
+              <div className="w-full bg-surface-200 h-1.5 rounded-full overflow-hidden flex">
+                <div
+                  className={cn(
+                    'h-full rounded-full transition-[color,background-color,border-color,opacity,transform] duration-300',
+                    eo.ndvi > 0.5 ? 'bg-state-success' :
+                    eo.ndvi >= 0.3 ? 'bg-layer-landuse' :
+                    eo.ndvi >= 0.1 ? 'bg-state-warning' :
+                    'bg-state-error'
+                  )}
+                  style={{ width: `${Math.max(5, Math.min(100, Math.round(((eo.ndvi + 1) / 2) * 100)))}%` }}
+                />
+              </div>
+            )}
 
             <p className="text-[11px] text-surface-700 leading-snug">
               {eo.canopyHealthDescription}
@@ -430,7 +436,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                 Acquired: {new Date(eo.acquisitionDate).toLocaleDateString()} · {eo.cloudCoverPercent.toFixed(1)}% cloud
               </span>
               <span>
-                Burn Scar Risk: <span className="font-semibold text-surface-700">{eo.burnScarRiskTier}</span>
+                Burn Scar Risk: <span className="font-semibold text-surface-700">{eo.burnScarRiskTier ?? 'UNAVAILABLE'}</span>
               </span>
             </div>
 
@@ -614,13 +620,14 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                   uppercase
                   mono
                   variant={
+                    eo.ndvi === null ? 'secondary' :
                     eo.ndvi >= 0.4 ? 'success' :
                     eo.ndvi >= 0.2 ? 'info' :
                     eo.ndvi >= 0.1 ? 'warning' :
                     'destructive'
                   }
                 >
-                  NDVI {eo.ndvi.toFixed(2)}
+                  {eo.ndvi !== null ? `NDVI ${eo.ndvi.toFixed(2)}` : 'NDVI N/A'}
                 </Badge>
                 <Badge variant="outline" className="text-caption px-1.5 py-0 uppercase">
                   {eo.lifecycleStatus}
@@ -633,7 +640,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <div className="space-y-1.5 text-[11px]">
               <div className="flex items-center justify-between flex-wrap gap-1">
                 <span className="font-semibold text-surface-800">
-                  {eo.canopyHealthRating} Canopy · {eo.urbanHeatResilienceIndex} Heat Resilience · {eo.burnScarRiskTier} Burn Risk
+                  {eo.canopyHealthRating ?? 'UNMEASURED'} Canopy · {eo.urbanHeatResilienceIndex ?? 'UNMEASURED'} Heat Resilience · {eo.burnScarRiskTier ?? 'UNMEASURED'} Burn Risk
                 </span>
                 <span className="text-[10px] font-mono text-surface-500 dark:text-surface-400">
                   {new Date(eo.acquisitionDate).toLocaleDateString()} ({eo.cloudCoverPercent.toFixed(1)}% cloud)
