@@ -59,12 +59,22 @@ test('requireEntitlement passes unauthenticated request to requireAuth (letting 
   assert.equal(getStatus(), 200);
 });
 
-test('requireEntitlement authorizes immediately when JWT token has active plan tier', async () => {
+test('requireEntitlement always queries live SubscriptionStore even when JWT token carries a paid plan claim', async () => {
   let storeCalled = false;
+  const futureEnd = new Date(Date.now() + 86_400_000).toISOString();
   const deps: EntitlementDeps = {
     getSubscription: async () => {
       storeCalled = true;
-      return null;
+      return {
+        tenantId: 'tenant-fast',
+        planId: 'pro',
+        status: 'active',
+        currentPeriodStart: new Date(Date.now() - 86_400_000).toISOString(),
+        currentPeriodEnd: futureEnd,
+        exportQuota: 50,
+        exportsUsed: 0,
+        updatedAt: new Date().toISOString(),
+      };
     },
   };
   const middleware = createRequireEntitlement(deps, 'spatial-analytics');
@@ -80,8 +90,41 @@ test('requireEntitlement authorizes immediately when JWT token has active plan t
     nextCalled = true;
   });
 
+  assert.equal(storeCalled, true, 'Must always query live SubscriptionStore regardless of JWT plan claim');
   assert.equal(nextCalled, true);
-  assert.equal(storeCalled, false, 'Should not query Firestore if token has pro plan');
+});
+
+test('requireEntitlement rejects with 402 when cancelAtPeriodEnd is true and currentPeriodEnd has elapsed even if JWT holds paid plan claim', async () => {
+  const pastEnd = new Date(Date.now() - 60_000).toISOString();
+  const deps: EntitlementDeps = {
+    getSubscription: async () => ({
+      tenantId: 'tenant-expired',
+      planId: 'team',
+      status: 'active',
+      cancelAtPeriodEnd: true,
+      currentPeriodStart: new Date(Date.now() - 31 * 86_400_000).toISOString(),
+      currentPeriodEnd: pastEnd,
+      exportQuota: 200,
+      exportsUsed: 5,
+      updatedAt: new Date().toISOString(),
+    }),
+  };
+  const middleware = createRequireEntitlement(deps, 'spatial-analytics');
+  const { req, res, getStatus, getPayload } = createMockReqRes({
+    auth: {
+      identity: { tenantId: 'tenant-expired', uid: 'user-exp' },
+      token: { plan: 'team', tenantId: 'tenant-expired' },
+    },
+  });
+
+  let nextCalled = false;
+  await middleware(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, false);
+  assert.equal(getStatus(), 402);
+  assert.equal(getPayload().code, 'SUBSCRIPTION_INACTIVE');
 });
 
 test('requireEntitlement falls back to Firestore store when token lacks plan claim', async () => {
@@ -89,8 +132,8 @@ test('requireEntitlement falls back to Firestore store when token lacks plan cla
     tenantId: 'tenant-fallback',
     planId: 'pro',
     status: 'active',
-    currentPeriodStart: '2026-10-15T00:00:00Z',
-    currentPeriodEnd: '2026-11-15T00:00:00Z',
+    currentPeriodStart: new Date(Date.now() - 86_400_000).toISOString(),
+    currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000).toISOString(),
     exportQuota: 20,
     exportsUsed: 5,
     updatedAt: new Date().toISOString(),
@@ -175,8 +218,8 @@ test('requireEntitlement returns 402 with QUOTA_EXHAUSTED when export quota is f
     tenantId: 'tenant-maxed',
     planId: 'pro',
     status: 'active',
-    currentPeriodStart: '2026-10-15T00:00:00Z',
-    currentPeriodEnd: '2026-11-15T00:00:00Z',
+    currentPeriodStart: new Date(Date.now() - 86_400_000).toISOString(),
+    currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000).toISOString(),
     exportQuota: 10,
     exportsUsed: 10,
     updatedAt: new Date().toISOString(),

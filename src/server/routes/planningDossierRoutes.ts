@@ -88,11 +88,40 @@ export interface PlanningDossierDependencies {
   planningError: (res: any, err: any) => void;
   resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
+  loadPdfLib?: () => Promise<typeof import('pdf-lib')>;
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
+  const {
+    getDb,
+    sanitizeAgentText,
+    clampInt,
+    planningError,
+    resolvePlanningTenant,
+    verificationLedger,
+    loadPdfLib = () => import('pdf-lib'),
+  } = deps;
   return async (req, res) => {
+    const db = getDb();
+    let reservedTenantId: string | null =
+      (req as any).quotaReserved && typeof (req as any).quotaReservedTenantId === 'string'
+        ? (req as any).quotaReservedTenantId
+        : null;
+
+    const refundReservedQuota = async () => {
+      if (!reservedTenantId || !db || typeof db.runTransaction !== 'function') {
+        return;
+      }
+      const tenantToRefund = reservedTenantId;
+      reservedTenantId = null;
+      try {
+        const subStore = new SubscriptionStore({ db });
+        await subStore.refundExportUsage(tenantToRefund);
+      } catch (refundErr) {
+        console.warn('[SEAL] Failed to refund reserved export quota:', refundErr);
+      }
+    };
+
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -113,7 +142,52 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       }
 
       if (coordLng === 0 && coordLat === 0) {
+        await refundReservedQuota();
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
+      }
+
+      // If invoked directly without dossierEntitlementMiddleware, reserve quota atomically pre-render
+      const isSuperAdmin = Boolean(
+        (req as any).auth?.identity?.isSuperAdmin ||
+        (req as any).auth?.identity?.role === 'super_admin'
+      );
+      if (
+        !reservedTenantId &&
+        !(req as any).isTokenEntitled &&
+        !isSuperAdmin &&
+        db &&
+        typeof db.runTransaction === 'function'
+      ) {
+        const subStore = new SubscriptionStore({ db });
+        const reservation = await subStore.reserveExportUsage(tenantId);
+        if (!reservation.allowed) {
+          if (reservation.reason === 'QUOTA_EXHAUSTED') {
+            return res.status(402).json({
+              error: `Monthly dossier export quota (${reservation.exportQuota}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+              code: 'QUOTA_EXHAUSTED',
+              planId: reservation.planId,
+              exportsUsed: reservation.exportsUsed,
+              exportQuota: reservation.exportQuota,
+              currentPeriodEnd: reservation.currentPeriodEnd,
+              upgradeUrl: '/app/settings?tab=billing',
+            });
+          }
+          if (reservation.reason === 'SUBSCRIPTION_INACTIVE') {
+            return res.status(402).json({
+              error: `Workspace subscription is ${reservation.status || 'inactive'}. Reactivate your plan in Billing & Plans to export dossiers.`,
+              code: 'SUBSCRIPTION_INACTIVE',
+              status: reservation.status,
+              upgradeUrl: '/app/settings?tab=billing',
+            });
+          }
+          return res.status(402).json({
+            error: "Feature 'dossier-export' requires an active workspace subscription or per-parcel unlock.",
+            code: 'SUBSCRIPTION_REQUIRED',
+            feature: 'dossier-export',
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+        reservedTenantId = tenantId;
       }
 
       const mergedWeights = {
@@ -163,7 +237,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       const sha256Digest = crypto.createHash('sha256').update(canonicalJson).digest('hex');
 
       // Generate Certified PDF Document via pdf-lib
-      const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+      const { PDFDocument, rgb, StandardFonts } = await loadPdfLib();
       const pdfDoc = await PDFDocument.create();
       const page = pdfDoc.addPage([595, 842]); // A4 portrait
       const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -300,8 +374,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         }
       );
 
-      // Record in persistent Firestore /report_seals and deduct entitlement quota
-      const db = getDb();
+      // Record in persistent Firestore /report_seals (quota already reserved atomically pre-render)
       if (db) {
         try {
           const sealStore = new ReportSealStore({ db });
@@ -323,12 +396,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             reportType: "due_diligence_dossier",
             canonicalJson,
           });
-
-          // Deduct subscription quota once unless super_admin or unlocked via per-parcel token
-          if ((req as any).auth?.identity?.role !== "super_admin" && !(req as any).isTokenEntitled) {
-            const subStore = new SubscriptionStore({ db });
-            await subStore.recordExportUsage(tenantId);
-          }
         } catch (sealErr) {
           console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
         }
@@ -344,6 +411,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         tenantId
       };
       verificationLedger.set(sha256Digest.toLowerCase(), record);
+
+      // PDF generated and response ready; reservation is now consumed
+      reservedTenantId = null;
 
       res.json({
         success: true,
@@ -363,6 +433,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         pdfBase64
       });
     } catch (err: any) {
+      await refundReservedQuota();
       planningError(res, err);
     }
   };

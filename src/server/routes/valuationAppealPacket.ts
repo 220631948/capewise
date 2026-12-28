@@ -73,17 +73,45 @@ export interface ValuationAppealPacketDependencies {
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
   planningError: (res: any, err: any) => void;
+  loadPdfLib?: () => Promise<typeof import('pdf-lib')>;
 }
 
 export function createValuationAppealPacketHandler(
   deps: ValuationAppealPacketDependencies
 ): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError } = deps;
+  const {
+    getDb,
+    sanitizeAgentText,
+    clampInt,
+    planningError,
+    loadPdfLib = () => import('pdf-lib'),
+  } = deps;
   return async (req, res) => {
+      const db = getDb();
+      let reservedTenantId: string | null =
+        (req as any).quotaReserved && typeof (req as any).quotaReservedTenantId === 'string'
+          ? (req as any).quotaReservedTenantId
+          : null;
+
+      const refundReservedQuota = async () => {
+        if (!reservedTenantId || !db || typeof db.runTransaction !== 'function') {
+          return;
+        }
+        const tenantToRefund = reservedTenantId;
+        reservedTenantId = null;
+        try {
+          const subStore = new SubscriptionStore({ db });
+          await subStore.refundExportUsage(tenantToRefund);
+        } catch (refundErr) {
+          console.warn('[ValuationObjection] Failed to refund reserved export quota:', refundErr);
+        }
+      };
+
       try {
         const rawTenantId = (req as any).auth?.identity?.tenantId;
         const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
         if (!tenantId) {
+          await refundReservedQuota();
           return res.status(403).json({
             error: 'Missing tenant isolation context',
             code: 'TENANT_REQUIRED',
@@ -119,11 +147,53 @@ export function createValuationAppealPacketHandler(
         }
 
         if (coordLng === 0 && coordLat === 0) {
+          await refundReservedQuota();
           return res.status(400).json({
             success: false,
             error: 'Spatial operations cannot be anchored on Null Island [0,0]',
             code: 'NULL_ISLAND'
           });
+        }
+
+        // If invoked directly without objectionPackEntitlementMiddleware, reserve quota atomically pre-render
+        const isSuperAdmin = Boolean(
+          (req as any).auth?.identity?.isSuperAdmin ||
+          (req as any).auth?.identity?.role === 'super_admin'
+        );
+        if (
+          !reservedTenantId &&
+          !(req as any).isTokenEntitled &&
+          !isSuperAdmin &&
+          db &&
+          typeof db.runTransaction === 'function'
+        ) {
+          const subStore = new SubscriptionStore({ db });
+          const reservation = await subStore.reserveExportUsage(tenantId);
+          if (!reservation.allowed) {
+            if (reservation.reason === 'QUOTA_EXHAUSTED') {
+              return res.status(402).json({
+                error: `Monthly quota of ${reservation.exportQuota} for 'objection-pack' has been exhausted`,
+                code: 'QUOTA_EXHAUSTED',
+                exportsUsed: reservation.exportsUsed,
+                exportQuota: reservation.exportQuota,
+                currentPeriodEnd: reservation.currentPeriodEnd,
+              });
+            }
+            if (reservation.reason === 'SUBSCRIPTION_INACTIVE') {
+              return res.status(402).json({
+                error: `Subscription is ${reservation.status || 'inactive'}. Payment required.`,
+                code: 'SUBSCRIPTION_INACTIVE',
+                status: reservation.status,
+                feature: 'objection-pack',
+              });
+            }
+            return res.status(402).json({
+              error: "Feature 'objection-pack' requires an active subscription",
+              code: 'SUBSCRIPTION_REQUIRED',
+              feature: 'objection-pack',
+            });
+          }
+          reservedTenantId = tenantId;
         }
 
         const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
@@ -154,7 +224,7 @@ export function createValuationAppealPacketHandler(
         // ---------------------------------------------------------
         // Synthesize 2-page MPRA Objection Dossier PDF via pdf-lib
         // ---------------------------------------------------------
-        const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+        const { PDFDocument, rgb, StandardFonts } = await loadPdfLib();
         const pdfDoc = await PDFDocument.create();
 
         const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -478,18 +548,17 @@ export function createValuationAppealPacketHandler(
           }
         );
 
-        const db = getDb();
         if (db) {
           try {
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealRecord);
-
-            const subStore = new SubscriptionStore({ db });
-            await subStore.recordExportUsage(tenantId);
           } catch (storageErr) {
             console.warn('[ValuationObjection] Storage warning:', storageErr);
           }
         }
+
+        // PDF generated and response ready; reservation is now consumed
+        reservedTenantId = null;
 
         res.json({
           success: true,
@@ -518,6 +587,7 @@ export function createValuationAppealPacketHandler(
           pdfBase64
         });
       } catch (err: any) {
+        await refundReservedQuota();
         planningError(res, err);
       }
     }

@@ -64,6 +64,20 @@ export function isSubscriptionActive(status: SubscriptionStatus): boolean {
   return status === 'active';
 }
 
+export function isSubscriptionPeriodExpired(
+  currentPeriodEnd: string | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!currentPeriodEnd || typeof currentPeriodEnd !== 'string') {
+    return false;
+  }
+  const endMs = Date.parse(currentPeriodEnd);
+  if (!Number.isFinite(endMs)) {
+    return false;
+  }
+  return endMs <= nowMs;
+}
+
 export interface SubscriptionRecord {
   tenantId: string;
   planId: PlanTier;

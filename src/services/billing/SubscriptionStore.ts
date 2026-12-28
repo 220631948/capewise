@@ -11,8 +11,103 @@
  * ============================================================
  */
 
-import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
-import type { SubscriptionRecord } from './types.js';
+import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from './planCatalog.js';
+import {
+  isSubscriptionPeriodExpired,
+  type PlanTier,
+  type SubscriptionRecord,
+} from './types.js';
+
+export type ExportQuotaReservationReason =
+  | 'SUBSCRIPTION_REQUIRED'
+  | 'SUBSCRIPTION_INACTIVE'
+  | 'QUOTA_EXHAUSTED';
+
+export interface ExportQuotaReservationResult {
+  allowed: boolean;
+  reserved: boolean;
+  remaining: number;
+  exportsUsed: number;
+  exportQuota: number;
+  planId?: PlanTier;
+  status?: SubscriptionRecord['status'];
+  currentPeriodEnd?: string;
+  reason?: ExportQuotaReservationReason;
+}
+
+export interface ExportQuotaRefundResult {
+  refunded: boolean;
+  exportsUsed: number;
+}
+
+const INACTIVE_MEMBER_STATUSES = new Set([
+  'inactive',
+  'disabled',
+  'deleted',
+  'revoked',
+  'suspended',
+]);
+
+/**
+ * Queries live active member count for a tenant from the /users collection,
+ * excluding alias mirror documents and inactive/disabled/deleted accounts.
+ */
+export async function countActiveTenantMembers(
+  db: {
+    collection: (name: string) => {
+      where?: (field: string, op: string, val: any) => { get: () => Promise<{ docs?: any[] }> };
+    };
+  },
+  tenantId: string
+): Promise<number> {
+  const usersCol = db.collection('users');
+  if (typeof usersCol.where !== 'function') {
+    return 0;
+  }
+  const snap = await usersCol.where('tenantId', '==', tenantId).get();
+  if (!snap || !Array.isArray(snap.docs)) {
+    return 0;
+  }
+
+  let activeCount = 0;
+  for (const doc of snap.docs) {
+    const data = typeof doc.data === 'function' ? doc.data() : doc;
+    if (!data || data.aliasFor) {
+      continue;
+    }
+    if (data.disabled === true || data.isActive === false) {
+      continue;
+    }
+    const status = typeof data.status === 'string' ? data.status.trim().toLowerCase() : 'active';
+    if (INACTIVE_MEMBER_STATUSES.has(status)) {
+      continue;
+    }
+    activeCount += 1;
+  }
+  return activeCount;
+}
+
+/**
+ * Computes effective workspace maxUsers strictly from the live active paid subscription.
+ * Falls back to the free-tier seat cap (2) whenever the subscription is absent, free,
+ * inactive, or past currentPeriodEnd.
+ */
+export function resolveEffectiveMaxUsers(
+  subscription: SubscriptionRecord | null | undefined,
+  nowMs: number = Date.now()
+): number {
+  if (
+    subscription &&
+    isPaidPlanTier(subscription.planId) &&
+    subscription.status === 'active' &&
+    !isSubscriptionPeriodExpired(subscription.currentPeriodEnd, nowMs)
+  ) {
+    const plan = PLAN_CATALOG[subscription.planId];
+    const configured = Number(subscription.maxUsers ?? plan.maxUsers);
+    return Number.isFinite(configured) && configured > 0 ? configured : plan.maxUsers;
+  }
+  return PLAN_CATALOG.free.maxUsers;
+}
 
 export type SanitizedSubscription<T extends object = SubscriptionRecord> = Omit<
   T,
@@ -114,6 +209,131 @@ export class SubscriptionStore {
       });
 
       return { allowed: true, remaining };
+    });
+  }
+
+  /**
+   * Atomically verifies live subscription status, billing period expiry, and remaining
+   * monthly export quota, reserving 1 export unit inside a Firestore transaction before
+   * PDF rendering starts.
+   */
+  async reserveExportUsage(
+    tenantId: string,
+    options?: { now?: Date }
+  ): Promise<ExportQuotaReservationResult> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const now = options?.now ?? new Date();
+    const nowMs = now.getTime();
+    const nowIso = now.toISOString();
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(docRef);
+      if (!snap.exists) {
+        return {
+          allowed: false,
+          reserved: false,
+          remaining: 0,
+          exportsUsed: 0,
+          exportQuota: 0,
+          reason: 'SUBSCRIPTION_REQUIRED',
+        };
+      }
+
+      const data = snap.data() as SubscriptionRecord;
+      if (data.planId !== undefined && !isPaidPlanTier(data.planId)) {
+        return {
+          allowed: false,
+          reserved: false,
+          remaining: 0,
+          exportsUsed: Number(data.exportsUsed || 0),
+          exportQuota: Number(data.exportQuota || 0),
+          planId: data.planId,
+          status: data.status,
+          currentPeriodEnd: data.currentPeriodEnd || undefined,
+          reason: 'SUBSCRIPTION_REQUIRED',
+        };
+      }
+
+      const plan = data.planId && isPaidPlanTier(data.planId) ? PLAN_CATALOG[data.planId] : undefined;
+      const used = Number(data.exportsUsed || 0);
+      const quota = Number(data.exportQuota ?? plan?.exportQuota ?? 0);
+      const expired = isSubscriptionPeriodExpired(data.currentPeriodEnd, nowMs);
+
+      if (data.status !== 'active' || expired) {
+        return {
+          allowed: false,
+          reserved: false,
+          remaining: 0,
+          exportsUsed: used,
+          exportQuota: quota,
+          planId: data.planId,
+          status: expired ? 'canceled' : data.status,
+          currentPeriodEnd: data.currentPeriodEnd || undefined,
+          reason: 'SUBSCRIPTION_INACTIVE',
+        };
+      }
+
+      if (used >= quota) {
+        return {
+          allowed: false,
+          reserved: false,
+          remaining: 0,
+          exportsUsed: used,
+          exportQuota: quota,
+          planId: data.planId,
+          status: data.status,
+          currentPeriodEnd: data.currentPeriodEnd || undefined,
+          reason: 'QUOTA_EXHAUSTED',
+        };
+      }
+
+      const nextUsed = used + 1;
+      const remaining = Math.max(0, quota - nextUsed);
+
+      transaction.update(docRef, {
+        exportsUsed: nextUsed,
+        updatedAt: nowIso,
+      });
+
+      return {
+        allowed: true,
+        reserved: true,
+        remaining,
+        exportsUsed: nextUsed,
+        exportQuota: quota,
+        planId: data.planId,
+        status: data.status,
+        currentPeriodEnd: data.currentPeriodEnd || undefined,
+      };
+    });
+  }
+
+  /**
+   * Atomically refunds a previously reserved export quota unit when PDF rendering
+   * fails. Never decrements exportsUsed below 0.
+   */
+  async refundExportUsage(tenantId: string): Promise<ExportQuotaRefundResult> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(docRef);
+      if (!snap.exists) {
+        return { refunded: false, exportsUsed: 0 };
+      }
+
+      const data = snap.data() as SubscriptionRecord;
+      const used = Number(data.exportsUsed || 0);
+      if (used <= 0) {
+        return { refunded: false, exportsUsed: 0 };
+      }
+
+      const nextUsed = Math.max(0, used - 1);
+      transaction.update(docRef, {
+        exportsUsed: nextUsed,
+        updatedAt: new Date().toISOString(),
+      });
+
+      return { refunded: true, exportsUsed: nextUsed };
     });
   }
 

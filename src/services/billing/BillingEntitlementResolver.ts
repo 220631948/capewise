@@ -36,7 +36,11 @@
  */
 
 import { PLAN_CATALOG, isPaidPlanTier } from './planCatalog.js';
-import type { PlanTier, SubscriptionRecord } from './types.js';
+import {
+  isSubscriptionPeriodExpired,
+  type PlanTier,
+  type SubscriptionRecord,
+} from './types.js';
 import {
   doesEntitlementTokenMatchRequest,
   type DossierProfile,
@@ -58,6 +62,7 @@ export interface ResolveEntitlementInput {
   sg26?: string;
   profile?: DossierProfile;
   token?: string;
+  now?: Date;
 }
 
 export interface ResolvedEntitlementResult {
@@ -85,6 +90,7 @@ export interface BillingEntitlementResolverDeps {
     profile: DossierProfile;
   }) => Promise<{ entitled: boolean; token?: string; expiresAt?: string; orderId?: string }>;
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
+  now?: () => Date;
 }
 
 export class BillingEntitlementResolver {
@@ -168,7 +174,10 @@ export class BillingEntitlementResolver {
     const exportsUsed = Number(subscription.exportsUsed || 0);
     const exportQuota = Number(subscription.exportQuota ?? plan.exportQuota);
 
-    if (subscription.status !== 'active') {
+    const nowMs = (input.now ?? (this.deps.now ? this.deps.now() : new Date())).getTime();
+    const isExpired = isSubscriptionPeriodExpired(subscription.currentPeriodEnd, nowMs);
+
+    if (subscription.status !== 'active' || isExpired) {
       return {
         entitled: false,
         entitlementSource: 'subscription',
@@ -177,7 +186,7 @@ export class BillingEntitlementResolver {
         exportQuota,
         quotaExhausted: false,
         currentPeriodEnd: subscription.currentPeriodEnd || undefined,
-        subscriptionStatus: subscription.status,
+        subscriptionStatus: isExpired ? 'canceled' : subscription.status,
         reason: 'SUBSCRIPTION_INACTIVE',
       };
     }

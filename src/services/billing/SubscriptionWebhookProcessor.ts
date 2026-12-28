@@ -113,19 +113,77 @@ export class SubscriptionWebhookProcessor {
 
     if (input.status === 'CANCELLED') {
       return this.deps.db.runTransaction(async (transaction: any) => {
-        const subSnap = await transaction.get(subRef);
+        const [subSnap, tenantSnap] = await Promise.all([
+          transaction.get(subRef),
+          transaction.get(tenantRef),
+        ]);
         const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
         if (!existingSub) {
           return { success: true, alreadyProcessed: false, message: 'SUBSCRIPTION_NOT_FOUND' };
         }
+
+        const incomingToken =
+          typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
+            ? input.subscriptionToken.trim()
+            : null;
+        const activeToken =
+          typeof existingSub.gatewaySubscriptionToken === 'string' &&
+          existingSub.gatewaySubscriptionToken.trim()
+            ? existingSub.gatewaySubscriptionToken.trim()
+            : null;
+
+        if ((activeToken || incomingToken) && incomingToken !== activeToken) {
+          return {
+            success: true,
+            alreadyProcessed: false,
+            message: 'STALE_MANDATE_TOKEN_IGNORED',
+            subscription: existingSub,
+          };
+        }
+
+        const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
+        const freeMaxUsers = PLAN_CATALOG.free.maxUsers;
+
+        if (existingSub.status === 'canceled') {
+          if (existingTenant?.maxUsers !== freeMaxUsers) {
+            transaction.set(
+              tenantRef,
+              {
+                ...existingTenant,
+                id: existingTenant?.id || tenantId,
+                maxUsers: freeMaxUsers,
+                updatedAt: nowIso,
+              },
+              { merge: true }
+            );
+          }
+          return {
+            success: true,
+            alreadyProcessed: true,
+            message: 'Subscription already canceled',
+            subscription: existingSub,
+          };
+        }
+
         const updatedSub: SubscriptionRecord = {
           ...existingSub,
           status: 'canceled',
           cancelAtPeriodEnd: true,
-          canceledAt: nowIso,
+          canceledAt: existingSub.canceledAt || nowIso,
+          maxUsers: freeMaxUsers,
           updatedAt: nowIso,
         };
         transaction.set(subRef, updatedSub, { merge: true });
+        transaction.set(
+          tenantRef,
+          {
+            ...existingTenant,
+            id: existingTenant?.id || tenantId,
+            maxUsers: freeMaxUsers,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
         return {
           success: true,
           alreadyProcessed: false,

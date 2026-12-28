@@ -15,10 +15,15 @@
  */
 
 import type { Request, Response, NextFunction } from 'express';
-import type { SubscriptionRecord, PlanTier } from '../services/billing/types.js';
+import {
+  isSubscriptionPeriodExpired,
+  type SubscriptionRecord,
+  type PlanTier,
+} from '../services/billing/types.js';
 
 export interface EntitlementDeps {
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
+  now?: () => Date;
 }
 
 export interface EntitlementOptions {
@@ -51,16 +56,7 @@ export function createRequireEntitlement(
       return next();
     }
 
-    // 3. Fast-path: Token custom claim check
-    const tokenPlan = req.auth.token?.plan as PlanTier | undefined;
-    const isProTierToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
-
-    // If quota check is requested, we must inspect usage state in store regardless of token tier
-    if (isProTierToken && !options.enforceQuota) {
-      return next();
-    }
-
-    // 4. Fallback path: Query SubscriptionStore
+    // 3. Always evaluate live SubscriptionStore state (never trust cached JWT plan claims)
     try {
       const subscription = await deps.getSubscription(tenantId);
 
@@ -73,11 +69,16 @@ export function createRequireEntitlement(
         return;
       }
 
-      if (subscription.status !== 'active') {
+      const nowMs = (deps.now ? deps.now() : new Date()).getTime();
+      const isExpired = isSubscriptionPeriodExpired(subscription.currentPeriodEnd, nowMs);
+
+      if (subscription.status !== 'active' || isExpired) {
+        const effectiveStatus = isExpired ? 'expired' : subscription.status;
         res.status(402).json({
-          error: `Subscription is ${subscription.status}. Payment required.`,
+          error: `Subscription is ${effectiveStatus}. Payment required.`,
           code: 'SUBSCRIPTION_INACTIVE',
-          status: subscription.status,
+          status: effectiveStatus,
+          currentPeriodEnd: subscription.currentPeriodEnd,
           feature: featureKey,
         });
         return;

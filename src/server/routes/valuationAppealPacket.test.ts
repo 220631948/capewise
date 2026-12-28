@@ -354,7 +354,10 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
     }),
     runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
       const tx = {
-        get: async () => ({ exists: true, data: () => ({ exportsUsed: 0, exportQuota: 20 }) }),
+        get: async () => ({
+          exists: true,
+          data: () => ({ status: 'active', exportsUsed: 0, exportQuota: 20 }),
+        }),
         update: () => {},
       };
       return fn(tx);
