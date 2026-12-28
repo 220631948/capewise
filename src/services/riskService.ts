@@ -333,9 +333,9 @@ export function evaluateFloodAndWaterTableRisk(
     hazardAssessment ??
     (coordinates ? EnvironmentalHazardService.evaluateCoordinate(coordinates) : null);
 
-  let statutoryVerdict: EnvironmentalHazardVerdict = canonicalEval?.verdict ?? 'UNKNOWN';
-  let floodHazardStatus: FloodHazardStatus = 'UNKNOWN';
-  let isFloodHazardArea = false;
+  let statutoryVerdict: EnvironmentalHazardVerdict;
+  let floodHazardStatus: FloodHazardStatus;
+  let isFloodHazardArea: boolean;
 
   if (canonicalEval?.verdict === 'HAZARD_INTERSECTS') {
     statutoryVerdict = 'HAZARD_INTERSECTS';
@@ -395,7 +395,7 @@ export function evaluateFloodAndWaterTableRisk(
   }
 
   // Flood risk tier (fail closed to Unverified when statutory status is UNKNOWN)
-  let floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low' | 'Unverified' = 'Unverified';
+  let floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low' | 'Unverified';
   if (isFloodHazardArea) {
     floodRiskTier = 'Critical';
   } else if (isLowLying && typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 8) {

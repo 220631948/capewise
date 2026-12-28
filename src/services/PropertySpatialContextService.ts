@@ -192,7 +192,7 @@ export class PropertySpatialContextService {
 
     // 3. Compute Flood Vulnerability Index anchored to canonical EnvironmentalHazardService verdict
     const hazardEval = EnvironmentalHazardService.evaluateCoordinate([lon, lat]);
-    let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'UNVERIFIED' = 'UNVERIFIED';
+    let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'UNVERIFIED';
     const subLower = suburb.toLowerCase();
     const isKnownLowLyingCatchment =
       subLower.includes('cafda') ||
@@ -210,7 +210,6 @@ export class PropertySpatialContextService {
       floodIndex = 'UNVERIFIED';
     } else {
       // NO_MAPPED_INTERSECTION: modulate by live precipitation and Cape Flats low-lying baseline
-      floodIndex = 'LOW';
       if (weatherData && weatherData.precipitationMm > 15) {
         floodIndex = 'HIGH';
       } else if (weatherData && weatherData.precipitationMm > 5) {
@@ -219,6 +218,8 @@ export class PropertySpatialContextService {
         floodIndex = isKnownLowLyingCatchment ? 'ELEVATED' : 'MODERATE';
       } else if (isKnownLowLyingCatchment) {
         floodIndex = 'MODERATE';
+      } else {
+        floodIndex = 'LOW';
       }
     }
 
