@@ -36,6 +36,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created as part of Section 13quat statutory metadata centralization.
+ *   - 2026-12-28: Parse URL literals via `new URL()` for exact href/hostname assertions
+ *     (resolving CodeQL js/incomplete-url-substring-sanitization alerts).
  *
  * AI AGENT NOTES:
  *   - Do not widen LEGACY_13QUAD_ALLOWLIST; legacy 13quad is permitted ONLY as
@@ -101,6 +103,24 @@ function walkSourceFiles(dir) {
 }
 
 const ALL_SRC_FILES = walkSourceFiles(SRC_ROOT);
+
+/**
+ * Extracts and parses all HTTP(S) URL literals from a source file.
+ * Parsing with `new URL()` ensures exact hostname/href checks rather than
+ * substring matching on raw source text.
+ */
+function extractParsedUrls(source) {
+  const matches = source.match(/https?:\/\/[^\s'"`<>)]+/g) ?? [];
+  const parsed = [];
+  for (const raw of matches) {
+    try {
+      parsed.push(new URL(raw));
+    } catch {
+      // Ignore non-URL regex or template fragments
+    }
+  }
+  return parsed;
+}
 
 describe('SARS Section 13quat statutory compliance guardrails', () => {
   test('1. Zero occurrences of non-existent Government Gazette No. 26860 in src/', () => {
@@ -185,14 +205,19 @@ describe('SARS Section 13quat statutory compliance guardrails', () => {
       metadataSource.includes('Section 13quat(1)'),
       'SARS_UDZ_METADATA must cite Section 13quat(1) land exclusion'
     );
+    const metadataUrls = new Set(
+      extractParsedUrls(metadataSource)
+        .filter((u) => u.protocol === 'https:' && u.hostname === 'www.sars.gov.za')
+        .map((u) => u.href)
+    );
     assert.ok(
-      metadataSource.includes(
+      metadataUrls.has(
         'https://www.sars.gov.za/businesses-and-employers/my-business-and-tax/tax-and-urban-development-zones/udz-requirements/'
       ),
       'SARS_UDZ_METADATA must contain the verified HTTP 200 SARS UDZ Requirements URL'
     );
     assert.ok(
-      metadataSource.includes(
+      metadataUrls.has(
         'https://www.sars.gov.za/wp-content/uploads/Ops/Guides/Legal-Pub-Guide-IT12-Guide-to-the-Urban-Development-Zone-Allowance.pdf'
       ),
       'SARS_UDZ_METADATA must contain the verified HTTP 200 SARS IT12 UDZ Guide PDF URL'
@@ -206,8 +231,12 @@ describe('SARS Section 13quat statutory compliance guardrails', () => {
         content.includes('SARS_UDZ_METADATA'),
         `${rel} must import and consume SARS_UDZ_METADATA`
       );
-      assert.ok(
-        !content.includes('https://www.sars.gov.za/'),
+      const hardcodedSarsUrls = extractParsedUrls(content).filter(
+        (u) => u.hostname === 'www.sars.gov.za' || u.hostname === 'sars.gov.za'
+      );
+      assert.deepStrictEqual(
+        hardcodedSarsUrls.map((u) => u.href),
+        [],
         `${rel} must read SARS URLs from SARS_UDZ_METADATA instead of hardcoding them`
       );
       assert.ok(
