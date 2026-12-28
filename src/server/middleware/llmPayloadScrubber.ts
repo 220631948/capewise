@@ -40,6 +40,9 @@
  *   - 2026-12-17: Header corrected. This module does not defend any route by itself.
  *   - 2026-12-28: Delegated SCRUB_KEYS to src/utils/popiaScrubber.ts and added
  *     recursive free-text POPIA scrubbing on all string leaves.
+ *   - 2026-12-28: Hardened scrubObject() against prototype-pollution keys
+ *     (__proto__, constructor, prototype) and replaced bracket writes with
+ *     Object.defineProperty() to satisfy CodeQL remote-property-injection.
  *
  * AI AGENT NOTES:
  *   - SCRUB_KEYS is owned canonically by src/utils/popiaScrubber.ts and shared
@@ -86,12 +89,22 @@ function scrubObjectInternal(obj: unknown, seen: WeakSet<object>): unknown {
 
   const record = obj as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (SCRUB_KEYS.has(key)) {
+    if (
+      key === '__proto__' ||
+      key === 'constructor' ||
+      key === 'prototype' ||
+      SCRUB_KEYS.has(key)
+    ) {
       delete record[key];
     } else {
       const value = record[key];
       if (typeof value === 'string') {
-        record[key] = scrubPopiaText(value, SERVER_POPIA_PROFILE);
+        Object.defineProperty(record, key, {
+          value: scrubPopiaText(value, SERVER_POPIA_PROFILE),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
       } else if (value && typeof value === 'object') {
         scrubObjectInternal(value, seen);
       }

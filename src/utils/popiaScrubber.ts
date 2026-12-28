@@ -41,6 +41,9 @@
  *   - 2026-12-28: Exported canonical SCRUB_KEYS and recursive scrubLlmPayload()
  *     for all outbound LLM gateways; extended SA_PHONE_PATTERN to match
  *     space- and hyphen-formatted South African phone numbers.
+ *   - 2026-12-28: Hardened scrubLlmPayload() against prototype-pollution keys
+ *     (__proto__, constructor, prototype) and replaced bracket writes with
+ *     Object.defineProperty() to satisfy CodeQL remote-property-injection.
  *
  * AI AGENT NOTES:
  *   - Keep this module strictly free of clsx, tailwind-merge, and Sentry SDK imports.
@@ -164,10 +167,20 @@ function scrubLlmPayloadInternal(
   const cleanedObject: Record<string, unknown> = {};
   seen.set(value, cleanedObject);
   for (const [key, entryValue] of Object.entries(value as Record<string, unknown>)) {
-    if (SCRUB_KEYS.has(key)) {
+    if (
+      key === '__proto__' ||
+      key === 'constructor' ||
+      key === 'prototype' ||
+      SCRUB_KEYS.has(key)
+    ) {
       continue;
     }
-    cleanedObject[key] = scrubLlmPayloadInternal(entryValue, profile, seen);
+    Object.defineProperty(cleanedObject, key, {
+      value: scrubLlmPayloadInternal(entryValue, profile, seen),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return cleanedObject;
 }

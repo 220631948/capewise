@@ -33,7 +33,7 @@
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:http, node:path
- *   - express
+ *   - express, express-rate-limit
  *   - affected scrubber, service, route, planner, and Cloud Function modules
  *
  * DATA FLOW:
@@ -44,6 +44,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created suite for centralized outbound LLM POPIA gateway.
+ *   - 2026-12-28: Mounted express-rate-limit on Express test harness routes and
+ *     added prototype-pollution regression coverage for scrubLlmPayload and scrubObject.
  *
  * AI AGENT NOTES:
  *   - Runs fully offline with injected generateContent doubles; zero network calls.
@@ -56,6 +58,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { ParcelRecord } from '../../types/domain.ts';
@@ -200,10 +203,18 @@ test('geminiRoutes.ts redacts SA IDs, emails, and phone numbers before generateC
     },
   } as unknown as Auth;
 
+  const testGeminiLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   const app = express();
   app.use(express.json());
   app.post(
     '/api/gemini',
+    testGeminiLimiter,
     createGeminiHandler({
       adminAuth,
       generateContent: async (params) => {
@@ -214,6 +225,7 @@ test('geminiRoutes.ts redacts SA IDs, emails, and phone numbers before generateC
   );
   app.post(
     '/api/spatial-analyze',
+    testGeminiLimiter,
     createSpatialAnalyzeHandler({
       adminAuth,
       generateContent: async (params) => {
@@ -315,6 +327,13 @@ test('areaSummaryRoutes.ts redacts SA IDs, emails, and phone numbers before gene
     }),
   } as unknown as Firestore;
 
+  const testAreaSummaryLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -332,6 +351,7 @@ test('areaSummaryRoutes.ts redacts SA IDs, emails, and phone numbers before gene
   });
   app.post(
     '/api/analytics/area-summary',
+    testAreaSummaryLimiter,
     createAreaSummaryHandler({
       getDb: () => mockDb,
       getBigQueryClient: () => ({
@@ -490,4 +510,34 @@ test('src/lib/firebaseAi.ts strictly uses InferenceMode.ONLY_ON_DEVICE and never
     false,
     'firebaseAi.ts must not configure inCloudParams for direct cloud Gemini calls',
   );
+});
+
+test('scrubLlmPayload, functions/src/popiaScrubber, and scrubObject strip prototype-pollution keys safely', () => {
+  const rawJson =
+    '{"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2},"erf":"1042","note":"Call 0821234567"}';
+
+  const cleaned = scrubLlmPayload(JSON.parse(rawJson)) as Record<string, unknown>;
+  assert.equal(Object.getPrototypeOf(cleaned), Object.prototype);
+  assert.equal((cleaned as { polluted?: unknown }).polluted, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(cleaned, '__proto__'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(cleaned, 'constructor'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(cleaned, 'prototype'), false);
+  assert.equal(cleaned.erf, '1042');
+  assert.equal(cleaned.note, 'Call [REDACTED_PHONE]');
+
+  const fnCleaned = functionsScrubLlmPayload(JSON.parse(rawJson)) as Record<string, unknown>;
+  assert.equal(Object.getPrototypeOf(fnCleaned), Object.prototype);
+  assert.equal((fnCleaned as { polluted?: unknown }).polluted, undefined);
+  assert.deepEqual(fnCleaned, cleaned);
+
+  const inPlacePayload = JSON.parse(
+    '{"__proto__":"0821234567","constructor":"test@example.com","prototype":"8001015009087","erf":"1042","note":"Call 0821234567"}',
+  ) as Record<string, unknown>;
+  const scrubbed = scrubObject(inPlacePayload);
+  assert.equal(Object.getPrototypeOf(scrubbed), Object.prototype);
+  assert.equal(Object.prototype.hasOwnProperty.call(scrubbed, '__proto__'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(scrubbed, 'constructor'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(scrubbed, 'prototype'), false);
+  assert.equal(scrubbed.erf, '1042');
+  assert.equal(scrubbed.note, 'Call [REDACTED_PHONE]');
 });

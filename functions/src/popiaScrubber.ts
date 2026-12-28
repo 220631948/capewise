@@ -33,6 +33,9 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Created to enforce POPIA scrubbing inside Cloud Functions
  *     without breaking functions/lib/index.js rootDir compilation.
+ *   - 2026-12-28: Hardened scrubLlmPayload() against prototype-pollution keys
+ *     (__proto__, constructor, prototype) and replaced bracket writes with
+ *     Object.defineProperty() for parity with src/utils/popiaScrubber.ts.
  *
  * AI AGENT NOTES:
  *   - Keep SCRUB_KEYS, regexes, and tokens strictly identical to
@@ -130,10 +133,20 @@ function scrubLlmPayloadInternal(
   const cleanedObject: Record<string, unknown> = {};
   seen.set(value, cleanedObject);
   for (const [key, entryValue] of Object.entries(value as Record<string, unknown>)) {
-    if (SCRUB_KEYS.has(key)) {
+    if (
+      key === '__proto__' ||
+      key === 'constructor' ||
+      key === 'prototype' ||
+      SCRUB_KEYS.has(key)
+    ) {
       continue;
     }
-    cleanedObject[key] = scrubLlmPayloadInternal(entryValue, profile, seen);
+    Object.defineProperty(cleanedObject, key, {
+      value: scrubLlmPayloadInternal(entryValue, profile, seen),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return cleanedObject;
 }
