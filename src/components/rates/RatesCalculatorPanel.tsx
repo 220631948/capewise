@@ -23,8 +23,9 @@
  *   - RatesCalculatorPanel
  *
  * DEPENDENCIES:
- *   - react, react-router (Link)
+ *   - react, react-router (Link, useLocation)
  *   - lucide-react
+ *   - @/contexts/AuthContext (useOptionalAuth, ensureAuthInitialized)
  *   - @/services/SpatialComputationService
  *   - @/components/property/coctUtilityTariffs
  *   - @/config/complianceFlags
@@ -34,6 +35,9 @@
  *   Output: 0ms post-SAPOA rates schedule, statutory rebates/VAT disclosures
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Decoupled save authorization from visual variant via useOptionalAuth,
+ *     added on-demand ensureAuthInitialized() hydration, immediate draft flush, and
+ *     single-use atomic post-sign-in snapshot auto-save.
  *   - 2026-11-11: Created for Slice 1A post-SAPOA CoCT FY2026/27 rates launch.
  *
  * AI AGENT NOTES:
@@ -77,10 +81,12 @@ import {
   type RatesSnapshotRecord,
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
+import { ensureAuthInitialized, useOptionalAuth } from '@/contexts/AuthContext';
 import { formatZar } from '@/utils/formatters';
 import {
   VALID_RATES_METER_SIZES_MM,
   buildRatesCalculatorPath,
+  buildRatesCalculatorSearchParams,
   inferRatesCategoryFromZoning,
   parseRatesCategory,
   parseRatesMeterSize,
@@ -90,7 +96,8 @@ import type { SuburbListItem } from '@/types/suburb';
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 const MAX_SAVED_SNAPSHOTS = 5;
-const RATES_DRAFT_STORAGE_KEY = 'capewise:rates-calculator:draft';
+export const RATES_DRAFT_STORAGE_KEY = 'capewise:rates-calculator:draft';
+export const RATES_PENDING_SAVE_STORAGE_KEY = 'capewise:rates-calculator:pending-save';
 
 export interface RatesCalculatorStateSnapshot {
   marketValueZar: number;
@@ -154,6 +161,36 @@ function readRatesDraft(): RatesDraftRecord | null {
     return draft;
   } catch {
     return null;
+  }
+}
+
+function hasPendingRatesSave(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(window.sessionStorage?.getItem(RATES_PENDING_SAVE_STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+function markPendingRatesSave(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage?.setItem(RATES_PENDING_SAVE_STORAGE_KEY, '1');
+  } catch {
+    // Ignore restricted storage environments cleanly
+  }
+}
+
+function consumePendingRatesSave(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const pending = window.sessionStorage?.getItem(RATES_PENDING_SAVE_STORAGE_KEY);
+    if (!pending) return false;
+    window.sessionStorage?.removeItem(RATES_PENDING_SAVE_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -283,6 +320,7 @@ export interface RatesCalculatorPanelProps {
   hasExplicitUrlParams?: boolean;
   onStateChange?: (state: RatesCalculatorStateSnapshot) => void;
   uiFlagsOverride?: Partial<RatesUiFlags>;
+  onEnsureAuthInitialized?: () => Promise<void>;
   onClose?: () => void;
 }
 
@@ -321,14 +359,28 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   hasExplicitUrlParams = false,
   onStateChange,
   uiFlagsOverride,
+  onEnsureAuthInitialized,
   onClose,
 }) => {
   const isEditorial = variant === 'editorial';
   const location = useLocation();
+  const auth = useOptionalAuth();
+  const authUser = auth?.user ?? null;
+  const isAuthReady = auth ? auth.isAuthReady : true;
+  const canSaveSnapshot = !isEditorial || Boolean(authUser);
+  const triggerAuthInit = onEnsureAuthInitialized ?? ensureAuthInitialized;
+
+  const initialPendingSaveRef = useRef<boolean | undefined>(undefined);
+  if (initialPendingSaveRef.current === undefined) {
+    initialPendingSaveRef.current = isEditorial ? hasPendingRatesSave() : false;
+  }
 
   const initialDraftRef = useRef<RatesDraftRecord | null | undefined>(undefined);
   if (initialDraftRef.current === undefined) {
-    initialDraftRef.current = isEditorial && !hasExplicitUrlParams ? readRatesDraft() : null;
+    initialDraftRef.current =
+      isEditorial && (!hasExplicitUrlParams || initialPendingSaveRef.current)
+        ? readRatesDraft()
+        : null;
   }
   const initialDraft = initialDraftRef.current;
 
@@ -376,9 +428,12 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const [isLoadingSuburbMedian, setIsLoadingSuburbMedian] = useState<boolean>(false);
   const [touched, setTouched] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
+    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+      ? !navigator.onLine
+      : false
   );
   const [saveNotice, setSaveNotice] = useState<'idle' | 'unauthorized' | 'saved'>('idle');
+  const [awaitingAuthForSave, setAwaitingAuthForSave] = useState<boolean>(false);
   const [retryCount, setRetryCount] = useState<number>(0);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [savedSnapshots, setSavedSnapshots] = useState<RatesSnapshotRecord[]>(() =>
@@ -438,6 +493,25 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   }, [isInputEmpty, isInputInvalid, parsedNumber, category, meterSizeMm, includeFixedUtilities]);
 
+  const flushDraftToSessionStorage = useCallback(() => {
+    if (typeof window === 'undefined' || !calculation) return;
+    try {
+      window.sessionStorage?.setItem(
+        RATES_DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          marketValueZar: calculation.marketValueZar,
+          category,
+          meterSizeMm,
+          includeFixedUtilities,
+          erfNumber: activeErfNumber || null,
+          suburb: activeSuburb || null,
+        })
+      );
+    } catch {
+      // Ignore restricted storage environments cleanly
+    }
+  }, [calculation, category, meterSizeMm, includeFixedUtilities, activeErfNumber, activeSuburb]);
+
   // URL / local persistence strictly debounced >= 2000ms (never blocks 0ms math)
   useEffect(() => {
     if (typeof window === 'undefined' || !calculation) return;
@@ -445,21 +519,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       clearTimeout(persistTimerRef.current);
     }
     persistTimerRef.current = setTimeout(() => {
-      try {
-        window.sessionStorage?.setItem(
-          RATES_DRAFT_STORAGE_KEY,
-          JSON.stringify({
-            marketValueZar: calculation.marketValueZar,
-            category,
-            meterSizeMm,
-            includeFixedUtilities,
-            erfNumber: activeErfNumber || null,
-            suburb: activeSuburb || null,
-          })
-        );
-      } catch {
-        // Ignore restricted storage environments cleanly
-      }
+      flushDraftToSessionStorage();
       const snapshot: RatesCalculatorStateSnapshot = {
         marketValueZar: calculation.marketValueZar,
         category,
@@ -475,7 +535,15 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         clearTimeout(persistTimerRef.current);
       }
     };
-  }, [calculation, category, meterSizeMm, includeFixedUtilities, activeErfNumber, activeSuburb]);
+  }, [
+    calculation,
+    category,
+    meterSizeMm,
+    includeFixedUtilities,
+    activeErfNumber,
+    activeSuburb,
+    flushDraftToSessionStorage,
+  ]);
 
   const resolvedUiState = deriveRatesUiState({
     isLoading: uiFlagsOverride?.isLoading ?? false,
@@ -715,11 +783,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   };
 
-  const handleSaveSnapshot = () => {
-    if (variant === 'editorial') {
-      setSaveNotice('unauthorized');
-      return;
-    }
+  const persistSnapshot = useCallback(() => {
     if (!calculation) return;
     try {
       const storageErf = activeErfNumber || undefined;
@@ -743,8 +807,94 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       setSavedSnapshots(updated);
       setSaveNotice('saved');
     } catch {
+      setSaveNotice('idle');
+      toast({
+        title: 'Unable to Save Snapshot',
+        description: 'Browser local storage is unavailable or full.',
+        variant: 'destructive',
+      });
+    }
+  }, [calculation, activeErfNumber, category, meterSizeMm, toast]);
+
+  const handlePreparePendingSaveForSignIn = useCallback(() => {
+    flushDraftToSessionStorage();
+    markPendingRatesSave();
+  }, [flushDraftToSessionStorage]);
+
+  const signInReturnLocation = useMemo(() => {
+    if (!isEditorial || !calculation) return location;
+    const nextSearch = buildRatesCalculatorSearchParams({
+      val: calculation.marketValueZar,
+      cat: category,
+      meter: meterSizeMm,
+      erf: activeErfNumber || null,
+      suburb: activeSuburb || null,
+    }).toString();
+    return {
+      pathname: location.pathname,
+      search: nextSearch ? `?${nextSearch}` : '',
+      hash: location.hash,
+    };
+  }, [isEditorial, calculation, location, category, meterSizeMm, activeErfNumber, activeSuburb]);
+
+  // If a returning user already has a pending post-sign-in save marker while
+  // deferred public-route auth is still hydrating, trigger auth hydration promptly.
+  useEffect(() => {
+    if (!isEditorial || !auth || isAuthReady) return;
+    if (hasPendingRatesSave()) {
+      void triggerAuthInit();
+    }
+  }, [isEditorial, auth, isAuthReady, triggerAuthInit]);
+
+  // Clear stale unauthorized notice once a session authenticates.
+  useEffect(() => {
+    if (canSaveSnapshot && saveNotice === 'unauthorized') {
+      setSaveNotice('idle');
+    }
+  }, [canSaveSnapshot, saveNotice]);
+
+  // Resolve deferred save clicks once on-demand auth hydration finishes.
+  useEffect(() => {
+    if (!awaitingAuthForSave || !isAuthReady) return;
+    setAwaitingAuthForSave(false);
+    if (!calculation) return;
+    if (canSaveSnapshot) {
+      persistSnapshot();
+    } else {
+      handlePreparePendingSaveForSignIn();
       setSaveNotice('unauthorized');
     }
+  }, [
+    awaitingAuthForSave,
+    isAuthReady,
+    calculation,
+    canSaveSnapshot,
+    persistSnapshot,
+    handlePreparePendingSaveForSignIn,
+  ]);
+
+  // Atomically consume a single-use pending-save marker after returning from /sign-in.
+  useEffect(() => {
+    if (!isEditorial || !isAuthReady || !authUser || !calculation) return;
+    if (consumePendingRatesSave()) {
+      persistSnapshot();
+    }
+  }, [isEditorial, isAuthReady, authUser, calculation, persistSnapshot]);
+
+  const handleSaveSnapshot = () => {
+    if (!calculation) return;
+    if (canSaveSnapshot) {
+      persistSnapshot();
+      return;
+    }
+    if (auth && !isAuthReady) {
+      setAwaitingAuthForSave(true);
+      setSaveNotice('idle');
+      void triggerAuthInit();
+      return;
+    }
+    handlePreparePendingSaveForSignIn();
+    setSaveNotice('unauthorized');
   };
 
   const handleRemoveSnapshot = (snapshotId: string) => {
@@ -1311,10 +1461,16 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               <button
                 type="button"
                 onClick={handleSaveSnapshot}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                disabled={awaitingAuthForSave}
+                aria-busy={awaitingAuthForSave || undefined}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 disabled:opacity-60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                <span>Save Estimate Snapshot</span>
+                {awaitingAuthForSave ? (
+                  <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>{awaitingAuthForSave ? 'Checking session...' : 'Save Estimate Snapshot'}</span>
               </button>
 
               <button
@@ -1388,12 +1544,13 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 className="flex flex-wrap items-center gap-2 text-xs text-state-warning"
               >
                 <span>
-                  Sign in to open an authenticated workspace session and save parcel snapshots to
-                  this browser&apos;s local storage.
+                  Sign in to save your estimate snapshot to this browser&apos;s local storage. Your
+                  inputs will be restored automatically when you return.
                 </span>
                 <Link
                   to="/sign-in"
-                  state={{ from: location }}
+                  state={{ from: signInReturnLocation }}
+                  onClick={handlePreparePendingSaveForSignIn}
                   className="inline-flex min-h-[44px] items-center font-semibold text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign in
