@@ -13,7 +13,13 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
-import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
+import {
+  BillingPlansTab,
+  formatBillingReceiptText,
+  type BillingPlansTabProps,
+  type InvoiceRecord,
+} from '@/components/settings/BillingPlansTab';
+import { getStatutoryLegalConfig } from '@/config/statutoryLegalConfig';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -329,5 +335,63 @@ describe('BillingPlansTab UI states', () => {
         }
       }
     );
+  });
+
+  it('formats a SARS TAX INVOICE with supplier legal name, physical address, VAT number, and 15% VAT when configured, and falls back to PAYMENT RECEIPT without TAX INVOICE when VAT is unset', () => {
+    const sampleInvoice: InvoiceRecord = {
+      id: 'tx-1',
+      gatewayPaymentId: 'pf-987654',
+      tenantId: 'tenant-1',
+      amountZar: 299,
+      subtotalZar: 260,
+      vatZar: 39,
+      currency: 'ZAR',
+      status: 'succeeded',
+      gatewayId: 'payfast',
+      planId: 'pro',
+      invoiceNumber: 'CW-2026-0042',
+      description: 'CapeWise Pro Plan — Monthly',
+      createdAt: '2026-12-15T10:00:00.000Z',
+    };
+
+    const vatConfig = getStatutoryLegalConfig({
+      VITE_STATUTORY_ENTITY_NAME: 'CapeWise Intelligence (Pty) Ltd',
+      VITE_STATUTORY_CIPC_NUMBER: '2025/123456/07',
+      VITE_STATUTORY_PHYSICAL_ADDRESS: '12 Bree Street, Cape Town, 8001',
+      VITE_STATUTORY_INFO_OFFICER_NAME: 'Information Officer',
+      VITE_STATUTORY_INFO_OFFICER_EMAIL: 'privacy@capewise.co.za',
+      VITE_STATUTORY_VAT_NUMBER: '4123456789',
+    });
+
+    const taxInvoiceText = formatBillingReceiptText(sampleInvoice, 'Alpha Properties', vatConfig);
+    assert.match(taxInvoiceText, /CAPEWISE INTELLIGENCE \(PTY\) LTD — TAX INVOICE/);
+    assert.match(taxInvoiceText, /Supplier\s*:\s*CapeWise Intelligence \(Pty\) Ltd/);
+    assert.match(taxInvoiceText, /CIPC Reg\. No\.\s*:\s*2025\/123456\/07/);
+    assert.match(taxInvoiceText, /Address\s*:\s*12 Bree Street, Cape Town, 8001/);
+    assert.match(taxInvoiceText, /VAT Reg\. No\.\s*:\s*4123456789/);
+    assert.match(taxInvoiceText, /VAT \(15%\)/);
+    assert.match(taxInvoiceText, /Subtotal \(Excl\)/);
+
+    const noVatConfig = getStatutoryLegalConfig({
+      VITE_STATUTORY_ENTITY_NAME: 'CapeWise Intelligence (Pty) Ltd',
+      VITE_STATUTORY_CIPC_NUMBER: '2025/123456/07',
+      VITE_STATUTORY_PHYSICAL_ADDRESS: '12 Bree Street, Cape Town, 8001',
+      VITE_STATUTORY_INFO_OFFICER_NAME: 'Information Officer',
+      VITE_STATUTORY_INFO_OFFICER_EMAIL: 'privacy@capewise.co.za',
+    });
+
+    const receiptText = formatBillingReceiptText(sampleInvoice, 'Alpha Properties', noVatConfig);
+    assert.match(receiptText, /CAPEWISE INTELLIGENCE \(PTY\) LTD — PAYMENT RECEIPT/);
+    assert.strictEqual(
+      receiptText.includes('— TAX INVOICE'),
+      false,
+      'Must never label document TAX INVOICE without a valid supplier VAT number'
+    );
+    assert.strictEqual(
+      receiptText.includes('VAT (15%)'),
+      false,
+      'Must not emit 15% VAT tax invoice line without a valid supplier VAT number'
+    );
+    assert.match(receiptText, /Not a SARS Tax Invoice/);
   });
 });

@@ -301,6 +301,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { validateStatutoryProductionReadiness } from './src/config/statutoryLegalConfig.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -2911,6 +2912,15 @@ async function startServer() {
         });
       }
 
+      const statutoryCheck = validateStatutoryProductionReadiness();
+      if (!statutoryCheck.ok) {
+        return res.status(503).json({
+          error: "Statutory legal disclosures are not configured for paid checkout.",
+          code: statutoryCheck.code,
+          missingFields: statutoryCheck.missingFields,
+        });
+      }
+
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
       const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
         body.returnUrl,
@@ -3333,6 +3343,15 @@ async function startServer() {
     async (req: express.Request, res: express.Response) => {
       const db = getDb()!;
       const tenantId = getAuthorizedTenantId(res);
+
+      const statutoryCheck = validateStatutoryProductionReadiness({ requireVat: true });
+      if (!statutoryCheck.ok) {
+        return res.status(503).json({
+          error: "Statutory supplier and VAT particulars are not configured for tax invoices.",
+          code: statutoryCheck.code,
+          missingFields: statutoryCheck.missingFields,
+        });
+      }
 
       try {
         const ledger = new TransactionLedger({ db });
@@ -7316,6 +7335,15 @@ async function startServer() {
       const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
+
+      const statutoryCheck = validateStatutoryProductionReadiness();
+      if (!statutoryCheck.ok) {
+        return res.status(503).json({
+          error: 'Statutory legal disclosures are not configured for paid checkout.',
+          code: statutoryCheck.code,
+          missingFields: statutoryCheck.missingFields,
+        });
       }
 
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);

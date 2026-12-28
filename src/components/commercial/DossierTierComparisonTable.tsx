@@ -68,7 +68,7 @@ export interface DossierFeatureRow {
 }
 
 const COMPARISON_ROWS: DossierFeatureRow[] = [
-  { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450' },
+  { label: 'One-time parcel price (ZAR, VAT incl.)', tier1: 'R199', tier2: 'R450' },
   { label: 'Cadastral extent & DMS zoning', tier1: true, tier2: true },
   { label: 'GV2025 & post-SAPOA annual rates', tier1: true, tier2: true },
   { label: 'Environmental hazard screening', tier1: false, tier2: true },

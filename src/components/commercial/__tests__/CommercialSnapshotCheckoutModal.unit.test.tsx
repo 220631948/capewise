@@ -44,6 +44,7 @@ import {
   CommercialSnapshotCheckoutModal,
   getDossierAcknowledgementCopy,
 } from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import { getStatutoryLegalConfig } from '@/config/statutoryLegalConfig';
 
 interface ModalTestContext {
   dom: JSDOM;
@@ -199,7 +200,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         ackCheckbox.click();
       });
 
-      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      const submitBtn = findButtonByText(rootNode, 'Review Order & Continue to Payment')!;
       assert.strictEqual(submitBtn.disabled, false);
 
       await act(async () => {
@@ -230,14 +231,31 @@ describe('CommercialSnapshotCheckoutModal', () => {
       });
       assert.strictEqual(rootNode.querySelector('[role="alert"]'), null, 'editing input must clear error banner');
 
-      // Resubmitting succeeds and includes profile=TIER_2_FEASIBILITY in cancelUrl
-      const retrySubmit = findButtonByText(rootNode, 'Create Checkout Session')!;
+      // Resubmitting transitions to the ECTA Section 43(2) order review step BEFORE posting checkout
+      const retrySubmit = findButtonByText(rootNode, 'Review Order & Continue to Payment')!;
       await act(async () => {
         retrySubmit.click();
       });
 
       assert.strictEqual(lookupAttempts, 2);
-      assert.ok(capturedCheckoutBody, 'checkout snapshot request must have been sent');
+      assert.strictEqual(
+        capturedCheckoutBody,
+        null,
+        'checkout snapshot must NOT be posted until buyer confirms on the ECTA Section 43(2) review step'
+      );
+
+      const reviewPanel = rootNode.querySelector('[data-testid="checkout-order-review"]');
+      assert.ok(reviewPanel, 'ECTA Section 43(2) pre-payment order review panel must render');
+      assert.match(reviewPanel.textContent || '', /VAT inclusive/i);
+      assert.match(reviewPanel.textContent || '', /Section 44/i);
+
+      const confirmPayBtn = rootNode.querySelector('[data-testid="confirm-checkout-order-btn"]') as HTMLButtonElement | null;
+      assert.ok(confirmPayBtn, 'Confirm & Pay button must render in the review step');
+      await act(async () => {
+        confirmPayBtn.click();
+      });
+
+      assert.ok(capturedCheckoutBody, 'checkout snapshot request must be sent after confirming order review');
       assert.strictEqual(capturedCheckoutBody.profile, 'TIER_2_FEASIBILITY');
       assert.strictEqual(capturedCheckoutBody.buyerEmail, 'buyer@example.com');
       const cancelUrl = new URL(String(capturedCheckoutBody.cancelUrl));
@@ -266,7 +284,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         ackCheckbox.click();
       });
 
-      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      const submitBtn = findButtonByText(rootNode, 'Review Order & Continue to Payment')!;
       assert.strictEqual(submitBtn.disabled, true, 'CTA must remain disabled for invalid email');
 
       // Simulate programmatic invocation of handleLookup while buyerEmail is invalid
@@ -313,7 +331,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         ackCheckbox.click();
       });
 
-      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      const submitBtn = findButtonByText(rootNode, 'Review Order & Continue to Payment')!;
       await act(async () => {
         submitBtn.click();
       });
@@ -347,7 +365,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         ackCheckbox.click();
       });
 
-      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      const submitBtn = findButtonByText(rootNode, 'Review Order & Continue to Payment')!;
       await act(async () => {
         submitBtn.click();
       });
@@ -391,6 +409,78 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.doesNotMatch(tier2Expected, /\bUDZ\b|tax advice|tax practitioner/i);
       assert.match(tier2Expected, /mathematical pre-feasibility screening/i);
       assert.match(tier2Expected, /independent verification/i);
+    });
+  });
+
+  it('displays ECTA Section 43(1) supplier particulars, VAT-inclusive pricing, and Section 44 refund terms, and allows Edit Order before payment', async () => {
+    const statutoryConfig = getStatutoryLegalConfig({
+      VITE_STATUTORY_ENTITY_NAME: 'CapeWise Intelligence (Pty) Ltd',
+      VITE_STATUTORY_CIPC_NUMBER: '2025/123456/07',
+      VITE_STATUTORY_PHYSICAL_ADDRESS: '12 Bree Street, Cape Town, 8001',
+      VITE_STATUTORY_INFO_OFFICER_NAME: 'Information Officer',
+      VITE_STATUTORY_INFO_OFFICER_EMAIL: 'privacy@capewise.co.za',
+      VITE_STATUTORY_VAT_NUMBER: '4123456789',
+    });
+
+    let checkoutCalls = 0;
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({ found: true, erfNumber: '55443', suburb: 'Claremont', sg26Code: 'C01600000005544300000' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        checkoutCalls += 1;
+        return new Response(
+          JSON.stringify({ sessionId: 'sess-2', checkoutUrl: '#pay', amountZar: 199, profile: 'TIER_1_FACTUAL' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal({ statutoryConfig }, mockFetch, async ({ dom, rootNode }) => {
+      const footer = rootNode.querySelector('[data-testid="checkout-statutory-footer"]');
+      assert.ok(footer, 'statutory checkout footer must render');
+      assert.match(footer.textContent || '', /CapeWise Intelligence \(Pty\) Ltd/);
+      assert.match(footer.textContent || '', /2025\/123456\/07/);
+      assert.match(footer.textContent || '', /4123456789/);
+      assert.match(footer.textContent || '', /VAT inclusive/i);
+      assert.match(footer.textContent || '', /PCI-DSS Level 1/i);
+      assert.match(footer.textContent || '', /Section 44/i);
+
+      const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+      const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+
+      await act(async () => {
+        setInputValue(dom, erfInput, '55443');
+        setInputValue(dom, emailInput, 'buyer@example.com');
+        ackCheckbox.click();
+      });
+
+      const reviewBtn = findButtonByText(rootNode, 'Review Order & Continue to Payment')!;
+      await act(async () => {
+        reviewBtn.click();
+      });
+
+      const reviewPanel = rootNode.querySelector('[data-testid="checkout-order-review"]');
+      assert.ok(reviewPanel, 'order review panel must render');
+      assert.match(reviewPanel.textContent || '', /Erf 55443, Claremont/);
+      assert.match(reviewPanel.textContent || '', /VAT \(15% — Reg\. 4123456789\)/);
+      assert.strictEqual(checkoutCalls, 0, 'gateway session must not be created during review');
+
+      // Clicking Edit Order returns to the editable form without submitting
+      const editBtn = findButtonByText(rootNode, 'Edit Order')!;
+      assert.ok(editBtn, 'Edit Order button must render');
+      await act(async () => {
+        editBtn.click();
+      });
+      assert.strictEqual(rootNode.querySelector('[data-testid="checkout-order-review"]'), null);
+      assert.ok(rootNode.querySelector('#checkout-erf-number'), 'editable form must return after Edit Order');
+      assert.strictEqual(checkoutCalls, 0);
     });
   });
 });

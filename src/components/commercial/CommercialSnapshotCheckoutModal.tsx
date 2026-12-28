@@ -80,6 +80,12 @@ import {
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
 import {
+  calculateStatutoryVatBreakdown,
+  getStatutoryLegalConfig,
+  type StatutoryLegalConfig,
+} from '@/config/statutoryLegalConfig';
+import { formatZar } from '@/utils/formatters';
+import {
   X,
   Check,
   AlertCircle,
@@ -89,6 +95,7 @@ import {
   CreditCard,
   Clock,
   Building2,
+  ArrowLeft,
 } from 'lucide-react';
 
 export type { DossierProfile };
@@ -101,6 +108,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  /** Optional statutory config override (defaults to getStatutoryLegalConfig()). */
+  statutoryConfig?: StatutoryLegalConfig;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -113,11 +122,21 @@ type CheckoutState =
   | 'idle'
   | 'lookup'
   | 'ambiguous'
+  | 'review'
   | 'session'
   | 'paid'
   | 'downloading'
   | 'success'
   | 'error';
+
+interface PendingReviewOrder {
+  erfNumber: string;
+  suburb: string;
+  sg26Code: string | null;
+  profile: DossierProfile;
+  buyerEmail: string;
+  amountZar: number;
+}
 
 interface CheckoutError {
   message: string;
@@ -146,8 +165,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   erfNumber: initialErfNumber,
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
+  statutoryConfig,
   onComplete,
 }) => {
+  const legal = statutoryConfig ?? getStatutoryLegalConfig();
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
   const isParcelLocked = initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
   const [state, setState] = useState<CheckoutState>('idle');
@@ -156,6 +177,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
+  const [pendingOrder, setPendingOrder] = useState<PendingReviewOrder | null>(null);
   const [session, setSession] = useState<{
     sessionId: string;
     checkoutUrl: string;
@@ -205,6 +227,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setBuyerEmail('');
     setParcelUnlockedOnError(false);
     setIsLoading(false);
+    setPendingOrder(null);
     setSession(null);
     setEntitlement(null);
     setError(null);
@@ -331,8 +354,19 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           buyerEmailInputRef.current?.focus();
           return;
         }
-        // Lookup succeeded — proceed to checkout session
-        await handleCreateSession(data, data?.suburb || targetSuburb);
+        // Lookup succeeded — transition to ECTA Section 43(2) pre-payment order review step
+        const resolvedSuburb = data?.suburb || targetSuburb;
+        const resolvedErf = data?.erfNumber || erfNumber.trim();
+        setPendingOrder({
+          erfNumber: resolvedErf,
+          suburb: resolvedSuburb,
+          sg26Code: data?.sg26Code ?? null,
+          profile: selectedProfile,
+          buyerEmail: buyerEmail.trim(),
+          amountZar: DOSSIER_TIERS[selectedProfile].priceZar,
+        });
+        setState('review');
+        setIsLoading(false);
       } catch (err: any) {
         setState('error');
         setError({
@@ -343,7 +377,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [erfNumber, selectedSuburb, buyerEmailValid, handleCreateSession]
+    [erfNumber, selectedSuburb, buyerEmailValid, selectedProfile, buyerEmail]
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)
@@ -530,6 +564,123 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             </div>
           )}
 
+          {/* State: ECTA Section 43(2) Pre-Payment Order Review */}
+          {state === 'review' && pendingOrder && (() => {
+            const tierSpec = DOSSIER_TIERS[pendingOrder.profile];
+            const vatBreakdown = calculateStatutoryVatBreakdown(pendingOrder.amountZar);
+            return (
+              <div className="space-y-4" data-testid="checkout-order-review">
+                <div className="rounded-lg border border-primary-500/30 bg-primary-500/5 p-4 space-y-1">
+                  <h3 className="text-sm font-semibold text-surface-900">
+                    Review Your Order Before Payment (ECTA Section 43(2))
+                  </h3>
+                  <p className="text-xs text-surface-700">
+                    Verify your parcel, dossier tier, receipt email, and total VAT-inclusive ZAR price
+                    below. You may go back to edit any detail before proceeding to the payment gateway.
+                  </p>
+                </div>
+
+                <dl className="rounded-lg border border-surface-200 bg-surface-50 p-4 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-4">
+                    <dt className="text-surface-600">Product</dt>
+                    <dd className="font-semibold text-surface-900 text-right">{tierSpec.title}</dd>
+                  </div>
+                  <div className="flex items-start justify-between gap-4">
+                    <dt className="text-surface-600">Property Parcel</dt>
+                    <dd className="font-mono font-medium text-surface-900 text-right">
+                      Erf {pendingOrder.erfNumber}
+                      {pendingOrder.suburb ? `, ${pendingOrder.suburb}` : ''}
+                    </dd>
+                  </div>
+                  <div className="flex items-start justify-between gap-4">
+                    <dt className="text-surface-600">Receipt &amp; Download Email</dt>
+                    <dd className="font-mono text-surface-900 text-right break-all">
+                      {pendingOrder.buyerEmail}
+                    </dd>
+                  </div>
+                  <div className="flex items-start justify-between gap-4">
+                    <dt className="text-surface-600">Supplier</dt>
+                    <dd className="text-surface-900 text-right">
+                      {legal.entityName ?? 'CapeWise Urban Property Intelligence'}
+                      {legal.cipcNumber ? ` (CIPC ${legal.cipcNumber})` : ''}
+                    </dd>
+                  </div>
+                  {legal.physicalAddress && (
+                    <div className="flex items-start justify-between gap-4">
+                      <dt className="text-surface-600">Domicilium / Address</dt>
+                      <dd className="text-surface-800 text-right">{legal.physicalAddress}</dd>
+                    </div>
+                  )}
+                  <div className="border-t border-surface-200 pt-2.5 space-y-1.5">
+                    {legal.isVatRegistered && (
+                      <>
+                        <div className="flex items-center justify-between text-surface-600">
+                          <span>Subtotal (Excl. VAT)</span>
+                          <span className="font-mono">{formatZar(vatBreakdown.subtotalExclVatZar)}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-surface-600">
+                          <span>VAT (15% — Reg. {legal.vatNumber})</span>
+                          <span className="font-mono">{formatZar(vatBreakdown.vatZar)}</span>
+                        </div>
+                      </>
+                    )}
+                    <div className="flex items-center justify-between text-sm font-bold text-surface-900">
+                      <span>Total Payable (ZAR, VAT inclusive)</span>
+                      <span className="font-mono">{formatZar(pendingOrder.amountZar)}</span>
+                    </div>
+                  </div>
+                </dl>
+
+                <div className="rounded-lg border border-surface-200 bg-surface-50 p-3.5 space-y-1.5 text-[11px] leading-relaxed text-surface-700">
+                  <p>
+                    <strong className="text-surface-900">Payment Security:</strong> You will be
+                    redirected to our PCI-DSS Level 1 certified gateway over TLS encryption. CapeWise
+                    does not store card numbers.
+                  </p>
+                  <p>
+                    <strong className="text-surface-900">ECTA Section 44 Cooling-Off &amp; Refunds:</strong>{' '}
+                    Consumers have a 7-day cooling-off right under Section 44 of ECTA. Because this
+                    bespoke sealed PDF dossier is generated immediately on payment, digital delivery
+                    is performed upon download; verified technical delivery failures are re-issued or
+                    refunded in full via{' '}
+                    <a href="/terms" className="text-primary-600 underline underline-offset-2">
+                      Terms of Use
+                    </a>
+                    .
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setState('idle');
+                      setError(null);
+                    }}
+                    disabled={isLoading}
+                    className="sm:w-auto min-h-[44px]"
+                  >
+                    <ArrowLeft className="w-4 h-4 mr-2" />
+                    Edit Order
+                  </Button>
+                  <Button
+                    type="button"
+                    data-testid="confirm-checkout-order-btn"
+                    onClick={() => {
+                      void handleCreateSession(pendingOrder, pendingOrder.suburb);
+                    }}
+                    disabled={isLoading}
+                    className="flex-1 min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
+                  >
+                    <CreditCard className="w-4 h-4 mr-2" />
+                    Confirm &amp; Pay {formatZar(pendingOrder.amountZar)} (VAT incl.)
+                  </Button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* State: Idle / Lookup / Session / Editable Error */}
           {showCheckoutForm && (
             <div className="space-y-4">
@@ -673,7 +824,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 ) : (
                   <CreditCard className="w-4 h-4 mr-2" />
                 )}
-                {state === 'session' ? 'Redirecting to payment…' : 'Create Checkout Session'}
+                {state === 'session'
+                  ? 'Redirecting to payment…'
+                  : 'Review Order & Continue to Payment'}
               </Button>
 
               {session && (
@@ -759,10 +912,36 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           )}
         </div>
 
-        {/* Footer */}
-        <div className="p-4 border-t border-surface-200 bg-surface-50">
-          <p className="text-xs text-surface-900/50">
-            Payments processed through secure gateway. Entitlement tokens expire after 24 hours.
+        {/* Footer — ECTA Section 43(1) & Section 44 Statutory Disclosures */}
+        <div
+          className="p-4 border-t border-surface-200 bg-surface-50 space-y-1.5 text-[11px] leading-relaxed text-surface-700"
+          data-testid="checkout-statutory-footer"
+        >
+          <p>
+            <strong className="text-surface-900">Supplier (ECTA Section 43(1)):</strong>{' '}
+            {legal.entityName ?? 'CapeWise Urban Property Intelligence'}
+            {legal.cipcNumber ? ` · CIPC ${legal.cipcNumber}` : ''}
+            {legal.vatNumber ? ` · VAT ${legal.vatNumber}` : ''}
+            {legal.physicalAddress ? ` · ${legal.physicalAddress}` : ''}
+          </p>
+          <p>
+            All prices are in ZAR (VAT inclusive). Payments are processed via PCI-DSS Level 1
+            encrypted gateway; no card details are stored by CapeWise. Entitlement tokens expire
+            after 24 hours.
+          </p>
+          <p>
+            <strong className="text-surface-900">Section 44 Cooling-Off &amp; Refunds:</strong>{' '}
+            7-day statutory cooling-off applies to eligible transactions; sealed PDF dossiers are
+            delivered immediately upon download, with full re-issue or refund for verified technical
+            delivery faults. See{' '}
+            <a href="/terms" className="text-primary-600 hover:underline underline-offset-2">
+              Terms of Use
+            </a>{' '}
+            and{' '}
+            <a href="/privacy" className="text-primary-600 hover:underline underline-offset-2">
+              Privacy Policy
+            </a>
+            .
           </p>
         </div>
       </DialogContent>

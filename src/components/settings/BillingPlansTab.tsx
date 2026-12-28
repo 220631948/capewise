@@ -74,6 +74,10 @@ import {
 } from '@/services/billing/planCatalog';
 import type { PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
+import {
+  getStatutoryLegalConfig,
+  type StatutoryLegalConfig,
+} from '@/config/statutoryLegalConfig';
 
 const BILLING_ZAR_OPTIONS = {
   spaceAfterSymbol: false,
@@ -132,26 +136,69 @@ function formatDate(iso?: string | null): string {
   });
 }
 
-function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
-  const lines = [
-    'CAPEWISE URBAN PROPERTY INTELLIGENCE — TAX INVOICE / PAYMENT RECEIPT',
+export function formatBillingReceiptText(
+  invoice: InvoiceRecord,
+  tenantName: string,
+  statutoryConfig?: StatutoryLegalConfig
+): string {
+  const legal = statutoryConfig ?? getStatutoryLegalConfig();
+  const supplierName = legal.entityName ?? 'CapeWise Urban Property Intelligence';
+  const isTaxInvoice = legal.canIssueTaxInvoice;
+  const documentTitle = isTaxInvoice
+    ? `${supplierName.toUpperCase()} — TAX INVOICE`
+    : `${supplierName.toUpperCase()} — PAYMENT RECEIPT`;
+
+  const supplierLines: string[] = [
+    `Supplier       : ${supplierName}`,
+  ];
+  if (legal.cipcNumber) {
+    supplierLines.push(`CIPC Reg. No.  : ${legal.cipcNumber}`);
+  }
+  if (legal.physicalAddress) {
+    supplierLines.push(`Address        : ${legal.physicalAddress}`);
+  }
+  if (isTaxInvoice && legal.vatNumber) {
+    supplierLines.push(`VAT Reg. No.   : ${legal.vatNumber}`);
+  }
+
+  const amountLines: string[] = isTaxInvoice
+    ? [
+        `Description    : ${invoice.description}`,
+        `Subtotal (Excl): ${formatZar(invoice.subtotalZar, BILLING_ZAR_OPTIONS)}`,
+        `VAT (15%)      : ${formatZar(invoice.vatZar, BILLING_ZAR_OPTIONS)}`,
+        `Total (ZAR)    : ${formatZar(invoice.amountZar, BILLING_ZAR_OPTIONS)}`,
+      ]
+    : [
+        `Description    : ${invoice.description}`,
+        `Total Paid(ZAR): ${formatZar(invoice.amountZar, BILLING_ZAR_OPTIONS)}`,
+        'Notice         : Not a SARS Tax Invoice (supplier VAT registration not configured).',
+      ];
+
+  return [
+    documentTitle,
     '====================================================================',
+    ...supplierLines,
+    '--------------------------------------------------------------------',
     `Invoice Number : ${invoice.invoiceNumber}`,
     `Date           : ${formatDate(invoice.createdAt)}`,
     `Workspace      : ${tenantName || invoice.tenantId}`,
-    `Tenant ID      : ${invoice.tenantId}`,
+    `Workspace ID   : ${invoice.tenantId}`,
     `Payment Ref    : ${invoice.gatewayPaymentId}`,
     `Gateway        : ${invoice.gatewayId.toUpperCase()}`,
     `Status         : ${invoice.status.toUpperCase()}`,
     '--------------------------------------------------------------------',
-    `Description    : ${invoice.description}`,
-    `Subtotal (Excl): ${formatZar(invoice.subtotalZar, BILLING_ZAR_OPTIONS)}`,
-    `VAT (15%)      : ${formatZar(invoice.vatZar, BILLING_ZAR_OPTIONS)}`,
-    `Total (ZAR)    : ${formatZar(invoice.amountZar, BILLING_ZAR_OPTIONS)}`,
+    ...amountLines,
     '====================================================================',
     'Thank you for subscribing to CapeWise.',
   ].join('\n');
+}
 
+export function downloadVatReceipt(
+  invoice: InvoiceRecord,
+  tenantName: string,
+  statutoryConfig?: StatutoryLegalConfig
+): void {
+  const lines = formatBillingReceiptText(invoice, tenantName, statutoryConfig);
   const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
   downloadBlob(blob, `${invoice.invoiceNumber}.txt`);
 }
@@ -877,7 +924,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         }
         description={
           pendingPlanChange
-            ? `Switch from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier export quota will change from ${activePlan.exportQuota.toLocaleString()} to ${pendingPlanChange.exportQuota.toLocaleString()}.`
+            ? `Review your order (ECTA Section 43(2)): Switch from ${activePlan.name} (${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo, VAT incl.) to ${pendingPlanChange.name} (${formatZar(pendingPlanChange.monthlyPriceZar, BILLING_ZAR_OPTIONS)}/mo, ZAR VAT inclusive). Workspace seats will change from ${activePlan.maxUsers} to ${pendingPlanChange.maxUsers} and monthly dossier export quota will change from ${activePlan.exportQuota.toLocaleString()} to ${pendingPlanChange.exportQuota.toLocaleString()}. Payments are processed securely via PCI-DSS encrypted PayFast checkout; cancel auto-renewal any time in Billing settings (7-day ECTA Section 44 cooling-off applies to eligible new subscriptions).`
             : ''
         }
         confirmText={

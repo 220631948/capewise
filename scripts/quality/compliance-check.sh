@@ -90,6 +90,67 @@ else
   fail "scrubParcelData not referenced in src/ — PII may reach external LLM payloads"
 fi
 
+# 1b. Statutory disclosures — POPIA, PAIA, ECTA & SARS VAT code-level preconditions
+hdr "1b. Statutory disclosures — POPIA, PAIA, ECTA & SARS VAT preconditions"
+
+if [[ -f "$SRC/config/statutoryLegalConfig.ts" ]] && grep -q 'validateStatutoryProductionReadiness' "$SRC/config/statutoryLegalConfig.ts" && grep -q 'validateStatutoryProductionReadiness' "$REPO_ROOT/server.ts"; then
+  pass "Centralized statutoryLegalConfig.ts exists and fail-closed production check is wired in server.ts"
+else
+  fail "Centralized statutoryLegalConfig.ts or server.ts fail-closed statutory guard missing"
+fi
+
+if grep -q 'Section 18' "$SRC/pages/PrivacyPage.tsx" \
+  && grep -q 'INFORMATION_REGULATOR_SA' "$SRC/pages/PrivacyPage.tsx" \
+  && grep -q 'Section 11(3)' "$SRC/pages/PrivacyPage.tsx" \
+  && grep -q 'Sentry' "$SRC/pages/PrivacyPage.tsx" \
+  && grep -q 'PayFast' "$SRC/pages/PrivacyPage.tsx" \
+  && grep -q 'Stripe' "$SRC/pages/PrivacyPage.tsx" \
+  && grep -q 'BigQuery' "$SRC/pages/PrivacyPage.tsx" \
+  && grep -q 'Resend' "$SRC/pages/PrivacyPage.tsx" \
+  && ! grep -q 'Other third parties' "$SRC/pages/PrivacyPage.tsx"; then
+  pass "PrivacyPage.tsx includes POPIA Section 18, Information Regulator, right to object, and complete Section 72 processor register"
+else
+  fail "PrivacyPage.tsx missing required POPIA Section 18/72 markers or still contains contradictory 'Other third parties' row"
+fi
+
+if grep -q 'Section 51(1)' "$SRC/pages/PaiaPage.tsx" \
+  && grep -q 'Section 10' "$SRC/pages/PaiaPage.tsx" \
+  && grep -q 'Form 2' "$SRC/pages/PaiaPage.tsx" \
+  && grep -q 'Form 3' "$SRC/pages/PaiaPage.tsx" \
+  && grep -q 'Prescribed Fees' "$SRC/pages/PaiaPage.tsx" \
+  && grep -q 'APPLICABLE_LEGISLATION' "$SRC/pages/PaiaPage.tsx" \
+  && ! grep -q 'Pre-Launch Draft' "$SRC/pages/PaiaPage.tsx"; then
+  pass "PaiaPage.tsx includes complete PAIA Section 51(1) sections, Form 2/3/fees, and no hardcoded Pre-Launch Draft banner"
+else
+  fail "PaiaPage.tsx missing PAIA Section 51(1) statutory markers or retains Pre-Launch Draft banner"
+fi
+
+if grep -q 'Section 43(1)' "$SRC/pages/TermsPage.tsx" \
+  && grep -q 'Section 44' "$SRC/pages/TermsPage.tsx" \
+  && grep -q 'Domicilium' "$SRC/pages/TermsPage.tsx" \
+  && ! grep -q 'Pre-Launch Draft' "$SRC/pages/TermsPage.tsx"; then
+  pass "TermsPage.tsx includes ECTA Section 43(1)/44 disclosures and no hardcoded Pre-Launch Draft banner"
+else
+  fail "TermsPage.tsx missing ECTA Section 43(1)/44 markers or retains Pre-Launch Draft banner"
+fi
+
+if grep -q "checkout-order-review" "$SRC/components/commercial/CommercialSnapshotCheckoutModal.tsx" \
+  && grep -q 'Section 43(2)' "$SRC/components/commercial/CommercialSnapshotCheckoutModal.tsx" \
+  && grep -q 'Section 44' "$SRC/components/commercial/CommercialSnapshotCheckoutModal.tsx" \
+  && grep -q 'VAT inclusive' "$SRC/components/commercial/CommercialSnapshotCheckoutModal.tsx"; then
+  pass "CommercialSnapshotCheckoutModal.tsx enforces ECTA Section 43(2) order review step, VAT-inclusive pricing, and Section 44 disclosures"
+else
+  fail "CommercialSnapshotCheckoutModal.tsx missing ECTA Section 43(2) review step or Section 43/44 disclosures"
+fi
+
+if grep -q 'canIssueTaxInvoice' "$SRC/components/settings/BillingPlansTab.tsx" \
+  && grep -q 'VAT Reg. No.' "$SRC/components/settings/BillingPlansTab.tsx" \
+  && grep -q 'Not a SARS Tax Invoice' "$SRC/components/settings/BillingPlansTab.tsx"; then
+  pass "BillingPlansTab.tsx gates TAX INVOICE + 15% VAT on valid supplier VAT number and renders supplier particulars"
+else
+  fail "BillingPlansTab.tsx missing SARS VAT tax invoice gating or supplier particulars"
+fi
+
 # 2. Tenancy / authorization preconditions
 hdr "2. Tenancy & authorization — code-level preconditions"
 

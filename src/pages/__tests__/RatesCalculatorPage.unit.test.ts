@@ -34,14 +34,15 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     const paiaHtml = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(PaiaPage))
     );
-    assert.ok(paiaHtml.includes('Pre-Launch Draft'));
-    assert.ok(paiaHtml.includes('Section 51'));
+    assert.ok(paiaHtml.includes('Section 51(1)'));
+    assert.ok(paiaHtml.includes('Form 2'));
     assert.ok(paiaHtml.includes('/support'));
 
     const termsHtml = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(TermsPage))
     );
-    assert.ok(termsHtml.includes('Pre-Launch Draft'));
+    assert.ok(termsHtml.includes('Section 43(1)'));
+    assert.ok(termsHtml.includes('Section 44'));
     assert.ok(termsHtml.includes('/support'));
   });
 

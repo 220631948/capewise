@@ -226,12 +226,12 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
       }) as typeof fetch;
 
       try {
-        const submitButton = Array.from(portalRoot.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Create Checkout Session')
+        const reviewButton = Array.from(portalRoot.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Review Order & Continue to Payment')
         );
-        assert.ok(submitButton, 'Create Checkout Session button must exist');
+        assert.ok(reviewButton, 'Review Order & Continue to Payment button must exist');
         assert.strictEqual(
-          (submitButton as HTMLButtonElement).disabled,
+          (reviewButton as HTMLButtonElement).disabled,
           true,
           'Checkout must stay disabled until the acknowledgement is ticked'
         );
@@ -244,7 +244,7 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
         // The server rejects a falsy buyerEmail with 400 MISSING_CHECKOUT_FIELDS,
         // so the CTA is gated on a valid email as well as the acknowledgement.
         assert.strictEqual(
-          (submitButton as HTMLButtonElement).disabled,
+          (reviewButton as HTMLButtonElement).disabled,
           true,
           'Checkout must stay disabled until a valid buyer email is present'
         );
@@ -260,13 +260,27 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
           emailInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
         });
         assert.strictEqual(
-          (submitButton as HTMLButtonElement).disabled,
+          (reviewButton as HTMLButtonElement).disabled,
           false,
           'Checkout must enable after the acknowledgement is ticked and a valid email is entered'
         );
 
         await act(async () => {
-          submitButton.click();
+          reviewButton.click();
+          await Promise.resolve();
+        });
+        assert.strictEqual(
+          capturedCheckoutBody,
+          null,
+          'ECTA Section 43(2) review step must render before issuing checkout POST'
+        );
+
+        const confirmPayButton = Array.from(portalRoot.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Confirm & Pay')
+        );
+        assert.ok(confirmPayButton, 'Confirm & Pay button must exist on the order review step');
+        await act(async () => {
+          confirmPayButton.click();
           await Promise.resolve();
         });
         assert.ok(capturedCheckoutBody, 'Checkout POST must be issued');

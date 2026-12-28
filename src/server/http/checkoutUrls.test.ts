@@ -332,6 +332,11 @@ test(
       PAYFAST_PASSPHRASE: 'test-signing-phrase',
       PAYFAST_SANDBOX: 'true',
       PAYMENT_HMAC_SECRET: 'test-hmac-secret',
+      STATUTORY_ENTITY_NAME: 'CapeWise Intelligence (Pty) Ltd',
+      STATUTORY_CIPC_NUMBER: '2024/123456/07',
+      STATUTORY_PHYSICAL_ADDRESS: '14 Bree Street, Cape Town, 8001, South Africa',
+      STATUTORY_INFO_OFFICER_NAME: 'Compliance Officer',
+      STATUTORY_INFO_OFFICER_EMAIL: 'privacy@capewise.co.za',
     };
 
     const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
