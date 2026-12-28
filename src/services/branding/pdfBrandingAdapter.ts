@@ -20,7 +20,7 @@
  * KEY ELEMENTS:
  *   - CANONICAL_CAPEWISE_BRANDING, THEME_ACCENT_HEX_MAP, MAX_BRANDING_LOGO_BYTES
  *   - resolveAccentColorHex, hexToRgbRatio, darkenRgb, resolvePdfBranding
- *   - computeRelativeLuminance, computeContrastRatio, resolveContrastTextPalette
+ *   - computeRelativeLuminance, computeContrastRatio, resolveContrastForegroundRgb, resolveContrastTextPalette
  *   - tryFetchLogoPngBytes, embedBrandingLogoInPdf, buildBrandedFilename
  *
  * DEPENDENCIES:
@@ -28,8 +28,10 @@
  *   - pdf-lib (type-only: PDFDocument, PDFImage)
  *
  * CHANGE NOTES:
- *   - 2026-12-27: Added WCAG 2.1 relative-luminance contrast helpers and
- *     contrast-safe header ink resolution for primaryRgb and primaryDarkRgb.
+ *   - 2026-12-27: Added WCAG 2.1 relative-luminance contrast resolution
+ *     (computeRelativeLuminance, computeContrastRatio, resolveContrastForegroundRgb,
+ *     resolveContrastTextPalette) and populated contrast-safe banner foreground
+ *     tokens on ResolvedPdfBranding.
  *   - 2026-12-26: Created unified branding resolver & PDF adapter across all six
  *     client and server report surfaces.
  * ============================================================
@@ -102,6 +104,13 @@ export function darkenRgb(color: BrandingResolvedColors, factor = 0.7): Branding
   };
 }
 
+const WHITE_RGB: BrandingResolvedColors = { r: 1, g: 1, b: 1 };
+const LIGHT_MUTED_RGB: BrandingResolvedColors = { r: 0.92, g: 0.97, b: 1 };
+const DARK_SLATE_RGB: BrandingResolvedColors = { r: 0.06, g: 0.09, b: 0.16 };
+const DARK_MUTED_RGB: BrandingResolvedColors = { r: 0.15, g: 0.2, b: 0.28 };
+const PURE_BLACK_RGB: BrandingResolvedColors = { r: 0, g: 0, b: 0 };
+const WCAG_AA_NORMAL_CONTRAST = 4.5;
+
 const HEADER_LIGHT_TEXT_RGB: BrandingResolvedColors = { r: 1, g: 1, b: 1 };
 const HEADER_LIGHT_SUBTEXT_RGB: BrandingResolvedColors = { r: 0.92, g: 0.97, b: 1 };
 // Very dark slate (#02050f, L ≈ 0.00156) guarantees >= 4.51:1 contrast at the white/dark crossover
@@ -123,7 +132,7 @@ function linearizeSrgbChannel(channel: number): number {
 }
 
 /**
- * Computes WCAG 2.1 relative luminance in [0, 1] for normalized sRGB ratios.
+ * Computes WCAG 2.1 relative luminance L in [0, 1] for normalized sRGB ratios.
  */
 export function computeRelativeLuminance(color: BrandingResolvedColors): number {
   const r = linearizeSrgbChannel(color.r);
@@ -144,6 +153,57 @@ export function computeContrastRatio(
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+export interface ResolvedContrastForeground {
+  primary: BrandingResolvedColors;
+  muted: BrandingResolvedColors;
+  contrastRatio: number;
+}
+
+/**
+ * Resolves WCAG 2.1 AA (>= 4.5:1) primary and muted foreground ink for an arbitrary
+ * banner background color. Because max(CR(bg, white), CR(bg, black)) >= sqrt(21) (~4.58),
+ * this always returns a foreground with at least 4.5:1 contrast.
+ */
+export function resolveContrastForegroundRgb(
+  background: BrandingResolvedColors
+): ResolvedContrastForeground {
+  const whiteContrast = computeContrastRatio(background, WHITE_RGB);
+  const darkSlateContrast = computeContrastRatio(background, DARK_SLATE_RGB);
+
+  if (whiteContrast >= WCAG_AA_NORMAL_CONTRAST && whiteContrast >= darkSlateContrast) {
+    const lightMutedContrast = computeContrastRatio(background, LIGHT_MUTED_RGB);
+    return {
+      primary: { ...WHITE_RGB },
+      muted: lightMutedContrast >= WCAG_AA_NORMAL_CONTRAST ? { ...LIGHT_MUTED_RGB } : { ...WHITE_RGB },
+      contrastRatio: whiteContrast,
+    };
+  }
+
+  if (darkSlateContrast >= WCAG_AA_NORMAL_CONTRAST) {
+    const darkMutedContrast = computeContrastRatio(background, DARK_MUTED_RGB);
+    return {
+      primary: { ...DARK_SLATE_RGB },
+      muted: darkMutedContrast >= WCAG_AA_NORMAL_CONTRAST ? { ...DARK_MUTED_RGB } : { ...DARK_SLATE_RGB },
+      contrastRatio: darkSlateContrast,
+    };
+  }
+
+  const pureBlackContrast = computeContrastRatio(background, PURE_BLACK_RGB);
+  if (pureBlackContrast >= whiteContrast) {
+    return {
+      primary: { ...PURE_BLACK_RGB },
+      muted: { ...PURE_BLACK_RGB },
+      contrastRatio: pureBlackContrast,
+    };
+  }
+
+  return {
+    primary: { ...WHITE_RGB },
+    muted: { ...WHITE_RGB },
+    contrastRatio: whiteContrast,
+  };
 }
 
 /**
@@ -233,22 +293,32 @@ export function resolvePdfBranding(
       return resolvePdfBranding(null);
     }
     if (
-      !input.headerTextRgb ||
-      !input.headerSubtextRgb ||
-      !input.darkHeaderTextRgb ||
-      !input.darkHeaderSubtextRgb
+      input.primaryOnColorRgb &&
+      input.primaryOnColorMutedRgb &&
+      input.primaryDarkOnColorRgb &&
+      input.primaryDarkOnColorMutedRgb &&
+      input.headerTextRgb &&
+      input.headerSubtextRgb &&
+      input.darkHeaderTextRgb &&
+      input.darkHeaderSubtextRgb
     ) {
-      const primaryContrast = resolveContrastTextPalette(input.primaryRgb);
-      const darkContrast = resolveContrastTextPalette(input.primaryDarkRgb);
-      return {
-        ...input,
-        headerTextRgb: input.headerTextRgb ?? primaryContrast.textRgb,
-        headerSubtextRgb: input.headerSubtextRgb ?? primaryContrast.subtextRgb,
-        darkHeaderTextRgb: input.darkHeaderTextRgb ?? darkContrast.textRgb,
-        darkHeaderSubtextRgb: input.darkHeaderSubtextRgb ?? darkContrast.subtextRgb,
-      };
+      return input;
     }
-    return input;
+    const primaryContrast = resolveContrastForegroundRgb(input.primaryRgb);
+    const primaryDarkContrast = resolveContrastForegroundRgb(input.primaryDarkRgb);
+    const primaryPalette = resolveContrastTextPalette(input.primaryRgb);
+    const darkPalette = resolveContrastTextPalette(input.primaryDarkRgb);
+    return {
+      ...input,
+      primaryOnColorRgb: input.primaryOnColorRgb ?? primaryContrast.primary,
+      primaryOnColorMutedRgb: input.primaryOnColorMutedRgb ?? primaryContrast.muted,
+      primaryDarkOnColorRgb: input.primaryDarkOnColorRgb ?? primaryDarkContrast.primary,
+      primaryDarkOnColorMutedRgb: input.primaryDarkOnColorMutedRgb ?? primaryDarkContrast.muted,
+      headerTextRgb: input.headerTextRgb ?? primaryPalette.textRgb,
+      headerSubtextRgb: input.headerSubtextRgb ?? primaryPalette.subtextRgb,
+      darkHeaderTextRgb: input.darkHeaderTextRgb ?? darkPalette.textRgb,
+      darkHeaderSubtextRgb: input.darkHeaderSubtextRgb ?? darkPalette.subtextRgb,
+    };
   }
 
   const enterpriseEligible = options?.enterpriseEligible !== false;
@@ -261,8 +331,10 @@ export function resolvePdfBranding(
   if (!isWhiteLabeled) {
     const primaryRgb = hexToRgbRatio(CANONICAL_CAPEWISE_BRANDING.primaryColorHex);
     const primaryDarkRgb = darkenRgb(primaryRgb, 0.7);
-    const primaryContrast = resolveContrastTextPalette(primaryRgb);
-    const darkContrast = resolveContrastTextPalette(primaryDarkRgb);
+    const primaryContrast = resolveContrastForegroundRgb(primaryRgb);
+    const primaryDarkContrast = resolveContrastForegroundRgb(primaryDarkRgb);
+    const primaryPalette = resolveContrastTextPalette(primaryRgb);
+    const darkPalette = resolveContrastTextPalette(primaryDarkRgb);
     return {
       isWhiteLabeled: false,
       displayName: CANONICAL_CAPEWISE_BRANDING.agencyName,
@@ -271,10 +343,14 @@ export function resolvePdfBranding(
       primaryColorHex: CANONICAL_CAPEWISE_BRANDING.primaryColorHex,
       primaryRgb,
       primaryDarkRgb,
-      headerTextRgb: primaryContrast.textRgb,
-      headerSubtextRgb: primaryContrast.subtextRgb,
-      darkHeaderTextRgb: darkContrast.textRgb,
-      darkHeaderSubtextRgb: darkContrast.subtextRgb,
+      primaryOnColorRgb: primaryContrast.primary,
+      primaryOnColorMutedRgb: primaryContrast.muted,
+      primaryDarkOnColorRgb: primaryDarkContrast.primary,
+      primaryDarkOnColorMutedRgb: primaryDarkContrast.muted,
+      headerTextRgb: primaryPalette.textRgb,
+      headerSubtextRgb: primaryPalette.subtextRgb,
+      darkHeaderTextRgb: darkPalette.textRgb,
+      darkHeaderSubtextRgb: darkPalette.subtextRgb,
       secondaryColorHex: CANONICAL_CAPEWISE_BRANDING.secondaryColorHex,
       logoPngBytes: null,
       filenamePrefix: CANONICAL_CAPEWISE_BRANDING.filenamePrefix,
@@ -284,8 +360,10 @@ export function resolvePdfBranding(
   const primaryColorHex = resolveAccentColorHex(input?.themeAccent, input?.primaryColorHex);
   const primaryRgb = hexToRgbRatio(primaryColorHex);
   const primaryDarkRgb = darkenRgb(primaryRgb, 0.7);
-  const primaryContrast = resolveContrastTextPalette(primaryRgb);
-  const darkContrast = resolveContrastTextPalette(primaryDarkRgb);
+  const primaryContrast = resolveContrastForegroundRgb(primaryRgb);
+  const primaryDarkContrast = resolveContrastForegroundRgb(primaryDarkRgb);
+  const primaryPalette = resolveContrastTextPalette(primaryRgb);
+  const darkPalette = resolveContrastTextPalette(primaryDarkRgb);
   const secondaryColorHex =
     normalizeHexColor(input?.secondaryColorHex) ?? CANONICAL_CAPEWISE_BRANDING.secondaryColorHex;
   const logoUrl = isValidBrandingLogoUrl(input?.logoUrl) ? input.logoUrl.trim() : undefined;
@@ -302,10 +380,14 @@ export function resolvePdfBranding(
     primaryColorHex,
     primaryRgb,
     primaryDarkRgb,
-    headerTextRgb: primaryContrast.textRgb,
-    headerSubtextRgb: primaryContrast.subtextRgb,
-    darkHeaderTextRgb: darkContrast.textRgb,
-    darkHeaderSubtextRgb: darkContrast.subtextRgb,
+    primaryOnColorRgb: primaryContrast.primary,
+    primaryOnColorMutedRgb: primaryContrast.muted,
+    primaryDarkOnColorRgb: primaryDarkContrast.primary,
+    primaryDarkOnColorMutedRgb: primaryDarkContrast.muted,
+    headerTextRgb: primaryPalette.textRgb,
+    headerSubtextRgb: primaryPalette.subtextRgb,
+    darkHeaderTextRgb: darkPalette.textRgb,
+    darkHeaderSubtextRgb: darkPalette.subtextRgb,
     secondaryColorHex,
     logoUrl,
     logoPngBytes: input?.logoPngBytes ?? null,
