@@ -47,6 +47,11 @@
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, desc, sql } from 'drizzle-orm';
+import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '../utils/coordinateGuards.ts';
+export {
+  PostgisSpatialRepository,
+  postgisSpatialRepository,
+} from '../services/spatial/PostgisSpatialRepository.ts';
 
 // Health-check cache for isSqlActive() — avoids hammering PostgreSQL on every
 // operation. Cached result is valid for 30 seconds.
@@ -424,6 +429,11 @@ export async function saveFieldObservation(
         sqlUserId = userList[0].id;
       }
 
+      const parsedPoint =
+        item.lng && item.lat
+          ? extractValidLngLat([Number(item.lng), Number(item.lat)], NULL_ISLAND_EPSILON_1E4)
+          : null;
+
       const result = await sqlDb.insert(sqlSchema.fieldObservations)
         .values({
           userId: sqlUserId,
@@ -432,7 +442,8 @@ export async function saveFieldObservation(
           observationText: item.observationText,
           riskRating: item.riskRating,
           lat: item.lat || null,
-          lng: item.lng || null
+          lng: item.lng || null,
+          geom: parsedPoint,
         })
         .returning();
 

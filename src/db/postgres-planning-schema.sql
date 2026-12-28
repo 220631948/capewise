@@ -105,6 +105,7 @@
  *   - Index naming convention: `idx_<table>_<column>_gist` — keep
  *     consistent for automated index maintenance scripts.
  * ============================================================
+ */
 
 -- ==================================----------------------
 -- 1. PostGIS extension
@@ -288,7 +289,7 @@ BEGIN
     ELSE RETURN 'RES'::zoning_code; -- fallback to residential; caller should validate
   END CASE;
 END;
-$$ LANGUAGE sql IMMUTABLE;
+$$ LANGUAGE plpgsql IMMUTABLE;
 
 -- 5.3 risk_score: determine risk rating based on proximity to known risk polygons
 -- STABLE (reads tables; IMMUTABLE would allow the planner to cache across

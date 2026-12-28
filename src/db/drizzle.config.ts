@@ -59,6 +59,8 @@ export default {
   dialect: "postgresql",
   schema: "./src/db/schema.ts",
   out: "./drizzle",
+  extensionsFilters: ["postgis"],
+  schemaFilter: ["public"],
   dbCredentials: {
     host: sqlHost || 'localhost',
     user: user || 'admin',

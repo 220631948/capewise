@@ -33,6 +33,9 @@
  * CHANGE NOTES:
  *   - propertyLeads added for CRM intake.
  *   - fieldImportBatches, fieldInspections, inspectionPhotos added for QField surveying.
+ *   - 2026-12-28: Added PostGIS SRID 4326 Point geometry columns and GIST spatial
+ *     indexes to field_observations and field_inspections (preserving lat/lng text
+ *     columns during rollout), and re-exported postgisSchema tables.
  *
  * AI AGENT NOTES:
  *   - Keep column names aligned with db/operations.ts queries.
@@ -40,7 +43,18 @@
  * ============================================================
  */
 import { relations } from 'drizzle-orm';
-import { integer, pgTable, serial, text, timestamp, boolean } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  index,
+  integer,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
+import { geometryPoint4326 } from './postgisSchema';
+
+export * from './postgisSchema';
 
 // Define the 'users' table
 export const users = pgTable('users', {
@@ -69,19 +83,24 @@ export const propertyNotes = pgTable('property_notes', {
 });
 
 // Define the 'field_observations' table for geospatial/property verified intelligence
-export const fieldObservations = pgTable('field_observations', {
-  id: serial('id').primaryKey(),
-  userId: integer('user_id')
-    .references(() => users.id, { onDelete: 'cascade' })
-    .notNull(),
-  tenantId: text('tenant_id').notNull(), // Tenant isolation for multi-tenant SQL access
-  propertyId: text('property_id').notNull(),
-  observationText: text('observation_text').notNull(),
-  riskRating: text('risk_rating').notNull(), // 'low', 'medium', 'high'
-  lat: text('lat'),
-  lng: text('lng'),
-  createdAt: timestamp('created_at').defaultNow(),
-});
+export const fieldObservations = pgTable(
+  'field_observations',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    tenantId: text('tenant_id').notNull(), // Tenant isolation for multi-tenant SQL access
+    propertyId: text('property_id').notNull(),
+    observationText: text('observation_text').notNull(),
+    riskRating: text('risk_rating').notNull(), // 'low', 'medium', 'high'
+    lat: text('lat'),
+    lng: text('lng'),
+    geom: geometryPoint4326('geom'),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [index('idx_field_observations_geom_gist').using('gist', table.geom)],
+);
 
 // Define the 'property_leads' table for real estate/CRM intake
 export const propertyLeads = pgTable('property_leads', {
@@ -148,31 +167,36 @@ export const fieldImportBatches = pgTable('field_import_batches', {
 });
 
 // Define 'field_inspections' table for QField offline observations
-export const fieldInspections = pgTable('field_inspections', {
-  id: text('id').primaryKey(), // UUID v4 from mobile
-  batchId: text('batch_id')
-    .references(() => fieldImportBatches.id, { onDelete: 'cascade' })
-    .notNull(),
-  tenantId: text('tenant_id').notNull(),
-  parcelId: text('parcel_id').notNull(),
-  surveyorUserId: text('surveyor_user_id').notNull(),
-  accessStatus: text('access_status').notNull(), // 'full_access', 'perimeter_street_only', 'access_refused_blocked', 'vacant_erf'
-  blockageReason: text('blockage_reason'),
-  buildingCondition: text('building_condition'), // 'good', 'fair', 'poor', 'derelict', 'under_construction', 'not_applicable'
-  observedLandUse: text('observed_land_use'),
-  lat: text('lat').notNull(),
-  lng: text('lng').notNull(),
-  gnssAccuracyM: text('gnss_accuracy_m'),
-  surveyTimestamp: timestamp('survey_timestamp').defaultNow(),
-  notes: text('notes'),
-  qaStatus: text('qa_status').notNull().default('pending_review'), // 'pending_review', 'approved', 'rejected'
-  qaNotes: text('qa_notes'),
-  qaReviewedBy: text('qa_reviewed_by'),
-  qaReviewedAt: timestamp('qa_reviewed_at'),
-  evidenceId: text('evidence_id'), // Minted VerifiedEvidenceItem ID
-  createdAt: timestamp('created_at').defaultNow(),
-  updatedAt: timestamp('updated_at').defaultNow(),
-});
+export const fieldInspections = pgTable(
+  'field_inspections',
+  {
+    id: text('id').primaryKey(), // UUID v4 from mobile
+    batchId: text('batch_id')
+      .references(() => fieldImportBatches.id, { onDelete: 'cascade' })
+      .notNull(),
+    tenantId: text('tenant_id').notNull(),
+    parcelId: text('parcel_id').notNull(),
+    surveyorUserId: text('surveyor_user_id').notNull(),
+    accessStatus: text('access_status').notNull(), // 'full_access', 'perimeter_street_only', 'access_refused_blocked', 'vacant_erf'
+    blockageReason: text('blockage_reason'),
+    buildingCondition: text('building_condition'), // 'good', 'fair', 'poor', 'derelict', 'under_construction', 'not_applicable'
+    observedLandUse: text('observed_land_use'),
+    lat: text('lat').notNull(),
+    lng: text('lng').notNull(),
+    geom: geometryPoint4326('geom'),
+    gnssAccuracyM: text('gnss_accuracy_m'),
+    surveyTimestamp: timestamp('survey_timestamp').defaultNow(),
+    notes: text('notes'),
+    qaStatus: text('qa_status').notNull().default('pending_review'), // 'pending_review', 'approved', 'rejected'
+    qaNotes: text('qa_notes'),
+    qaReviewedBy: text('qa_reviewed_by'),
+    qaReviewedAt: timestamp('qa_reviewed_at'),
+    evidenceId: text('evidence_id'), // Minted VerifiedEvidenceItem ID
+    createdAt: timestamp('created_at').defaultNow(),
+    updatedAt: timestamp('updated_at').defaultNow(),
+  },
+  (table) => [index('idx_field_inspections_geom_gist').using('gist', table.geom)],
+);
 
 // Define 'inspection_photos' table for photos linked to field inspections
 export const inspectionPhotos = pgTable('inspection_photos', {

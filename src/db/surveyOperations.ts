@@ -39,6 +39,7 @@ import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import type { VerifiedEvidenceItem, EvidenceProvenance } from '../types/evidence.ts';
+import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '../utils/coordinateGuards.ts';
 
 const isSqlActive = (): boolean => {
   return !!process.env.SQL_HOST;
@@ -168,25 +169,32 @@ export async function insertFieldInspections(inspections: FieldInspectionInput[]
 
   if (isSqlActive()) {
     try {
-      const records = inspections.map((insp) => ({
-        id: insp.id,
-        batchId: insp.batchId,
-        tenantId: insp.tenantId,
-        parcelId: insp.parcelId,
-        surveyorUserId: insp.surveyorUserId,
-        accessStatus: insp.accessStatus,
-        blockageReason: insp.blockageReason,
-        buildingCondition: insp.buildingCondition,
-        observedLandUse: insp.observedLandUse,
-        lat: insp.lat,
-        lng: insp.lng,
-        gnssAccuracyM: insp.gnssAccuracyM,
-        surveyTimestamp: insp.surveyTimestamp || now,
-        notes: insp.notes,
-        qaStatus: insp.qaStatus || 'pending_review',
-        createdAt: now,
-        updatedAt: now,
-      }));
+      const records = inspections.map((insp) => {
+        const parsedPoint =
+          insp.lng && insp.lat
+            ? extractValidLngLat([Number(insp.lng), Number(insp.lat)], NULL_ISLAND_EPSILON_1E4)
+            : null;
+        return {
+          id: insp.id,
+          batchId: insp.batchId,
+          tenantId: insp.tenantId,
+          parcelId: insp.parcelId,
+          surveyorUserId: insp.surveyorUserId,
+          accessStatus: insp.accessStatus,
+          blockageReason: insp.blockageReason,
+          buildingCondition: insp.buildingCondition,
+          observedLandUse: insp.observedLandUse,
+          lat: insp.lat,
+          lng: insp.lng,
+          geom: parsedPoint,
+          gnssAccuracyM: insp.gnssAccuracyM,
+          surveyTimestamp: insp.surveyTimestamp || now,
+          notes: insp.notes,
+          qaStatus: insp.qaStatus || 'pending_review',
+          createdAt: now,
+          updatedAt: now,
+        };
+      });
 
       await sqlDb.insert(sqlSchema.fieldInspections).values(records);
       return records.length;

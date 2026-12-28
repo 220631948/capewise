@@ -49,8 +49,13 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-28: Initial energy schema migration (PBI-043)
+ *   - 2026-12-28: Added PostGIS extension guard and GIST spatial indexes
+ *     on energy.site(coordinates) and energy.roof_capture(roof_polygon).
  * ============================================================
  */
+
+-- Ensure PostGIS extension is enabled before creating geometry columns
+CREATE EXTENSION IF NOT EXISTS postgis;
 
 -- Create the isolated energy schema (additive only)
 CREATE SCHEMA IF NOT EXISTS energy;
@@ -78,6 +83,13 @@ CREATE TABLE IF NOT EXISTS energy.roof_capture (
   captured_at TIMESTAMPTZ DEFAULT NOW(),
   captured_by TEXT -- user id who captured the roof
 );
+
+-- Spatial GIST indexes on WGS84 geometry columns
+CREATE INDEX IF NOT EXISTS idx_energy_site_coordinates_gist
+  ON energy.site USING GIST (coordinates);
+
+CREATE INDEX IF NOT EXISTS idx_energy_roof_capture_roof_polygon_gist
+  ON energy.roof_capture USING GIST (roof_polygon);
 
 -- energy.assessment — assessment records (session-scoped, tenantId nullable until claimed)
 CREATE TABLE IF NOT EXISTS energy.assessment (
