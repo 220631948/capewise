@@ -29,8 +29,10 @@
  *   - DossierPdfOptions
  *
  * DEPENDENCIES:
- *   - pdf-lib (PDFDocument, rgb, StandardFonts — dynamically imported)
+ *   - pdf-lib (PDFDocument, rgb, StandardFonts, degrees — dynamically imported)
  *   - @/services/pdf/pdfDocumentEngine (PdfDocumentEngine, sanitizePdfText)
+ *   - @/services/pdf/pdfLayoutPrimitives (drawDiagonalWatermark)
+ *   - @/services/branding/pdfBrandingAdapter (embedBrandingLogoInPdf, resolvePdfBranding)
  *   - @/services/permitwise/FeasibilityDossierService (type-only: FeasibilityDossierPayload)
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
@@ -77,8 +79,10 @@ import {
   sanitizePdfText,
   type PdfDrawRecord,
 } from '@/services/pdf/pdfDocumentEngine';
+import { drawDiagonalWatermark } from '@/services/pdf/pdfLayoutPrimitives';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
+export const DEFAULT_ADVISORY_WATERMARK_TEXT = 'ADVISORY PREVIEW - NOT CERTIFIED';
 
 export interface DossierPdfReportOptions {
   erfNumber: string;
@@ -101,6 +105,11 @@ export interface DossierPdfOptions {
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   /** Optional diagnostic callback receiving every text draw record for layout verification. */
   onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+  /**
+   * Draws a deterministic diagonal advisory watermark on every page when true
+   * or a non-empty string (used for unentitled feasibility preview/print flows).
+   */
+  advisoryWatermark?: boolean | string;
 }
 
 type RgbFactory = (red: number, green: number, blue: number) => RGB;
@@ -186,7 +195,7 @@ export async function buildDossierPdfFromPayload(
   payload: FeasibilityDossierPayload,
   options?: DossierPdfOptions
 ): Promise<Uint8Array> {
-  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
   const resolvedBranding = resolvePdfBranding(options?.branding ?? null);
   const palette = createDossierPalette(rgb, resolvedBranding);
 
@@ -559,6 +568,17 @@ export async function buildDossierPdfFromPayload(
     noticeSize: 6.5,
     verificationSize: 6.5,
   });
+
+  if (options?.advisoryWatermark) {
+    const watermarkLabel =
+      typeof options.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
+        ? options.advisoryWatermark.trim()
+        : DEFAULT_ADVISORY_WATERMARK_TEXT;
+    const totalPages = pdfDoc.getPageCount();
+    for (let i = 0; i < totalPages; i++) {
+      drawDiagonalWatermark(pdfDoc.getPage(i), fontBold, watermarkLabel, rgb, degrees);
+    }
+  }
 
   options?.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();
