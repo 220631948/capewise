@@ -32,8 +32,8 @@
  *
  * KEY ELEMENTS:
  *   - GisImportError, NormalizedGisOverlayResult, NormalizedGisBulkResult
- *   - detectGisFileFormat, isSupportedBulkImportFile, isSupportedOverlayFile
- *   - parseGisBufferToOverlay, normalizeGisFileForOverlay, normalizeGisFileForBulkImport
+ *   - detectGisFileFormat, stripGisExtension
+ *   - parseGisBufferToOverlay, normalizeGisFileForBulkImport
  *   - detectPrjCrs, reprojectCoordinateToWgs84
  *
  * DEPENDENCIES:
@@ -71,12 +71,6 @@ export type GisFileFormat = 'geojson' | 'kml' | 'kmz' | 'shapefile';
 export const GIS_MAX_FEATURES = 500;
 export const GIS_MAX_COLUMNS = 100;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 25 * 1024 * 1024; // 25 MB zip-bomb guard
-
-export const BULK_IMPORT_ACCEPT =
-  '.csv,.geojson,.json,.kml,.kmz,.zip,text/csv,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/zip';
-
-export const OVERLAY_IMPORT_ACCEPT =
-  '.geojson,.json,.kml,.kmz,.zip,application/geo+json,application/json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/zip';
 
 export class GisImportError extends Error {
   readonly code:
@@ -135,15 +129,6 @@ export function detectGisFileFormat(fileName: string): GisFileFormat | null {
   if (ext === '.kmz') return 'kmz';
   if (ext === '.zip') return 'shapefile';
   return null;
-}
-
-export function isSupportedBulkImportFile(fileName: string): boolean {
-  const ext = getFileExtension(fileName);
-  return ext === '.csv' || detectGisFileFormat(fileName) !== null;
-}
-
-export function isSupportedOverlayFile(fileName: string): boolean {
-  return detectGisFileFormat(fileName) !== null;
 }
 
 export function stripGisExtension(fileName: string): string {
@@ -1522,18 +1507,6 @@ export async function parseGisBufferToOverlay(
     sourceCrs,
     reprojectedFrom,
   };
-}
-
-/**
- * Normalize a browser File (.geojson, .json, .kml, .kmz, .zip) into a validated
- * WGS84 FeatureCollection for map overlay rendering.
- */
-export async function normalizeGisFileForOverlay(
-  file: File,
-  options?: { maxFeatures?: number },
-): Promise<NormalizedGisOverlayResult> {
-  const buffer = await file.arrayBuffer();
-  return parseGisBufferToOverlay(buffer, file.name, options);
 }
 
 /**

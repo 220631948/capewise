@@ -131,7 +131,7 @@ export const ProvenanceBadge: React.FC<ProvenanceBadgeProps> = ({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 text-[9px] uppercase font-bold font-mono tracking-wider px-2 py-0.5 rounded border shadow-xs transition-colors",
+        "inline-flex items-center gap-1 text-caption uppercase font-bold font-mono tracking-wider px-2 py-0.5 rounded border shadow-xs transition-colors",
         config.bg,
         className
       )}

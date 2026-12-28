@@ -164,7 +164,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
     <div
       data-testid="osint-drawer"
       className={cn(
-        'w-full sm:w-80 bg-elevated border-l border-border-default shadow-xl flex flex-col h-full z-20 transition-transform relative text-fg-primary',
+        'w-full sm:w-80 bg-elevated border-l border-border-default shadow-xl flex flex-col h-full z-controls transition-transform relative text-fg-primary',
         className,
       )}
     >
