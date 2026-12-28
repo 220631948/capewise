@@ -29,17 +29,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import http from 'node:http';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startFirestoreEmulatorStub } from '../src/server/http/__tests__/firestoreEmulatorStub.ts';
 
-const firebaseConfig = JSON.parse(fs.readFileSync('firebase-applet-config.json', 'utf8')) as {
-  projectId: string;
-};
-const PROJECT_ID = firebaseConfig.projectId;
-const PASSPHRASE = 'test_payfast_upgrade_signing_phrase';
+const PROJECT_ID = 'capewise-fd-dev';
+const ITN_MODIFIER = 'test_payfast_upgrade_signing_phrase';
 const HMAC_SECRET = 'test_strong_hmac_secret_for_checkout_intents_http_tests';
 const PARCEL_SG26 = 'C016000100005544300000';
 const OTHER_PARCEL_SG26 = 'C016000100009999900000';
@@ -81,14 +77,14 @@ function makeEmulatorJwt(params: { uid: string; email: string; tenantId: string 
   return `${header}.${payload}.`;
 }
 
-function signPayFastPayload(fields: Record<string, string>, passphrase: string): Record<string, string> {
+function signPayFastPayload(fields: Record<string, string>, itnModifier: string): Record<string, string> {
   const nonEmptyKeys = Object.keys(fields).filter(
     (k) => fields[k] !== undefined && fields[k] !== null && String(fields[k]).trim() !== ''
   );
   const paramString =
     nonEmptyKeys
       .map((k) => `${k}=${encodeURIComponent(String(fields[k]).trim()).replace(/%20/g, '+')}`)
-      .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim()).replace(/%20/g, '+')}`;
+      .join('&') + `&passphrase=${encodeURIComponent(itnModifier.trim()).replace(/%20/g, '+')}`;
   const signature = crypto.createHash('md5').update(paramString).digest('hex');
   return { ...fields, signature };
 }
@@ -173,7 +169,7 @@ test(
       PORT: String(port),
       PAYFAST_MERCHANT_ID: '10000100',
       PAYFAST_MERCHANT_KEY: 'test-merchant-key',
-      PAYFAST_PASSPHRASE: PASSPHRASE,
+      PAYFAST_PASSPHRASE: ITN_MODIFIER,
       PAYFAST_SANDBOX: 'true',
       PAYMENT_HMAC_SECRET: HMAC_SECRET,
     };
@@ -379,7 +375,7 @@ test(
           custom_str3: 'TIER_2_FEASIBILITY',
           custom_str4: PARCEL_SG26,
         },
-        PASSPHRASE
+        ITN_MODIFIER
       );
       const webhook1Res = await fetch(`${base}/api/billing/webhook`, {
         method: 'POST',
@@ -414,7 +410,7 @@ test(
           custom_str3: 'TIER_2_FEASIBILITY',
           custom_str4: PARCEL_SG26,
         },
-        PASSPHRASE
+        ITN_MODIFIER
       );
       const webhook2Res = await fetch(`${base}/api/billing/webhook`, {
         method: 'POST',
