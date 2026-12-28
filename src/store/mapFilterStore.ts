@@ -227,8 +227,7 @@ export function normalizeMapFilters(input?: Partial<UnifiedMapFilters> | null): 
 export function countActiveMapFilters(filters: UnifiedMapFilters): number {
   let count = 0;
   count += filters.locations.length;
-  count += filters.zoning.length;
-  count += filters.zonings.length;
+  count += new Set([...filters.zoning, ...filters.zonings]).size;
   count += filters.allotmentAreas.length;
   count += filters.propertyTypes.length;
   if (filters.areaMin !== null) count += 1;
