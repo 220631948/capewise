@@ -278,7 +278,7 @@ function makeWatchlistsHook(options: {
   matchLogs?: MatchLog[];
   deleteWatchlist?: (id: string) => Promise<void>;
   updateWatchlist?: (id: string, updates: Partial<Watchlist>) => Promise<void>;
-  createWatchlist?: (name: string, filters: Watchlist['filters'], alertsEnabled?: boolean) => Promise<string>;
+  createWatchlist?: ReturnType<typeof useWatchlists>['createWatchlist'];
 }): typeof useWatchlists {
   const items = options.watchlists ?? SAMPLE_WATCHLISTS;
   const logs = options.matchLogs ?? [];
@@ -714,6 +714,105 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
 
       const dots = h.doc.querySelectorAll('.h-2.w-2.rounded-full');
       assert.equal(dots.length, 0, 'Expected zero color-only 8px status dots in match alert cards');
+    });
+  });
+
+  it('configures site area bounds, event subscriptions, and delivery channels, and renders event-typed alert cards with change summary and provenance', async () => {
+    const createCalls: Array<{
+      name: string;
+      filters: Record<string, unknown>;
+      alertsEnabled?: boolean;
+      options?: Record<string, unknown>;
+    }> = [];
+
+    const hook = makeWatchlistsHook({
+      watchlists: [
+        {
+          id: 'wl-1',
+          ownerUid: 'user-1',
+          name: 'Camps Bay Approvals',
+          filters: { allotmentArea: 'CAMPS BAY', zoning: 'SR1', areaMin: 400, areaMax: 1500 },
+          alertsEnabled: true,
+          eventTypes: ['building_plan_approved', 'zoning_changed'],
+          delivery: {
+            inApp: true,
+            emailDigest: 'daily',
+            webhookEnabled: true,
+            webhookUrl: 'https://hooks.example.com/capewise',
+          },
+        },
+      ],
+      matchLogs: [
+        {
+          id: 'log-bpa-1',
+          ownerUid: 'user-1',
+          watchlistId: 'wl-1',
+          erfNumber: '712',
+          allotmentArea: 'CAMPS BAY',
+          matchedAt: '2026-04-12T08:00:00.000Z',
+          read: false,
+          eventType: 'building_plan_approved',
+          eventVersion: 'BP-2026-01:APPROVED:2026-04-12',
+          changeSummary: 'Building plan BP-2026-01 (New Dwelling) approved on 2026-04-12 (420 m²).',
+          sourceProvenance: {
+            provider: 'City of Cape Town',
+            dataset: 'Building Plan Approvals 2014 to 2026',
+            retrievedAt: '2026-04-12T08:00:00.000Z',
+          },
+        },
+      ],
+      createWatchlist: async (name, filters, alertsEnabled, options) => {
+        createCalls.push({
+          name,
+          filters: filters as Record<string, unknown>,
+          alertsEnabled,
+          options: options as Record<string, unknown> | undefined,
+        });
+        return 'wl-new';
+      },
+    });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80);
+
+      // Verify watchlist card renders site area bounds and delivery badges
+      const bodyText = h.doc.body.textContent ?? '';
+      assert.ok(bodyText.includes('400 m²'), 'Watchlist card should display areaMin');
+      assert.ok(bodyText.includes('1,500 m²') || bodyText.includes('1 500 m²'), 'Watchlist card should display areaMax');
+      assert.ok(bodyText.includes('Daily email'), 'Watchlist card should display email digest badge');
+      assert.ok(bodyText.includes('Webhook'), 'Watchlist card should display webhook badge');
+
+      // Verify alert card renders event type badge, change summary, and source provenance
+      assert.ok(bodyText.includes('Building Plan Approved'), 'Alert card should display event type label');
+      assert.ok(
+        bodyText.includes('Building plan BP-2026-01 (New Dwelling) approved on 2026-04-12 (420 m²).'),
+        'Alert card should display change summary'
+      );
+      assert.ok(
+        bodyText.includes('City of Cape Town — Building Plan Approvals 2014 to 2026'),
+        'Alert card should display source provenance'
+      );
+
+      // Open create form and configure areaMin/areaMax + email digest
+      const newBtn = Array.from(h.doc.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('New Watchlist')
+      );
+      await h.click(newBtn ?? null);
+
+      await h.setInputValue(h.doc.getElementById('watchlist-name') as HTMLInputElement, 'Sea Point Scout');
+      await h.setInputValue(h.doc.getElementById('watchlist-area-min') as HTMLInputElement, '350');
+      await h.setInputValue(h.doc.getElementById('watchlist-area-max') as HTMLInputElement, '1200');
+      await h.setInputValue(h.doc.getElementById('watchlist-email-digest') as HTMLSelectElement, 'immediate');
+
+      const saveBtn = h.findButtonByText('Save Watchlist');
+      await h.click(saveBtn);
+
+      assert.equal(createCalls.length, 1);
+      assert.equal(createCalls[0].name, 'Sea Point Scout');
+      assert.equal(createCalls[0].filters.areaMin, 350);
+      assert.equal(createCalls[0].filters.areaMax, 1200);
+      assert.equal(createCalls[0].alertsEnabled, true);
+      assert.equal((createCalls[0].options?.delivery as { emailDigest?: string })?.emailDigest, 'immediate');
     });
   });
 });

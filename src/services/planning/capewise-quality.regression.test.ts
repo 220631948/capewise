@@ -462,11 +462,33 @@ async function main(): Promise<void> {
 
   // 16. Job lifecycle: verification, moderation, simulation stamping.
   await check('jobs/lifecycle-transitions', async () => {
-    const list = await UrbanChangeDetectionService.getObservations('Cafda Village');
-    assert.ok(list.length >= 2);
-    const updated = UrbanChangeDetectionService.updateVerification('obs-cafda-new-bldg-01', 'confirmed_by_planner', 'tester-uid');
-    assert.ok(updated !== null && updated.verificationStatus === 'confirmed_by_planner' && updated.verifiedBy === 'tester-uid' && updated.verifiedAt);
-    assert.equal(UrbanChangeDetectionService.updateVerification('missing-id', 'confirmed_by_planner', 'tester-uid'), null);
+    UrbanChangeDetectionService.setRepository({
+      listEvents: async () => [
+        {
+          id: 'evt-sea-point-bpa-01',
+          erfNumber: '4201',
+          suburb: 'Sea Point',
+          coordinates: [18.389, -33.917],
+          baselineDate: '2026-01-01',
+          observationDate: '2026-03-15',
+          changeCategory: 'new_structure',
+          confidence: 1.0,
+          areaChangeM2: 410,
+          verificationStatus: 'unverified',
+          evidenceId: 'a9a32e2ecc074b318ee0ad136fb7e2af:CASE-4201:APPROVED:2026-03-15',
+          changeSummary: 'Building plan CASE-4201 approved on 2026-03-15.',
+        },
+      ],
+    });
+    try {
+      const list = await UrbanChangeDetectionService.getObservations('Sea Point');
+      assert.equal(list.length, 1);
+      const updated = UrbanChangeDetectionService.updateVerification('evt-sea-point-bpa-01', 'confirmed_by_planner', 'tester-uid');
+      assert.ok(updated !== null && updated.verificationStatus === 'confirmed_by_planner' && updated.verifiedBy === 'tester-uid' && updated.verifiedAt);
+      assert.equal(UrbanChangeDetectionService.updateVerification('missing-id', 'confirmed_by_planner', 'tester-uid'), null);
+    } finally {
+      UrbanChangeDetectionService.resetRepository();
+    }
     const created = await CommunityMappingService.createSubmission({
       tenantId: 'tenant_companya',
       projectId: null,

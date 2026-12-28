@@ -56,8 +56,21 @@ interface InstrumentedCounters {
 
 interface MockFirestoreOptions {
   users: Record<string, { tenantId?: string }>;
-  watchlists: Array<{ id: string; ownerUid?: string; filters?: Record<string, any> }>;
-  matchLogs?: Array<{ id: string; watchlistId: string; erfNumber: string }>;
+  watchlists: Array<{
+    id: string;
+    ownerUid?: string;
+    alertsEnabled?: boolean;
+    eventTypes?: string[];
+    filters?: Record<string, any>;
+  }>;
+  matchLogs?: Array<{
+    id: string;
+    watchlistId: string;
+    erfNumber: string;
+    eventType?: string;
+    eventVersion?: string;
+    eventKey?: string;
+  }>;
   expectedTenantId?: string;
   chunkDelayMs?: number;
 }
@@ -120,7 +133,12 @@ function createInstrumentedMockFirestore(options: MockFirestoreOptions) {
             counters.watchlistFullScans += 1;
             const docs = options.watchlists.map((wl) => ({
               id: wl.id,
-              data: () => ({ ownerUid: wl.ownerUid, filters: wl.filters }),
+              data: () => ({
+                ownerUid: wl.ownerUid,
+                alertsEnabled: wl.alertsEnabled ?? true,
+                eventTypes: wl.eventTypes,
+                filters: wl.filters,
+              }),
             }));
             counters.watchlistDocsRead += docs.length;
             if (options.expectedTenantId) {
@@ -176,7 +194,12 @@ function createInstrumentedMockFirestore(options: MockFirestoreOptions) {
                 return {
                   docs: matching.map((wl) => ({
                     id: wl.id,
-                    data: () => ({ ownerUid: wl.ownerUid, filters: wl.filters }),
+                    data: () => ({
+                      ownerUid: wl.ownerUid,
+                      alertsEnabled: wl.alertsEnabled ?? true,
+                      eventTypes: wl.eventTypes,
+                      filters: wl.filters,
+                    }),
                   })),
                 };
               },
@@ -209,7 +232,13 @@ function createInstrumentedMockFirestore(options: MockFirestoreOptions) {
               empty: rows.length === 0,
               docs: rows.map((row) => ({
                 id: row.id,
-                data: () => ({ watchlistId: row.watchlistId, erfNumber: row.erfNumber }),
+                data: () => ({
+                  watchlistId: row.watchlistId,
+                  erfNumber: row.erfNumber,
+                  eventType: row.eventType,
+                  eventVersion: row.eventVersion,
+                  eventKey: row.eventKey,
+                }),
               })),
             };
           },
@@ -567,9 +596,9 @@ test('tenant-scoped path fails closed if adapter returns a watchlist for an unau
     },
     getTenantOwnerUids: async () => ['user-a1'],
     getWatchlistsByOwners: async () => [
-      { id: 'wl-a1', data: () => ({ ownerUid: 'user-a1', filters: { allotmentArea: 'Sea Point' } }) },
-      { id: 'wl-rogue', data: () => ({ ownerUid: 'user-other', filters: { allotmentArea: 'Sea Point' } }) },
-      { id: 'wl-empty', data: () => ({ filters: { allotmentArea: 'Sea Point' } }) },
+      { id: 'wl-a1', data: () => ({ ownerUid: 'user-a1', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
+      { id: 'wl-rogue', data: () => ({ ownerUid: 'user-other', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
+      { id: 'wl-empty', data: () => ({ alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
     ],
     getUserDoc: async () => {
       throw new Error('Should not call getUserDoc on tenant fast path');
@@ -663,5 +692,177 @@ test('matchesPropertyFilters evaluates allotmentAreas, municipalities, propertyT
   assert.equal(
     matchesPropertyFilters({ minPrice: 7_000_000 }, sampleProperty),
     false
+  );
+});
+
+test('matchesPropertyFilters enforces areaMin and areaMax site area bounds', () => {
+  const parcel = {
+    allotmentArea: 'Camps Bay',
+    zoning: 'SR1',
+    areaSqm: 750,
+    askingPrice: 8_000_000,
+  };
+
+  assert.equal(matchesPropertyFilters({ areaMin: 500, areaMax: 1000 }, parcel), true);
+  assert.equal(matchesPropertyFilters({ areaMin: 750, areaMax: 750 }, parcel), true);
+  assert.equal(matchesPropertyFilters({ areaMin: 800 }, parcel), false);
+  assert.equal(matchesPropertyFilters({ areaMax: 700 }, parcel), false);
+  // Missing site area fails closed when areaMin or areaMax is configured
+  assert.equal(
+    matchesPropertyFilters({ areaMin: 400 }, { allotmentArea: 'Camps Bay', zoning: 'SR1' }),
+    false
+  );
+  // Supports siteArea / extentSqm / Shape__Area aliases
+  assert.equal(
+    matchesPropertyFilters({ areaMin: 600, areaMax: 900 }, { siteArea: 650 }),
+    true
+  );
+  assert.equal(
+    matchesPropertyFilters({ areaMin: 600, areaMax: 900 }, { Shape__Area: 1200 }),
+    false
+  );
+});
+
+test('checkWatchlists skips watchlists with alertsEnabled false or undefined across tenant and public paths', async () => {
+  const { db, writtenMatchLogs } = createInstrumentedMockFirestore({
+    users: {
+      'user-1': { tenantId: 'tenant-a' },
+    },
+    watchlists: [
+      { id: 'wl-enabled', ownerUid: 'user-1', alertsEnabled: true, filters: { allotmentArea: 'Camps Bay' } },
+      { id: 'wl-disabled', ownerUid: 'user-1', alertsEnabled: false, filters: { allotmentArea: 'Camps Bay' } },
+    ],
+    expectedTenantId: 'tenant-a',
+  });
+
+  const created = await checkWatchlists(
+    { erfNumber: '1234', allotmentArea: 'Camps Bay', tenantId: 'tenant-a' },
+    'erf-1234',
+    createFirestoreAdapter(db)
+  );
+
+  assert.equal(created.length, 1);
+  assert.equal(created[0].watchlistId, 'wl-enabled');
+  assert.equal(writtenMatchLogs.length, 1);
+
+  // Explicit adapter where alertsEnabled is omitted (undefined) must also produce 0 match_logs
+  const committed: Array<Array<Record<string, unknown>>> = [];
+  const omittedAlertsAdapter: WatchlistDbAdapter = {
+    getWatchlists: async () => [
+      { id: 'wl-omitted', data: () => ({ ownerUid: 'user-1', filters: { allotmentArea: 'Camps Bay' } }) },
+      { id: 'wl-false', data: () => ({ ownerUid: 'user-1', alertsEnabled: false, filters: { allotmentArea: 'Camps Bay' } }) },
+    ],
+    getUserDoc: async () => ({ exists: true, data: () => ({ tenantId: '' }) }),
+    hasExistingMatchLog: async () => false,
+    commitMatchLogs: async (entries) => {
+      committed.push(entries);
+    },
+  };
+
+  const publicResult = await checkWatchlists(
+    { erfNumber: '1234', allotmentArea: 'Camps Bay' },
+    'erf-1234',
+    omittedAlertsAdapter
+  );
+  assert.deepEqual(publicResult, []);
+  assert.equal(committed.length, 0);
+});
+
+test('versioned deduplication emits new match_logs for distinct municipal events on the same erf and skips duplicates', async () => {
+  const existingMatchLogs: Array<{
+    id: string;
+    watchlistId: string;
+    erfNumber: string;
+    eventType?: string;
+    eventVersion?: string;
+    eventKey?: string;
+  }> = [
+    {
+      id: 'log-1',
+      watchlistId: 'wl-1',
+      erfNumber: '4201',
+      eventType: 'building_plan_submitted',
+      eventVersion: 'CASE-99:SUBMITTED:2026-01-10',
+    },
+  ];
+
+  const { db } = createInstrumentedMockFirestore({
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+    watchlists: [
+      {
+        id: 'wl-1',
+        ownerUid: 'user-1',
+        alertsEnabled: true,
+        filters: { allotmentArea: 'Sea Point', areaMin: 300, areaMax: 1200 },
+      },
+    ],
+    matchLogs: existingMatchLogs,
+    expectedTenantId: 'tenant-a',
+  });
+
+  const adapter = createFirestoreAdapter(db);
+  const property = {
+    erfNumber: '4201',
+    allotmentArea: 'Sea Point',
+    zoning: 'GR4',
+    areaSqm: 650,
+    tenantId: 'tenant-a',
+  };
+
+  // Re-emitting the exact same eventVersion produces 0 duplicates
+  const dup = await checkWatchlists(property, 'erf-4201', adapter, {
+    eventType: 'building_plan_submitted',
+    eventVersion: 'CASE-99:SUBMITTED:2026-01-10',
+    changeSummary: 'Building plan CASE-99 submitted.',
+  });
+  assert.equal(dup.length, 0);
+
+  // A subsequent milestone (approval) on the SAME erf produces a new match_logs entry
+  const approved = await checkWatchlists(property, 'erf-4201', adapter, {
+    eventType: 'building_plan_approved',
+    eventVersion: 'CASE-99:APPROVED:2026-03-15',
+    changeSummary: 'Building plan CASE-99 approved on 2026-03-15.',
+  });
+  assert.equal(approved.length, 1);
+  assert.equal(approved[0].eventType, 'building_plan_approved');
+  assert.equal(approved[0].eventVersion, 'CASE-99:APPROVED:2026-03-15');
+  assert.equal(approved[0].changeSummary, 'Building plan CASE-99 approved on 2026-03-15.');
+});
+
+test('handlePropertyUpdated emits zoning_changed, hpoz_changed, and valuation_changed delta alerts', async () => {
+  const { db } = createInstrumentedMockFirestore({
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+    watchlists: [
+      {
+        id: 'wl-1',
+        ownerUid: 'user-1',
+        alertsEnabled: true,
+        filters: { allotmentArea: 'Camps Bay' },
+      },
+    ],
+    expectedTenantId: 'tenant-a',
+  });
+
+  const before = {
+    erfNumber: '510',
+    allotmentArea: 'Camps Bay',
+    zoning: 'SR1',
+    hpozStatus: 'None',
+    lastValuation: 6_000_000,
+    areaSqm: 820,
+    tenantId: 'tenant-a',
+  };
+  const after = {
+    ...before,
+    zoning: 'GR2',
+    hpozStatus: 'Camps Bay HPOZ',
+    lastValuation: 7_500_000,
+  };
+
+  const created = await handlePropertyUpdated(before, after, 'erf-510', createFirestoreAdapter(db));
+  assert.equal(created.length, 3);
+  assert.deepEqual(
+    created.map((e) => e.eventType).sort(),
+    ['hpoz_changed', 'valuation_changed', 'zoning_changed']
   );
 });

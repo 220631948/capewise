@@ -82,6 +82,35 @@ import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/fire
 import type { Firestore } from 'firebase-admin/firestore';
 import { getAdminDb } from './admin';
 
+export type WatchlistEventType =
+  | 'parcel_matched'
+  | 'building_plan_submitted'
+  | 'building_plan_approved'
+  | 'building_plan_commenced'
+  | 'building_plan_completed'
+  | 'zoning_changed'
+  | 'hpoz_changed'
+  | 'valuation_changed';
+
+export interface MatchEventProvenance {
+  provider: string;
+  dataset: string;
+  datasetItemId?: string;
+  retrievedAt: string;
+}
+
+export interface MatchEventContext {
+  eventType: WatchlistEventType;
+  eventVersion: string;
+  changeSummary?: string;
+  previousValue?: string | number | boolean | null;
+  currentValue?: string | number | boolean | null;
+  sourceProvenance?: MatchEventProvenance;
+}
+
+export const DEFAULT_MATCH_EVENT_TYPE: WatchlistEventType = 'parcel_matched';
+export const DEFAULT_MATCH_EVENT_VERSION = 'initial';
+
 export const WATCHED_PROPERTY_FIELDS = [
   'allotmentArea',
   'municipality',
@@ -91,6 +120,15 @@ export const WATCHED_PROPERTY_FIELDS = [
   'askingPrice',
   'lastValuation',
   'landValue',
+  'areaSqm',
+  'extentSqm',
+  'extentM2',
+  'siteArea',
+  'Shape__Area',
+  'hpoz',
+  'hpozStatus',
+  'inHpoz',
+  'heritageOverlay',
   'tenantId',
   'erfNumber',
 ] as const;
@@ -100,6 +138,15 @@ export const MAX_CONCURRENT_CHUNK_QUERIES = 5;
 const FIRESTORE_GET_ALL_CHUNK_LIMIT = 100;
 const FIRESTORE_BATCH_WRITE_LIMIT = 500;
 const FALLBACK_CONCURRENCY_LIMIT = 10;
+
+export function buildMatchEventKey(
+  watchlistId: string,
+  erfNumber: string,
+  eventType: string = DEFAULT_MATCH_EVENT_TYPE,
+  eventVersion: string = DEFAULT_MATCH_EVENT_VERSION
+): string {
+  return `${watchlistId}::${erfNumber}::${eventType}::${eventVersion}`;
+}
 
 export interface WatchlistFirestoreDoc {
   id: string;
@@ -117,8 +164,14 @@ export interface WatchlistDbAdapter {
   getWatchlistsByOwners?: (ownerUids: string[]) => Promise<WatchlistFirestoreDoc[]>;
   getUserDoc: (uid: string) => Promise<WatchlistUserDoc>;
   getUserDocs?: (uids: string[]) => Promise<Map<string, WatchlistUserDoc>>;
-  hasExistingMatchLog: (watchlistId: string, erfNumber: string) => Promise<boolean>;
+  hasExistingMatchLog: (
+    watchlistId: string,
+    erfNumber: string,
+    eventType?: string,
+    eventVersion?: string
+  ) => Promise<boolean>;
   getExistingMatchLogWatchlistIds?: (erfNumber: string) => Promise<Set<string>>;
+  getExistingMatchLogKeys?: (erfNumber: string) => Promise<Set<string>>;
   commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
 }
 
@@ -234,14 +287,40 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
       }
       return result;
     },
-    hasExistingMatchLog: async (watchlistId: string, erfNumber: string) => {
+    hasExistingMatchLog: async (
+      watchlistId: string,
+      erfNumber: string,
+      eventType: string = DEFAULT_MATCH_EVENT_TYPE,
+      eventVersion: string = DEFAULT_MATCH_EVENT_VERSION
+    ) => {
       const existingMatch = await db
         .collection('match_logs')
         .where('watchlistId', '==', watchlistId)
         .where('erfNumber', '==', erfNumber)
-        .limit(1)
         .get();
-      return !existingMatch.empty;
+      if (existingMatch.empty) {
+        return false;
+      }
+      const targetKey = buildMatchEventKey(watchlistId, erfNumber, eventType, eventVersion);
+      for (const doc of existingMatch.docs) {
+        const data = doc.data() || {};
+        const docEventType =
+          typeof data.eventType === 'string' && data.eventType.trim()
+            ? data.eventType.trim()
+            : DEFAULT_MATCH_EVENT_TYPE;
+        const docEventVersion =
+          typeof data.eventVersion === 'string' && data.eventVersion.trim()
+            ? data.eventVersion.trim()
+            : DEFAULT_MATCH_EVENT_VERSION;
+        const docKey =
+          typeof data.eventKey === 'string' && data.eventKey.trim()
+            ? data.eventKey.trim()
+            : buildMatchEventKey(watchlistId, erfNumber, docEventType, docEventVersion);
+        if (docKey === targetKey) {
+          return true;
+        }
+      }
+      return false;
     },
     getExistingMatchLogWatchlistIds: async (erfNumber: string) => {
       const snap = await db
@@ -256,6 +335,32 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
         }
       }
       return matchedIds;
+    },
+    getExistingMatchLogKeys: async (erfNumber: string) => {
+      const snap = await db
+        .collection('match_logs')
+        .where('erfNumber', '==', erfNumber)
+        .get();
+      const existingKeys = new Set<string>();
+      for (const doc of snap.docs) {
+        const data = doc.data() || {};
+        const watchlistId = typeof data.watchlistId === 'string' ? data.watchlistId : '';
+        if (!watchlistId) continue;
+        if (typeof data.eventKey === 'string' && data.eventKey.trim()) {
+          existingKeys.add(data.eventKey.trim());
+          continue;
+        }
+        const docEventType =
+          typeof data.eventType === 'string' && data.eventType.trim()
+            ? data.eventType.trim()
+            : DEFAULT_MATCH_EVENT_TYPE;
+        const docEventVersion =
+          typeof data.eventVersion === 'string' && data.eventVersion.trim()
+            ? data.eventVersion.trim()
+            : DEFAULT_MATCH_EVENT_VERSION;
+        existingKeys.add(buildMatchEventKey(watchlistId, erfNumber, docEventType, docEventVersion));
+      }
+      return existingKeys;
     },
     commitMatchLogs: async (entries: Array<Record<string, unknown>>) => {
       const entryChunks = chunkArray(entries, FIRESTORE_BATCH_WRITE_LIMIT);
@@ -306,6 +411,62 @@ function normalizeFilterValues(single?: unknown, list?: unknown): string[] {
   return Array.from(new Set(values));
 }
 
+export function extractPropertyAreaSqm(property: Record<string, any> | undefined): number | null {
+  if (!property) return null;
+  const candidates = [
+    property.siteArea,
+    property.areaSqm,
+    property.extentSqm,
+    property.extentM2,
+    property.Shape__Area,
+    property.extent,
+  ];
+  for (const candidate of candidates) {
+    if (candidate === null || candidate === undefined || candidate === '') continue;
+    const numeric = Number(candidate);
+    if (Number.isFinite(numeric) && numeric >= 0) {
+      return numeric;
+    }
+  }
+  return null;
+}
+
+export function extractHpozStatus(property: Record<string, any> | undefined): string | null {
+  if (!property) return null;
+  if (typeof property.hpozStatus === 'string' && property.hpozStatus.trim()) {
+    return property.hpozStatus.trim();
+  }
+  if (typeof property.hpoz === 'string' && property.hpoz.trim()) {
+    return property.hpoz.trim();
+  }
+  if (typeof property.hpoz === 'boolean') {
+    return property.hpoz ? 'HPOZ' : 'None';
+  }
+  if (typeof property.inHpoz === 'boolean') {
+    return property.inHpoz ? 'HPOZ' : 'None';
+  }
+  if (typeof property.heritageOverlay === 'string' && property.heritageOverlay.trim()) {
+    return property.heritageOverlay.trim();
+  }
+  if (typeof property.heritageOverlay === 'boolean') {
+    return property.heritageOverlay ? 'HPOZ' : 'None';
+  }
+  return null;
+}
+
+export function extractPropertyValuation(property: Record<string, any> | undefined): number | null {
+  if (!property) return null;
+  const candidates = [property.lastValuation, property.landValue, property.askingPrice];
+  for (const candidate of candidates) {
+    if (candidate === null || candidate === undefined || candidate === '') continue;
+    const numeric = Number(candidate);
+    if (Number.isFinite(numeric) && numeric > 0) {
+      return numeric;
+    }
+  }
+  return null;
+}
+
 export function matchesPropertyFilters(
   rawFilters: Record<string, any> | undefined,
   property: Record<string, any>
@@ -354,6 +515,22 @@ export function matchesPropertyFilters(
     }
   }
 
+  // Check Site Area (m²) bounds against areaMin / areaMax
+  const hasAreaMin = filters.areaMin !== null && filters.areaMin !== undefined && Number.isFinite(Number(filters.areaMin));
+  const hasAreaMax = filters.areaMax !== null && filters.areaMax !== undefined && Number.isFinite(Number(filters.areaMax));
+  if (hasAreaMin || hasAreaMax) {
+    const siteArea = extractPropertyAreaSqm(property);
+    if (siteArea === null) {
+      return false;
+    }
+    if (hasAreaMin && siteArea < Number(filters.areaMin)) {
+      return false;
+    }
+    if (hasAreaMax && siteArea > Number(filters.areaMax)) {
+      return false;
+    }
+  }
+
   // Check Price against askingPrice, lastValuation, or landValue
   const priceToCompare = property.askingPrice || property.lastValuation || property.landValue;
   if (priceToCompare) {
@@ -364,6 +541,17 @@ export function matchesPropertyFilters(
   }
 
   return true;
+}
+
+function isSubscribedToEventType(
+  watchlistData: Record<string, any>,
+  eventType: WatchlistEventType
+): boolean {
+  const configured = watchlistData.eventTypes;
+  if (!Array.isArray(configured) || configured.length === 0) {
+    return true;
+  }
+  return configured.includes(eventType);
 }
 
 interface CandidateMatch {
@@ -412,13 +600,20 @@ async function resolveOwnerTenants(
 export async function checkWatchlists(
   property: Record<string, any>,
   propertyId: string,
-  dbAdapter?: WatchlistDbAdapter
+  dbAdapter?: WatchlistDbAdapter,
+  eventContext?: MatchEventContext
 ): Promise<Array<Record<string, unknown>>> {
   const adapter = dbAdapter ?? createFirestoreAdapter(getAdminDb());
 
   const propertyTenantId =
     typeof property.tenantId === 'string' ? property.tenantId.trim() : '';
   const erfNumber = String(property.erfNumber || propertyId);
+  const eventType: WatchlistEventType = eventContext?.eventType ?? DEFAULT_MATCH_EVENT_TYPE;
+  const eventVersion =
+    typeof eventContext?.eventVersion === 'string' && eventContext.eventVersion.trim()
+      ? eventContext.eventVersion.trim()
+      : DEFAULT_MATCH_EVENT_VERSION;
+
   const candidates: CandidateMatch[] = [];
 
   if (propertyTenantId.length > 0 && adapter.getTenantOwnerUids && adapter.getWatchlistsByOwners) {
@@ -438,9 +633,15 @@ export async function checkWatchlists(
     const watchlistDocs = await adapter.getWatchlistsByOwners(Array.from(authorizedOwnerUids));
     for (const doc of watchlistDocs) {
       const list = doc.data() || {};
+      if (list.alertsEnabled !== true) {
+        continue;
+      }
       const ownerUid = typeof list.ownerUid === 'string' ? list.ownerUid.trim() : '';
       // Fail closed: only owners from the authoritative /users tenant query may match.
       if (!ownerUid || !authorizedOwnerUids.has(ownerUid)) {
+        continue;
+      }
+      if (!isSubscribedToEventType(list, eventType)) {
         continue;
       }
       if (!matchesPropertyFilters(list.filters, property)) {
@@ -460,8 +661,14 @@ export async function checkWatchlists(
 
     for (const doc of watchlistDocs) {
       const list = doc.data() || {};
+      if (list.alertsEnabled !== true) {
+        continue;
+      }
       const ownerUid = typeof list.ownerUid === 'string' ? list.ownerUid.trim() : '';
       if (!ownerUid) {
+        continue;
+      }
+      if (!isSubscribedToEventType(list, eventType)) {
         continue;
       }
       if (!matchesPropertyFilters(list.filters, property)) {
@@ -502,34 +709,47 @@ export async function checkWatchlists(
     return [];
   }
 
-  // Batched deduplication: single match_logs query by erfNumber when supported by adapter,
-  // falling back to bounded-parallel per-watchlist checks for legacy mock adapters.
-  let existingWatchlistIds: Set<string>;
-  if (adapter.getExistingMatchLogWatchlistIds) {
-    existingWatchlistIds = await adapter.getExistingMatchLogWatchlistIds(erfNumber);
+  // Batched versioned deduplication: single match_logs query by erfNumber when supported,
+  // keying on (watchlistId, erfNumber, eventType, eventVersion).
+  let existingKeys: Set<string>;
+  if (adapter.getExistingMatchLogKeys) {
+    existingKeys = await adapter.getExistingMatchLogKeys(erfNumber);
+  } else if (adapter.getExistingMatchLogWatchlistIds) {
+    const legacyWatchlistIds = await adapter.getExistingMatchLogWatchlistIds(erfNumber);
+    existingKeys = new Set<string>(
+      Array.from(legacyWatchlistIds).map((watchlistId) =>
+        buildMatchEventKey(watchlistId, erfNumber, DEFAULT_MATCH_EVENT_TYPE, DEFAULT_MATCH_EVENT_VERSION)
+      )
+    );
   } else {
     const uniqueCandidateIds = Array.from(new Set(candidates.map((c) => c.watchlistId)));
     const checks = await mapWithConcurrency(
       uniqueCandidateIds,
       FALLBACK_CONCURRENCY_LIMIT,
       async (watchlistId) =>
-        [watchlistId, await adapter.hasExistingMatchLog(watchlistId, erfNumber)] as const
+        [
+          watchlistId,
+          await adapter.hasExistingMatchLog(watchlistId, erfNumber, eventType, eventVersion),
+        ] as const
     );
-    existingWatchlistIds = new Set(
-      checks.filter(([, exists]) => exists).map(([watchlistId]) => watchlistId)
+    existingKeys = new Set(
+      checks
+        .filter(([, exists]) => exists)
+        .map(([watchlistId]) => buildMatchEventKey(watchlistId, erfNumber, eventType, eventVersion))
     );
   }
 
   const matchesToCreate: Array<Record<string, unknown>> = [];
-  const seenWatchlistIds = new Set<string>(existingWatchlistIds);
+  const seenKeys = new Set<string>(existingKeys);
   const now = new Date().toISOString();
 
   for (const candidate of candidates) {
-    if (seenWatchlistIds.has(candidate.watchlistId)) {
+    const eventKey = buildMatchEventKey(candidate.watchlistId, erfNumber, eventType, eventVersion);
+    if (seenKeys.has(eventKey)) {
       continue;
     }
 
-    seenWatchlistIds.add(candidate.watchlistId);
+    seenKeys.add(eventKey);
     const entry: Record<string, unknown> = {
       watchlistId: candidate.watchlistId,
       ownerUid: candidate.ownerUid,
@@ -537,7 +757,22 @@ export async function checkWatchlists(
       allotmentArea: property.allotmentArea || 'Unknown',
       matchedAt: now,
       read: false,
+      eventType,
+      eventVersion,
+      eventKey,
     };
+    if (eventContext?.changeSummary) {
+      entry.changeSummary = eventContext.changeSummary;
+    }
+    if (eventContext?.previousValue !== undefined) {
+      entry.previousValue = eventContext.previousValue;
+    }
+    if (eventContext?.currentValue !== undefined) {
+      entry.currentValue = eventContext.currentValue;
+    }
+    if (eventContext?.sourceProvenance) {
+      entry.sourceProvenance = eventContext.sourceProvenance;
+    }
     if (candidate.ownerTenantId) {
       entry.tenantId = candidate.ownerTenantId;
     }
@@ -551,6 +786,84 @@ export async function checkWatchlists(
   return matchesToCreate;
 }
 
+export function detectPropertyChangeEvents(
+  before: Record<string, any> | undefined,
+  after: Record<string, any>
+): MatchEventContext[] {
+  const now = new Date().toISOString();
+  const provenance: MatchEventProvenance = {
+    provider: 'CapeWise Parcel Registry',
+    dataset: 'Municipal Parcel Attributes',
+    retrievedAt: now,
+  };
+
+  if (!before) {
+    return [
+      {
+        eventType: DEFAULT_MATCH_EVENT_TYPE,
+        eventVersion: DEFAULT_MATCH_EVENT_VERSION,
+        changeSummary: `New parcel matched watchlist criteria (${after.zoning || 'Unzoned'} in ${after.allotmentArea || 'Unknown'}).`,
+        sourceProvenance: provenance,
+      },
+    ];
+  }
+
+  const events: MatchEventContext[] = [];
+
+  const prevZoning = typeof before.zoning === 'string' ? before.zoning.trim() : '';
+  const nextZoning = typeof after.zoning === 'string' ? after.zoning.trim() : '';
+  if (prevZoning !== nextZoning && nextZoning) {
+    events.push({
+      eventType: 'zoning_changed',
+      eventVersion: `zoning:${prevZoning || 'none'}->${nextZoning}`,
+      changeSummary: `Zoning updated from ${prevZoning || 'Unspecified'} to ${nextZoning}.`,
+      previousValue: prevZoning || null,
+      currentValue: nextZoning,
+      sourceProvenance: provenance,
+    });
+  }
+
+  const prevHpoz = extractHpozStatus(before);
+  const nextHpoz = extractHpozStatus(after);
+  if (prevHpoz !== nextHpoz && nextHpoz !== null) {
+    events.push({
+      eventType: 'hpoz_changed',
+      eventVersion: `hpoz:${prevHpoz ?? 'none'}->${nextHpoz}`,
+      changeSummary: `HPOZ status changed from ${prevHpoz ?? 'None'} to ${nextHpoz}.`,
+      previousValue: prevHpoz,
+      currentValue: nextHpoz,
+      sourceProvenance: provenance,
+    });
+  }
+
+  const prevVal = extractPropertyValuation(before);
+  const nextVal = extractPropertyValuation(after);
+  if (prevVal !== nextVal && nextVal !== null) {
+    events.push({
+      eventType: 'valuation_changed',
+      eventVersion: `valuation:${prevVal ?? 'none'}->${nextVal}`,
+      changeSummary:
+        prevVal !== null
+          ? `Valuation shifted from R ${prevVal.toLocaleString('en-ZA')} to R ${nextVal.toLocaleString('en-ZA')}.`
+          : `Valuation recorded at R ${nextVal.toLocaleString('en-ZA')}.`,
+      previousValue: prevVal,
+      currentValue: nextVal,
+      sourceProvenance: provenance,
+    });
+  }
+
+  if (events.length === 0) {
+    events.push({
+      eventType: DEFAULT_MATCH_EVENT_TYPE,
+      eventVersion: DEFAULT_MATCH_EVENT_VERSION,
+      changeSummary: `Parcel attributes updated in ${after.allotmentArea || 'Unknown'}.`,
+      sourceProvenance: provenance,
+    });
+  }
+
+  return events;
+}
+
 export async function handlePropertyUpdated(
   before: Record<string, any> | undefined,
   after: Record<string, any> | undefined,
@@ -560,7 +873,13 @@ export async function handlePropertyUpdated(
   if (!after || !hasWatchedFieldsChanged(before, after)) {
     return [];
   }
-  return checkWatchlists(after, propertyId, dbAdapter);
+  const events = detectPropertyChangeEvents(before, after);
+  const created: Array<Record<string, unknown>> = [];
+  for (const eventContext of events) {
+    const batch = await checkWatchlists(after, propertyId, dbAdapter, eventContext);
+    created.push(...batch);
+  }
+  return created;
 }
 
 export const onPropertyCreated = onDocumentCreated('erfs/{erfId}', async (event) => {

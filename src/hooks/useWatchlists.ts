@@ -59,6 +59,41 @@ import { db } from '../lib/firebase';
 import { setDoc, updateDoc } from '../lib/safeFirestore';
 import { useOptionalAuth } from '../contexts/AuthContext';
 
+export type WatchlistEventType =
+  | 'parcel_matched'
+  | 'building_plan_submitted'
+  | 'building_plan_approved'
+  | 'building_plan_commenced'
+  | 'building_plan_completed'
+  | 'zoning_changed'
+  | 'hpoz_changed'
+  | 'valuation_changed';
+
+export type DigestFrequency = 'none' | 'immediate' | 'daily';
+
+export interface WatchlistDeliveryConfig {
+  inApp: boolean;
+  emailDigest: DigestFrequency;
+  webhookEnabled?: boolean;
+  webhookUrl?: string;
+  webhookSecret?: string;
+}
+
+export interface MatchLogProvenance {
+  provider: string;
+  dataset: string;
+  datasetItemId?: string;
+  retrievedAt: string;
+}
+
+export const DEFAULT_WATCHLIST_EVENT_TYPES: readonly WatchlistEventType[] = [
+  'parcel_matched',
+  'building_plan_approved',
+  'zoning_changed',
+  'hpoz_changed',
+  'valuation_changed',
+] as const;
+
 export interface WatchlistFilters {
   minPrice?: number;
   maxPrice?: number;
@@ -78,6 +113,8 @@ export interface Watchlist {
   name: string;
   filters: WatchlistFilters;
   alertsEnabled: boolean;
+  eventTypes?: WatchlistEventType[];
+  delivery?: WatchlistDeliveryConfig;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -90,6 +127,13 @@ export interface MatchLog {
   allotmentArea: string;
   matchedAt: string;
   read: boolean;
+  eventType?: WatchlistEventType;
+  eventVersion?: string;
+  eventKey?: string;
+  changeSummary?: string;
+  previousValue?: string | number | boolean | null;
+  currentValue?: string | number | boolean | null;
+  sourceProvenance?: MatchLogProvenance;
 }
 
 export function useWatchlists() {
@@ -169,7 +213,15 @@ export function useWatchlists() {
     };
   }, [user, retryCount]);
 
-  const createWatchlist = async (name: string, filters: WatchlistFilters, alertsEnabled = false): Promise<string> => {
+  const createWatchlist = async (
+    name: string,
+    filters: WatchlistFilters,
+    alertsEnabled = false,
+    options?: {
+      eventTypes?: WatchlistEventType[];
+      delivery?: WatchlistDeliveryConfig;
+    }
+  ): Promise<string> => {
     if (!user) throw new Error('Not authenticated');
 
     // Optimistic add
@@ -180,6 +232,10 @@ export function useWatchlists() {
       name,
       filters,
       alertsEnabled,
+      ...(options?.eventTypes && options.eventTypes.length > 0
+        ? { eventTypes: options.eventTypes }
+        : {}),
+      ...(options?.delivery ? { delivery: options.delivery } : {}),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

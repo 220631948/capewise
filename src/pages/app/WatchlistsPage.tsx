@@ -66,13 +66,21 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
-import { useWatchlists, type Watchlist, type WatchlistFilters } from '@/hooks/useWatchlists';
+import {
+  useWatchlists,
+  DEFAULT_WATCHLIST_EVENT_TYPES,
+  type DigestFrequency,
+  type Watchlist,
+  type WatchlistDeliveryConfig,
+  type WatchlistEventType,
+  type WatchlistFilters,
+} from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil } from 'lucide-react';
+import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil, Mail, Webhook } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
-import { StatusBadge } from '@/components/ui/StatusBadge';
+import { StatusBadge, type StatusBadgeState } from '@/components/ui/StatusBadge';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
@@ -100,22 +108,73 @@ const STATIC_CAPE_TOWN_SUBURBS: readonly string[] = Array.from(
 
 const STANDARD_ZONING_CODES = new Set(COCT_DMS_ZONING_OPTIONS.map((opt) => opt.code));
 
+export const WATCHLIST_EVENT_OPTIONS: ReadonlyArray<{
+  type: WatchlistEventType;
+  label: string;
+  badgeState: StatusBadgeState;
+}> = [
+  { type: 'building_plan_approved', label: 'Building Plan Approved', badgeState: 'success' },
+  { type: 'building_plan_submitted', label: 'Building Plan Submitted', badgeState: 'info' },
+  { type: 'building_plan_commenced', label: 'Construction Commenced', badgeState: 'info' },
+  { type: 'building_plan_completed', label: 'Construction Completed', badgeState: 'success' },
+  { type: 'zoning_changed', label: 'Zoning Change', badgeState: 'warning' },
+  { type: 'hpoz_changed', label: 'HPOZ Status Change', badgeState: 'warning' },
+  { type: 'valuation_changed', label: 'Valuation Update', badgeState: 'info' },
+  { type: 'parcel_matched', label: 'New Parcel Match', badgeState: 'neutral' },
+];
+
+function getEventOption(eventType?: WatchlistEventType) {
+  return (
+    WATCHLIST_EVENT_OPTIONS.find((opt) => opt.type === eventType) ?? {
+      type: 'parcel_matched' as WatchlistEventType,
+      label: 'Parcel Match',
+      badgeState: 'neutral' as StatusBadgeState,
+    }
+  );
+}
+
+function generateWebhookSecret(): string {
+  const bytes = new Uint8Array(24);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 interface WatchlistFormState {
   name: string;
   minPrice: string;
   maxPrice: string;
+  areaMin: string;
+  areaMax: string;
   allotmentArea: string;
   zoning: string;
   alertsEnabled: boolean;
+  eventTypes: WatchlistEventType[];
+  inApp: boolean;
+  emailDigest: DigestFrequency;
+  webhookEnabled: boolean;
+  webhookUrl: string;
 }
 
 const EMPTY_WATCHLIST_FORM: WatchlistFormState = {
   name: '',
   minPrice: '',
   maxPrice: '',
+  areaMin: '',
+  areaMax: '',
   allotmentArea: '',
   zoning: '',
   alertsEnabled: true,
+  eventTypes: [...DEFAULT_WATCHLIST_EVENT_TYPES],
+  inApp: true,
+  emailDigest: 'daily',
+  webhookEnabled: false,
+  webhookUrl: '',
 };
 
 export function buildWatchlistMapUrl(filters: WatchlistFilters): string {
@@ -303,8 +362,12 @@ export const WatchlistsPage = ({
     const next: WatchlistFilters = {};
     const minPriceParsed = form.minPrice.trim() ? Number.parseInt(form.minPrice, 10) : NaN;
     const maxPriceParsed = form.maxPrice.trim() ? Number.parseInt(form.maxPrice, 10) : NaN;
+    const areaMinParsed = form.areaMin.trim() ? Number.parseFloat(form.areaMin) : NaN;
+    const areaMaxParsed = form.areaMax.trim() ? Number.parseFloat(form.areaMax) : NaN;
     if (!Number.isNaN(minPriceParsed)) next.minPrice = minPriceParsed;
     if (!Number.isNaN(maxPriceParsed)) next.maxPrice = maxPriceParsed;
+    if (!Number.isNaN(areaMinParsed) && areaMinParsed >= 0) next.areaMin = areaMinParsed;
+    if (!Number.isNaN(areaMaxParsed) && areaMaxParsed >= 0) next.areaMax = areaMaxParsed;
     if (form.allotmentArea.trim()) {
       next.allotmentArea = form.allotmentArea.trim();
     }
@@ -320,6 +383,25 @@ export const WatchlistsPage = ({
     return next;
   };
 
+  const buildDeliveryFromForm = (
+    form: WatchlistFormState,
+    existing?: WatchlistDeliveryConfig
+  ): WatchlistDeliveryConfig => {
+    const trimmedUrl = form.webhookUrl.trim();
+    const webhookActive = Boolean(form.webhookEnabled && trimmedUrl);
+    return {
+      inApp: form.inApp,
+      emailDigest: form.emailDigest,
+      webhookEnabled: webhookActive,
+      ...(webhookActive
+        ? {
+            webhookUrl: trimmedUrl,
+            webhookSecret: existing?.webhookSecret || generateWebhookSecret(),
+          }
+        : {}),
+    };
+  };
+
   const resetForm = () => {
     setIsCreating(false);
     setEditingWatchlist(null);
@@ -332,11 +414,33 @@ export const WatchlistsPage = ({
       name: wl.name,
       minPrice: wl.filters.minPrice != null ? String(wl.filters.minPrice) : '',
       maxPrice: wl.filters.maxPrice != null ? String(wl.filters.maxPrice) : '',
+      areaMin: wl.filters.areaMin != null ? String(wl.filters.areaMin) : '',
+      areaMax: wl.filters.areaMax != null ? String(wl.filters.areaMax) : '',
       allotmentArea: wl.filters.allotmentArea || wl.filters.allotmentAreas?.[0] || '',
       zoning: wl.filters.zoning || wl.filters.zonings?.[0] || '',
       alertsEnabled: wl.alertsEnabled,
+      eventTypes:
+        wl.eventTypes && wl.eventTypes.length > 0
+          ? [...wl.eventTypes]
+          : [...DEFAULT_WATCHLIST_EVENT_TYPES],
+      inApp: wl.delivery?.inApp ?? true,
+      emailDigest: wl.delivery?.emailDigest ?? 'none',
+      webhookEnabled: Boolean(wl.delivery?.webhookEnabled),
+      webhookUrl: wl.delivery?.webhookUrl ?? '',
     });
     setIsCreating(true);
+  };
+
+  const handleToggleEventType = (eventType: WatchlistEventType) => {
+    setNewWatchlist((prev) => {
+      const exists = prev.eventTypes.includes(eventType);
+      return {
+        ...prev,
+        eventTypes: exists
+          ? prev.eventTypes.filter((t) => t !== eventType)
+          : [...prev.eventTypes, eventType],
+      };
+    });
   };
 
   const handleViewOnMap = (wl: Watchlist) => {
@@ -348,17 +452,36 @@ export const WatchlistsPage = ({
       const trimmedName = newWatchlist.name.trim();
       if (!trimmedName) return;
 
+      if (newWatchlist.webhookEnabled) {
+        const trimmedUrl = newWatchlist.webhookUrl.trim();
+        if (!trimmedUrl.startsWith('https://')) {
+          throw new Error('Webhook URL must start with https://');
+        }
+      }
+
+      const selectedEventTypes =
+        newWatchlist.eventTypes.length > 0
+          ? newWatchlist.eventTypes
+          : [...DEFAULT_WATCHLIST_EVENT_TYPES];
+
       if (editingWatchlist) {
         const updatedFilters = buildFiltersFromForm(newWatchlist, editingWatchlist.filters);
+        const delivery = buildDeliveryFromForm(newWatchlist, editingWatchlist.delivery);
         await updateWatchlist(editingWatchlist.id, {
           name: trimmedName,
           filters: updatedFilters,
           alertsEnabled: newWatchlist.alertsEnabled,
+          eventTypes: selectedEventTypes,
+          delivery,
         });
         toast({ title: 'Watchlist updated', description: `"${trimmedName}" criteria have been saved.` });
       } else {
         const filters = buildFiltersFromForm(newWatchlist);
-        await createWatchlist(trimmedName, filters, newWatchlist.alertsEnabled);
+        const delivery = buildDeliveryFromForm(newWatchlist);
+        await createWatchlist(trimmedName, filters, newWatchlist.alertsEnabled, {
+          eventTypes: selectedEventTypes,
+          delivery,
+        });
         toast({ title: 'Watchlist created', description: 'We will notify you when properties match your criteria.' });
       }
       resetForm();
@@ -488,6 +611,32 @@ export const WatchlistsPage = ({
                   />
                </div>
                <div>
+                  <label htmlFor="watchlist-area-min" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Min Site Area (m²)</label>
+                  <Input
+                    id="watchlist-area-min"
+                    name="watchlistAreaMin"
+                    type="number"
+                    min="0"
+                    placeholder="300"
+                    value={newWatchlist.areaMin}
+                    aria-label="Min Site Area (m²)"
+                    onChange={(e) => setNewWatchlist({...newWatchlist, areaMin: e.target.value})}
+                  />
+               </div>
+               <div>
+                  <label htmlFor="watchlist-area-max" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Max Site Area (m²)</label>
+                  <Input
+                    id="watchlist-area-max"
+                    name="watchlistAreaMax"
+                    type="number"
+                    min="0"
+                    placeholder="2500"
+                    value={newWatchlist.areaMax}
+                    aria-label="Max Site Area (m²)"
+                    onChange={(e) => setNewWatchlist({...newWatchlist, areaMax: e.target.value})}
+                  />
+               </div>
+               <div>
                   <label htmlFor="watchlist-zoning" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Zoning</label>
                   <select
                     id="watchlist-zoning"
@@ -512,6 +661,85 @@ export const WatchlistsPage = ({
                  <Switch checked={newWatchlist.alertsEnabled} onCheckedChange={checked => setNewWatchlist({...newWatchlist, alertsEnabled: checked})} />
                  <span className="ml-2 text-sm text-surface-600">Enable alerts for this watchlist</span>
                </div>
+            </div>
+
+            <div className="mt-5 pt-5 border-t border-surface-200 space-y-4">
+              <div>
+                <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-2">
+                  Municipal Events to Monitor
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {WATCHLIST_EVENT_OPTIONS.map((option) => {
+                    const checked = newWatchlist.eventTypes.includes(option.type);
+                    return (
+                      <label
+                        key={option.type}
+                        className="flex items-center gap-2 rounded-md border border-surface-200 bg-surface-50 px-3 py-2 text-xs text-surface-700 cursor-pointer hover:bg-surface-100"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => handleToggleEventType(option.type)}
+                          className="h-4 w-4 accent-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        />
+                        <span>{option.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="watchlist-email-digest" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                    Email Digest Schedule
+                  </label>
+                  <select
+                    id="watchlist-email-digest"
+                    name="watchlistEmailDigest"
+                    value={newWatchlist.emailDigest}
+                    aria-label="Email Digest Schedule"
+                    onChange={(e) =>
+                      setNewWatchlist({
+                        ...newWatchlist,
+                        emailDigest: e.target.value as DigestFrequency,
+                      })
+                    }
+                    className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <option value="none">In-app only (no email)</option>
+                    <option value="daily">Daily email digest</option>
+                    <option value="immediate">Immediate email alert</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="watchlist-webhook-url" className="text-xs font-semibold text-surface-500 uppercase tracking-wider">
+                      HTTPS Webhook Delivery
+                    </label>
+                    <Switch
+                      checked={newWatchlist.webhookEnabled}
+                      onCheckedChange={(checked) =>
+                        setNewWatchlist({ ...newWatchlist, webhookEnabled: checked })
+                      }
+                      aria-label="Enable HTTPS webhook delivery"
+                    />
+                  </div>
+                  <Input
+                    id="watchlist-webhook-url"
+                    name="watchlistWebhookUrl"
+                    type="url"
+                    placeholder="https://hooks.example.com/capewise"
+                    value={newWatchlist.webhookUrl}
+                    disabled={!newWatchlist.webhookEnabled}
+                    aria-label="HTTPS Webhook URL"
+                    onChange={(e) =>
+                      setNewWatchlist({ ...newWatchlist, webhookUrl: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
             </div>
             <div className="mt-6 flex gap-3">
                <Button variant="primary" onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist}>
@@ -550,7 +778,10 @@ export const WatchlistsPage = ({
                         type="button"
                         onClick={() => {
                           setEditingWatchlist(null);
-                          setNewWatchlist({ ...template.values });
+                          setNewWatchlist({
+                            ...EMPTY_WATCHLIST_FORM,
+                            ...template.values,
+                          });
                           setIsCreating(true);
                         }}
                         className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -619,12 +850,33 @@ export const WatchlistsPage = ({
                         {wl.filters.propertyTypes && wl.filters.propertyTypes.length > 0 && (
                           <div><span className="font-medium">Parcel Type:</span> {wl.filters.propertyTypes.join(', ')}</div>
                         )}
+                        {(wl.filters.areaMin != null || wl.filters.areaMax != null) && (
+                          <div>
+                            <span className="font-medium">Site Area:</span> {wl.filters.areaMin != null ? `${wl.filters.areaMin.toLocaleString()} m²` : 'Any'} - {wl.filters.areaMax != null ? `${wl.filters.areaMax.toLocaleString()} m²` : 'Any'}
+                          </div>
+                        )}
                         {(wl.filters.minPrice || wl.filters.maxPrice) && (
                           <div>
                             <span className="font-medium">Price:</span> R {wl.filters.minPrice?.toLocaleString() || '0'} - {wl.filters.maxPrice ? `R ${wl.filters.maxPrice.toLocaleString()}` : 'Any'}
                           </div>
                         )}
                         <div><span className="font-medium">Alerts:</span> {wl.alertsEnabled ? 'Enabled' : 'Disabled'}</div>
+                        {wl.delivery && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {wl.delivery.emailDigest && wl.delivery.emailDigest !== 'none' && (
+                              <span className="inline-flex items-center gap-1 rounded border border-surface-200 bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600">
+                                <Mail className="h-3 w-3" aria-hidden="true" />
+                                {wl.delivery.emailDigest === 'immediate' ? 'Immediate email' : 'Daily email'}
+                              </span>
+                            )}
+                            {wl.delivery.webhookEnabled && wl.delivery.webhookUrl && (
+                              <span className="inline-flex items-center gap-1 rounded border border-surface-200 bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600">
+                                <Webhook className="h-3 w-3" aria-hidden="true" />
+                                Webhook
+                              </span>
+                            )}
+                          </div>
+                        )}
                      </div>
                      <div className="pt-2 border-t border-surface-200/70">
                        <Button
@@ -657,29 +909,48 @@ export const WatchlistsPage = ({
                    const matchedWatchlist = watchlists.find(w => w.id === log.watchlistId);
                    const itemIds = alertIds.forItem(log.id);
                    const viewMapAction = itemIds.action('view-map');
+                   const eventOption = getEventOption(log.eventType);
                    return (
                      <div key={log.id} className={cn(
-                       "p-4 border rounded-lg flex items-center justify-between transition-colors",
+                       "p-4 border rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors",
                        !log.read ? "bg-state-error-bg border-state-error-border" : "bg-surface-50 border-surface-200"
                      )}>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
                              <StatusBadge
                                state={!log.read ? 'destructive' : 'neutral'}
                                size="sm"
                              >
                                {!log.read ? 'Unread' : 'Read'}
                              </StatusBadge>
+                             {log.eventType && (
+                               <StatusBadge
+                                 state={eventOption.badgeState}
+                                 size="sm"
+                               >
+                                 {eventOption.label}
+                               </StatusBadge>
+                             )}
                              <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                           </div>
                           <h3 id={itemIds.headingId} className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
-                           <p className="text-xs text-surface-500 mt-1">Matched on {new Date(log.matchedAt).toLocaleDateString()}</p>
+                          {log.changeSummary && (
+                            <p className="text-sm text-surface-700">{log.changeSummary}</p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-500">
+                            <span>Detected {new Date(log.matchedAt).toLocaleDateString()}</span>
+                            {log.sourceProvenance && (
+                              <span>
+                                Source: {log.sourceProvenance.provider} — {log.sourceProvenance.dataset}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)}
-                          className="gap-2"
+                          className="gap-2 shrink-0"
                           aria-labelledby={viewMapAction.labelledBy}
                           itemContext={`ERF ${log.erfNumber} in ${log.allotmentArea}`}
                         >
