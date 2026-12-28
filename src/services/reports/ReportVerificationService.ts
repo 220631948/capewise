@@ -25,7 +25,7 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { ReportSealRecord, PublicVerificationResult } from './types.ts';
-import { verifyArtifactIntegrity } from './ReportSealStore.ts';
+import { evaluateArtifactIntegrity, verifyArtifactIntegrity } from './ReportSealStore.ts';
 
 // ---------------------------------------------------------------------------
 // Constants & Types
@@ -280,7 +280,7 @@ export async function handleReportVerification(
 
     if (queryArtifactSha && queryArtifactSha.length === 64) {
       const cleanSha = queryArtifactSha.toLowerCase();
-      verification = verifyArtifactIntegrity(record, { sha256: cleanSha });
+      verification = evaluateArtifactIntegrity(record, { sha256: cleanSha });
 
       const sanitized = sanitizePublicVerification(record, verification, {
         artifactSha256: cleanSha,

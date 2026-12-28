@@ -263,6 +263,8 @@ export function verifyArtifactIntegrity(
   return verifyArtifactDigestIntegrity(record, computedDigest);
 }
 
+export const evaluateArtifactIntegrity = verifyArtifactIntegrity;
+
 /**
  * Computes SHA-256 digest over the final PDF artefact bytes.
  * Used by PBI-042 to bind the cryptographic seal to the actual document bytes.

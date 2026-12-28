@@ -28,7 +28,6 @@
  *   - SealReportResult
  *
  * DEPENDENCIES:
- *   - node:crypto
  *   - ./ReportSealEngine
  *   - ./ReportSealStore
  *   - ./types
@@ -40,11 +39,9 @@
  * ============================================================
  */
 
-import crypto from 'node:crypto';
 import {
-  canonicalizeObject,
+  createReportSealRecord,
   createReportSealRecordWithArtifact,
-  deriveShortCode,
 } from './ReportSealEngine.js';
 import { ReportSealStore, type ReportSealStoreDeps } from './ReportSealStore.js';
 import type {
@@ -132,12 +129,20 @@ export class ReportSealingGateway {
       );
     }
 
-    // 1. Derive authoritative canonicalJson, sealId, and shortCode from CanonicalSealPayload
-    const canonicalJson = canonicalizeObject(
-      input.canonicalPayload as unknown as Record<string, unknown>
-    );
-    const sealId = crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
-    const shortCode = deriveShortCode(sealId);
+    const sealOptions = {
+      parcelId: input.parcelId,
+      reportType: input.reportType,
+      dossierProfile: input.dossierProfile,
+      generatedByUserId: input.generatedByUserId,
+      expiresAt: input.expiresAt ?? null,
+      supersedesSealId: input.supersedesSealId,
+      statutorySchemeVersion: input.statutorySchemeVersion,
+      zoningRuleHash: input.zoningRuleHash,
+    };
+
+    // 1. Derive authoritative canonicalJson, sealId, and shortCode via ReportSealEngine
+    const previewRecord = createReportSealRecord(input.canonicalPayload, sealOptions);
+    const { canonicalJson, id: sealId, shortCode } = previewRecord;
 
     // 2. Render or accept final PDF bytes with the authoritative sealId & shortCode
     let rawPdfBytes: Uint8Array | Buffer | undefined;
@@ -156,26 +161,16 @@ export class ReportSealingGateway {
     // 3. Assemble complete ReportSealRecord with artifact digest and explicit dossierProfile
     const sealRecord = createReportSealRecordWithArtifact(
       input.canonicalPayload,
-      {
-        parcelId: input.parcelId,
-        reportType: input.reportType,
-        dossierProfile: input.dossierProfile,
-        generatedByUserId: input.generatedByUserId,
-        expiresAt: input.expiresAt ?? null,
-        supersedesSealId: input.supersedesSealId,
-        statutorySchemeVersion: input.statutorySchemeVersion,
-        zoningRuleHash: input.zoningRuleHash,
-      },
+      sealOptions,
       pdfBytes
     );
 
     // 4. Enforce gateway cryptographic invariants before persistence
-    const verifiedCanonicalDigest = crypto
-      .createHash('sha256')
-      .update(sealRecord.canonicalJson)
-      .digest('hex')
-      .toLowerCase();
-    if (verifiedCanonicalDigest !== sealRecord.id || sealRecord.id !== sealId) {
+    if (
+      sealRecord.canonicalJson !== canonicalJson ||
+      sealRecord.id !== sealId ||
+      !/^[a-f0-9]{64}$/.test(sealRecord.id)
+    ) {
       throw new Error('SEAL_DIGEST_INVARIANT_VIOLATION: SHA-256(canonicalJson) !== sealRecord.id.');
     }
     if (!sealRecord.pdfBinarySha256 || !/^[a-f0-9]{64}$/.test(sealRecord.pdfBinarySha256)) {
