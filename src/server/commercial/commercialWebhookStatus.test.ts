@@ -28,6 +28,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Created unit test suite for terminal commercial webhook persistence.
+ *   - 2026-12-27: Added route registration check verifying POST /api/commercial/webhook/payment
+ *     is mounted with planningLimiter in server.ts.
  * ============================================================
  */
 
@@ -188,5 +190,16 @@ describe('commercialWebhookStatus', () => {
     assert.equal(res2.status, 'COMPLETE');
     assert.equal(store['commercial_transactions/pf_complete_201']?.status, 'COMPLETE');
     assert.equal(store['commercial_transactions/pf_late_cancel_201'], undefined);
+  });
+
+  it('mounts POST /api/commercial/webhook/payment with rate limiting in server.ts', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    assert.match(
+      serverSource,
+      /app\.post\(\s*['"]\/api\/commercial\/webhook\/payment['"]\s*,\s*planningLimiter\s*,/,
+      'POST /api/commercial/webhook/payment must be guarded with planningLimiter'
+    );
   });
 });
