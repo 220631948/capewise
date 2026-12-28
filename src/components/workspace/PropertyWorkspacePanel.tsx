@@ -86,7 +86,7 @@ import {
   Clock,
   ShieldCheck
 } from 'lucide-react';
-import { Button, Badge } from '@/components/ui';
+import { Button, Badge, ToggleButton, ToggleGroup } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { IconButton } from '@/components/ui/IconButton';
@@ -2294,8 +2294,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </div>
             
             {/* Tab Controls */}
-            <div className="flex items-center gap-1 bg-surface-100 p-1 rounded-lg">
-              <button
+            <ToggleGroup label="Intelligence hub section" className="flex items-center gap-1 bg-surface-100 p-1 rounded-lg">
+              <ToggleButton
+                pressed={activeRelationalTab === 'notes'}
                 onClick={() => setActiveRelationalTab('notes')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
                   activeRelationalTab === 'notes' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
@@ -2303,8 +2304,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               >
                 <StickyNote className="w-3.5 h-3.5" />
                 Notes & Keep
-              </button>
-              <button
+              </ToggleButton>
+              <ToggleButton
+                pressed={activeRelationalTab === 'observations'}
                 onClick={() => setActiveRelationalTab('observations')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
                   activeRelationalTab === 'observations' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
@@ -2312,8 +2314,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               >
                 <ClipboardList className="w-3.5 h-3.5" />
                 Field Obs
-              </button>
-              <button
+              </ToggleButton>
+              <ToggleButton
+                pressed={activeRelationalTab === 'leads'}
                 onClick={() => setActiveRelationalTab('leads')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
                   activeRelationalTab === 'leads' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
@@ -2321,8 +2324,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 CRM Leads
-              </button>
-            </div>
+              </ToggleButton>
+            </ToggleGroup>
           </div>
 
           {/* TAB CONTENT: PROPERTY NOTES / KEEP SYNC */}

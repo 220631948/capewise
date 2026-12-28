@@ -32,7 +32,7 @@ import {
   RefreshCw,
   Loader2,
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button } from '@/components/ui';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, ToggleButton, ToggleGroup } from '@/components/ui';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import {
   isWithinCapeTownBounds,
@@ -489,24 +489,25 @@ export const SitesTab: React.FC = () => {
         <>
           {/* Site selector when multiple tenant sites exist */}
           {sites.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2">
+            <ToggleGroup label="Saved solar sites" className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Saved Sites:</span>
               {sites.map((site) => (
-                <Button
-                  key={site.id}
-                  type="button"
-                  size="sm"
-                  variant={site.id === selectedSite.id ? 'default' : 'outline'}
-                  onClick={() => {
-                    setSelectedSiteId(site.id);
-                    setActiveRoofId(site.roofCaptures[0]?.id ?? '');
-                  }}
-                  className="text-xs"
-                >
-                  {site.name}
-                </Button>
+                <ToggleButton key={site.id} pressed={site.id === selectedSite.id} asChild>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={site.id === selectedSite.id ? 'default' : 'outline'}
+                    onClick={() => {
+                      setSelectedSiteId(site.id);
+                      setActiveRoofId(site.roofCaptures[0]?.id ?? '');
+                    }}
+                    className="text-xs"
+                  >
+                    {site.name}
+                  </Button>
+                </ToggleButton>
               ))}
-            </div>
+            </ToggleGroup>
           )}
 
           {/* Site Metadata */}
@@ -561,9 +562,9 @@ export const SitesTab: React.FC = () => {
                 {selectedSite.roofCaptures.map((capture) => {
                   const isSelected = capture.id === activeRoof?.id;
                   return (
-                    <button
+                    <ToggleButton
                       key={capture.id}
-                      type="button"
+                      pressed={isSelected}
                       onClick={() => setActiveRoofId(capture.id)}
                       className={`w-full text-left p-3 rounded-lg border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                         isSelected
@@ -581,7 +582,7 @@ export const SitesTab: React.FC = () => {
                         <span>Area: {capture.estimatedAreaM2} m²</span>
                         <span>Pitch: {capture.pitchDegrees}°</span>
                       </div>
-                    </button>
+                    </ToggleButton>
                   );
                 })}
               </div>

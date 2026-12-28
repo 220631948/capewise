@@ -68,6 +68,7 @@
  * ============================================================
  */
 import React, { useState, useEffect, useRef } from 'react';
+import { DisclosureTrigger } from '@/components/ui';
 import { 
   Gauge, 
   Wifi, 
@@ -397,7 +398,8 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
   if (!isOpen) {
     return (
-      <button
+      <DisclosureTrigger
+        expanded={false}
         id="open-spatial-diagnostics-btn"
         onClick={() => {
           setIsOpen(true);
@@ -409,11 +411,11 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         )}
         title="Telemetry & GIS Performance Logs"
       >
-        <Gauge className="w-4 h-4 shrink-0 text-state-error" />
+        <Gauge className="w-4 h-4 shrink-0 text-state-error" aria-hidden="true" />
         <span className="tabular-nums font-mono text-xs font-semibold tracking-wide whitespace-nowrap">
           {fps} FPS | Avg: {averageLatency > 0 ? `${averageLatency}ms` : '0ms'} | {user ? 'AUTH' : 'ANON'}
         </span>
-      </button>
+      </DisclosureTrigger>
     );
   }
 

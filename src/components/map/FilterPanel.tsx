@@ -70,7 +70,7 @@ import {
 } from 'lucide-react';
 import { useMapFilters } from '@/hooks/useMapFilters';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/Button';
+import { Button, ToggleButton, ToggleGroup } from '@/components/ui';
 import {
   mapFilterStore,
   useMapFilterStore,
@@ -412,20 +412,20 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">
                   Allotment Area
                 </h3>
-                <div className="flex flex-wrap gap-2">
+                <ToggleGroup label="Active allotment area filters" className="flex flex-wrap gap-2">
                   {filters.allotmentAreas.map((area) => (
-                    <button
+                    <ToggleButton
                       key={area}
-                      type="button"
+                      pressed={true}
                       onClick={() => toggleArrayItem(filters.allotmentAreas, area, 'allotmentAreas')}
                       aria-label={`Remove allotment area filter ${area}`}
                       className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/40 ring-1 ring-primary-500/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <span>{area}</span>
                       <X className="w-3 h-3" aria-hidden="true" />
-                    </button>
+                    </ToggleButton>
                   ))}
-                </div>
+                </ToggleGroup>
               </div>
             )}
             {filters.zonings.length > 0 && (
@@ -433,20 +433,20 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">
                   Zoning
                 </h3>
-                <div className="flex flex-wrap gap-2">
+                <ToggleGroup label="Active zoning filters" className="flex flex-wrap gap-2">
                   {filters.zonings.map((zoningCode) => (
-                    <button
+                    <ToggleButton
                       key={zoningCode}
-                      type="button"
+                      pressed={true}
                       onClick={() => toggleArrayItem(filters.zonings, zoningCode, 'zonings')}
                       aria-label={`Remove zoning filter ${zoningCode}`}
                       className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/40 ring-1 ring-primary-500/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <span>{zoningCode}</span>
                       <X className="w-3 h-3" aria-hidden="true" />
-                    </button>
+                    </ToggleButton>
                   ))}
-                </div>
+                </ToggleGroup>
               </div>
             )}
           </div>

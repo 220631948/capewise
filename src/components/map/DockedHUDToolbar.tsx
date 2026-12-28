@@ -54,6 +54,7 @@
  */
 
 import React, { useState, useCallback } from 'react';
+import { DisclosureTrigger } from '@/components/ui';
 import {
   MousePointer,
   Users,
@@ -471,10 +472,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
       </button>
 
       {/* 7. Map Legend Toggle */}
-      <button
-        type="button"
+      <DisclosureTrigger
+        expanded={isLegendExpanded}
         onClick={handleToggleLegend}
-        aria-pressed={isLegendExpanded}
         title="Toggle Map Legend & Layer Symbology"
         aria-label="Toggle map legend"
         className={cn(
@@ -486,7 +486,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
       >
         <Layers className="w-4 h-4" />
         <span className="hidden sm:inline">Legend</span>
-      </button>
+      </DisclosureTrigger>
 
       {/* Clear Tool State affordance if a tool is active */}
       {activePrimaryTool !== 'none' && (

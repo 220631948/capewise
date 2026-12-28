@@ -56,6 +56,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { ToggleButton } from '@/components/ui';
 import { 
   Building2,
   Layers,
@@ -478,7 +479,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
             {/* 3D Massing & AI Action Bar */}
             <div className="flex items-center gap-2">
-              <button
+              <ToggleButton
+                pressed={Boolean(is3dEnvelopeActive)}
                 onClick={() => {
                   if (onToggle3dEnvelope) {
                     onToggle3dEnvelope(!is3dEnvelopeActive, proposedScenario);
@@ -490,9 +492,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
                 }`}
               >
-                <Box className="w-4 h-4" />
+                <Box className="w-4 h-4" aria-hidden="true" />
                 <span>{is3dEnvelopeActive ? '3D Envelope ON' : 'Show 3D Envelope'}</span>
-              </button>
+              </ToggleButton>
 
               <button
                 onClick={handleRunAiEvaluation}

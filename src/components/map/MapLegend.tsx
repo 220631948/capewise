@@ -100,6 +100,7 @@
 import React, { useState, useMemo } from 'react';
 import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car, Building2, Landmark, FlaskConical, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { DisclosureTrigger, ToggleButton, ToggleGroup } from '@/components/ui';
 import { getZoningLegendItems, getLandUseLegendItems } from './ThematicStyles';
 import { getLayer, resolveCanonicalId } from '@/registry/mapLayerRegistry';
 import { SymbologyLegend } from './SymbologyLegend';
@@ -397,39 +398,42 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     >
       {/* Legend Title Bar */}
       {!isOpen ? (
-        <button 
+        <DisclosureTrigger
+          expanded={false}
           onClick={() => setPersistedOpen(true)}
           aria-label="Expand map legend panel"
           className="px-4 py-3 border-b border-border-default/70 flex items-center justify-between w-full hover:bg-muted/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
         >
           <h2 className="text-[11px] font-bold tracking-normal text-fg-secondary font-mono flex items-center gap-1.5 m-0 p-0">
-            <Layers className="h-3.5 w-3.5 text-primary-500" />
+            <Layers className="h-3.5 w-3.5 text-primary-500" aria-hidden="true" />
             Map Legend
           </h2>
-          <ChevronUp className="h-3.5 w-3.5 text-surface-500" />
-        </button>
+          <ChevronUp className="h-3.5 w-3.5 text-surface-500" aria-hidden="true" />
+        </DisclosureTrigger>
       ) : (
         <div className="px-3 py-1.5 border-b border-border-default/70 flex items-center justify-between w-full min-h-[44px]">
           <h2 className="text-[11px] font-bold tracking-normal text-fg-secondary font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
-            <Layers className="h-3.5 w-3.5 text-primary-500" />
+            <Layers className="h-3.5 w-3.5 text-primary-500" aria-hidden="true" />
             Map Legend
           </h2>
           <div className="flex items-center gap-0.5">
-            <button
+            <DisclosureTrigger
+              expanded={true}
               onClick={() => setPersistedOpen(false)}
               aria-label="Minimize Map Legend"
               title="Minimize Map Legend"
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
-              <ChevronDown className="h-3.5 w-3.5" />
-            </button>
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            </DisclosureTrigger>
             <button
+              type="button"
               onClick={() => setPersistedOpen(false)}
               aria-label="Close Map Legend"
               title="Close Map Legend"
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-state-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -438,8 +442,9 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       {isOpen && (
         <>
           {/* Tabs */}
-          <div className="flex p-1 bg-muted/60 border-b border-border-default/70 shrink-0">
-            <button
+          <ToggleGroup label="Legend view" className="flex p-1 bg-muted/60 border-b border-border-default/70 shrink-0">
+            <ToggleButton
+              pressed={legendTab === 'active'}
               onClick={() => setLegendTab('active')}
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
@@ -449,8 +454,9 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               )}
             >
               Active ({activeLegendItems.length})
-            </button>
-            <button
+            </ToggleButton>
+            <ToggleButton
+              pressed={legendTab === 'reference'}
               onClick={() => setLegendTab('reference')}
               className={cn(
                 "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
@@ -460,8 +466,8 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               )}
             >
               Reference Guide
-            </button>
-          </div>
+            </ToggleButton>
+          </ToggleGroup>
 
           {/* Legend Entries */}
           <div className="p-4 overflow-y-auto space-y-4 custom-scrollbar max-h-[320px] bg-elevated/85">

@@ -44,7 +44,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
-import { Button, Card, IconButton, Input, Textarea, Badge } from '@/components/ui';
+import { Button, Card, DisclosureTrigger, IconButton, Input, Textarea, Badge, ToggleButton, ToggleGroup } from '@/components/ui';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -263,14 +263,16 @@ const SortableTaskItem = ({
     >
       <div className="flex items-start gap-3 w-full">
         {!isSubtask && subtaskCount > 0 && (
-          <IconButton
-            type="button"
-            size="compact"
-            icon={isExpanded ? ChevronDown : ChevronRight}
-            label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
-            onClick={onToggleExpand}
-            className="mt-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600"
-          />
+          <DisclosureTrigger expanded={isExpanded} asChild>
+            <IconButton
+              type="button"
+              size="compact"
+              icon={isExpanded ? ChevronDown : ChevronRight}
+              label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
+              onClick={onToggleExpand}
+              className="mt-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600"
+            />
+          </DisclosureTrigger>
         )}
         
         <div
@@ -620,10 +622,11 @@ export const TasksPage = () => {
       {!isLoading && localTasks.length > 0 && (
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-surface-50 p-3 rounded-xl border border-surface-200">
           <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <ToggleGroup label="Filter tasks by status" className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
                {(['all', 'todo', 'in_progress', 'done'] as const).map((f) => (
-                <button 
+                <ToggleButton
                   key={f}
+                  pressed={statusFilter === f}
                   onClick={() => setStatusFilter(f)}
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
@@ -633,14 +636,15 @@ export const TasksPage = () => {
                   )}
                 >
                   {f === 'all' ? 'All' : f.replace('_', ' ')}
-                </button>
+                </ToggleButton>
               ))}
-            </div>
+            </ToggleGroup>
 
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <ToggleGroup label="Filter tasks by priority" className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
                {(['all', 'low', 'medium', 'high'] as const).map((p) => (
-                <button 
+                <ToggleButton
                   key={p}
+                  pressed={filterPriority === p}
                   onClick={() => setFilterPriority(p)}
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
@@ -650,9 +654,9 @@ export const TasksPage = () => {
                   )}
                 >
                   {p}
-                </button>
+                </ToggleButton>
               ))}
-            </div>
+            </ToggleGroup>
           </div>
           
           <div className="flex items-center gap-2 mt-2 lg:mt-0">

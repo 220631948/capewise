@@ -49,9 +49,9 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Globe, Info, ChevronUp, ChevronDown } from 'lucide-react';
-import { IconButton } from '@/components/ui/IconButton';
+import { DisclosureTrigger, IconButton } from '@/components/ui';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 
@@ -80,6 +80,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
   style,
 }) => {
   const [legendOpen, setLegendOpen] = useState(false);
+  const legendPanelId = useId();
 
   return (
     <div
@@ -94,6 +95,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
       <AnimatePresence>
         {legendOpen && (
           <motion.div
+            id={legendPanelId}
             initial={{ opacity: 0, y: 8, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.95 }}
@@ -147,15 +149,16 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
         <span className="text-surface-300 dark:text-surface-700">|</span>
 
         {/* Legend Button */}
-        <button
-          type="button"
+        <DisclosureTrigger
+          expanded={legendOpen}
+          controlsId={legendOpen ? legendPanelId : undefined}
           onClick={() => setLegendOpen(!legendOpen)}
           className="min-h-[44px] px-2 inline-flex items-center gap-1 text-fg-secondary hover:text-primary-600 dark:hover:text-primary-400 cursor-pointer font-sans font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-lg"
           title="Toggle active layer legend"
         >
           <span>Legend</span>
-          {legendOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
-        </button>
+          {legendOpen ? <ChevronDown className="w-3 h-3" aria-hidden="true" /> : <ChevronUp className="w-3 h-3" aria-hidden="true" />}
+        </DisclosureTrigger>
 
         {onOpenAttribution && (
           <>

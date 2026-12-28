@@ -77,6 +77,7 @@ import { invalidateTenantBrandingCache } from '@/services/branding/clientBrandin
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import { 
   Shield, 
   Building2, 
@@ -1597,16 +1598,16 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Accent Theme Preset
                     </label>
-                    <div className="grid grid-cols-4 gap-2">
+                    <ToggleGroup label="Accent theme preset" className="grid grid-cols-4 gap-2">
                       {[
                         { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
                         { id: 'teal', name: 'Teal Lagoon', class: 'bg-layer-environment border-border-default' },
                         { id: 'emerald', name: 'Bio Emerald', class: 'bg-state-success-solid border-state-success-border' },
                         { id: 'slate', name: 'Raw Slate', class: 'bg-surface-800 border-surface-200' }
                       ].map((preset) => (
-                        <button
+                        <ToggleButton
                           key={preset.id}
-                          type="button"
+                          pressed={themeAccent === preset.id}
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
                             p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-surface-50 hover:bg-surface-50
@@ -1615,9 +1616,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         >
                           <div className={`w-5 h-5 rounded-full ${preset.class}`} />
                           <span className="text-[10px] font-bold text-surface-800 leading-relaxed truncate max-w-full">{preset.name}</span>
-                        </button>
+                        </ToggleButton>
                       ))}
-                    </div>
+                    </ToggleGroup>
                   </div>
 
                   {/* Organization Brand Logo Upload */}

@@ -73,6 +73,7 @@ import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain'
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { ToggleButton } from '@/components/ui';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
@@ -671,15 +672,17 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
                         )}
                       >
-                        <IconButton
-                          type="button"
-                          size="compact"
-                          icon={isVerified ? CheckSquare : Square}
-                          label={`Toggle ${item.title}`}
-                          onClick={() => handleToggleChecklistItem(item.id)}
-                          iconClassName={isVerified ? 'w-4 h-4 text-state-success' : 'w-4 h-4 text-surface-500'}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 rounded"
-                        />
+                        <ToggleButton pressed={isVerified} asChild>
+                          <IconButton
+                            type="button"
+                            size="compact"
+                            icon={isVerified ? CheckSquare : Square}
+                            label={`Toggle ${item.title}`}
+                            onClick={() => handleToggleChecklistItem(item.id)}
+                            iconClassName={isVerified ? 'w-4 h-4 text-state-success' : 'w-4 h-4 text-surface-500'}
+                            className="mt-0.5 text-surface-400 hover:text-primary-400 rounded"
+                          />
+                        </ToggleButton>
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-0.5">

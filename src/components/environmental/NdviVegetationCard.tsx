@@ -32,6 +32,7 @@
 import React from 'react';
 import { Trees, Satellite, Sun, Cloud, Layers, Check, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
 export interface NdviVegetationCardProps {
@@ -145,24 +146,26 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
 
       {/* Layer Toggle Action */}
       {onToggleLayer && (
-        <Button
-          variant={isLayerActive ? "secondary" : "outline"}
-          size="sm"
-          className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-state-success/30 text-state-success hover:bg-state-success/10"
-          onClick={onToggleLayer}
-        >
-          {isLayerActive ? (
-            <>
-              <Check className="h-3.5 w-3.5 mr-1.5 text-state-success" />
-              NDVI Dynamic Tile Layer Active
-            </>
-          ) : (
-            <>
-              <Layers className="h-3.5 w-3.5 mr-1.5" />
-              Toggle Sentinel-2 NDVI Overlay on Map
-            </>
-          )}
-        </Button>
+        <ToggleButton pressed={isLayerActive} asChild>
+          <Button
+            variant={isLayerActive ? "secondary" : "outline"}
+            size="sm"
+            className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-state-success/30 text-state-success hover:bg-state-success/10"
+            onClick={onToggleLayer}
+          >
+            {isLayerActive ? (
+              <>
+                <Check className="h-3.5 w-3.5 mr-1.5 text-state-success" />
+                NDVI Dynamic Tile Layer Active
+              </>
+            ) : (
+              <>
+                <Layers className="h-3.5 w-3.5 mr-1.5" />
+                Toggle Sentinel-2 NDVI Overlay on Map
+              </>
+            )}
+          </Button>
+        </ToggleButton>
       )}
 
       {/* Fallback & Licensing Notice */}

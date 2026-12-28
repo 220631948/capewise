@@ -79,6 +79,7 @@ import {
   X
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { DisclosureTrigger } from '@/components/ui';
 
 export type LeftDiscoveryTool = 
   | 'layers' 
@@ -354,8 +355,9 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
 
         {/* Bottom: Collapse Toggle & Tenant Switcher */}
         <div className="flex flex-col items-center gap-1 w-full">
-          <button
-            type="button"
+          <DisclosureTrigger
+            expanded={isExpanded}
+            controlsId={isExpanded ? 'left-discovery-rail-drawer' : undefined}
             onClick={() => {
               if (externalOnToggleExpanded) {
                 externalOnToggleExpanded();
@@ -365,12 +367,10 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             }}
             title={isExpanded ? 'Collapse Panel' : 'Expand Panel'}
             aria-label={isExpanded ? 'Collapse Discovery Panel' : 'Expand Discovery Panel'}
-            aria-expanded={isExpanded}
-            aria-controls="left-discovery-rail-drawer"
             className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
           >
             {isExpanded ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
-          </button>
+          </DisclosureTrigger>
         </div>
       </div>
 

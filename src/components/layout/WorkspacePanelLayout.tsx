@@ -116,7 +116,7 @@ import {
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
-import { ResizePresetMenu } from '@/components/ui';
+import { DisclosureTrigger, ResizePresetMenu } from '@/components/ui';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 
@@ -1002,14 +1002,14 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <span className="text-xs font-bold text-fg-primary uppercase tracking-wider font-display">
                   Property Intelligence
                 </span>
-                <button
-                  type="button"
+                <DisclosureTrigger
+                  expanded={true}
                   onClick={onToggleLayer}
                   className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close layers"
                 >
                   <X className="w-5 h-5" />
-                </button>
+                </DisclosureTrigger>
               </div>
               <div className="flex-1 overflow-y-auto overscroll-contain">
                 {layerPanelContent}
@@ -1084,8 +1084,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             )}
           >
             {leftPanelContent && !effectiveLeftOpen && (
-              <button
-                type="button"
+              <DisclosureTrigger
+                expanded={false}
                 onClick={() => {
                   setLeftSnap(leftSnap === 'peek' ? 'mid' : leftSnap);
                   effectiveToggleLeft?.();
@@ -1093,20 +1093,20 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-elevated border border-border-default shadow-lg text-xs font-semibold text-fg-secondary hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Open discovery panel"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 Discovery
-              </button>
+              </DisclosureTrigger>
             )}
             {!leftPanelContent && !isLayerOpen && onToggleLayer && (
-              <button
-                type="button"
+              <DisclosureTrigger
+                expanded={false}
                 onClick={onToggleLayer}
                 className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-elevated border border-border-default shadow-lg text-xs font-semibold text-fg-secondary hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Open layer panel"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 Layer
-              </button>
+              </DisclosureTrigger>
             )}
           </div>
         )}
@@ -1266,8 +1266,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
               {/* Edge Affordance when Left Discovery is collapsed */}
               {leftCollapsed && (
-                <button
-                  type="button"
+                <DisclosureTrigger
+                  expanded={false}
                   data-overlay-id="expand-discovery-rail"
                   onClick={() => {
                     expandPanel(activeLeftPanelRef.current, '22%');
@@ -1279,8 +1279,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                   title="Expand Discovery Rail"
                   aria-label="Expand Discovery Rail"
                 >
-                  <ChevronRight className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                </button>
+                  <ChevronRight className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                </DisclosureTrigger>
               )}
             </div>
           </Panel>
@@ -1529,8 +1529,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               )}
 
               {sidebarCollapsed && (
-                <button
-                  type="button"
+                <DisclosureTrigger
+                  expanded={false}
                   onClick={() => {
                     expandPanel(activeSidebarRef.current, '20%');
                     setSidebarCollapsed(false);
@@ -1541,13 +1541,13 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                   title="Expand Navigation Sidebar"
                   aria-label="Expand Navigation Sidebar"
                 >
-                  <ChevronRight className="w-4 h-4 text-primary-400" />
-                </button>
+                  <ChevronRight className="w-4 h-4 text-primary-400" aria-hidden="true" />
+                </DisclosureTrigger>
               )}
 
               {layerCollapsed && (
-                <button
-                  type="button"
+                <DisclosureTrigger
+                  expanded={false}
                   onClick={() => {
                     expandPanel(activeLayerPanelRef.current, '18%');
                     setLayerCollapsed(false);
@@ -1561,8 +1561,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                   title="Expand Property Intelligence Panel"
                   aria-label="Expand Property Intelligence Panel"
                 >
-                  <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                </button>
+                  <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                </DisclosureTrigger>
               )}
             </div>
           </Panel>

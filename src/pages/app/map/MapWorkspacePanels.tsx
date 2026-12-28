@@ -62,6 +62,7 @@ import {
 import type { DrawMode } from "@/components/map/DrawToolbar";
 import type { Annotation } from "@/hooks/useAnnotations";
 import { cn } from "@/lib/utils";
+import { DisclosureTrigger, ToggleButton, ToggleGroup } from "@/components/ui";
 
 const LayerPanel = lazy(() =>
   import("@/components/map/LayerPanel").then((m) => ({ default: m.LayerPanel }))
@@ -211,8 +212,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
   if (!isExpanded) {
     return (
       <div className="flex-1 flex flex-col items-center py-4 gap-4 bg-canvas border-r border-border-default">
-        <button
-          type="button"
+        <DisclosureTrigger
+          expanded={false}
           onClick={() => {
             setIsPanelExpanded(true);
             toggleAccordion("layers");
@@ -221,10 +222,10 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
           title="Active Layers & Stylers"
           aria-label="Expand and show layers"
         >
-          <Layers className="w-5 h-5" />
-        </button>
-        <button
-          type="button"
+          <Layers className="w-5 h-5" aria-hidden="true" />
+        </DisclosureTrigger>
+        <DisclosureTrigger
+          expanded={false}
           onClick={() => {
             setIsPanelExpanded(true);
             toggleAccordion("algoliaSearch");
@@ -233,10 +234,10 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
           title="Algolia Parcel Search"
           aria-label="Expand and search parcels"
         >
-          <MapIcon className="w-5 h-5" />
-        </button>
-        <button
-          type="button"
+          <MapIcon className="w-5 h-5" aria-hidden="true" />
+        </DisclosureTrigger>
+        <DisclosureTrigger
+          expanded={false}
           onClick={() => {
             setIsPanelExpanded(true);
           }}
@@ -244,8 +245,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
           title="Municipal Valuation Filters"
           aria-label="Expand municipal filters"
         >
-          <Building2 className="w-5 h-5" />
-        </button>
+          <Building2 className="w-5 h-5" aria-hidden="true" />
+        </DisclosureTrigger>
       </div>
     );
   }
@@ -390,9 +391,9 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   <span className="text-[11px] font-semibold text-fg-secondary px-1">
                     Select stat profile:
                   </span>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    <button
-                      type="button"
+                  <ToggleGroup label="Crime statistic profile" className="grid grid-cols-1 gap-1.5">
+                    <ToggleButton
+                      pressed={crimeCategory === "burglary"}
                       onClick={() => setCrimeCategory("burglary")}
                       className={cn(
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -408,9 +409,9 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                       <span className="font-mono text-[11px] tracking-normal text-state-error tabular-nums">
                         High (hotspot)
                       </span>
-                    </button>
-                    <button
-                      type="button"
+                    </ToggleButton>
+                    <ToggleButton
+                      pressed={crimeCategory === "contact"}
                       onClick={() => setCrimeCategory("contact")}
                       className={cn(
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -423,9 +424,9 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                         <span className="h-2 w-2 rounded-full bg-state-warning" />
                         Contact Crimes (SAPS)
                       </span>
-                    </button>
-                    <button
-                      type="button"
+                    </ToggleButton>
+                    <ToggleButton
+                      pressed={crimeCategory === "theft"}
                       onClick={() => setCrimeCategory("theft")}
                       className={cn(
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -438,8 +439,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                         <span className="h-2 w-2 rounded-full bg-state-success" />
                         Common Theft (SAPS)
                       </span>
-                    </button>
-                  </div>
+                    </ToggleButton>
+                  </ToggleGroup>
                 </div>
               )}
             </div>

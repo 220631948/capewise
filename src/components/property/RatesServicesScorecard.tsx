@@ -63,6 +63,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import { formatZar } from '@/utils/formatters';
 import {
   buildRatesCalculatorPath,
@@ -338,10 +339,14 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           </div>
         </div>
         
-        <div className="flex items-center gap-1 self-stretch sm:self-auto bg-surface-900/60 p-0.5 border border-surface-800 rounded-lg">
+        <ToggleGroup
+          label="Tariff financial year"
+          className="flex items-center gap-1 self-stretch sm:self-auto bg-surface-900/60 p-0.5 border border-surface-800 rounded-lg"
+        >
           {['2024', '2025', '2026'].map((yr) => (
-            <button
+            <ToggleButton
               key={yr}
+              pressed={selectedYear === yr}
               onClick={() => setSelectedYear(yr)}
               className={cn(
                 "min-h-6 flex-1 sm:flex-initial px-2.5 py-0.5 text-caption font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
@@ -351,9 +356,9 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               )}
             >
               FY{yr}
-            </button>
+            </ToggleButton>
           ))}
-        </div>
+        </ToggleGroup>
       </div>
       
       {/* 4-Tile Responsive Grid Layout */}

@@ -85,6 +85,7 @@ import { DEAL_STAGES_ORDERED, DEAL_STAGE_LABELS, isValidLngLat } from '@/types/d
 import { DataConfidenceTier } from '@/types/confidence';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
@@ -654,31 +655,30 @@ const AddDealDialogInner: React.FC<
           )}
 
           {/* Expandable Captured Underwriting & Spatial Evidence Preview */}
-          <div className="rounded-xl border border-border-default bg-muted/70 overflow-hidden text-xs">
-            <button
-              type="button"
-              onClick={() => setIsEvidenceExpanded(!isEvidenceExpanded)}
-              className="w-full p-2.5 flex items-center justify-between text-left hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <FileCheck className="w-4 h-4 text-primary-500" />
-                <span className="font-bold font-display text-[11px] text-fg-primary">
-                  Captured Underwriting & Spatial Evidence
-                </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
-                  v1.0 Frozen Snapshot
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-surface-500">
-                <span className="text-[10px]">
-                  {isEvidenceExpanded ? 'Collapse' : 'Preview Evidence'}
-                </span>
-                {isEvidenceExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </div>
-            </button>
+          <Disclosure open={isEvidenceExpanded} onOpenChange={setIsEvidenceExpanded}>
+            <div className="rounded-xl border border-border-default bg-muted/70 overflow-hidden text-xs">
+              <DisclosureTrigger
+                expanded={isEvidenceExpanded}
+                className="w-full p-2.5 flex items-center justify-between text-left hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring cursor-pointer"
+              >
+                <div className="flex items-center gap-2">
+                  <FileCheck className="w-4 h-4 text-primary-500" />
+                  <span className="font-bold font-display text-[11px] text-fg-primary">
+                    Captured Underwriting & Spatial Evidence
+                  </span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
+                    v1.0 Frozen Snapshot
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-surface-500">
+                  <span className="text-[10px]">
+                    {isEvidenceExpanded ? 'Collapse' : 'Preview Evidence'}
+                  </span>
+                  {isEvidenceExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </div>
+              </DisclosureTrigger>
 
-            {isEvidenceExpanded && (
-              <div className="p-3 pt-0 border-t border-border-default space-y-2 mt-2">
+              <DisclosureContent className="p-3 pt-0 border-t border-border-default space-y-2 mt-2">
                 <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-fg-secondary">
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Cadastral Area Extent:</span>
@@ -726,9 +726,9 @@ const AddDealDialogInner: React.FC<
                     Saving this deal will freeze these spatial findings, statutory rates, and due-diligence items into an audit-proof investment dossier on the CRM board.
                   </span>
                 </div>
-              </div>
-            )}
-          </div>
+              </DisclosureContent>
+            </div>
+          </Disclosure>
 
           {/* Notes & Zoning Context */}
           <div>

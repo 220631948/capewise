@@ -38,6 +38,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import { useToast } from '@/components/ui/useToast';
 import {
   calculateStatutoryBulk,
@@ -614,7 +615,10 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
       )}
 
       {/* Stepper Progress */}
-      <div className="flex items-center justify-between gap-2 overflow-x-auto pb-2">
+      <ToggleGroup
+        label="Rezoning wizard steps"
+        className="flex items-center justify-between gap-2 overflow-x-auto pb-2"
+      >
         {[
           { num: 1, label: 'Cadastre & Baseline' },
           { num: 2, label: 'Proposed Rights' },
@@ -622,9 +626,9 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
           { num: 4, label: 'SPLUMA Principles' },
           { num: 5, label: 'AI Motivation Draft' },
         ].map((s) => (
-          <button
+          <ToggleButton
             key={s.num}
-            type="button"
+            pressed={currentStep === s.num}
             onClick={() => setCurrentStep(s.num)}
             className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[44px] transition-all cursor-pointer ${
               currentStep === s.num
@@ -638,9 +642,9 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               {s.num}
             </span>
             <span>{s.label}</span>
-          </button>
+          </ToggleButton>
         ))}
-      </div>
+      </ToggleGroup>
 
       {/* Step 1: Cadastre & Baseline */}
       {currentStep === 1 && (

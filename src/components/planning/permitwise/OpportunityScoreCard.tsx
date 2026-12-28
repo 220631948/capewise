@@ -43,6 +43,13 @@
 
 import React, { useState, useMemo } from 'react';
 import { Checkbox } from '@/components/ui/Checkbox';
+import {
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  ToggleButton,
+  ToggleGroup,
+} from '@/components/ui';
 import { ErfRecord } from '@/types/spatial';
 import {
   OpportunityScoringService,
@@ -479,25 +486,24 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       </div>
 
       {/* 6. Interactive What-If Scenario Simulator (Collapsible) */}
-      <div className="border border-border-default rounded-xl overflow-hidden bg-elevated/40">
-        <button
-          type="button"
-          onClick={() => setIsScenarioOpen(!isScenarioOpen)}
-          className="w-full p-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-muted/30 transition-colors"
-        >
-          <span className="text-xs font-bold text-fg-primary flex items-center gap-2">
-            <Sliders className="w-3.5 h-3.5 text-primary-500" />
-            Interactive Scenario Simulator (What-If Analysis)
-          </span>
-          {isScenarioOpen ? (
-            <ChevronUp className="w-4 h-4 text-surface-500" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-surface-500" />
-          )}
-        </button>
+      <Disclosure open={isScenarioOpen} onOpenChange={setIsScenarioOpen}>
+        <div className="border border-border-default rounded-xl overflow-hidden bg-elevated/40">
+          <DisclosureTrigger
+            expanded={isScenarioOpen}
+            className="w-full p-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-muted/30 transition-colors"
+          >
+            <span className="text-xs font-bold text-fg-primary flex items-center gap-2">
+              <Sliders className="w-3.5 h-3.5 text-primary-500" />
+              Interactive Scenario Simulator (What-If Analysis)
+            </span>
+            {isScenarioOpen ? (
+              <ChevronUp className="w-4 h-4 text-surface-500" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-surface-500" />
+            )}
+          </DisclosureTrigger>
 
-        {isScenarioOpen && (
-          <div className="p-4 pt-1 border-t border-border-default space-y-4">
+          <DisclosureContent className="p-4 pt-1 border-t border-border-default space-y-4">
             {/* Existing Built GFA slider */}
             <div>
               <div className="flex justify-between text-xs font-medium text-fg-secondary mb-1.5">
@@ -522,11 +528,11 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               <label className="text-xs font-medium text-fg-secondary block mb-1.5">
                 Public Transport Parking Overlay Zone
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <ToggleGroup label="Public transport parking overlay zone" className="grid grid-cols-3 gap-2">
                 {(['STANDARD', 'PT1', 'PT2'] as ParkingZone[]).map((zone) => (
-                  <button
+                  <ToggleButton
                     key={zone}
-                    type="button"
+                    pressed={parkingZone === zone}
                     onClick={() => setParkingZone(zone)}
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       parkingZone === zone
@@ -535,9 +541,9 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     }`}
                   >
                     {zone}
-                  </button>
+                  </ToggleButton>
                 ))}
-              </div>
+              </ToggleGroup>
             </div>
 
             {/* Infrastructure Tier select */}
@@ -545,11 +551,11 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               <label className="text-xs font-medium text-fg-secondary block mb-1.5">
                 Infrastructure Servicing Capacity
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <ToggleGroup label="Infrastructure servicing capacity" className="grid grid-cols-3 gap-2">
                 {(['OPTIMAL', 'ADEQUATE', 'CONSTRAINED'] as InfrastructureTier[]).map((tier) => (
-                  <button
+                  <ToggleButton
                     key={tier}
-                    type="button"
+                    pressed={infrastructureTier === tier}
                     onClick={() => setInfrastructureTier(tier)}
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       infrastructureTier === tier
@@ -558,9 +564,9 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     }`}
                   >
                     {tier}
-                  </button>
+                  </ToggleButton>
                 ))}
-              </div>
+              </ToggleGroup>
             </div>
 
             {/* Blocker simulation toggles */}
@@ -611,9 +617,9 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                 </div>
               </div>
             </div>
-          </div>
-        )}
-      </div>
+          </DisclosureContent>
+        </div>
+      </Disclosure>
 
       {/* 7. Legal Disclaimer Banner */}
       <div className="p-3 bg-muted/60 rounded-xl border border-border-default flex items-start gap-2.5">

@@ -101,7 +101,7 @@ import distance from '@turf/distance';
 import { point, polygon } from '@turf/helpers';
 // Aliased: the call site binds a local `const buffer`, which would shadow the import.
 import turfBuffer from '@turf/buffer';
-import { Button } from '@/components/ui/Button';
+import { Button, DisclosureTrigger, ToggleButton, ToggleGroup } from '@/components/ui';
 import { useToast } from '@/components/ui/useToast';
 import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
@@ -563,13 +563,14 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
+          <DisclosureTrigger
+            expanded={!isMinimized}
             onClick={() => setIsMinimized(!isMinimized)}
             aria-label={isMinimized ? "Expand Geoprocessing Engine" : "Minimize Geoprocessing Engine"}
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-muted hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            {isMinimized ? <Maximize2 className="w-4 h-4" /> : <Minimize2 className="w-4 h-4" />}
-          </button>
+            {isMinimized ? <Maximize2 className="w-4 h-4" aria-hidden="true" /> : <Minimize2 className="w-4 h-4" aria-hidden="true" />}
+          </DisclosureTrigger>
           <button
             onClick={onClose}
             aria-label="Close Geoprocessing Engine"
@@ -623,10 +624,11 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-6 gap-1.5">
+                  <ToggleGroup label="Geodesic catchment radius presets" className="grid grid-cols-6 gap-1.5">
                     {BUFFER_PRESETS.map(preset => (
-                      <button
+                      <ToggleButton
                         key={preset}
+                        pressed={bufferRadiusMeters === preset}
                         onClick={() => setBufferRadiusMeters(preset)}
                         className={cn(
                           "min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center",
@@ -636,9 +638,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                         )}
                       >
                         {preset >= 1000 ? `${preset / 1000}k` : `${preset}m`}
-                      </button>
+                      </ToggleButton>
                     ))}
-                  </div>
+                  </ToggleGroup>
 
                   {/* Interactive Slider */}
                   <div className="pt-2 min-h-[44px] flex flex-col justify-center">
@@ -802,12 +804,13 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs border-b border-border-default/70 pb-2">
                   <div className="flex items-center gap-2">
-                    <button
+                    <ToggleButton
+                      pressed={intersectedParcels.length > 0 && selectedParcelIds.length === intersectedParcels.length}
                       onClick={toggleSelectAll}
                       className="min-h-[44px] px-3 flex items-center text-xs font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       {selectedParcelIds.length === intersectedParcels.length ? 'Deselect All' : 'Select All'}
-                    </button>
+                    </ToggleButton>
                   </div>
                   <span className="tabular-nums font-mono text-xs font-semibold text-surface-500">
                     {selectedParcelIds.length} of {intersectedParcels.length} selected

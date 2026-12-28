@@ -80,6 +80,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import { useToast } from '@/components/ui/useToast';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
@@ -975,9 +976,9 @@ export const ValuationAppealsPage: React.FC = () => {
                   <span className="text-xs font-medium text-surface-600 dark:text-surface-400 block mb-1.5">
                     Select Statutory Form Category
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
+                  <ToggleGroup label="Statutory form category" className="grid grid-cols-2 gap-2">
+                    <ToggleButton
+                      pressed={formType === 'FORM_A_RESIDENTIAL'}
                       onClick={() => setFormType('FORM_A_RESIDENTIAL')}
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_A_RESIDENTIAL'
@@ -986,9 +987,9 @@ export const ValuationAppealsPage: React.FC = () => {
                       }`}
                     >
                       Form A: Residential
-                    </button>
-                    <button
-                      type="button"
+                    </ToggleButton>
+                    <ToggleButton
+                      pressed={formType === 'FORM_B_COMMERCIAL'}
                       onClick={() => setFormType('FORM_B_COMMERCIAL')}
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_B_COMMERCIAL'
@@ -997,8 +998,8 @@ export const ValuationAppealsPage: React.FC = () => {
                       }`}
                     >
                       Form B: Commercial
-                    </button>
-                  </div>
+                    </ToggleButton>
+                  </ToggleGroup>
                 </div>
 
                 <div>

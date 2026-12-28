@@ -81,6 +81,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { DisclosureTrigger } from '@/components/ui';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
@@ -1141,20 +1142,26 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             >
               <Download className="h-4 w-4" /> Sample CSV Template
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowSchemaGuide((prev) => !prev)}
-              className="flex items-center gap-1.5"
+            <DisclosureTrigger
+              expanded={showSchemaGuide}
+              controlsId={showSchemaGuide ? 'import-schema-guide-panel' : undefined}
+              asChild
             >
-              <HelpCircle className="h-4 w-4" /> {showSchemaGuide ? 'Hide Schema Guide' : 'Schema Guide'}
-            </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowSchemaGuide((prev) => !prev)}
+                className="flex items-center gap-1.5"
+              >
+                <HelpCircle className="h-4 w-4" /> {showSchemaGuide ? 'Hide Schema Guide' : 'Schema Guide'}
+              </Button>
+            </DisclosureTrigger>
           </div>
         </div>
 
         {/* Inline Schema Guide */}
         {showSchemaGuide && (
-          <Card className="p-5 border border-surface-200 bg-surface-100/60 shadow-sm">
+          <Card id="import-schema-guide-panel" className="p-5 border border-surface-200 bg-surface-100/60 shadow-sm">
             <div className="flex items-center gap-2 mb-3">
               <FileSpreadsheet className="h-4 w-4 text-primary-600" />
               <h2 className="text-sm font-semibold text-surface-900">Accepted File Formats &amp; Guardrails</h2>

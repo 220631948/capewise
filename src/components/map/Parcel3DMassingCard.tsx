@@ -64,6 +64,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import {
   Layers,
   Building2,
@@ -187,8 +188,8 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             <span>3D Perspective (45° Pitch Tilt)</span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <ToggleButton
+              pressed={Boolean(effectiveApplySetbacks)}
               onClick={() => handleToggleSetbacks(!effectiveApplySetbacks)}
               className={cn(
                 'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
@@ -198,10 +199,10 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               )}
             >
               {effectiveApplySetbacks ? 'Setbacks Applied' : 'Apply Setbacks'}
-            </button>
+            </ToggleButton>
             {onToggle3dEnvelope && (
-              <button
-                type="button"
+              <ToggleButton
+                pressed={Boolean(is3dEnvelopeActive)}
                 onClick={() => onToggle3dEnvelope(!is3dEnvelopeActive)}
                 className={cn(
                   'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
@@ -211,7 +212,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 )}
               >
                 {is3dEnvelopeActive ? '3D Envelope Active' : 'Enable 3D Massing'}
-              </button>
+              </ToggleButton>
             )}
           </div>
         </div>
@@ -220,9 +221,9 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       {/* Height Mode Switcher */}
       <div className="flex items-center justify-between p-2 bg-surface-100 rounded-lg text-xs">
         <span className="text-surface-600 dark:text-surface-400 font-medium">Height Metric:</span>
-        <div className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-md">
-          <button
-            type="button"
+        <ToggleGroup label="Height metric" className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-md">
+          <ToggleButton
+            pressed={heightMode === 'wallPlate'}
             onClick={() => setHeightMode('wallPlate')}
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
@@ -232,9 +233,9 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             )}
           >
             Wall Plate ({baseZoneParams.maxPermissibleHeightMeters}m)
-          </button>
-          <button
-            type="button"
+          </ToggleButton>
+          <ToggleButton
+            pressed={heightMode === 'roof'}
             onClick={() => setHeightMode('roof')}
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
@@ -244,8 +245,8 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             )}
           >
             Top of Roof ({baseZoneParams.maxPermissibleHeightRoofMeters}m)
-          </button>
-        </div>
+          </ToggleButton>
+        </ToggleGroup>
       </div>
 
       {/* 4 Core Statutory Bulk Metrics Grid */}

@@ -84,6 +84,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton } from '@/components/ui';
 import { IconButton } from '@/components/ui/IconButton';
 import { Badge } from '@/components/ui/Badge';
 import { InlineAlert } from '@/components/ui/InlineAlert';
@@ -856,17 +857,19 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       {/* Footer / Scratchpad Controls */}
       <div className="p-3 border-t border-surface-200 shrink-0 bg-surface-100/50 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={toggleScratchpadVisibility}
-            disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600"
-            title={isScratchpadVisible ? 'Hide map overlay' : 'Show map overlay'}
-          >
-            {isScratchpadVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            <span>Overlay ({scratchpadFeatures.features.length})</span>
-          </Button>
+          <ToggleButton pressed={isScratchpadVisible} asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={toggleScratchpadVisibility}
+              disabled={scratchpadFeatures.features.length === 0}
+              className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600"
+              title={isScratchpadVisible ? 'Hide map overlay' : 'Show map overlay'}
+            >
+              {isScratchpadVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>Overlay ({scratchpadFeatures.features.length})</span>
+            </Button>
+          </ToggleButton>
 
           <Button
             size="sm"

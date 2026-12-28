@@ -46,6 +46,7 @@
 
 import React, { useState } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui';
 import {
   ShieldAlert,
   AlertTriangle,
@@ -169,10 +170,11 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
   const style = getVerdictStyle();
 
   return (
-    <div
-      className={`rounded-xl border p-3.5 space-y-3 transition-colors ${style.container} ${className}`}
-      data-testid="statutory-blocker-alert-card"
-    >
+    <Disclosure open={expanded} onOpenChange={setExpanded}>
+      <div
+        className={`rounded-xl border p-3.5 space-y-3 transition-colors ${style.container} ${className}`}
+        data-testid="statutory-blocker-alert-card"
+      >
       {/* Header Bar */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2">
@@ -196,14 +198,15 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
 
         {/* Expand/Collapse Toggle */}
         {(activeFindings.length > 0 || statutoryNotices.length > 0) && (
-          <IconButton
-            type="button"
-            size="compact"
-            icon={expanded ? ChevronUp : ChevronDown}
-            label={expanded ? 'Collapse findings' : 'Expand findings'}
-            onClick={() => setExpanded(!expanded)}
-            className="rounded text-fg-secondary hover:bg-muted/50"
-          />
+          <DisclosureTrigger expanded={expanded} asChild>
+            <IconButton
+              type="button"
+              size="compact"
+              icon={expanded ? ChevronUp : ChevronDown}
+              label={expanded ? 'Collapse findings' : 'Expand findings'}
+              className="rounded text-fg-secondary hover:bg-muted/50"
+            />
+          </DisclosureTrigger>
         )}
       </div>
 
@@ -223,8 +226,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
       )}
 
       {/* Detailed Findings & Notices (Collapsible) */}
-      {expanded && (
-        <div className="space-y-3 pt-2 border-t border-current/15">
+      <DisclosureContent className="space-y-3 pt-2 border-t border-current/15">
           {/* Active Findings List */}
           {activeFindings.length > 0 && (
             <div className="space-y-2">
@@ -293,8 +295,8 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
           <div className="pt-1 text-[10px] opacity-70 leading-relaxed italic border-t border-current/10">
             {advisoryDisclaimer}
           </div>
-        </div>
-      )}
+      </DisclosureContent>
     </div>
+    </Disclosure>
   );
 };

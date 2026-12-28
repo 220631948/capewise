@@ -66,6 +66,7 @@ import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
@@ -447,9 +448,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-fg-secondary">
           {/* Dual-Profile Segmented Selector */}
-          <div className="flex rounded-xl bg-surface-200/60 p-1 border border-surface-200">
-            <button
-              type="button"
+          <ToggleGroup
+            label="Dossier profile"
+            className="flex rounded-xl bg-surface-200/60 p-1 border border-surface-200"
+          >
+            <ToggleButton
+              pressed={selectedProfile === 'TIER_1_FACTUAL'}
               onClick={() => setSelectedProfile('TIER_1_FACTUAL')}
               className={cn(
                 'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
@@ -462,9 +466,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               <span className="text-[10px] text-surface-600 font-normal">
                 {DOSSIER_TIERS.TIER_1_FACTUAL.shortLabel} · Public Records & Rates (Act 36 of 2002 Safe Harbor)
               </span>
-            </button>
-            <button
-              type="button"
+            </ToggleButton>
+            <ToggleButton
+              pressed={selectedProfile === 'TIER_2_FEASIBILITY'}
               onClick={() => setSelectedProfile('TIER_2_FEASIBILITY')}
               className={cn(
                 'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
@@ -477,8 +481,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               <span className="text-[10px] text-surface-600 font-normal">
                 {DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel} · 3D Massing, Departures & Scoring
               </span>
-            </button>
-          </div>
+            </ToggleButton>
+          </ToggleGroup>
 
           {isGenerating ? (
             <div className="py-12 text-center space-y-3" role="status" aria-busy="true">

@@ -71,6 +71,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import { 
   ResponsiveContainer, 
   LineChart, 
@@ -576,12 +577,13 @@ export const FeatureVerificationPage: React.FC = () => {
                     INTERACTIVE PERMISSION BITMASK BUILDER
                   </p>
                   
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <ToggleGroup label="Permission bitmask bits" className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {PERMISSION_BITS.map(p => {
                       const isSelected = selectedBits.includes(p.value);
                       return (
-                        <button
+                        <ToggleButton
                           key={p.bit}
+                          pressed={isSelected}
                           onClick={() => toggleBit(p.value)}
                           className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
                         >
@@ -594,10 +596,10 @@ export const FeatureVerificationPage: React.FC = () => {
                           <span className="text-caption text-surface-600 leading-tight block mt-1 line-clamp-1">
                             {p.desc}
                           </span>
-                        </button>
+                        </ToggleButton>
                       );
                     })}
-                  </div>
+                  </ToggleGroup>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-900 p-4 rounded-xl text-white font-mono text-xs border border-primary-500/25">
@@ -816,20 +818,25 @@ export const FeatureVerificationPage: React.FC = () => {
                     </div>
                   </div>
                   
-                  <div className="flex bg-surface-900 text-white rounded-lg p-0.5 border border-primary-500/10 shrink-0">
-                    <button 
+                  <ToggleGroup
+                    label="Predictive analytics mode"
+                    className="flex bg-surface-900 text-white rounded-lg p-0.5 border border-primary-500/10 shrink-0"
+                  >
+                    <ToggleButton
+                      pressed={analyticMode === 'precinct'}
                       onClick={() => setAnalyticMode('precinct')}
                       className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'precinct' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
                     >
                       Precinct Valuation
-                    </button>
-                    <button 
+                    </ToggleButton>
+                    <ToggleButton
+                      pressed={analyticMode === 'commercial'}
                       onClick={() => setAnalyticMode('commercial')}
                       className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'commercial' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
                     >
                       Commercial Logs
-                    </button>
-                  </div>
+                    </ToggleButton>
+                  </ToggleGroup>
                 </div>
 
                 {/* CHART INJECTIONS */}

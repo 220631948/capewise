@@ -50,6 +50,7 @@ import React, { useState } from 'react';
 import { X, Scale, MapPin, Building2, Tag, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { DisclosureTrigger } from '@/components/ui';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { ValuationTrendChart } from '@/components/charts/ValuationTrendChart';
@@ -81,9 +82,11 @@ export const PropertyComparisonModal: React.FC = () => {
         </div>
         <p className="text-xs text-surface-500 hidden sm:block">Select another property to compare</p>
         <div className="flex items-center gap-2 pl-4 border-l border-surface-200">
-          <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4">
-            Compare
-          </Button>
+          <DisclosureTrigger expanded={false} asChild>
+            <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4">
+              Compare
+            </Button>
+          </DisclosureTrigger>
           <IconButton
             type="button"
             size="compact"
@@ -118,15 +121,17 @@ export const PropertyComparisonModal: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" onClick={() => setIsMinimized(true)} className="text-xs h-8 flex items-center gap-1.5 border-primary-200 text-primary-700 hover:bg-primary-50">
-              <Minimize2 className="w-3.5 h-3.5" /> Minimize
-            </Button>
+            <DisclosureTrigger expanded={true} asChild>
+              <Button variant="outline" size="sm" onClick={() => setIsMinimized(true)} className="text-xs h-8 flex items-center gap-1.5 border-primary-200 text-primary-700 hover:bg-primary-50">
+                <Minimize2 className="w-3.5 h-3.5" /> Minimize
+              </Button>
+            </DisclosureTrigger>
             <Button variant="outline" size="sm" onClick={clearCompare} className="text-xs h-8">
               Clear All
             </Button>
-            <button onClick={() => setIsMinimized(true)} aria-label="Close comparison" className="p-2 hover:bg-surface-200/50 rounded-xl text-surface-400 transition-colors">
+            <DisclosureTrigger expanded={true} onClick={() => setIsMinimized(true)} aria-label="Close comparison" className="p-2 hover:bg-surface-200/50 rounded-xl text-surface-400 transition-colors">
               <X className="w-5 h-5" />
-            </button>
+            </DisclosureTrigger>
           </div>
         </div>
 

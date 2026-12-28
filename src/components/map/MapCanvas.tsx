@@ -87,6 +87,7 @@ import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { NavigationControl, GeolocateControl, FullscreenControl, ScaleControl } from 'react-map-gl/maplibre';
 import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ToggleButton } from '@/components/ui';
 import { Button } from '@/components/ui/Button';
 import { getLayer } from '@/registry/mapLayerRegistry';
 
@@ -159,8 +160,9 @@ export const MapCanvasInlineControls: React.FC<{
   pitch?: number;
   onResetNorth?: () => void;
   onLocate?: () => void;
+  isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
-}> = ({ mapRef, bearing = 0, pitch = 0, onResetNorth, onLocate, onToggleFullscreen }) => {
+}> = ({ mapRef, bearing = 0, pitch = 0, onResetNorth, onLocate, isFullscreen, onToggleFullscreen }) => {
   const handleZoom = useCallback(
     (delta: number) => {
       const m = mapRef.current?.getMap?.() ?? mapRef.current;
@@ -216,14 +218,15 @@ export const MapCanvasInlineControls: React.FC<{
         </button>
       )}
       {onToggleFullscreen && (
-        <button
+        <ToggleButton
+          pressed={isFullscreen ?? (typeof document !== 'undefined' && Boolean(document.fullscreenElement))}
           onClick={onToggleFullscreen}
           aria-label="Toggle fullscreen"
           title="Toggle fullscreen"
           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors"
         >
           <Maximize2 className="h-4 w-4" />
-        </button>
+        </ToggleButton>
       )}
     </div>
   );

@@ -63,6 +63,7 @@ import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCh
 import { IconButton } from '@/components/ui/IconButton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { getZoningDetails } from '@/utils/zoningLookup';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
 import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
@@ -1086,15 +1087,16 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   {/* Heading Direction Selectors */}
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Compass POV:</span>
-                    <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
+                    <ToggleGroup label="Street View compass heading" className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
                       {[
                         { label: 'North (0°)', heading: 0 },
                         { label: 'East (90°)', heading: 90 },
                         { label: 'South (180°)', heading: 180 },
                         { label: 'West (270°)', heading: 270 }
                       ].map(dir => (
-                        <button
+                        <ToggleButton
                           key={dir.heading}
+                          pressed={svHeading === dir.heading}
                           onClick={() => setSvHeading(dir.heading)}
                           className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                             svHeading === dir.heading
@@ -1103,22 +1105,23 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                           }`}
                         >
                           {dir.label}
-                        </button>
+                        </ToggleButton>
                       ))}
-                    </div>
+                    </ToggleGroup>
                   </div>
 
                   {/* Pitch Angle Controls */}
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Pitch:</span>
-                    <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
+                    <ToggleGroup label="Street View pitch angle" className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
                       {[
                         { label: 'Ground (-10°)', pitch: -10 },
                         { label: 'Horizon (0°)', pitch: 0 },
                         { label: 'Upper (+20°)', pitch: 20 }
                       ].map(p => (
-                        <button
+                        <ToggleButton
                           key={p.pitch}
+                          pressed={svPitch === p.pitch}
                           onClick={() => setSvPitch(p.pitch)}
                           className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                             svPitch === p.pitch
@@ -1127,9 +1130,9 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                           }`}
                         >
                           {p.label}
-                        </button>
+                        </ToggleButton>
                       ))}
-                    </div>
+                    </ToggleGroup>
                   </div>
                 </>
               ) : (

@@ -64,8 +64,9 @@
  *   - Playback interval = 1200ms / playbackSpeed; stop timers on cleanup.
  * ============================================================
  */
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { DisclosureTrigger, ToggleButton, ToggleGroup } from '@/components/ui';
 import {
   Play,
   Pause,
@@ -142,6 +143,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [isMinimized, setIsMinimized] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
+  const settingsPanelId = useId();
   const playbackTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const activeYearRef = useRef(activeYear);
@@ -236,7 +238,8 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
+              <ToggleButton
+                pressed={isPlaying}
                 onClick={() => setIsPlaying(!isPlaying)}
                 className={cn(
                   "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer",
@@ -245,9 +248,10 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 title={isPlaying ? "Pause Timeline" : "Play Timeline"}
                 aria-label={isPlaying ? "Pause Timeline" : "Play Timeline"}
               >
-                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-              </button>
-              <button
+                {isPlaying ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4 fill-current" aria-hidden="true" />}
+              </ToggleButton>
+              <DisclosureTrigger
+                expanded={false}
                 onClick={() => {
                   setIsMinimized(false);
                   useOverlayRegistry.getState().requestHudExclusiveExpand('time-series');
@@ -256,8 +260,8 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 aria-label="Expand HUD — Time-Series"
               >
                 <span>Expand HUD</span>
-                <ChevronUp className="w-3.5 h-3.5" />
-              </button>
+                <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+              </DisclosureTrigger>
             </div>
           </motion.div>
         ) : (
@@ -288,7 +292,9 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5">
-                <button
+                <DisclosureTrigger
+                  expanded={showSettings}
+                  controlsId={showSettings ? settingsPanelId : undefined}
                   onClick={() => setShowSettings(!showSettings)}
                   className={cn(
                     "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -297,17 +303,18 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   title="Configure Filter Strategy & Target Mode"
                   aria-label="Configure Filter Strategy and Target Mode"
                 >
-                  <Sliders className="w-4 h-4" />
-                </button>
+                  <Sliders className="w-4 h-4" aria-hidden="true" />
+                </DisclosureTrigger>
 
-                <button
+                <DisclosureTrigger
+                  expanded={true}
                   onClick={() => setIsMinimized(true)}
                   className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-muted hover:bg-muted border border-border-default text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                   title="Minimize Overlay"
                   aria-label="Minimize Overlay"
                 >
-                  <ChevronDown className="w-4 h-4" />
-                </button>
+                  <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                </DisclosureTrigger>
 
                 {onClose && (
                   <button
@@ -326,6 +333,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             <AnimatePresence>
               {showSettings && (
                 <motion.div
+                  id={settingsPanelId}
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
@@ -334,10 +342,11 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   {/* Mode Selector */}
                   <div className="flex flex-col gap-1.5 flex-1">
                     <span className="text-[11px] font-semibold text-surface-500">Target layer:</span>
-                    <div className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
+                    <ToggleGroup label="Target layer" className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
                       {(['all', 'transactions', 'urban_layers'] as TimeSeriesTargetMode[]).map((m) => (
-                        <button
+                        <ToggleButton
                           key={m}
+                          pressed={mode === m}
                           onClick={() => onModeChange?.(m)}
                           className={cn(
                             "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -345,18 +354,19 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                           )}
                         >
                           {m === 'all' ? 'All Data' : m === 'transactions' ? 'Transactions' : 'Satellite GIS'}
-                        </button>
+                        </ToggleButton>
                       ))}
-                    </div>
+                    </ToggleGroup>
                   </div>
 
                   {/* Filter Strategy */}
                   <div className="flex flex-col gap-1.5 flex-1">
                     <span className="text-[11px] font-semibold text-surface-500">Filter window:</span>
-                    <div className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
+                    <ToggleGroup label="Filter window" className="grid grid-cols-3 gap-1 bg-elevated p-1 rounded-xl border border-border-default">
                       {(['exact', 'cumulative', 'range'] as TimeSeriesFilterStrategy[]).map((s) => (
-                        <button
+                        <ToggleButton
                           key={s}
+                          pressed={filterStrategy === s}
                           onClick={() => onFilterStrategyChange?.(s)}
                           className={cn(
                             "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -364,9 +374,9 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                           )}
                         >
                           {s === 'exact' ? 'Exact Year' : s === 'cumulative' ? 'Up to Year' : '5-Yr Window'}
-                        </button>
+                        </ToggleButton>
                       ))}
-                    </div>
+                    </ToggleGroup>
                   </div>
                 </motion.div>
               )}
@@ -452,7 +462,8 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   <Rewind className="w-4 h-4" />
                 </button>
 
-                <button
+                <ToggleButton
+                  pressed={isPlaying}
                   onClick={() => setIsPlaying(!isPlaying)}
                   className={cn(
                     "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -464,16 +475,16 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 >
                   {isPlaying ? (
                     <>
-                      <Pause className="w-4 h-4 fill-current" />
+                      <Pause className="w-4 h-4 fill-current" aria-hidden="true" />
                       <span>Pause</span>
                     </>
                   ) : (
                     <>
-                      <Play className="w-4 h-4 fill-current" />
+                      <Play className="w-4 h-4 fill-current" aria-hidden="true" />
                       <span>Animate</span>
                     </>
                   )}
-                </button>
+                </ToggleButton>
 
                 <button
                   onClick={handleStepForward}
@@ -486,10 +497,11 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                 {/* Speed Toggles */}
                 <div className="h-5 w-px bg-muted mx-1" />
-                <div className="flex items-center gap-0.5">
+                <ToggleGroup label="Playback speed" className="flex items-center gap-0.5">
                   {[0.5, 1, 2, 4].map((speed) => (
-                    <button
+                    <ToggleButton
                       key={speed}
+                      pressed={playbackSpeed === speed}
                       onClick={() => setPlaybackSpeed(speed)}
                       className={cn(
                         "min-h-[44px] min-w-[32px] px-1.5 flex items-center justify-center rounded-lg text-xs tabular-nums font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -500,9 +512,9 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                       aria-label={`Set playback speed to ${speed}x`}
                     >
                       {speed}x
-                    </button>
+                    </ToggleButton>
                   ))}
-                </div>
+                </ToggleGroup>
 
                 {/* Reset Button */}
                 <div className="h-5 w-px bg-muted mx-1" />

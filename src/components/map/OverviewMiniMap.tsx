@@ -49,7 +49,7 @@
  *   - Debounce extent updates during map pan.
  * ============================================================
  */
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useId, useMemo, useRef, useEffect } from 'react';
 import Map, { Source, Layer } from 'react-map-gl/maplibre';
 import '@/utils/maplibreConfig';
 import { Minimize2, Maximize2, Compass, AlertTriangle, RefreshCw } from 'lucide-react';
@@ -59,6 +59,7 @@ import {
   useHudExclusiveExpandSubscription,
 } from '@/store/overlayRegistryStore';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
+import { DisclosureTrigger } from '@/components/ui';
 import { resolveOverviewMiniMapTileUrl } from '@/pages/app/map/mapThemeSync';
 
 const MIN_MINIMAP_WIDTH = 160;
@@ -99,6 +100,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
 }) => {
   const isOpen = useOverlayRegistry((s) => s.isMiniMapOpen);
   const setIsOpen = useOverlayRegistry((s) => s.setMiniMapOpen);
+  const miniMapBodyId = useId();
   const [isMiniMapReady, setIsMiniMapReady] = useState(false);
   const [tileError, setTileError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
@@ -361,20 +363,21 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
               className="text-surface-500 hover:text-fg-primary"
             />
           )}
-          <button 
-            type="button"
+          <DisclosureTrigger
+            expanded={isOpen}
+            controlsId={isOpen ? miniMapBodyId : undefined}
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}
             className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 hover:bg-muted rounded-lg text-surface-500 hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
             {isOpen ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
-          </button>
+          </DisclosureTrigger>
         </div>
       </div>
 
       {/* Mini-map Body */}
       {isOpen && (
-        <div className="flex-1 relative bg-muted">
+        <div id={miniMapBodyId} className="flex-1 relative bg-muted">
           {tileError ? (
             <div
               role="status"

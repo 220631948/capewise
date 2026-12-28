@@ -45,6 +45,7 @@
  * ============================================================
  */
 import React, { useState, useRef } from 'react';
+import { DisclosureTrigger } from '@/components/ui';
 import { 
   Square,
   PencilRuler, 
@@ -155,19 +156,21 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
         "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl p-1",
         className
       )}>
-        <IconButton
-          type="button"
-          size="md"
-          variant="surface"
-          icon={PencilRuler}
-          label="Expand Draw Tools"
-          title="Expand Draw Tools"
-          onClick={() => {
-            setIsMinimized(false);
-            useOverlayRegistry.getState().requestHudExclusiveExpand('draw-toolbar');
-          }}
-          className="rounded-xl"
-        />
+        <DisclosureTrigger expanded={false} asChild>
+          <IconButton
+            type="button"
+            size="md"
+            variant="surface"
+            icon={PencilRuler}
+            label="Expand Draw Tools"
+            title="Expand Draw Tools"
+            onClick={() => {
+              setIsMinimized(false);
+              useOverlayRegistry.getState().requestHudExclusiveExpand('draw-toolbar');
+            }}
+            className="rounded-xl"
+          />
+        </DisclosureTrigger>
       </div>
     );
   }

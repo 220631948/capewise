@@ -67,6 +67,7 @@ import { LiveSearchTab } from './openData/LiveSearchTab';
 import { EarthEngineTab } from './openData/EarthEngineTab';
 import { CustomFeedTab } from './openData/CustomFeedTab';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import { Table, TableHead } from '@/components/ui/Table';
 import {
   X,
@@ -482,11 +483,11 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
             </div>
 
             {activeTab === 'curated' && (
-              <nav aria-label="Dataset categories" className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-thin flex-nowrap sm:flex-wrap">
+              <ToggleGroup label="Dataset categories" className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-thin flex-nowrap sm:flex-wrap">
                 {CATEGORIES.map(cat => (
-                  <button
+                  <ToggleButton
                     key={cat.id}
-                    type="button"
+                    pressed={selectedCategory === cat.id}
                     onClick={() => setSelectedCategory(cat.id)}
                     className={cn(
                       'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
@@ -496,9 +497,9 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                     )}
                   >
                     {cat.label}
-                  </button>
+                  </ToggleButton>
                 ))}
-              </nav>
+              </ToggleGroup>
             )}
           </div>
         )}

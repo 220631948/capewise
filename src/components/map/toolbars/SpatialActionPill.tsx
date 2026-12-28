@@ -79,6 +79,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
+import { ToggleButton, ToggleGroup, DisclosureTrigger } from '@/components/ui';
 import type { SelectionMode } from '@/hooks/useSpatialSelection';
 
 export interface SpatialActionPillProps {
@@ -246,82 +247,84 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               transition={{ duration: 0.15 }}
               className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[190px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectionModeChange('single');
-                  setSelectMenuOpen(false);
-                }}
-                className={cn(
-                  'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selectionMode === 'single'
-                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-fg-secondary hover:bg-muted'
-                )}
-              >
-                <MousePointer2 className="w-4 h-4 shrink-0" />
-                <div className="flex flex-col text-left">
-                  <span>Single Select</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Click single parcel</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectionModeChange('multi');
-                  setSelectMenuOpen(false);
-                }}
-                className={cn(
-                  'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selectionMode === 'multi'
-                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-fg-secondary hover:bg-muted'
-                )}
-              >
-                <Users className="w-4 h-4 shrink-0" />
-                <div className="flex flex-col text-left">
-                  <span>Multi Select</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Ctrl/Cmd + click to add</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectionModeChange('box');
-                  setSelectMenuOpen(false);
-                }}
-                className={cn(
-                  'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selectionMode === 'box'
-                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-fg-secondary hover:bg-muted'
-                )}
-              >
-                <Square className="w-4 h-4 shrink-0" />
-                <div className="flex flex-col text-left">
-                  <span>Box / Rectangle</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Drag bounding box</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectionModeChange('lasso');
-                  setSelectMenuOpen(false);
-                }}
-                className={cn(
-                  'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selectionMode === 'lasso'
-                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-fg-secondary hover:bg-muted'
-                )}
-              >
-                <Hexagon className="w-4 h-4 shrink-0" />
-                <div className="flex flex-col text-left">
-                  <span>Lasso / Polygon</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Draw freeform boundary</span>
-                </div>
-              </button>
+              <ToggleGroup label="Parcel selection mode">
+                <ToggleButton
+                  pressed={selectionMode === 'single'}
+                  onClick={() => {
+                    onSelectionModeChange('single');
+                    setSelectMenuOpen(false);
+                  }}
+                  className={cn(
+                    'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    selectionMode === 'single'
+                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                      : 'text-fg-secondary hover:bg-muted'
+                  )}
+                >
+                  <MousePointer2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <div className="flex flex-col text-left">
+                    <span>Single Select</span>
+                    <span className="text-[10px] text-surface-500 font-medium">Click single parcel</span>
+                  </div>
+                </ToggleButton>
+                <ToggleButton
+                  pressed={selectionMode === 'multi'}
+                  onClick={() => {
+                    onSelectionModeChange('multi');
+                    setSelectMenuOpen(false);
+                  }}
+                  className={cn(
+                    'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    selectionMode === 'multi'
+                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                      : 'text-fg-secondary hover:bg-muted'
+                  )}
+                >
+                  <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <div className="flex flex-col text-left">
+                    <span>Multi Select</span>
+                    <span className="text-[10px] text-surface-500 font-medium">Ctrl/Cmd + click to add</span>
+                  </div>
+                </ToggleButton>
+                <ToggleButton
+                  pressed={selectionMode === 'box'}
+                  onClick={() => {
+                    onSelectionModeChange('box');
+                    setSelectMenuOpen(false);
+                  }}
+                  className={cn(
+                    'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    selectionMode === 'box'
+                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                      : 'text-fg-secondary hover:bg-muted'
+                  )}
+                >
+                  <Square className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <div className="flex flex-col text-left">
+                    <span>Box / Rectangle</span>
+                    <span className="text-[10px] text-surface-500 font-medium">Drag bounding box</span>
+                  </div>
+                </ToggleButton>
+                <ToggleButton
+                  pressed={selectionMode === 'lasso'}
+                  onClick={() => {
+                    onSelectionModeChange('lasso');
+                    setSelectMenuOpen(false);
+                  }}
+                  className={cn(
+                    'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    selectionMode === 'lasso'
+                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                      : 'text-fg-secondary hover:bg-muted'
+                  )}
+                >
+                  <Hexagon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <div className="flex flex-col text-left">
+                    <span>Lasso / Polygon</span>
+                    <span className="text-[10px] text-surface-500 font-medium">Draw freeform boundary</span>
+                  </div>
+                </ToggleButton>
+              </ToggleGroup>
               {onSelectByCircle && (
                 <button
                   type="button"
@@ -418,14 +421,12 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
       {/* 2. Drawing Tools Button & Menu */}
       {onDrawModeChange && (
         <div className="relative">
-          <button
-            type="button"
+          <DisclosureTrigger
+            expanded={drawMenuOpen}
             onClick={() => {
               setDrawMenuOpen(!drawMenuOpen);
               setSelectMenuOpen(false);
             }}
-            aria-expanded={drawMenuOpen}
-            aria-pressed={isDrawingActive}
             className={cn(
               'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
@@ -438,7 +439,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             <Pencil className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">Draw</span>
             <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-          </button>
+          </DisclosureTrigger>
 
           {/* Draw Dropdown */}
           <AnimatePresence>
@@ -450,70 +451,72 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 transition={{ duration: 0.15 }}
                 className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[180px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDrawModeChange('point');
-                    setDrawMenuOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    drawMode === 'point'
-                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-fg-secondary hover:bg-muted'
-                  )}
-                >
-                  <CircleDot className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Point Marker</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDrawModeChange('line');
-                    setDrawMenuOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    drawMode === 'line'
-                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-fg-secondary hover:bg-muted'
-                  )}
-                >
-                  <PenTool className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Line / Pathway</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDrawModeChange('polygon');
-                    setDrawMenuOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    drawMode === 'polygon'
-                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-fg-secondary hover:bg-muted'
-                  )}
-                >
-                  <Hexagon className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Polygon Parcel</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDrawModeChange('square');
-                    setDrawMenuOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    drawMode === 'square' || drawMode === 'rectangle'
-                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-fg-secondary hover:bg-muted'
-                  )}
-                >
-                  <Square className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Rectangle</span>
-                </button>
+                <ToggleGroup label="Drawing geometry mode">
+                  <ToggleButton
+                    pressed={drawMode === 'point'}
+                    onClick={() => {
+                      onDrawModeChange('point');
+                      setDrawMenuOpen(false);
+                    }}
+                    className={cn(
+                      'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      drawMode === 'point'
+                        ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                        : 'text-fg-secondary hover:bg-muted'
+                    )}
+                  >
+                    <CircleDot className="w-4 h-4 shrink-0 text-primary-500" aria-hidden="true" />
+                    <span>Point Marker</span>
+                  </ToggleButton>
+                  <ToggleButton
+                    pressed={drawMode === 'line'}
+                    onClick={() => {
+                      onDrawModeChange('line');
+                      setDrawMenuOpen(false);
+                    }}
+                    className={cn(
+                      'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      drawMode === 'line'
+                        ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                        : 'text-fg-secondary hover:bg-muted'
+                    )}
+                  >
+                    <PenTool className="w-4 h-4 shrink-0 text-primary-500" aria-hidden="true" />
+                    <span>Line / Pathway</span>
+                  </ToggleButton>
+                  <ToggleButton
+                    pressed={drawMode === 'polygon'}
+                    onClick={() => {
+                      onDrawModeChange('polygon');
+                      setDrawMenuOpen(false);
+                    }}
+                    className={cn(
+                      'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      drawMode === 'polygon'
+                        ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                        : 'text-fg-secondary hover:bg-muted'
+                    )}
+                  >
+                    <Hexagon className="w-4 h-4 shrink-0 text-primary-500" aria-hidden="true" />
+                    <span>Polygon Parcel</span>
+                  </ToggleButton>
+                  <ToggleButton
+                    pressed={drawMode === 'square' || drawMode === 'rectangle'}
+                    onClick={() => {
+                      onDrawModeChange('square');
+                      setDrawMenuOpen(false);
+                    }}
+                    className={cn(
+                      'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      drawMode === 'square' || drawMode === 'rectangle'
+                        ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                        : 'text-fg-secondary hover:bg-muted'
+                    )}
+                  >
+                    <Square className="w-4 h-4 shrink-0 text-primary-500" aria-hidden="true" />
+                    <span>Rectangle</span>
+                  </ToggleButton>
+                </ToggleGroup>
               </motion.div>
             )}
           </AnimatePresence>

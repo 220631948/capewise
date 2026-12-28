@@ -37,6 +37,8 @@
  *   - 2026-12-24: Deleted zero-caller primitives (MapFlythrough, ObservedChartContainer,
  *     ScrollScene, progress) from disk and removed their notes from this barrel.
  *   - 2026-12-27: Added StatusBadge and InlineLink accessibility primitives.
+ *   - 2026-12-28: Added Disclosure (Disclosure, DisclosureTrigger, DisclosureContent)
+ *     and ToggleButton (ToggleButton, ToggleGroup) accessibility primitives.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -117,3 +119,17 @@ export {
   type ViewportHudSlotProps,
   type ViewportHudBottomSheetProps,
 } from './ViewportHudShell';
+export {
+  Disclosure,
+  DisclosureTrigger,
+  DisclosureContent,
+  type DisclosureProps,
+  type DisclosureTriggerProps,
+  type DisclosureContentProps,
+} from './Disclosure';
+export {
+  ToggleButton,
+  ToggleGroup,
+  type ToggleButtonProps,
+  type ToggleGroupProps,
+} from './ToggleButton';

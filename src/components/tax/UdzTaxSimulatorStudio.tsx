@@ -72,6 +72,13 @@ import {
   type UdzScenarioPin,
 } from '@/services/proformaExportService';
 import { Button } from '@/components/ui/Button';
+import {
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  ToggleButton,
+  ToggleGroup,
+} from '@/components/ui';
 import { useToast } from '@/components/ui/useToast';
 import {
   Building,
@@ -491,9 +498,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
               Acquisition Structure & Deemed Expenditure Ratio (Section 13quat(3))
             </label>
-            <div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
-              <button
-                type="button"
+            <ToggleGroup label="Acquisition structure" className="grid grid-cols-1 @md:grid-cols-3 gap-2">
+              <ToggleButton
+                pressed={acquisitionMode === 'direct_cost'}
                 onClick={() => setAcquisitionMode('direct_cost')}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'direct_cost'
@@ -506,10 +513,10 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <span className="font-bold text-primary-600 dark:text-primary-400">100% Capex</span>
                 </div>
                 <p className="text-[10px] text-surface-500 mt-0.5">Developer/owner incurs construction or upgrade costs directly.</p>
-              </button>
+              </ToggleButton>
 
-              <button
-                type="button"
+              <ToggleButton
+                pressed={acquisitionMode === 'developer_new'}
                 onClick={() => setAcquisitionMode('developer_new')}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'developer_new'
@@ -522,10 +529,10 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <span className="font-bold text-primary-600 dark:text-primary-400">55% Deemed</span>
                 </div>
                 <p className="text-[10px] text-surface-500 mt-0.5">Section 13quat(3)(a): 55% of acquisition price deemed erection capex.</p>
-              </button>
+              </ToggleButton>
 
-              <button
-                type="button"
+              <ToggleButton
+                pressed={acquisitionMode === 'developer_refurb'}
                 onClick={() => setAcquisitionMode('developer_refurb')}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                   acquisitionMode === 'developer_refurb'
@@ -538,8 +545,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <span className="font-bold text-primary-600 dark:text-primary-400">30% Deemed</span>
                 </div>
                 <p className="text-[10px] text-surface-500 mt-0.5">Section 13quat(3)(b): 30% of acquisition price deemed refurb capex.</p>
-              </button>
-            </div>
+              </ToggleButton>
+            </ToggleGroup>
           </div>
         </div>
 
@@ -572,10 +579,10 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-elevated border border-border-control text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
-          <div className="flex flex-wrap gap-1.5 pt-1">
+          <ToggleGroup label="Capex presets" className="flex flex-wrap gap-1.5 pt-1">
             {featureValuation && (
-              <button
-                type="button"
+              <ToggleButton
+                pressed={capexZar === featureValuation}
                 onClick={() => {
                   setCapexZar(featureValuation);
                   setCapexInputText(String(featureValuation));
@@ -584,12 +591,12 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 title="Sync with parcel official municipal valuation"
               >
                 Parcel Roll ({formatZar(featureValuation)})
-              </button>
+              </ToggleButton>
             )}
             {capexPresets.map(preset => (
-              <button
+              <ToggleButton
                 key={preset.value}
-                type="button"
+                pressed={capexZar === preset.value}
                 onClick={() => {
                   setCapexZar(preset.value);
                   setCapexInputText(String(preset.value));
@@ -601,9 +608,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 }`}
               >
                 {preset.label}
-              </button>
+              </ToggleButton>
             ))}
-          </div>
+          </ToggleGroup>
           {acquisitionMode !== 'direct_cost' && (
             <p className="text-[11px] text-primary-700 dark:text-primary-300 bg-primary-50/60 dark:bg-primary-950/40 p-2 rounded border border-primary-200 dark:border-primary-800">
               Deemed Qualifying Allowance: <strong>{amortization.deemedQualifyingPercent}%</strong> of purchase = <strong>{formatZar(amortization.totalQualifyingCapexZar)}</strong>.
@@ -616,9 +623,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           <label htmlFor="udz-tax-rate" className="text-xs font-bold uppercase tracking-wider text-surface-500 block">
             3. Marginal Tax Rate
           </label>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
+          <ToggleGroup label="Marginal tax rate presets" className="flex items-center gap-2">
+            <ToggleButton
+              pressed={taxRatePercent === 27}
               onClick={() => setTaxRatePercent(27)}
               className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                 taxRatePercent === 27
@@ -627,9 +634,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               }`}
             >
               Corporate (27%)
-            </button>
-            <button
-              type="button"
+            </ToggleButton>
+            <ToggleButton
+              pressed={taxRatePercent === 45}
               onClick={() => setTaxRatePercent(45)}
               className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                 taxRatePercent === 45
@@ -638,8 +645,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               }`}
             >
               Trust / Indiv (45%)
-            </button>
-          </div>
+            </ToggleButton>
+          </ToggleGroup>
           <div className="pt-2">
             <div className="flex justify-between text-xs text-surface-500 mb-1">
               <span>Custom Bracket</span>
@@ -932,26 +939,27 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       )}
 
       {/* SARS Statutory Requirements Accordion */}
-      <div className="bg-elevated/60 rounded-xl border border-border-default p-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-state-success" />
-            <span className="text-xs font-bold text-fg-primary">
-              SARS Statutory Compliance Requirements (Section 13quat Verification)
-            </span>
+      <Disclosure open={showComplianceDetails} onOpenChange={setShowComplianceDetails}>
+        <div className="bg-elevated/60 rounded-xl border border-border-default p-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-state-success" />
+              <span className="text-xs font-bold text-fg-primary">
+                SARS Statutory Compliance Requirements (Section 13quat Verification)
+              </span>
+            </div>
+            <DisclosureTrigger expanded={showComplianceDetails} asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-xs cursor-pointer"
+              >
+                {showComplianceDetails ? 'Hide Checklist' : 'View Checklist'}
+              </Button>
+            </DisclosureTrigger>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowComplianceDetails(prev => !prev)}
-            className="text-xs cursor-pointer"
-          >
-            {showComplianceDetails ? 'Hide Checklist' : 'View Checklist'}
-          </Button>
-        </div>
 
-        {showComplianceDetails && (
-          <div className="mt-4 pt-4 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <DisclosureContent className="mt-4 pt-4 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-3">
             {amortization.sarsRequirements.map(req => (
               <div key={req.id} className="p-3 bg-muted rounded-lg border border-border-default">
                 <div className="flex items-center justify-between">
@@ -970,9 +978,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 )}
               </div>
             ))}
-          </div>
-        )}
-      </div>
+          </DisclosureContent>
+        </div>
+      </Disclosure>
 
       {/* Statutory Disclaimer */}
       <div className="p-3 rounded-lg bg-muted/70 border border-border-default flex items-start gap-2 text-[11px] text-surface-500 leading-relaxed">

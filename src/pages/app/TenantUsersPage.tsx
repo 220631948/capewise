@@ -63,6 +63,7 @@ import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { getTenantUsers, getTenant, removeMemberFromTenant, type Tenant } from '@/lib/tenancy';
 import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { formatRoleLabel } from '@/utils/displayCopy';
+import { ToggleButton, ToggleGroup } from '@/components/ui';
 import { 
   Shield, 
   CheckCircle2, 
@@ -266,15 +267,16 @@ export const TenantUsersPage: React.FC = () => {
               <Filter className="w-3.5 h-3.5" />
               Role Segregation
             </h2>
-            <div className="flex flex-col gap-1">
+            <ToggleGroup label="Filter teammates by role" className="flex flex-col gap-1">
               {[
                 { id: 'all', label: 'All Teammates', count: users.length },
                 { id: 'super_admin', label: 'Super Admins', count: users.filter(u => normalizeRole(u.role) === 'super_admin').length },
                 { id: 'tenant_admin', label: 'Tenant Admins', count: users.filter(u => normalizeRole(u.role) === 'tenant_admin').length },
                 { id: 'standard_user', label: 'Standard Users', count: users.filter(u => normalizeRole(u.role) === 'standard_user').length },
               ].map(item => (
-                <button
+                <ToggleButton
                   key={item.id}
+                  pressed={selectedRoleFilter === item.id}
                   onClick={() => setSelectedRoleFilter(item.id)}
                   className={cn(
                     "w-full text-left px-3 py-2 rounded-lg text-xs font-semibold flex justify-between items-center transition-all cursor-pointer",
@@ -290,9 +292,9 @@ export const TenantUsersPage: React.FC = () => {
                   )}>
                     {item.count}
                   </span>
-                </button>
+                </ToggleButton>
               ))}
-            </div>
+            </ToggleGroup>
           </div>
           
           <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">

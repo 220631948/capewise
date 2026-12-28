@@ -22,7 +22,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Sun, Zap, CloudSun, Droplets, AlertCircle, RefreshCw, MapPin } from 'lucide-react';
-import { Card, Badge, Button, CardTitle } from '@/components/ui';
+import { Card, Badge, Button, CardTitle, ToggleButton, ToggleGroup } from '@/components/ui';
 import { ProvenanceBadge, type ProvenanceStatus } from '@/components/ui/SourceBadge';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
@@ -240,24 +240,25 @@ export const ScreenTab: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-surface-500 font-medium">Metric:</span>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Screening metric selector">
+          <ToggleGroup label="Screening metric selector" className="flex flex-wrap gap-1.5">
             {(Object.entries(METRIC_CONFIG) as Array<[ScreeningMetric, { icon: React.ElementType; label: string; unit: string }]>).map(([key, cfg]) => {
               const Icon = cfg.icon;
               return (
-                <Button
-                  key={key}
-                  type="button"
-                  variant={metric === key ? 'default' : 'outline'}
-                  size="sm"
-                  onClick={() => setMetric(key)}
-                  className={`flex items-center gap-1.5 text-xs ${metric === key ? 'bg-primary-600 text-white border-primary-600' : 'bg-surface-100 border-surface-200 text-surface-700 hover:bg-surface-200'}`}
-                >
-                  <Icon className="h-3 w-3" aria-hidden="true" />
-                  {cfg.label}
-                </Button>
+                <ToggleButton key={key} pressed={metric === key} asChild>
+                  <Button
+                    type="button"
+                    variant={metric === key ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setMetric(key)}
+                    className={`flex items-center gap-1.5 text-xs ${metric === key ? 'bg-primary-600 text-white border-primary-600' : 'bg-surface-100 border-surface-200 text-surface-700 hover:bg-surface-200'}`}
+                  >
+                    <Icon className="h-3 w-3" aria-hidden="true" />
+                    {cfg.label}
+                  </Button>
+                </ToggleButton>
               );
             })}
-          </div>
+          </ToggleGroup>
         </div>
       </div>
 
@@ -311,9 +312,9 @@ export const ScreenTab: React.FC = () => {
                 const isSelected = row.suburbId === selectedSuburbId;
                 const intensityPct = Math.max(12, Math.min(100, Math.round((Math.abs(row.value) / maxValue) * 100)));
                 return (
-                  <button
+                  <ToggleButton
                     key={row.suburbId}
-                    type="button"
+                    pressed={isSelected}
                     onClick={() => setSelectedSuburbId(row.suburbId)}
                     className={`text-left p-4 rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                       isSelected
@@ -343,7 +344,7 @@ export const ScreenTab: React.FC = () => {
                         {row.centroid[1].toFixed(2)}, {row.centroid[0].toFixed(2)}
                       </span>
                     </div>
-                  </button>
+                  </ToggleButton>
                 );
               })}
             </div>

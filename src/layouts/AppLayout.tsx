@@ -148,6 +148,7 @@ import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { DisclosureTrigger } from '@/components/ui';
 import { MotionToggle } from '@/components/MotionToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
@@ -356,6 +357,7 @@ export const AppLayout = () => {
 
             {/* Slide-out navigation drawer panel */}
             <motion.div
+              id="workspace-navigation-drawer"
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
@@ -459,8 +461,9 @@ export const AppLayout = () => {
 
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
           <div className="flex-1 flex min-w-0 items-center justify-start max-w-xl gap-1.5 sm:gap-3">
-            <button 
-              type="button"
+            <DisclosureTrigger
+              expanded={mobileMenuOpen}
+              controlsId={mobileMenuOpen ? "workspace-navigation-drawer" : undefined}
               onClick={() => setMobileMenuOpen(true)}
               className={cn(
                 "inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-700 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
@@ -469,8 +472,8 @@ export const AppLayout = () => {
               aria-label="Open workspace navigation"
               title="Open workspace navigation"
             >
-              <Menu className="h-5 w-5" />
-            </button>
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </DisclosureTrigger>
 
             {/* Unified Omni-Search & Command Palette Bar */}
             <div className="relative shrink-0 sm:flex-1 sm:min-w-0 max-w-full sm:max-w-md z-50">

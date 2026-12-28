@@ -59,6 +59,13 @@ import {
 } from '@/services/permitwise/ConsentPrerequisiteService';
 import { Button } from '@/components/ui/Button';
 import {
+  Disclosure,
+  DisclosureContent,
+  DisclosureTrigger,
+  ToggleButton,
+  ToggleGroup,
+} from '@/components/ui';
+import {
   Search,
   CheckCircle2,
   AlertTriangle,
@@ -394,11 +401,11 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         </div>
 
         {/* Filter Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+        <ToggleGroup label="Filter permit rights" className="flex flex-wrap items-center gap-1.5 pt-1">
           {(['ALL', 'PRIMARY', 'ADDITIONAL', 'CONSENT'] as FilterCategory[]).map((cat) => (
-            <button
+            <ToggleButton
               key={cat}
-              type="button"
+              pressed={selectedFilter === cat}
               onClick={() => setSelectedFilter(cat)}
               className={`px-2.5 py-1 min-h-[32px] text-[11px] font-semibold rounded-full transition-colors cursor-pointer border ${
                 selectedFilter === cat
@@ -413,9 +420,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 : cat === 'ADDITIONAL'
                 ? `Additional (${zoneRules.additionalUses.length})`
                 : `Consent (${zoneRules.consentUses.length})`}
-            </button>
+            </ToggleButton>
           ))}
-        </div>
+        </ToggleGroup>
       </div>
 
       {/* 3. Server-Side Prerequisite Evaluation (10 UI State Transitions) & Local Fallback */}
@@ -616,20 +623,19 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
             {/* Curated Submission Checklist Accordion */}
             {evalResult.checklist && evalResult.checklist.length > 0 && (
-              <div className="pt-2 border-t border-border-default">
-                <button
-                  type="button"
-                  onClick={() => setShowChecklist(!showChecklist)}
-                  className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <FileCheck className="w-3.5 h-3.5" />
-                    Submission Checklist ({evalResult.checklist.length} items)
-                  </span>
-                  {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-                {showChecklist && (
-                  <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
+              <Disclosure open={showChecklist} onOpenChange={setShowChecklist}>
+                <div className="pt-2 border-t border-border-default">
+                  <DisclosureTrigger
+                    expanded={showChecklist}
+                    className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <FileCheck className="w-3.5 h-3.5" />
+                      Submission Checklist ({evalResult.checklist.length} items)
+                    </span>
+                    {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </DisclosureTrigger>
+                  <DisclosureContent className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
@@ -649,9 +655,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         )}
                       </div>
                     ))}
-                  </div>
-                )}
-              </div>
+                  </DisclosureContent>
+                </div>
+              </Disclosure>
             )}
           </div>
         )
@@ -788,20 +794,19 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
             {/* Curated Submission Checklist Accordion */}
             {evalResult.checklist && evalResult.checklist.length > 0 && (
-              <div className="pt-2 border-t border-border-default">
-                <button
-                  type="button"
-                  onClick={() => setShowChecklist(!showChecklist)}
-                  className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <FileCheck className="w-3.5 h-3.5" />
-                    Submission Checklist ({evalResult.checklist.length} items)
-                  </span>
-                  {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-                {showChecklist && (
-                  <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
+              <Disclosure open={showChecklist} onOpenChange={setShowChecklist}>
+                <div className="pt-2 border-t border-border-default">
+                  <DisclosureTrigger
+                    expanded={showChecklist}
+                    className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <FileCheck className="w-3.5 h-3.5" />
+                      Submission Checklist ({evalResult.checklist.length} items)
+                    </span>
+                    {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </DisclosureTrigger>
+                  <DisclosureContent className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
@@ -821,9 +826,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         )}
                       </div>
                     ))}
-                  </div>
-                )}
-              </div>
+                  </DisclosureContent>
+                </div>
+              </Disclosure>
             )}
           </div>
         )
@@ -960,20 +965,19 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
             {/* Curated Submission Checklist Accordion */}
             {evalResult.checklist && evalResult.checklist.length > 0 && (
-              <div className="pt-2 border-t border-border-default">
-                <button
-                  type="button"
-                  onClick={() => setShowChecklist(!showChecklist)}
-                  className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <FileCheck className="w-3.5 h-3.5" />
-                    Submission Checklist ({evalResult.checklist.length} items)
-                  </span>
-                  {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-                {showChecklist && (
-                  <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
+              <Disclosure open={showChecklist} onOpenChange={setShowChecklist}>
+                <div className="pt-2 border-t border-border-default">
+                  <DisclosureTrigger
+                    expanded={showChecklist}
+                    className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <FileCheck className="w-3.5 h-3.5" />
+                      Submission Checklist ({evalResult.checklist.length} items)
+                    </span>
+                    {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </DisclosureTrigger>
+                  <DisclosureContent className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
@@ -993,9 +997,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         )}
                       </div>
                     ))}
-                  </div>
-                )}
-              </div>
+                  </DisclosureContent>
+                </div>
+              </Disclosure>
             )}
           </div>
         )

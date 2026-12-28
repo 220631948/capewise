@@ -46,7 +46,7 @@ import { useAnnotations, Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
-import { EmptyState, Skeleton, Button, CollectionStateView, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
+import { EmptyState, Skeleton, Button, CollectionStateView, Dialog, DialogContent, DialogTitle, DialogDescription, ToggleButton, ToggleGroup } from '@/components/ui';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
@@ -154,10 +154,14 @@ export const AnnotationsPage = () => {
              className="w-full pl-10 pr-4 py-3 bg-surface-50 border border-border-control rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
           />
         </div>
-        <div className="flex items-center gap-1.5 p-1 bg-surface-100 rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none">
+        <ToggleGroup
+          label="Filter annotations by type"
+          className="flex items-center gap-1.5 p-1 bg-surface-100 rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none"
+        >
           {['all', 'drawing', 'map', 'saved-map'].map((type) => (
-            <button
+            <ToggleButton
               key={type}
+              pressed={filterType === type}
               onClick={() => setFilterType(type)}
               className={cn(
                 "px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
@@ -167,9 +171,9 @@ export const AnnotationsPage = () => {
               )}
             >
               {type.replace('-', ' ')}
-            </button>
+            </ToggleButton>
           ))}
-        </div>
+        </ToggleGroup>
       </div>
 
       <CollectionStateView

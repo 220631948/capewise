@@ -51,7 +51,7 @@ import {
   Info,
   RefreshCw,
 } from 'lucide-react';
-import { Card } from '@/components/ui/Card';
+import { Card, ToggleButton, ToggleGroup } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
@@ -232,8 +232,9 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
-        <button 
+      <ToggleGroup label="Nearby place categories" className="flex flex-wrap gap-2">
+        <ToggleButton
+          pressed={!selectedCategory}
           onClick={() => setSelectedCategory(null)}
           className={cn(
             "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
@@ -241,21 +242,22 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
           )}
         >
           All ({places.length})
-        </button>
+        </ToggleButton>
         {categories.map(([key, cat]) => (
-          <button 
+          <ToggleButton
             key={key}
+            pressed={selectedCategory === key}
             onClick={() => setSelectedCategory(key)}
             className={cn(
                "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
                selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
             )}
           >
-            <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-white" : cat.color)} />
+            <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-white" : cat.color)} aria-hidden="true" />
             {cat.label} ({cat.count})
-          </button>
+          </ToggleButton>
         ))}
-      </div>
+      </ToggleGroup>
 
       <div className="grid gap-2">
         {filteredPlaces.slice(0, 15).map((place) => (

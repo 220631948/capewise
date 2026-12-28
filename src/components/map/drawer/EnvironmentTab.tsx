@@ -46,7 +46,7 @@
 
 import React, { useMemo } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import { Button, ToggleButton } from '@/components/ui';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
 import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
@@ -193,24 +193,26 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2 pt-1">
-            <Button
-              variant={showBuffer ? "secondary" : "primary"}
-              size="sm"
-              className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              onClick={() => setShowBuffer(!showBuffer)}
-            >
-              {showBuffer ? (
-                <>
-                  <X className="w-3.5 h-3.5 mr-1.5" />
-                  Clear 500m Buffer
-                </>
-              ) : (
-                <>
-                  <Activity className="w-3.5 h-3.5 mr-1.5" />
-                  Scan 500m Catchment
-                </>
-              )}
-            </Button>
+            <ToggleButton pressed={showBuffer} asChild>
+              <Button
+                variant={showBuffer ? "secondary" : "primary"}
+                size="sm"
+                className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                onClick={() => setShowBuffer(!showBuffer)}
+              >
+                {showBuffer ? (
+                  <>
+                    <X className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                    Clear 500m Buffer
+                  </>
+                ) : (
+                  <>
+                    <Activity className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                    Scan 500m Catchment
+                  </>
+                )}
+              </Button>
+            </ToggleButton>
 
             {showBuffer && onSaveBufferToDrawings && (
               <Button
