@@ -452,7 +452,14 @@ describe('stac_sentinel_ndvi fetch injection & signal forwarding', () => {
     );
 
     assert.equal(fetchCalled, true);
-    assert.equal(receivedSignal, controller.signal);
+    assert.ok(receivedSignal instanceof AbortSignal, 'Must forward an AbortSignal to STAC fetch');
+    assert.equal(receivedSignal.aborted, false);
+    controller.abort();
+    assert.equal(
+      receivedSignal.aborted,
+      true,
+      'Aborting caller ctx.signal must abort the composed STAC fetch signal'
+    );
     assert.equal(tool.costEstimateCent, 25);
     assert.equal(res.evidence.length, 1);
     assert.equal(res.evidence[0].source, 'stac-sentinel2');

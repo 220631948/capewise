@@ -60,10 +60,7 @@ export { AgentEngine, DEFAULT_STEP_TIMEOUT_MS } from './loop';
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
-export {
-  createStacSentinelNdviTool,
-  stacSentinelNdviTool,
-} from './tools/stacSentinelNdvi';
+export { createStacSentinelNdviTool, stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';

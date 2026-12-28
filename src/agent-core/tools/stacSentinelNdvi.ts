@@ -78,9 +78,26 @@ export interface StacSentinelNdviOutput {
   };
 }
 
+const STAC_TIMEOUT_MS = 8_000;
+const STAC_ENDPOINTS: readonly string[] = [
+  "https://earth-search.aws.element84.com/v1/search",
+  "https://planetarycomputer.microsoft.com/api/stac/v1/search",
+];
+
+function buildBoundedSignal(parentSignal?: AbortSignal): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(STAC_TIMEOUT_MS);
+  if (!parentSignal) {
+    return timeoutSignal;
+  }
+  return AbortSignal.any([parentSignal, timeoutSignal]);
+}
+
 export function createStacSentinelNdviTool(
-  deps: Pick<AgentEngineDeps, "fetch">
+  deps?: Partial<Pick<AgentEngineDeps, "fetch" | "now">>
 ): CapeWiseTool<StacSentinelNdviInput> {
+  const fetcher: typeof fetch =
+    deps?.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const nowFn: () => Date = deps?.now ?? (() => new Date());
   return {
     name: "stac_sentinel_ndvi",
     description:
@@ -130,11 +147,10 @@ export function createStacSentinelNdviTool(
       }
 
       const days = input.daysLookback ?? 30;
-      const now = new Date();
+      const now = nowFn();
       const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
       const datetime = `${startDate.toISOString()}/${now.toISOString()}`;
 
-      const stacEndpoint = "https://earth-search.aws.element84.com/v1/search";
       const body = {
         collections: ["sentinel-2-l2a"],
         bbox: [minLng, minLat, maxLng, maxLat],
@@ -147,29 +163,44 @@ export function createStacSentinelNdviTool(
       };
 
       let scene: any = null;
-      try {
-        const res = await deps.fetch(stacEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-          signal: ctx.signal,
-        });
+      let resolvedEndpoint = STAC_ENDPOINTS[0];
+      let succeeded = false;
+      const errors: string[] = [];
 
-        if (res.ok) {
+      for (const endpoint of STAC_ENDPOINTS) {
+        try {
+          const res = await fetcher(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            signal: buildBoundedSignal(ctx.signal),
+          });
+
+          if (!res.ok) {
+            errors.push(`${endpoint}: HTTP ${res.status}`);
+            continue;
+          }
+
           const data = await res.json();
+          succeeded = true;
+          resolvedEndpoint = endpoint;
           if (data.features && data.features.length > 0) {
             scene = data.features[0];
           }
+          break;
+        } catch (err) {
+          if (ctx.signal?.aborted) {
+            throw err;
+          }
+          const detail = err instanceof Error ? err.message : String(err);
+          errors.push(`${endpoint}: ${detail}`);
         }
-      } catch (err) {
-        if (
-          ctx.signal?.aborted ||
-          (err instanceof Error &&
-            (err.name === "AbortError" || err.name === "TimeoutError"))
-        ) {
-          throw err;
-        }
-        console.warn("[stacSentinelNdvi] STAC search failed or sandboxed:", err);
+      }
+
+      if (!succeeded) {
+        throw new Error(
+          `STAC Sentinel-2 search failed across all endpoints (${errors.join("; ")})`
+        );
       }
 
       if (!scene) {
@@ -177,7 +208,7 @@ export function createStacSentinelNdviTool(
           content: [
             {
               type: "text",
-              text: `No cloud-free Sentinel-2 satellite passes found within ${days} days over bounding box [${input.bbox.join(", ")}]. External cloud occlusion or offline gateway.`,
+              text: `No cloud-free Sentinel-2 satellite passes found within ${days} days over bounding box [${input.bbox.join(", ")}].`,
             },
           ],
           evidence: [],
@@ -213,12 +244,13 @@ export function createStacSentinelNdviTool(
         assertions.push("[cloud-degraded] Marginal cloud cover (>15%) over observation sector");
       }
 
+      const sourceOrigin = resolvedEndpoint.replace(/\/search$/, "");
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:sentinel2:${scene.id}`,
         source: "stac-sentinel2",
-        sourceUrl: "https://earth-search.aws.element84.com/v1",
+        sourceUrl: sourceOrigin,
         toolName: "stac_sentinel_ndvi",
-        capturedAt: new Date().toISOString(),
+        capturedAt: now.toISOString(),
         geometryType: "polygon",
         confidence: isMarginalCloud ? "medium" : "high",
         tier: 1,
@@ -242,6 +274,4 @@ export function createStacSentinelNdviTool(
 }
 
 export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> =
-  createStacSentinelNdviTool({
-    fetch: (input, init) => globalThis.fetch(input, init),
-  });
+  createStacSentinelNdviTool();
