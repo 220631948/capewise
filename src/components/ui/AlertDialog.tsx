@@ -38,6 +38,9 @@
  *     to semantic theme tokens (bg-elevated, border-border-default, text-fg-primary,
  *     text-fg-secondary, bg-primary-fill, text-fg-on-primary, bg-muted) so portals
  *     inherit dark/light themes cleanly without !important overrides or double-inversion.
+ *   - 2026-12-27: Replaced inert tailwindcss-animate classes with internal
+ *     overlay-backdrop-motion / overlay-modal-motion utilities and replaced
+ *     raw shadow-2xl with shadow-elevation-3.
  *
  * AI AGENT NOTES:
  *   - Pure presentational wrapper; keep class merging via cn()
@@ -59,7 +62,7 @@ export const AlertDialogOverlay = ({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Overlay>) => (
   <AlertDialogPrimitive.Overlay
     className={cn(
-      "fixed inset-0 z-dialog bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-dialog bg-inverse/60 backdrop-blur-sm overlay-backdrop-motion",
       className
     )}
     {...props}
@@ -78,7 +81,7 @@ export const AlertDialogContent = ({
     <AlertDialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-[50%] top-[50%] z-dialog grid w-[calc(100%-1.5rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-border-default bg-elevated text-fg-primary p-6 shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-xl",
+        "fixed left-[50%] top-[50%] z-dialog grid w-[calc(100%-1.5rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-border-default bg-elevated text-fg-primary p-6 shadow-elevation-3 overlay-modal-motion sm:rounded-xl",
         className
       )}
       {...props}

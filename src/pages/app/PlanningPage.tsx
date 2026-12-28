@@ -657,7 +657,7 @@ export const PlanningPage: React.FC = () => {
           )}
 
           {/* STUDIO 1: URBAN DATA OBSERVATORY */}
-          <TabsContent value="observatory" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="observatory" className="mt-0 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -746,7 +746,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 2: HOUSING SUITABILITY MCDA */}
-          <TabsContent value="housing" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="housing" className="mt-0 space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -866,7 +866,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 3: PREDICTIVE INFRASTRUCTURE-DEMAND DIGITAL TWIN */}
-          <TabsContent value="infrastructure" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="infrastructure" className="mt-0 space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -989,7 +989,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 4: 15-MINUTE-CITY ACCESSIBILITY */}
-          <TabsContent value="accessibility" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="accessibility" className="mt-0 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1067,7 +1067,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 5: URBAN CHANGE DETECTION */}
-          <TabsContent value="change" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="change" className="mt-0 space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1126,7 +1126,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 6: SERVICE REQUEST HOTSPOTS */}
-          <TabsContent value="hotspots" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="hotspots" className="mt-0 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1194,7 +1194,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 7: CLIMATE RESILIENCE */}
-          <TabsContent value="climate" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="climate" className="mt-0 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1268,7 +1268,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 8: CIVIC VOICE & PARTICIPATORY MAPPING */}
-          <TabsContent value="community" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="community" className="mt-0 space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1385,7 +1385,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 9: PRE-SCREENING */}
-          <TabsContent value="screening" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="screening" className="mt-0 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1462,7 +1462,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 10: AUTOMATED REPORTS */}
-          <TabsContent value="reports" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="reports" className="mt-0 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
@@ -1618,7 +1618,7 @@ export const PlanningPage: React.FC = () => {
           </TabsContent>
 
           {/* STUDIO 11: SARS SECTION 13QUAT UDZ TAX STUDIO */}
-          <TabsContent value="tax_udz" className="mt-0 space-y-6 animate-in fade-in">
+          <TabsContent value="tax_udz" className="mt-0 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-elevated p-4 rounded-xl border border-border-default">
               <div>
                 <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
