@@ -33,6 +33,7 @@
  *     savedMaps list + CRUD operations writing to the `saved_views` collection
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Hardened updateSavedMap to reject unauthenticated writes and strip undefined fields via sanitizeForFirestore.
  *   - Subscriptions use useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Keeps non-optimistic CRUD handlers local to this hook
  *   - Removed post-mutation fetchSavedMaps() scans in favor of live listener sync
@@ -113,10 +114,13 @@ export function useSavedMaps(projectId?: string) {
   };
 
   const updateSavedMap = async (id: string, updates: Partial<SavedMap>) => {
-    if (!user) return;
-    const payload: any = {
-      ...updates,
-      updatedAt: serverTimestamp()
+    if (!user) throw new Error('Must be logged in.');
+    const definedUpdates = Object.fromEntries(
+      Object.entries(updates).filter(([, value]) => value !== undefined),
+    ) as Partial<SavedMap>;
+    const payload = {
+      ...sanitizeForFirestore(definedUpdates),
+      updatedAt: serverTimestamp(),
     };
     await updateDoc(doc(db, 'saved_views', id), payload);
   };
