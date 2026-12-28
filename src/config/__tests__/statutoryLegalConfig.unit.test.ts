@@ -152,7 +152,13 @@ describe('statutoryLegalConfig', () => {
     assert.strictEqual(r199.vatZar, 25.96);
     assert.strictEqual(r199.vatRatePercent, 15);
 
-    assert.match(INFORMATION_REGULATOR_SA.popiaComplaintsEmail, /inforegulator\.org\.za/i);
-    assert.match(INFORMATION_REGULATOR_SA.paiaComplaintsEmail, /inforegulator\.org\.za/i);
+    assert.strictEqual(
+      INFORMATION_REGULATOR_SA.popiaComplaintsEmail,
+      'POPIAComplaints@inforegulator.org.za',
+    );
+    assert.strictEqual(
+      INFORMATION_REGULATOR_SA.paiaComplaintsEmail,
+      'PAIAComplaints@inforegulator.org.za',
+    );
   });
 });
