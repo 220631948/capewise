@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025, computeCoctRates } from '@/services/SpatialComputationService';
 import {
   SAPOA_JUDICIAL_NOTICE,
   UNVALUED_PARCEL_EXPLANATORY_NOTE,
@@ -40,9 +40,22 @@ describe('municipalRatesCalculator', () => {
     }
   });
 
-  it('computes dual-model rates for valued residential parcels with residential rebate', () => {
+  it('computes official FY2026/27 residential rates for R1,500,000 (R514/mo) and R2,500,000 (R1,098/mo)', () => {
+    const res15 = calculateDualModelMunicipalRates({
+      valuationZar: 1_500_000,
+      zoningCode: 'SR1',
+    });
+    assert.strictEqual(res15.interimUniformModel.rateFactor, 0.00701);
+    assert.strictEqual(res15.interimUniformModel.monthlyRatesZar, 514);
+    assert.strictEqual(res15.interimUniformModel.annualRatesZar, 6169);
+    assert.strictEqual(
+      res15.interimUniformModel.description,
+      'Official FY2026/27 Post-SAPOA Rate (0.701% Residential; R620,000 relief up to R8,000,000)'
+    );
+
     const valuationZar = 2_500_000;
     const expectedPromulgated = coctFY2025(valuationZar, 'SR1');
+    const expectedPostSapoa = computeCoctRates({ marketValueZar: valuationZar, category: 'residential' });
     const result = calculateDualModelMunicipalRates({
       valuationZar,
       zoningCode: 'sr1',
@@ -59,20 +72,39 @@ describe('municipalRatesCalculator', () => {
     assert.strictEqual(result.promulgatedModel.rateFactor, expectedPromulgated.band.residentialRateFactor);
     assert.ok(result.promulgatedModel.description.includes(expectedPromulgated.band.tier));
 
-    const expectedInterimTaxable = Math.max(0, valuationZar - expectedPromulgated.exemptValueZar);
-    const expectedInterimMonthly = (expectedInterimTaxable * 0.00654) / 12;
-    assert.strictEqual(result.interimUniformModel.rateFactor, 0.00654);
-    assert.strictEqual(result.interimUniformModel.monthlyRatesZar, expectedInterimMonthly);
-    assert.strictEqual(result.interimUniformModel.annualRatesZar, expectedInterimMonthly * 12);
+    assert.strictEqual(result.interimUniformModel.rateFactor, expectedPostSapoa.rateFactor);
+    assert.strictEqual(result.interimUniformModel.rateFactor, 0.00701);
+    assert.strictEqual(result.interimUniformModel.monthlyRatesZar, 1098);
+    assert.strictEqual(result.interimUniformModel.annualRatesZar, expectedPostSapoa.annualRatesZar);
     assert.strictEqual(
       result.interimUniformModel.description,
-      'Post-Judgment Interim Uniform Rate (0.654% Residential Base)'
+      'Official FY2026/27 Post-SAPOA Rate (0.701% Residential; R620,000 relief up to R8,000,000)'
     );
   });
 
-  it('computes dual-model rates for valued commercial parcels without residential rebate', () => {
-    const valuationZar = 5_000_000;
+  it('applies R0 residential exemption above the R8,000,000 relief cap (R8,500,000 residential)', () => {
+    const valuationZar = 8_500_000;
+    const expectedPostSapoa = computeCoctRates({ marketValueZar: valuationZar, category: 'residential' });
+    const result = calculateDualModelMunicipalRates({
+      valuationZar,
+      zoningCode: 'SR1',
+    });
+
+    assert.strictEqual(expectedPostSapoa.rebateCapExceeded, true);
+    assert.strictEqual(expectedPostSapoa.exemptValueZar, 0);
+    assert.strictEqual(result.interimUniformModel.rateFactor, 0.00701);
+    assert.strictEqual(result.interimUniformModel.monthlyRatesZar, expectedPostSapoa.monthlyRatesZar);
+    assert.strictEqual(result.interimUniformModel.annualRatesZar, expectedPostSapoa.annualRatesZar);
+    assert.strictEqual(
+      result.interimUniformModel.description,
+      'Official FY2026/27 Post-SAPOA Rate (0.701% Residential; R0 relief above R8,000,000 cap)'
+    );
+  });
+
+  it('computes official FY2026/27 commercial rates without residential relief (R2,500,000 -> R3,523/mo)', () => {
+    const valuationZar = 2_500_000;
     const expectedPromulgated = coctFY2025(valuationZar, 'GB1');
+    const expectedPostSapoa = computeCoctRates({ marketValueZar: valuationZar, category: 'commercial' });
     const result = calculateDualModelMunicipalRates({
       valuationZar,
       zoningCode: 'GB1',
@@ -83,13 +115,24 @@ describe('municipalRatesCalculator', () => {
     assert.strictEqual(result.promulgatedModel.monthlyRatesZar, expectedPromulgated.monthlyPropertyRatesZar);
     assert.strictEqual(result.promulgatedModel.rateFactor, expectedPromulgated.band.commercialRateFactor);
 
-    const expectedInterimMonthly = (valuationZar * 0.01308) / 12;
-    assert.strictEqual(result.interimUniformModel.rateFactor, 0.01308);
-    assert.strictEqual(result.interimUniformModel.monthlyRatesZar, expectedInterimMonthly);
-    assert.strictEqual(result.interimUniformModel.annualRatesZar, expectedInterimMonthly * 12);
+    assert.strictEqual(result.interimUniformModel.rateFactor, 0.01691);
+    assert.strictEqual(result.interimUniformModel.monthlyRatesZar, 3523);
+    assert.strictEqual(result.interimUniformModel.annualRatesZar, expectedPostSapoa.annualRatesZar);
     assert.strictEqual(
       result.interimUniformModel.description,
-      'Post-Judgment Interim Uniform Rate (1.308% Commercial Base)'
+      'Official FY2026/27 Post-SAPOA Rate (1.691% Commercial)'
+    );
+  });
+
+  it('cites the 30 April 2026 High Court ruling and 22 May 2026 CoCT acceptance without ongoing-litigation wording', () => {
+    assert.match(SAPOA_JUDICIAL_NOTICE, /30 April 2026/);
+    assert.match(SAPOA_JUDICIAL_NOTICE, /SAPOA v City of Cape Town/);
+    assert.match(SAPOA_JUDICIAL_NOTICE, /value-linked fixed utility charges/i);
+    assert.match(SAPOA_JUDICIAL_NOTICE, /22 May 2026/);
+    assert.match(SAPOA_JUDICIAL_NOTICE, /accepted the judgment without appeal/i);
+    assert.doesNotMatch(
+      SAPOA_JUDICIAL_NOTICE,
+      /remain subject to High Court litigation|subject to ongoing litigation/i
     );
   });
 

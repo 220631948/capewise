@@ -205,15 +205,20 @@ describe('PBI-032: Feasibility Dossier Service Unit & Contract Tests', () => {
     assert.ok(rates.promulgatedModel.monthlyRatesZar > 0);
     assert.equal(typeof rates.promulgatedModel.rateFactor, 'number');
 
-    // Interim uniform rate model (0.654% residential base rate)
-    assert.ok(rates.interimUniformModel, 'Interim uniform rate model must be present');
+    // Official FY2026/27 post-SAPOA rate model (0.701% residential with R620,000 relief up to R8,000,000)
+    assert.ok(rates.interimUniformModel, 'Post-SAPOA FY2026/27 rate model must be present');
     assert.ok(rates.interimUniformModel.monthlyRatesZar > 0);
-    assert.equal(rates.interimUniformModel.rateFactor, 0.00654);
+    assert.equal(rates.interimUniformModel.rateFactor, 0.00701);
 
-    // Judicial notice citing High Court judgment
+    // Judicial notice citing High Court judgment and 22 May 2026 CoCT acceptance
     assert.ok(rates.judicialNotice.length > 0);
     assert.match(rates.judicialNotice, /SAPOA v City of Cape Town/i);
     assert.match(rates.judicialNotice, /30 April 2026/);
+    assert.match(rates.judicialNotice, /22 May 2026/);
+    assert.doesNotMatch(
+      rates.judicialNotice,
+      /remain subject to High Court litigation|subject to ongoing litigation/i
+    );
   });
 
   test('6. Unvalued Erf Handling: sets non-assessed status and suppresses deceptive R0 monthly rates', async () => {

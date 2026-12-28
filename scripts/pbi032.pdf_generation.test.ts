@@ -26,6 +26,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 import { PDFDocument } from 'pdf-lib';
 import {
   buildDossierPdfFromPayload,
@@ -135,5 +136,66 @@ describe('PBI-032: Vector PDF Rendering Engine Tests', () => {
     assert.ok(pdfBytes instanceof Uint8Array);
     const loadedDoc = await PDFDocument.load(pdfBytes);
     assert.ok(loadedDoc.getPageCount() >= 1);
+  });
+
+  test('6. Model B relief copy respects R8,000,000 cap, omits residential relief on commercial parcels, and cites 22 May 2026 SAPOA acceptance', async () => {
+    const extractPdfTextStreams = (pdfBytes: Uint8Array): string => {
+      const buf = Buffer.from(pdfBytes);
+      const chunks: string[] = [];
+      let cursor = 0;
+      while (cursor < buf.length) {
+        const streamStart = buf.indexOf(Buffer.from('stream'), cursor);
+        if (streamStart === -1) break;
+        let dataStart = streamStart + 6;
+        if (buf[dataStart] === 0x0d && buf[dataStart + 1] === 0x0a) dataStart += 2;
+        else if (buf[dataStart] === 0x0a) dataStart += 1;
+        const streamEnd = buf.indexOf(Buffer.from('endstream'), dataStart);
+        if (streamEnd === -1) break;
+        const raw = buf.subarray(dataStart, streamEnd);
+        let decoded: string;
+        try {
+          decoded = zlib.inflateSync(raw).toString('latin1');
+        } catch {
+          decoded = raw.toString('latin1');
+        }
+        // pdf-lib encodes StandardFonts drawText() strings as <HEX> Tj operators
+        const textOps = Array.from(decoded.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)).map((m) =>
+          Buffer.from(m[1], 'hex').toString('latin1')
+        );
+        chunks.push(textOps.length > 0 ? textOps.join('\n') : decoded);
+        cursor = streamEnd + 9;
+      }
+      return chunks.join('\n');
+    };
+
+    // Residential <= R8,000,000 (R2,500,000 -> R1,098/mo)
+    const resUnderCapPayload = await FeasibilityDossierService.generateDossier(
+      { ...mockErfClaremont, lastValuation: 2500000 },
+      { profile: 'TIER_1_FACTUAL', fixedTimestamp: '2026-10-24T12:00:00.000Z' }
+    );
+    const resUnderCapText = extractPdfTextStreams(await buildDossierPdfFromPayload(resUnderCapPayload));
+    assert.match(resUnderCapText, /0\.701% Res; R620,000 relief <= R8,000,000/);
+    assert.match(resUnderCapText, /ACCEPTED 22 MAY 2026/);
+    assert.match(resUnderCapText, /value-linked fixed utility charges/);
+    assert.doesNotMatch(resUnderCapText, /ongoing litigation/i);
+
+    // Residential > R8,000,000 (R8,500,000 -> R0 relief)
+    const resOverCapPayload = await FeasibilityDossierService.generateDossier(
+      { ...mockErfClaremont, lastValuation: 8500000 },
+      { profile: 'TIER_1_FACTUAL', fixedTimestamp: '2026-10-24T12:00:00.000Z' }
+    );
+    const resOverCapText = extractPdfTextStreams(await buildDossierPdfFromPayload(resOverCapPayload));
+    assert.match(resOverCapText, /0\.701% Res; R0 relief > R8,000,000 cap/);
+    assert.doesNotMatch(resOverCapText, /R620,000/);
+
+    // Commercial (R2,500,000 -> R3,523/mo, omits residential relief)
+    const commPayload = await FeasibilityDossierService.generateDossier(
+      { ...mockErfClaremont, zoning: 'GB1', lastValuation: 2500000 },
+      { profile: 'TIER_1_FACTUAL', fixedTimestamp: '2026-10-24T12:00:00.000Z' }
+    );
+    const commText = extractPdfTextStreams(await buildDossierPdfFromPayload(commPayload));
+    assert.match(commText, /1\.691% Commercial/);
+    assert.doesNotMatch(commText, /R620,000/);
+    assert.doesNotMatch(commText, /rates-free residential/i);
   });
 });

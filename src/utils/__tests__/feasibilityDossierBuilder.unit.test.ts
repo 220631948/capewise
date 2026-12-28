@@ -136,7 +136,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
     assert.strictEqual(fromBuilder.legalAndProvenance.cadastralSource, DOSSIER_CADASTRAL_SOURCE);
   });
 
-  test('2. Valued commercial parcel computes commercial sliding-scale and 1.308% interim rates identically', async () => {
+  test('2. Valued commercial parcel computes commercial sliding-scale and 1.691% FY2026/27 post-SAPOA rates identically', async () => {
     const fromBuilder = await buildBaseFeasibilityDossierPayload({
       erfNumber: '500',
       sg26Code: 'ERF-500',
@@ -157,8 +157,13 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
     });
 
     assert.deepStrictEqual(fromBuilder.municipalRates, fromService.municipalRates);
-    assert.strictEqual(fromBuilder.municipalRates.interimUniformModel.rateFactor, 0.01308);
-    assert.match(fromBuilder.municipalRates.interimUniformModel.description, /1\.308% Commercial Base/);
+    assert.strictEqual(fromBuilder.municipalRates.interimUniformModel.rateFactor, 0.01691);
+    assert.match(fromBuilder.municipalRates.interimUniformModel.description, /1\.691% Commercial/);
+    assert.match(fromBuilder.municipalRates.judicialNotice, /22 May 2026/);
+    assert.doesNotMatch(
+      fromBuilder.municipalRates.judicialNotice,
+      /remain subject to High Court litigation|subject to ongoing litigation/i
+    );
     assert.strictEqual(
       fromBuilder.legalAndProvenance.cryptographicSealSha256,
       fromService.legalAndProvenance.cryptographicSealSha256

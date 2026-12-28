@@ -34,6 +34,10 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Updated Model B relief label to respect the R8,000,000 residential
+ *     exemption cap and omit residential relief on commercial parcels; updated the
+ *     SAPOA judicial notice banner to reflect the 22 May 2026 CoCT acceptance of
+ *     the 30 April 2026 High Court ruling against value-linked fixed utility charges.
  *   - 2026-12-27: Delegated buildLocalTier1FallbackPayload to the pure browser-safe
  *     buildBaseFeasibilityDossierPayload helper in src/utils/feasibilityDossierBuilder.ts
  *     (which composes municipalRatesCalculator.ts, dmsZoningRightsMapper.ts,
@@ -57,6 +61,8 @@
 import type { PDFPage, PDFFont, RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
+import { COCT_POST_SAPOA_2026_27_FACTORS } from '@/services/SpatialComputationService';
+import { isCommercialZoningCode } from '@/utils/municipalRatesCalculator';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
   embedBrandingLogoInPdf,
@@ -615,26 +621,40 @@ export async function buildDossierPdfFromPayload(
     color: textMuted,
   });
 
-  page1.drawText(interimMonthly ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A', {
-    x: card2X + 8,
-    y: currentY - 26,
-    size: 11,
-    font: fontBold,
-    color: textDark,
-  });
-
   page1.drawText(
-    payload.municipalRates.interimUniformModel.rateFactor
-      ? `Factor: ${payload.municipalRates.interimUniformModel.rateFactor} (${(payload.municipalRates.interimUniformModel.rateFactor * 100).toFixed(2)}% Base; R620,000 rates-free residential)`
-      : 'Unvalued parcel',
+    interimMonthly != null ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A',
     {
       x: card2X + 8,
-      y: currentY - 38,
-      size: 6.5,
-      font: fontRegular,
-      color: textMuted,
+      y: currentY - 26,
+      size: 11,
+      font: fontBold,
+      color: textDark,
     }
   );
+
+  const interimFactor = payload.municipalRates.interimUniformModel.rateFactor;
+  const isCommercialParcel =
+    isCommercialZoningCode(payload.zoning.code) ||
+    interimFactor >= COCT_POST_SAPOA_2026_27_FACTORS.commercial;
+  const exceedsResidentialReliefCap =
+    !isCommercialParcel &&
+    (payload.municipalRates.valuationZar ?? 0) >
+      COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar;
+  const interimFactorLabel = !interimFactor
+    ? 'Unvalued parcel'
+    : isCommercialParcel
+      ? `Factor: ${interimFactor} (${(interimFactor * 100).toFixed(3)}% Commercial)`
+      : exceedsResidentialReliefCap
+        ? `Factor: ${interimFactor} (${(interimFactor * 100).toFixed(3)}% Res; R0 relief > R8,000,000 cap)`
+        : `Factor: ${interimFactor} (${(interimFactor * 100).toFixed(3)}% Res; R620,000 relief <= R8,000,000)`;
+
+  page1.drawText(interimFactorLabel, {
+    x: card2X + 8,
+    y: currentY - 38,
+    size: 6.5,
+    font: fontRegular,
+    color: textMuted,
+  });
 
   currentY -= cardHeight + 12;
 
@@ -649,7 +669,7 @@ export async function buildDossierPdfFromPayload(
     borderWidth: 0.5,
   });
 
-  page1.drawText('JUDICIAL NOTICE (SAPOA v CITY OF CAPE TOWN, HIGH COURT 30 APRIL 2026):', {
+  page1.drawText('JUDICIAL NOTICE (SAPOA v CITY OF CAPE TOWN — 30 APRIL 2026 / ACCEPTED 22 MAY 2026):', {
     x: 44,
     y: currentY - 10,
     size: 6.5,
@@ -658,7 +678,7 @@ export async function buildDossierPdfFromPayload(
   });
 
   page1.drawText(
-    'Sliding-scale value bands declared unlawful; City tariffs subject to ongoing litigation. Both rates models displayed for transparency.',
+    'Western Cape High Court ruled against value-linked fixed utility charges; Cape Town accepted the judgment without appeal on 22 May 2026.',
     {
       x: 44,
       y: currentY - 20,
