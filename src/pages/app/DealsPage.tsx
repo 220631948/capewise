@@ -96,6 +96,7 @@
  *     visually identical scale).
  *   - handleLocateOnMap dispatches typed lookup_erf handoff via buildErfLookupHandoff with optional fallback coordinates.
  *   - 2026-12-27: Replaced deal.notes substring zoning inference with structured zoningCode/zoningEnvelope lookup (enrichDealWithStructuredZoning), populated fixture zoningCode values, added DEMO badge/suffix to PipelineFunnel, restricted ExportChoiceDialog to ['csv','geojson','dxf','json'], and clarified single-parcel focus in batch map locate.
+ *   - 2026-12-27: Switched handleBatchAdvance and Kanban onBulkMove to chunked updateDealStagesBatch / runBulkStageUpdate, passed onCreateDeal={createDeal} to AddDealDialog, and removed redundant post-mutation fetchDeals rescans.
  *
  * AI AGENT NOTES:
  *   - Keep DEAL_STAGES_ORDERED order — do not reorder; lost/closed are terminal
@@ -122,7 +123,7 @@ import { useToast } from '@/components/ui/useToast';
 import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
-import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
+import { runBulkStageUpdate, runDirectStageUpdate } from '@/components/deals/dealStageMutation';
 import { enrichDealWithStructuredZoning } from '@/components/deals/dealZoningUtils';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
@@ -273,7 +274,9 @@ export default function DealsPage() {
     pendingDealIds,
     isSyncingPending,
     fetchDeals,
+    createDeal,
     updateDealStage,
+    updateDealStagesBatch,
     retryPendingSync,
     updateDeal,
   } = useDeals();
@@ -495,6 +498,17 @@ export default function DealsPage() {
     });
   };
 
+  const handleBulkStageMove = async (dealIds: string[], newStage: DealStage): Promise<boolean> => {
+    return runBulkStageUpdate({
+      dealIds,
+      newStage,
+      busyDealIdsRef: busyStageDealIdsRef,
+      setBusyDealIds: setBusyStageDealIds,
+      updateDealStagesBatch,
+      toast,
+    });
+  };
+
   const handleLocateOnMap = (deal: DealRecord) => {
     const rawId = String(deal.parcelId || '').trim();
     const lowerId = rawId.toLowerCase();
@@ -602,31 +616,33 @@ export default function DealsPage() {
   const { execute: handleBatchAdvance, isPending: isBatchAdvancing } = useAsyncAction(
     async () => {
       if (selectedDealIds.size === 0) return;
-      let persisted = 0;
-      let staged = 0;
-      let failed = 0;
+      const dealsById = new Map(enrichedDeals.map((d) => [d.id, d]));
+      const eligibleUpdates: Array<{ id: string; stage: DealStage }> = [];
       for (const id of selectedDealIds) {
-        const deal = enrichedDeals.find(d => d.id === id);
+        const deal = dealsById.get(id);
         if (deal && deal.stage !== 'closed' && deal.stage !== 'lost') {
           const next = nextDealStage(deal.stage as DealStage);
           if (next) {
-            try {
-              const result = await updateDealStage(id, next);
-              if (result.status === 'persisted') persisted++;
-              else if (result.status === 'staged_locally') staged++;
-              else failed++;
-            } catch {
-              failed++;
-            }
+            eligibleUpdates.push({ id, stage: next });
           }
         }
       }
 
+      if (eligibleUpdates.length === 0) {
+        toast({
+          title: 'No Eligible Deals',
+          description: 'Selected deals are already in a terminal stage.',
+        });
+        return;
+      }
+
+      const result = await updateDealStagesBatch(eligibleUpdates);
+      const { persistedCount: persisted, stagedCount: staged, failedCount: failed } = result;
       const moved = persisted + staged;
       if (moved === 0 && failed > 0) {
         toast({
           title: 'Batch Advance Failed',
-          description: `0 deals advanced; ${failed} deal${failed === 1 ? '' : 's'} failed to update.`,
+          description: result.error || `0 deals advanced; ${failed} deal${failed === 1 ? '' : 's'} failed to update.`,
           variant: 'destructive',
         });
       } else if (moved > 0 && failed > 0) {
@@ -647,15 +663,6 @@ export default function DealsPage() {
           description: `Advanced ${persisted} deal${persisted === 1 ? '' : 's'} to their subsequent stages.`,
           variant: 'success',
         });
-      } else {
-        toast({
-          title: 'No Eligible Deals',
-          description: 'Selected deals are already in a terminal stage.',
-        });
-      }
-
-      if (persisted > 0) {
-        await fetchDeals();
       }
     },
     {
@@ -781,7 +788,7 @@ export default function DealsPage() {
               disabled={isSyncingPending}
               aria-busy={isSyncingPending}
               onClick={() => handleRetrySync()}
-              className="shrink-0 min-h-[44px] border-state-warning-border bg-state-warning-bg hover:bg-state-warning/20 text-state-warning font-bold text-xs px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="shrink-0 min-h-[44px] border-state-warning/40 bg-state-warning/15 hover:bg-state-warning/20 text-state-warning font-bold text-xs px-3.5 rounded-xl cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', isSyncingPending && 'animate-spin')} aria-hidden="true" />
               {isSyncingPending ? 'Syncing…' : 'Retry Sync'}
@@ -815,13 +822,13 @@ export default function DealsPage() {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 flex-1 w-full min-w-0">
             <div className="relative flex-1 min-w-0">
               <Search className="h-4 w-4 text-surface-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
-              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-100 border border-surface-300 text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-surface-600 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
+              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
             </div>
             <select
               value={selectedPriorityFilter}
               onChange={e => setSelectedPriorityFilter(e.target.value)}
               aria-label="Filter deals by priority"
-              className="min-h-[44px] bg-surface-100 border border-surface-300 text-surface-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
+              className="min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
             >
               <option value="ALL">All Priorities</option>
               <option value="High">High Priority</option>
@@ -881,7 +888,9 @@ export default function DealsPage() {
             onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
             onPrev={(id, stage) => handleUpdateStage(id, stage, 'prev')}
             onSelect={(deal) => setActiveDossierDeal(deal as any)}
-            onBulkMove={(_from, to, ids) => ids.forEach(id => handleSetDirectStage(id, to))}
+            onBulkMove={(_from, to, ids) => {
+              void handleBulkStageMove(ids, to);
+            }}
           />
         )}
 
@@ -1012,7 +1021,7 @@ export default function DealsPage() {
                     onClick={() => handleBatchAdvance()}
                     disabled={isBatchAdvancing}
                     aria-busy={isBatchAdvancing}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isBatchAdvancing ? 'Advancing…' : `Advance (${selectedDealIds.size}) →`}
                   </button>
@@ -1230,7 +1239,7 @@ export default function DealsPage() {
                                 value={deal.stage}
                                 disabled={busyStageDealIds.has(deal.id)}
                                 onChange={e => handleSetDirectStage(deal.id, e.target.value as DealStage)}
-                                className="ml-2 bg-surface-100 border border-surface-300 rounded px-1 py-0.5 text-[11px] text-surface-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="ml-2 bg-surface-100 border border-border-control rounded px-1 py-0.5 text-[11px] text-surface-700 disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label={`Move ${deal.projectName} stage`}
                               >
                                 <option value={deal.stage} disabled>{stg.badge}</option>
@@ -1328,14 +1337,13 @@ export default function DealsPage() {
         )}
         </CollectionStateView>
       </div>
-      <AddDealDialog isOpen={showAddModal} onClose={()=>setShowAddModal(false)} onSuccess={()=>fetchDeals()} />
+      <AddDealDialog isOpen={showAddModal} onClose={() => setShowAddModal(false)} onCreateDeal={createDeal} />
       <DealDossierDrawer
         deal={activeDossierDeal}
         isOpen={Boolean(activeDossierDeal)}
         onClose={() => setActiveDossierDeal(null)}
         onUpdateDeal={async (id, updates) => {
           await updateDeal(id, updates);
-          await fetchDeals();
         }}
         onStageChange={(id, newStage) => handleSetDirectStage(id, newStage)}
         isStageUpdating={Boolean(activeDossierDeal && busyStageDealIds.has(activeDossierDeal.id))}

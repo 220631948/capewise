@@ -369,7 +369,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search amenities by name or address..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border-default bg-elevated text-fg-primary placeholder-surface-400 focus:outline-none focus:border-primary-500"
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500"
               />
             </div>
 

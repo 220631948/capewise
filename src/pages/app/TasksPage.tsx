@@ -220,7 +220,7 @@ const SortableTaskItem = ({
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as 'low' | 'medium' | 'high')}
                 aria-label="Edit task priority"
-                className="w-full text-xs bg-surface-50 border border-surface-200 rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
+                className="w-full text-xs bg-surface-50 border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
               >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
@@ -288,7 +288,7 @@ const SortableTaskItem = ({
            whileTap={{ scale: 0.9 }}
            whileHover={{ scale: 1.05 }}
            className={cn("mt-1 w-5 h-5 rounded border-2 flex items-center justify-center transition-all shrink-0 cursor-pointer overflow-hidden", 
-             isDone ? "bg-state-success-bg border-state-success-border text-state-success" : "border-surface-300 hover:border-primary-500" )}
+             isDone ? "bg-state-success-solid border-state-success-border text-state-success-on-solid" : "border-surface-300 hover:border-primary-500" )}
         >
           <AnimatePresence initial={false} mode="wait">
             {isDone ? (
@@ -583,7 +583,7 @@ export const TasksPage = () => {
                     value={newTaskPriority}
                     onChange={(e) => setNewTaskPriority(e.target.value as 'low' | 'medium' | 'high')}
                     aria-label="New task priority"
-                    className="w-full text-sm bg-surface-50 border border-surface-200 rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                    className="w-full text-sm bg-surface-50 border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -658,7 +658,7 @@ export const TasksPage = () => {
           <div className="flex items-center gap-2 mt-2 lg:mt-0">
              <span className="text-[10px] font-bold uppercase tracking-widest text-surface-400 whitespace-nowrap">Sort:</span>
              <select 
-               className="text-[11px] font-medium bg-surface-50 border border-surface-200 rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="text-[11px] font-medium bg-surface-50 border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
                value={sortBy}
                onChange={(e) => setSortBy(e.target.value as 'order' | 'priority' | 'dueDate')}
              >

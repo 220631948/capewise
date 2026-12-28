@@ -60,6 +60,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { Badge } from '@/components/ui/Badge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
@@ -70,7 +71,6 @@ import {
   exportUdzPdf,
   type UdzScenarioPin,
 } from '@/services/proformaExportService';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import {
@@ -349,7 +349,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge
                   variant={eligibility.isEligible ? 'success' : 'warning'}
-                  className="rounded px-2 py-0.5 font-bold uppercase tracking-wider"
+                  emphasis="solid"
+                  className="font-bold uppercase tracking-wider px-2 py-0.5 rounded"
                 >
                   {eligibility.isEligible ? 'Eligible for Section 13quat' : 'Outside UDZ Boundary'}
                 </Badge>
@@ -568,7 +569,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 setCapexZar(safeNum);
                 setCapexInputText(String(safeNum));
               }}
-              className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-elevated border border-border-default text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-elevated border border-border-control text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
           <div className="flex flex-wrap gap-1.5 pt-1">
