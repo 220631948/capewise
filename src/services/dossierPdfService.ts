@@ -673,6 +673,7 @@ export interface StatutorySummaryPdfOptions {
   provenance: {
     parcelSource: 'live-cadastre' | 'DEMO_FIXTURE_CADASTRE';
     heritageSource: 'cct-odp-split3-live' | 'cct-hpoz-static-seed' | null;
+    environmentalSource?: string | null;
     datasetId: string | null;
     retrievedAt: string;
   };
@@ -778,6 +779,7 @@ export async function buildStatutorySummaryPdf(
   const provenanceTokens = [
     options.provenance.parcelSource,
     options.provenance.heritageSource,
+    options.provenance.environmentalSource,
     options.provenance.datasetId,
   ]
     .filter(Boolean)

@@ -27,6 +27,7 @@ export type StatutoryHeritageSource = 'cct-odp-split3-live' | 'cct-hpoz-static-s
 export interface StatutoryDossierProvenance {
   parcelSource: StatutoryParcelSource;
   heritageSource: StatutoryHeritageSource | null;
+  environmentalSource?: string | null;
   datasetId: string | null;
   retrievedAt: string;
 }

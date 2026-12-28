@@ -143,6 +143,11 @@ function parseProvenance(raw: unknown, nowIso: string): StatutoryDossierProvenan
     heritageSource = obj.heritageSource as StatutoryHeritageSource;
   }
 
+  const environmentalSource =
+    typeof obj.environmentalSource === 'string' && obj.environmentalSource.trim().length > 0
+      ? obj.environmentalSource.trim().slice(0, 128)
+      : undefined;
+
   const datasetId =
     typeof obj.datasetId === 'string' && obj.datasetId.trim().length > 0
       ? obj.datasetId.trim().slice(0, 128)
@@ -156,6 +161,7 @@ function parseProvenance(raw: unknown, nowIso: string): StatutoryDossierProvenan
   return {
     parcelSource: parcelSource as StatutoryParcelSource,
     heritageSource,
+    ...(environmentalSource ? { environmentalSource } : {}),
     datasetId,
     retrievedAt,
   };
