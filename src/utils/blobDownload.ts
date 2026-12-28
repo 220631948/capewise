@@ -70,3 +70,27 @@ export function downloadPdfBytes(bytes: Uint8Array, filename: string): void {
   const blob = new Blob([copy.buffer], { type: 'application/pdf' });
   downloadBlob(blob, filename);
 }
+
+/**
+ * Opens generated vector PDF bytes in a new browser tab for native PDF viewer
+ * preview and printing, falling back to a direct file download if popups are blocked.
+ */
+export function openPdfBytesForPreview(bytes: Uint8Array, filename: string): void {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+
+  const openedWindow =
+    typeof window !== 'undefined' && typeof window.open === 'function'
+      ? window.open(url, '_blank', 'noopener,noreferrer')
+      : null;
+
+  if (!openedWindow) {
+    URL.revokeObjectURL(url);
+    downloadBlob(blob, filename);
+    return;
+  }
+
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
