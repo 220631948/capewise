@@ -200,22 +200,19 @@ test('createHealthHandler in non-production reports unhealthy payload with HTTP 
     getAdminApp: () => null,
     isProduction: () => false,
   });
-  const result: { statusCode?: number; body?: any } = {};
-  const res = {
-    status(code: number) {
-      result.statusCode = code;
-      return this;
+  await withServer(
+    (app) => {
+      app.get('/api/health', handler);
     },
-    json(body: unknown) {
-      result.body = body;
-      return this;
+    async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/health`);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.status, 'unhealthy');
+      assert.equal(body.ready, false);
+      assert.equal(body.hasAdmin, false);
     },
-  };
-  await handler({} as never, res as never, (() => {}) as never);
-  assert.equal(result.statusCode, 200);
-  assert.equal(result.body.status, 'unhealthy');
-  assert.equal(result.body.ready, false);
-  assert.equal(result.body.hasAdmin, false);
+  );
 });
 
 test('/api/auth/status and /api/tiles/cadastre/health stay backwards-compatible as thin adapters over HealthRegistry', async () => {
