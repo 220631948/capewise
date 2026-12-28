@@ -33,6 +33,7 @@
  *
  * DEPENDENCIES:
  *   - pdf-lib (dynamically imported inside async builders; type-only at top)
+ *   - @/services/pdf/pdfTextLayout (sanitizePdfText, wrapTextLines, truncateText)
  *   - @/services/branding/pdfBrandingAdapter
  *   - @/services/coordinateTransformService
  *   - @/services/dossierStatutoryConstants
@@ -52,6 +53,8 @@
  *   - 2026-12-28: Updated drawSharedStatutoryFooter to accept active layer
  *     source IDs and render non-overridable statutory + basemap credits before
  *     appending branding.customDisclaimer.
+ *   - 2026-12-27: Delegated sanitizePdfText, wrapTextLines, and truncateText to
+ *     the shared pure module src/services/pdf/pdfTextLayout.ts.
  *   - 2026-12-26: Initial creation of client-side cartographic print sheet
  *     composer and planning dossier PDF generator.
  *
@@ -64,6 +67,11 @@
  */
 
 import type { PDFDocument, PDFFont, PDFPage, RGB } from 'pdf-lib';
+import {
+  sanitizePdfText,
+  truncateText,
+  wrapTextLines,
+} from '@/services/pdf/pdfTextLayout';
 import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
@@ -256,24 +264,7 @@ const NICE_SCALE_DISTANCES_M = [
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
-/**
- * Sanitizes text for pdf-lib StandardFonts (WinAnsi encoding) so Unicode
- * punctuation or math symbols never throw during `page.drawText`.
- */
-export function sanitizePdfText(value: string): string {
-  return value
-    .replace(/[\u2013\u2014]/g, '-')
-    .replace(/\u2026/g, '...')
-    .replace(/\u2022/g, '*')
-    .replace(/\u2264/g, '<=')
-    .replace(/\u2265/g, '>=')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201c\u201d]/g, '"')
-    .replace(/\u00a0/g, ' ')
-    .replace(/[^\x20-\x7e\u00a1-\u00ff]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+export { sanitizePdfText };
 
 export function getSheetDimensions(
   paperSize: PrintPaperSize,
@@ -678,67 +669,6 @@ function decodePngDataUrl(dataUrl?: string | null): Uint8Array | null {
   } catch {
     return null;
   }
-}
-
-function wrapTextLines(
-  text: string,
-  font: PDFFont,
-  fontSize: number,
-  maxWidth: number,
-  maxLines?: number
-): string[] {
-  const clean = sanitizePdfText(text);
-  if (!clean) return [];
-  const words = clean.split(' ');
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) {
-        lines.push(current);
-      }
-      current = word;
-      if (maxLines && lines.length >= maxLines) {
-        break;
-      }
-    }
-  }
-  if (current && (!maxLines || lines.length < maxLines)) {
-    lines.push(current);
-  }
-  if (maxLines && lines.length === maxLines && words.length > 0) {
-    const last = lines[lines.length - 1];
-    if (font.widthOfTextAtSize(last, fontSize) > maxWidth) {
-      lines[lines.length - 1] = truncateText(last, font, fontSize, maxWidth);
-    }
-  }
-  return lines;
-}
-
-function truncateText(
-  text: string,
-  font: PDFFont,
-  fontSize: number,
-  maxWidth: number
-): string {
-  const clean = sanitizePdfText(text);
-  if (font.widthOfTextAtSize(clean, fontSize) <= maxWidth) {
-    return clean;
-  }
-  const ellipsis = '...';
-  let end = clean.length;
-  while (end > 1) {
-    const candidate = `${clean.slice(0, end).trimEnd()}${ellipsis}`;
-    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-      return candidate;
-    }
-    end -= 1;
-  }
-  return ellipsis;
 }
 
 type RgbFactory = (r: number, g: number, b: number) => RGB;
