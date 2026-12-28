@@ -48,7 +48,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express, { type Response } from 'express';
-import type { AuthedRequest } from '../authGuard.ts';
+import { rateLimit } from 'express-rate-limit';
+import { createRequireAuth, type AuthedRequest } from '../authGuard.ts';
 import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
@@ -829,4 +830,96 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
 
   assert.equal(mockRes.getStatus(), 500);
   assert.match(mockRes.getBody().error, /not initialized/i);
+});
+
+test('POST /api/workspace/auto-provision Express middleware enforces requireAuth (401) and rate limiter (429 RATE_LIMITED)', async () => {
+  const db = createInMemoryFirestore();
+  const { adminAuth } = createMockAdminApp();
+
+  // 1. Mount with real createRequireAuth middleware to confirm unauthenticated calls get 401
+  const requireAuth = createRequireAuth({
+    verifyToken: async () => {
+      throw new Error('Unexpected verifyToken call for unauthenticated request');
+    },
+    resolveIdentity: async () => ({
+      uid: null,
+      email: null,
+      role: null,
+      isSuperAdmin: false,
+      tenantId: null,
+    }),
+  });
+  const authApp = express();
+  authApp.use(express.json());
+  authApp.post(
+    '/api/workspace/auto-provision',
+    requireAuth,
+    createAutoProvisionWorkspaceHandler({
+      getDb: () => db,
+      getAdminAuth: () => adminAuth as unknown as Parameters<typeof createAutoProvisionWorkspaceHandler>[0]['getAdminAuth'] extends () => infer R ? R : never,
+    }),
+  );
+
+  const authServer = await new Promise<import('node:http').Server>((resolve) => {
+    const s = authApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const addr = authServer.address();
+    assert.ok(addr && typeof addr === 'object');
+    const unauthRes = await fetch(`http://127.0.0.1:${addr.port}/api/workspace/auto-provision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(unauthRes.status, 401);
+  } finally {
+    await new Promise<void>((resolve, reject) => authServer.close((err) => (err ? reject(err) : resolve())));
+  }
+
+  // 2. Mount with autoProvisionLimiter semantics (max: 2) to confirm 429 RATE_LIMITED
+  const limitedApp = express();
+  limitedApp.use(express.json());
+  const autoProvisionLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 2,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: 'Too many workspace provisioning attempts, try again later.', code: 'RATE_LIMITED' },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  limitedApp.post(
+    '/api/workspace/auto-provision',
+    (req, _res, next) => {
+      (req as AuthedRequest).auth = {
+        decodedToken: { uid: 'rate-limit-uid', email: 'rl@capewise.test' },
+        identity: { uid: 'rate-limit-uid', email: 'rl@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
+      } as AuthedRequest['auth'];
+      next();
+    },
+    autoProvisionLimiter,
+    createAutoProvisionWorkspaceHandler({
+      getDb: () => db,
+      getAdminAuth: () => adminAuth as unknown as Parameters<typeof createAutoProvisionWorkspaceHandler>[0]['getAdminAuth'] extends () => infer R ? R : never,
+    }),
+  );
+
+  const limitedServer = await new Promise<import('node:http').Server>((resolve) => {
+    const s = limitedApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const addr = limitedServer.address();
+    assert.ok(addr && typeof addr === 'object');
+    const url = `http://127.0.0.1:${addr.port}/api/workspace/auto-provision`;
+    const first = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(first.status, 200);
+    const second = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(second.status, 200);
+    const third = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(third.status, 429);
+    const thirdBody = (await third.json()) as { code?: string; success?: boolean };
+    assert.equal(thirdBody.code, 'RATE_LIMITED');
+    assert.equal(thirdBody.success, false);
+  } finally {
+    await new Promise<void>((resolve, reject) => limitedServer.close((err) => (err ? reject(err) : resolve())));
+  }
 });

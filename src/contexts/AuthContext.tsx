@@ -56,7 +56,7 @@
  *     Firestore profile fallback short-circuits on that uid and clears the flag, so a
  *     self-signup no longer burns the full 6s claims budget. All other users still
  *     run the complete 30x200ms loop. Guarded by
- *     scripts/auth-signup-claims-skip.static.test.ts.
+ *     src/contexts/__tests__/AuthProvider.signupClaimsSkip.unit.test.tsx.
  *   - Claims polling waits up to ~6s before fallback.
  *   - Do not remove super-admin email allowlist without review.
  *   - 2026-10-18 (S2-001): isSuperAdmin() email fallback applies ONLY when VITE_USE_FIREBASE_EMULATOR='true'; live sessions resolve from custom claims / cached claims only.

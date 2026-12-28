@@ -173,6 +173,8 @@ export default defineConfig(
       'custom-rules/no-raw-fixed-overlay': 'error',
       'custom-rules/no-undersized-custom-controls': 'error',
       'custom-rules/require-accessible-table': 'error',
+      'custom-rules/no-module-scope-hook-export': 'error',
+      'custom-rules/require-route-meta-and-title': 'error',
     },
   },
   {

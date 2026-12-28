@@ -14,8 +14,9 @@
  *
  * ARCHITECTURE ROLE:
  *   Pure configuration and resolution module consumed by useAppRouteTitle in
- *   src/hooks/useAppRouteTitle.ts and verified statically against src/App.tsx
- *   by scripts/app-route-titles.static.test.ts.
+ *   src/hooks/useAppRouteTitle.ts, enforced against src/App.tsx by the
+ *   capewise/require-route-meta-and-title ESLint AST rule, and unit-tested
+ *   by src/config/__tests__/appRouteTitles.unit.test.ts.
  *
  * KEY ELEMENTS:
  *   - APP_TITLE_SUFFIX, APP_FALLBACK_TITLE
@@ -37,8 +38,8 @@
  *
  * AI AGENT NOTES:
  *   - Whenever a new non-redirect /app/* route is added to src/App.tsx, add a
- *     corresponding entry here; scripts/app-route-titles.static.test.ts enforces
- *     100% parity.
+ *     corresponding entry here; the capewise/require-route-meta-and-title
+ *     ESLint AST rule enforces 100% parity.
  *   - Always import matchPath from 'react-router', never 'react-router-dom'.
  * ============================================================
  */

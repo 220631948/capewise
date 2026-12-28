@@ -101,7 +101,7 @@ export const ALLOWLIST = new Map([
 export const UI_ALLOWLIST = new Map([
   [
     'src/components/landing/LiveMvpGisCard.tsx',
-    'Static contract test read via readFileSync in WorkspaceOnboardingModal.unit.test.ts and scripts/workspace-onboarding-flow.static.test.ts',
+    'Mounted in runtime CTA tests in WorkspaceOnboardingModal.unit.test.ts and src/components/__tests__/workspaceOnboardingFlow.unit.test.tsx',
   ],
 ]);
 

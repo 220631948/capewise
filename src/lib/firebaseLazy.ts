@@ -45,6 +45,44 @@ let firebaseAuthPromise: Promise<FirebaseAuthModule> | null = null;
 let firestorePromise: Promise<FirestoreModule> | null = null;
 let safeFirestorePromise: Promise<SafeFirestoreModule> | null = null;
 
+export interface FirebaseLazyTestOverrides {
+  firebaseModule?: Partial<FirebaseModule>;
+  firebaseAuth?: Partial<FirebaseAuthModule>;
+  firestore?: Partial<FirestoreModule>;
+  safeFirestore?: Partial<SafeFirestoreModule>;
+}
+
+/**
+ * Test-only hook allowing JSDOM unit tests to inject mocked Firebase modules
+ * without live credentials or network access.
+ */
+export function setFirebaseLazyTestOverrides(overrides: FirebaseLazyTestOverrides): void {
+  if (overrides.firebaseModule) {
+    loadedFirebaseModule = overrides.firebaseModule as FirebaseModule;
+    firebaseModulePromise = Promise.resolve(loadedFirebaseModule);
+  }
+  if (overrides.firebaseAuth) {
+    firebaseAuthPromise = Promise.resolve(overrides.firebaseAuth as FirebaseAuthModule);
+  }
+  if (overrides.firestore) {
+    firestorePromise = Promise.resolve(overrides.firestore as FirestoreModule);
+  }
+  if (overrides.safeFirestore) {
+    safeFirestorePromise = Promise.resolve(overrides.safeFirestore as SafeFirestoreModule);
+  }
+}
+
+/**
+ * Resets cached module promises and test overrides between test cases.
+ */
+export function resetFirebaseLazyTestOverrides(): void {
+  firebaseModulePromise = null;
+  loadedFirebaseModule = null;
+  firebaseAuthPromise = null;
+  firestorePromise = null;
+  safeFirestorePromise = null;
+}
+
 /**
  * Dynamically loads `@/lib/firebase` once and caches both the in-flight
  * promise and the resolved module namespace.
