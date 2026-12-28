@@ -68,6 +68,8 @@ interface ConfirmDialogProps {
   cancelText?: string;
   variant?: "default" | "destructive";
   isLoading?: boolean;
+  confirmDisabled?: boolean;
+  children?: React.ReactNode;
   onConfirm: () => void;
   onCancel?: () => void;
   onCloseAutoFocus?: React.ComponentPropsWithoutRef<typeof AlertDialogContent>["onCloseAutoFocus"];
@@ -82,6 +84,8 @@ export function ConfirmDialog({
   cancelText = "Cancel",
   variant = "default",
   isLoading = false,
+  confirmDisabled = false,
+  children,
   onConfirm,
   onCancel,
   onCloseAutoFocus,
@@ -111,6 +115,7 @@ export function ConfirmDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         <AlertDialogFooter>
           <AlertDialogCancel
             disabled={isLoading}
@@ -123,10 +128,10 @@ export function ConfirmDialog({
             {cancelText}
           </AlertDialogCancel>
           <AlertDialogAction
-            disabled={isLoading}
+            disabled={isLoading || confirmDisabled}
             className={variant === "destructive" ? "bg-state-error-solid text-state-error-on-solid hover:bg-state-error-solid/90" : undefined}
             onClick={(e) => {
-              if (isLoading) {
+              if (isLoading || confirmDisabled) {
                 e.preventDefault();
                 return;
               }

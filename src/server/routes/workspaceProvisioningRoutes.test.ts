@@ -830,3 +830,68 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
   assert.equal(mockRes.getStatus(), 500);
   assert.match(mockRes.getBody().error, /not initialized/i);
 });
+
+test('auto-provision persists embedded consent metadata onto users/{uid} and tenants/{tenantId}', async () => {
+  const db = createInMemoryFirestore();
+  const { adminAuth } = createMockAdminApp();
+  const handler = createAutoProvisionWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    auth: {
+      decodedToken: { uid: 'uid_consent_1', email: 'consent@capewise.test', name: 'Nomsa Dlamini' },
+      identity: { uid: 'uid_consent_1', email: 'consent@capewise.test', role: 'standard_user', isSuperAdmin: false, tenantId: null },
+    },
+    body: {
+      termsAccepted: true,
+      policyVersion: '2026-12-01',
+      privacyPolicyVersion: '2026-12-01',
+      marketingOptIn: false,
+    },
+  };
+  const mockRes = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  const tenantDoc = db.store.tenants['tenant_personal_uid_consent_1'];
+  const userDoc = db.store.users['uid_consent_1'];
+  assert.ok(tenantDoc);
+  assert.ok(userDoc);
+  assert.equal(tenantDoc.policyVersion, '2026-12-01');
+  assert.equal(tenantDoc.privacyPolicyVersion, '2026-12-01');
+  assert.equal(tenantDoc.marketingOptIn, false);
+  assert.equal(typeof tenantDoc.termsAcceptedAt, 'string');
+  assert.equal(userDoc.policyVersion, '2026-12-01');
+  assert.equal(userDoc.privacyPolicyVersion, '2026-12-01');
+  assert.equal(userDoc.marketingOptIn, false);
+  assert.equal(typeof userDoc.termsAcceptedAt, 'string');
+});
+
+test('auto-provision returns HTTP 400 when consent payload has outdated policyVersion or false termsAccepted', async () => {
+  const db = createInMemoryFirestore();
+  const { adminAuth } = createMockAdminApp();
+  const handler = createAutoProvisionWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    auth: {
+      decodedToken: { uid: 'uid_consent_bad', email: 'bad@capewise.test' },
+      identity: { uid: 'uid_consent_bad', email: 'bad@capewise.test', role: 'standard_user', isSuperAdmin: false, tenantId: null },
+    },
+    body: {
+      termsAccepted: true,
+      policyVersion: '2020-01-01',
+    },
+  };
+  const mockRes = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 400);
+  assert.equal(mockRes.getBody().code, 'POLICY_VERSION_INVALID');
+});

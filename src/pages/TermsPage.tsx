@@ -149,10 +149,28 @@ export const TermsPage: React.FC = () => {
           </ul>
         </section>
 
+        <section id="refunds" className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-3">
+          <h2 className="text-xl font-bold text-surface-50">3. Refund &amp; Cancellation Terms</h2>
+          <p className="text-sm text-surface-300 leading-relaxed">
+            Paid single-parcel feasibility dossiers are generated on demand upon payment confirmation.
+            Workspace subscriptions are billed monthly in South African Rand (ZAR, VAT inclusive) and
+            can be canceled at any time from Workspace Settings so that renewal stops at the end of
+            the current billing period.
+          </p>
+          <p className="text-sm text-surface-300 leading-relaxed">
+            If a paid dossier fails to generate, a duplicate charge occurs, or you need to lodge a
+            billing dispute under the Consumer Protection Act, 2008 (CPA), submit a request via the{' '}
+            <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+              Support &amp; FAQ page
+            </Link>
+            .
+          </p>
+        </section>
+
         <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 flex items-start gap-3">
           <Info className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
           <div className="space-y-3">
-            <h2 className="text-xl font-bold text-surface-50">3. Related Governance Pages</h2>
+            <h2 className="text-xl font-bold text-surface-50">4. Related Governance Pages</h2>
             <p className="text-sm text-surface-300 leading-relaxed">
               Review how personal information is handled in our{' '}
               <Link to="/privacy" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">

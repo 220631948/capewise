@@ -58,6 +58,7 @@ import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { parseOptionalOnboardingConsent } from '../../lib/consent.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
@@ -174,6 +175,22 @@ export function createProvisionPersonalWorkspaceHandler(
         (typeof profileData.tenantName === 'string' && profileData.tenantName.trim()) ||
         derivePersonalWorkspaceName(displayName, email);
 
+      const consentResult = parseOptionalOnboardingConsent(req.body);
+      if (!consentResult.ok) {
+        return res.status(400).json({
+          error: consentResult.error,
+          code: consentResult.code,
+        });
+      }
+      const consentFields = consentResult.consent
+        ? {
+            termsAcceptedAt: consentResult.consent.termsAcceptedAt,
+            policyVersion: consentResult.consent.policyVersion,
+            privacyPolicyVersion: consentResult.consent.privacyPolicyVersion,
+            marketingOptIn: consentResult.consent.marketingOptIn,
+          }
+        : {};
+
       const nowIso = new Date().toISOString();
 
       if (!tenantSnap?.exists) {
@@ -188,7 +205,16 @@ export function createProvisionPersonalWorkspaceHandler(
           currentUsers: 1,
           createdAt: nowIso,
           updatedAt: nowIso,
+          ...consentFields,
         });
+      } else if (consentResult.consent) {
+        await tenantRef.set(
+          {
+            ...consentFields,
+            updatedAt: nowIso,
+          },
+          { merge: true },
+        );
       }
 
       await Promise.all([
@@ -201,6 +227,7 @@ export function createProvisionPersonalWorkspaceHandler(
             workspaceType,
             isSuperAdmin,
             updatedAt: nowIso,
+            ...consentFields,
           },
           { merge: true },
         ),
@@ -334,7 +361,34 @@ export function createAutoProvisionWorkspaceHandler(
 
       const existingTenantId = claimTenantId || firestoreTenantId || existingPersonalTenantId;
 
+      const consentResult = parseOptionalOnboardingConsent(req.body);
+      if (!consentResult.ok) {
+        return res.status(400).json({
+          error: consentResult.error,
+          code: consentResult.code,
+        });
+      }
+      const consentFields = consentResult.consent
+        ? {
+            termsAcceptedAt: consentResult.consent.termsAcceptedAt,
+            policyVersion: consentResult.consent.policyVersion,
+            privacyPolicyVersion: consentResult.consent.privacyPolicyVersion,
+            marketingOptIn: consentResult.consent.marketingOptIn,
+          }
+        : {};
+
       if (isSuperAdmin || existingTenantId) {
+        if (consentResult.consent) {
+          const consentWrites: Promise<unknown>[] = [
+            db.collection('users').doc(uid).set(consentFields, { merge: true }),
+          ];
+          if (existingTenantId) {
+            consentWrites.push(
+              db.collection('tenants').doc(existingTenantId).set(consentFields, { merge: true }),
+            );
+          }
+          await Promise.all(consentWrites);
+        }
         return res.json({
           message: 'Workspace already provisioned',
           tenantId: existingTenantId,
@@ -357,6 +411,7 @@ export function createAutoProvisionWorkspaceHandler(
           ownerId: uid,
           status: 'active',
           createdAt: new Date().toISOString(),
+          ...consentFields,
         },
         { merge: true },
       );
@@ -377,6 +432,7 @@ export function createAutoProvisionWorkspaceHandler(
             tenantId,
             workspaceType: 'personal',
             isSuperAdmin: false,
+            ...consentFields,
           },
           { merge: true },
         ),

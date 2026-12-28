@@ -177,4 +177,58 @@ describe('PilotInterestPage', () => {
       }
     );
   });
+
+  it('renders /privacy link and defaults POPIA marketingOptIn to unchecked false, toggling true when checked', async () => {
+    await withPilotDom('/pilot', async ({ dom, container, fetchCalls }) => {
+      const privacyLink = container.querySelector('a[href="/privacy"]') as HTMLAnchorElement | null;
+      const marketingCheckbox = container.querySelector(
+        '#pilot-marketing-opt-in'
+      ) as HTMLInputElement | null;
+      const emailInput = container.querySelector('#pilot-email') as HTMLInputElement | null;
+      const form = container.querySelector('form') as HTMLFormElement | null;
+
+      assert.ok(privacyLink, 'PilotInterestPage must render a /privacy link');
+      assert.ok(marketingCheckbox, 'PilotInterestPage must render #pilot-marketing-opt-in checkbox');
+      assert.strictEqual(
+        marketingCheckbox.checked,
+        false,
+        'POPIA marketing opt-in must be unchecked by default'
+      );
+      assert.ok(emailInput && form);
+
+      await act(async () => {
+        setInputValue(dom, emailInput, 'optout@example.com');
+      });
+      await act(async () => {
+        form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      assert.strictEqual(fetchCalls.length, 1);
+      assert.strictEqual(fetchCalls[0].body.marketingOptIn, false);
+      assert.strictEqual(typeof fetchCalls[0].body.privacyPolicyVersion, 'string');
+    });
+
+    await withPilotDom('/pilot', async ({ dom, container, fetchCalls }) => {
+      const marketingCheckbox = container.querySelector(
+        '#pilot-marketing-opt-in'
+      ) as HTMLInputElement | null;
+      const emailInput = container.querySelector('#pilot-email') as HTMLInputElement | null;
+      const form = container.querySelector('form') as HTMLFormElement | null;
+      assert.ok(marketingCheckbox && emailInput && form);
+
+      await act(async () => {
+        setInputValue(dom, emailInput, 'optin@example.com');
+        marketingCheckbox.click();
+      });
+      assert.strictEqual(marketingCheckbox.checked, true);
+
+      await act(async () => {
+        form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      assert.strictEqual(fetchCalls.length, 1);
+      assert.strictEqual(fetchCalls[0].body.marketingOptIn, true);
+      assert.strictEqual(typeof fetchCalls[0].body.privacyPolicyVersion, 'string');
+    });
+  });
 });

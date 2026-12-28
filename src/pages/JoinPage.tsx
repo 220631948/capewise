@@ -73,7 +73,12 @@ import {
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/contexts/AuthContext';
-import { auth } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
+import { loadFirestore } from '@/lib/firebaseLazy';
+import {
+  buildMandatoryConsentPayload,
+  hasRecordedPolicyAcceptance,
+} from '@/lib/consent';
 import { formatRoleLabel } from '@/utils/displayCopy';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -186,6 +191,15 @@ export function resolveJoinErrorCopy(
         recoveryHint:
           'You can sign out and accept this invitation with a different email address, or contact CapeWise support or your administrator for migration assistance.',
       };
+    case 'TERMS_ACCEPTANCE_REQUIRED':
+    case 'POLICY_VERSION_INVALID':
+    case 'CONSENT_INVALID':
+      return {
+        code,
+        title: 'Policy acceptance required',
+        description: fallbackMessage || 'Please review and accept the current Terms of Use and Privacy Policy before joining.',
+        recoveryHint: 'Review the Terms of Use and Privacy Policy links, check the confirmation box, and try again.',
+      };
     case 'RATE_LIMITED':
       return {
         code,
@@ -203,7 +217,11 @@ export function resolveJoinErrorCopy(
   }
 }
 
-export const JoinPage: React.FC = () => {
+export interface JoinPageProps {
+  checkUserConsentOverride?: (uid: string) => Promise<boolean>;
+}
+
+export const JoinPage: React.FC<JoinPageProps> = ({ checkUserConsentOverride } = {}) => {
   useRouteMeta({
     title: 'Join workspace — CapeWise GIS',
     description:
@@ -231,8 +249,50 @@ export const JoinPage: React.FC = () => {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isSendingVerification, setIsSendingVerification] = useState(false);
   const [verificationSentMessage, setVerificationSentMessage] = useState<string | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [hasRecordedConsent, setHasRecordedConsent] = useState(false);
+  const [consentCheckStatus, setConsentCheckStatus] = useState<'idle' | 'loading' | 'loaded'>('idle');
 
   const autoRedeemAttemptedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setHasRecordedConsent(false);
+      setConsentCheckStatus('idle');
+      return;
+    }
+
+    let cancelled = false;
+    setConsentCheckStatus('loading');
+    setHasRecordedConsent(false);
+
+    (async () => {
+      try {
+        let accepted = false;
+        if (checkUserConsentOverride) {
+          accepted = await checkUserConsentOverride(user.uid);
+        } else {
+          const { doc, getDoc } = await loadFirestore();
+          const userSnap = await getDoc(doc(db, 'users', user.uid));
+          accepted = userSnap.exists() && hasRecordedPolicyAcceptance(userSnap.data());
+        }
+        if (!cancelled) {
+          setHasRecordedConsent(accepted);
+          setConsentCheckStatus('loaded');
+        }
+      } catch {
+        // Fail closed: require explicit consent confirmation if user doc cannot be verified.
+        if (!cancelled) {
+          setHasRecordedConsent(false);
+          setConsentCheckStatus('loaded');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, checkUserConsentOverride]);
 
   const hasPersonalWorkspaceClaim = useMemo(
     () => isPersonalWorkspaceClaim(claims?.tenantId, user?.uid),
@@ -290,10 +350,13 @@ export const JoinPage: React.FC = () => {
     void loadPreview();
   }, [loadPreview]);
 
+  const canRedeemWithConsent = hasRecordedConsent || termsAccepted;
+
   const redeemInvite = useCallback(
     async (confirmPersonalWorkspaceUpgrade: boolean, forceTokenRefresh = false) => {
       const activeUser = auth.currentUser || user;
       if (!activeUser || !inviteCode) return;
+      if (!canRedeemWithConsent) return;
 
       setIsRedeeming(true);
       setClaimError(null);
@@ -313,6 +376,7 @@ export const JoinPage: React.FC = () => {
           body: JSON.stringify({
             inviteCode,
             confirmPersonalWorkspaceUpgrade,
+            ...buildMandatoryConsentPayload(false),
           }),
         });
 
@@ -353,11 +417,12 @@ export const JoinPage: React.FC = () => {
         setIsRedeeming(false);
       }
     },
-    [inviteCode, navigate, preview?.emailHint, preview?.role, preview?.tenantName, refreshCustomClaims, user],
+    [canRedeemWithConsent, inviteCode, navigate, preview?.emailHint, preview?.role, preview?.tenantName, refreshCustomClaims, user],
   );
 
-  // Automatically redeem for brand-new tenantless accounts returning from sign-up/sign-in.
-  // Existing personal-workspace accounts ALWAYS require explicit confirmation first.
+  // Automatically redeem ONLY for tenantless accounts that already have recorded
+  // policy acceptance on users/{uid}. Accounts lacking recorded consent or holding
+  // an existing personal workspace ALWAYS require explicit confirmation first.
   useEffect(() => {
     if (
       !inviteCode ||
@@ -365,6 +430,8 @@ export const JoinPage: React.FC = () => {
       !isAuthReady ||
       authLoading ||
       !user ||
+      consentCheckStatus !== 'loaded' ||
+      !hasRecordedConsent ||
       isRedeeming ||
       claimSuccess ||
       claimError ||
@@ -379,7 +446,8 @@ export const JoinPage: React.FC = () => {
       return;
     }
 
-    // Only auto-redeem when the signed-in account has no tenant claim yet.
+    // Only auto-redeem when the signed-in account has no tenant claim yet
+    // and already has recorded acceptance on users/{uid}.
     if (!claims?.tenantId) {
       autoRedeemAttemptedRef.current = attemptKey;
       void redeemInvite(false);
@@ -389,7 +457,9 @@ export const JoinPage: React.FC = () => {
     claimError,
     claimSuccess,
     claims?.tenantId,
+    consentCheckStatus,
     hasPersonalWorkspaceClaim,
+    hasRecordedConsent,
     inviteCode,
     isAuthReady,
     isRedeeming,
@@ -704,10 +774,43 @@ export const JoinPage: React.FC = () => {
                       </p>
                     </div>
 
+                    <div className="flex items-start gap-3 rounded-xl border border-surface-700/60 bg-surface-950/60 p-3.5">
+                      <input
+                        id="join-upgrade-terms-accept"
+                        name="termsAccepted"
+                        type="checkbox"
+                        checked={canRedeemWithConsent}
+                        disabled={hasRecordedConsent}
+                        onChange={(e) => setTermsAccepted(e.target.checked)}
+                        className="mt-0.5 h-6 w-6 shrink-0 rounded border-border-control accent-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        required
+                      />
+                      <label
+                        htmlFor="join-upgrade-terms-accept"
+                        className="text-xs leading-relaxed text-surface-200 cursor-pointer"
+                      >
+                        I agree to the{' '}
+                        <Link
+                          to="/terms"
+                          className="font-semibold text-primary-400 underline underline-offset-2 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        >
+                          Terms of Use
+                        </Link>{' '}
+                        and{' '}
+                        <Link
+                          to="/privacy"
+                          className="font-semibold text-primary-400 underline underline-offset-2 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        >
+                          Privacy Policy
+                        </Link>
+                        .
+                      </label>
+                    </div>
+
                     <Button
                       type="button"
                       onClick={() => void redeemInvite(true)}
-                      disabled={isRedeeming}
+                      disabled={isRedeeming || !canRedeemWithConsent}
                       className="w-full min-h-[50px] font-semibold rounded-xl"
                     >
                       {isRedeeming ? 'Joining organization...' : `Confirm & join ${targetOrgName}`}
@@ -738,10 +841,42 @@ export const JoinPage: React.FC = () => {
                     <p className="text-xs text-surface-200 text-center">
                       Signed in as <span className="font-mono text-surface-50">{user.email}</span>
                     </p>
+                    <div className="flex items-start gap-3 rounded-xl border border-surface-700/60 bg-surface-950/60 p-3.5">
+                      <input
+                        id="join-terms-accept"
+                        name="termsAccepted"
+                        type="checkbox"
+                        checked={canRedeemWithConsent}
+                        disabled={hasRecordedConsent}
+                        onChange={(e) => setTermsAccepted(e.target.checked)}
+                        className="mt-0.5 h-6 w-6 shrink-0 rounded border-border-control accent-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        required
+                      />
+                      <label
+                        htmlFor="join-terms-accept"
+                        className="text-xs leading-relaxed text-surface-200 cursor-pointer"
+                      >
+                        I agree to the{' '}
+                        <Link
+                          to="/terms"
+                          className="font-semibold text-primary-400 underline underline-offset-2 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        >
+                          Terms of Use
+                        </Link>{' '}
+                        and{' '}
+                        <Link
+                          to="/privacy"
+                          className="font-semibold text-primary-400 underline underline-offset-2 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        >
+                          Privacy Policy
+                        </Link>
+                        .
+                      </label>
+                    </div>
                     <Button
                       type="button"
                       onClick={() => void redeemInvite(false)}
-                      disabled={isRedeeming}
+                      disabled={isRedeeming || consentCheckStatus === 'loading' || !canRedeemWithConsent}
                       className="w-full min-h-[50px] font-semibold rounded-xl"
                     >
                       {isRedeeming ? 'Accepting invitation...' : `Accept invitation & join ${targetOrgName}`}

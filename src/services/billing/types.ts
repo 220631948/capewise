@@ -81,6 +81,10 @@ export interface SubscriptionRecord {
   pendingPlanId?: PlanTier | null;
   previousGatewaySubscriptionToken?: string | null;
   requiresManualReconciliation?: boolean;
+  termsAcceptedAt?: string;
+  policyVersion?: string;
+  privacyPolicyVersion?: string;
+  marketingOptIn?: boolean;
 }
 
 export interface PaymentTransactionRecord {

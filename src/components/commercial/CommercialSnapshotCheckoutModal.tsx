@@ -74,6 +74,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { buildMandatoryConsentPayload } from '@/lib/consent';
 import {
   DOSSIER_TIERS,
   DossierTierComparisonTable,
@@ -129,6 +130,9 @@ const INPUT_EDITABLE_ERROR_CODES = new Set([
   'ERF_NOT_FOUND',
   'ERF_NOT_FOUND_IN_SUBURB',
   'INVALID_BUYER_EMAIL',
+  'TERMS_ACCEPTANCE_REQUIRED',
+  'POLICY_VERSION_INVALID',
+  'CONSENT_INVALID',
 ]);
 
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
@@ -171,6 +175,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const acknowledgedRef = React.useRef(acknowledged);
+  acknowledgedRef.current = acknowledged;
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -203,6 +209,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setState('idle');
     setSelectedProfile(initialProfile);
     setBuyerEmail('');
+    setAcknowledged(false);
     setParcelUnlockedOnError(false);
     setIsLoading(false);
     setSession(null);
@@ -237,6 +244,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
+            ...(acknowledgedRef.current ? buildMandatoryConsentPayload(false) : { termsAccepted: false }),
           }),
         });
 
@@ -598,22 +606,57 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 }}
               />
 
-              {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
+              {/* Acknowledgement gate: profile-specific dossier scope, legal policies & refund terms */}
               <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-elevated/50">
                 <input
                   type="checkbox"
                   id="checkout-acknowledge"
                   checked={acknowledged}
-                  onChange={(e) => setAcknowledged(e.target.checked)}
+                  onChange={(e) => {
+                    setAcknowledged(e.target.checked);
+                    if (error) clearError();
+                  }}
                   className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-border-control rounded focus-visible:ring-2 focus-visible:ring-primary-500"
                   aria-label={acknowledgementCopy}
                 />
-                <label
-                  htmlFor="checkout-acknowledge"
-                  className="text-xs leading-relaxed text-fg-secondary cursor-pointer"
-                >
-                  {acknowledgementCopy}
-                </label>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="checkout-acknowledge"
+                    className="block text-xs leading-relaxed text-fg-secondary cursor-pointer"
+                  >
+                    {acknowledgementCopy}
+                  </label>
+                  <p className="text-[11px] leading-relaxed text-fg-secondary">
+                    By checking this box, you also agree to our{' '}
+                    <a
+                      href="/terms"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-primary-600 dark:text-primary-400 underline underline-offset-2 hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      Terms of Use
+                    </a>
+                    ,{' '}
+                    <a
+                      href="/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-primary-600 dark:text-primary-400 underline underline-offset-2 hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      Privacy Policy
+                    </a>
+                    , and{' '}
+                    <a
+                      href="/terms#refunds"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-primary-600 dark:text-primary-400 underline underline-offset-2 hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      refund terms
+                    </a>
+                    .
+                  </p>
+                </div>
               </div>
 
               {/* Buyer email — required server-side (server.ts MISSING_CHECKOUT_FIELDS).

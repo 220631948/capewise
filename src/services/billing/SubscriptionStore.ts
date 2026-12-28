@@ -249,4 +249,27 @@ export class SubscriptionStore {
       { merge: true }
     );
   }
+
+  async recordCheckoutConsent(
+    tenantId: string,
+    consent: {
+      termsAcceptedAt: string;
+      policyVersion: string;
+      privacyPolicyVersion: string;
+      marketingOptIn: boolean;
+    }
+  ): Promise<void> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    await docRef.set(
+      {
+        tenantId,
+        termsAcceptedAt: consent.termsAcceptedAt,
+        policyVersion: consent.policyVersion,
+        privacyPolicyVersion: consent.privacyPolicyVersion,
+        marketingOptIn: consent.marketingOptIn,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  }
 }

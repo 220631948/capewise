@@ -304,6 +304,11 @@ import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
+  validateMandatoryConsent,
+  parseOptionalOnboardingConsent,
+  validateLeadConsent,
+} from './src/lib/consent.ts';
+import {
   createMockPaymentCompleteHandler,
   isMockPaymentCompleteEnabled,
 } from './src/server/routes/billingMockCompleteRoute.ts';
@@ -2892,6 +2897,14 @@ async function startServer() {
       const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
       const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
 
+      const consentResult = validateMandatoryConsent(body);
+      if (!consentResult.ok) {
+        return res.status(400).json({
+          error: consentResult.error,
+          code: consentResult.code,
+        });
+      }
+
       // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
       if (body.planId !== undefined) {
         const tenantId = getAuthorizedTenantId(res);
@@ -2955,6 +2968,7 @@ async function startServer() {
             existingSub.gatewaySubscriptionToken
           );
         }
+        await subStore.recordCheckoutConsent(tenantId, consentResult.consent);
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: body.planId,
           tenantId,
@@ -3028,6 +3042,7 @@ async function startServer() {
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
+        consent: consentResult.consent,
       });
 
       return res.json({
@@ -3586,6 +3601,13 @@ async function startServer() {
       const tenantId = getAuthorizedTenantId(res);
 
       const body = req.body || {};
+      const consentResult = parseOptionalOnboardingConsent(body);
+      if (!consentResult.ok) {
+        return res.status(400).json({
+          error: consentResult.error,
+          code: consentResult.code,
+        });
+      }
       if (!isPaidPlanTier(body.planId)) {
         return res.status(400).json({
           error: "Invalid target plan tier. Choose pro, team, or enterprise.",
@@ -3597,6 +3619,9 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
+        if (consentResult.consent) {
+          await subStore.recordCheckoutConsent(tenantId, consentResult.consent);
+        }
         const [existing, tenantSnap] = await Promise.all([
           subStore.getSubscription(tenantId),
           db.collection('tenants').doc(tenantId).get(),
@@ -5526,6 +5551,22 @@ async function startServer() {
        return res.status(400).json({error: "Missing tenantName"});
     }
 
+    const consentResult = parseOptionalOnboardingConsent(req.body);
+    if (!consentResult.ok) {
+      return res.status(400).json({
+        error: consentResult.error,
+        code: consentResult.code,
+      });
+    }
+    const consentFields = consentResult.consent
+      ? {
+          termsAcceptedAt: consentResult.consent.termsAcceptedAt,
+          policyVersion: consentResult.consent.policyVersion,
+          privacyPolicyVersion: consentResult.consent.privacyPolicyVersion,
+          marketingOptIn: consentResult.consent.marketingOptIn,
+        }
+      : {};
+
     try {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2).
       const { decodedToken } = (req as AuthedRequest).auth;
@@ -5545,6 +5586,7 @@ async function startServer() {
         currentUsers: 1,
         status: "active",
         createdAt: new Date().toISOString(),
+        ...consentFields,
       });
 
       // Set custom claims
@@ -5558,7 +5600,8 @@ async function startServer() {
         role: 'tenant_admin',
         tenantId: tenantId,
         workspaceType: 'organization',
-        isSuperAdmin: false
+        isSuperAdmin: false,
+        ...consentFields,
       };
 
       await Promise.all([
@@ -5706,6 +5749,15 @@ async function startServer() {
         });
       }
 
+      const leadConsentResult = validateLeadConsent(raw);
+      if (!leadConsentResult.ok) {
+        return res.status(400).json({
+          success: false,
+          error: leadConsentResult.error,
+          code: leadConsentResult.code,
+        });
+      }
+
       const lead = {
         email,
         intent,
@@ -5713,6 +5765,9 @@ async function startServer() {
         erfNumber: sanitizeAgentText(raw.erfNumber || '', 32).trim() || null,
         suburb: sanitizeAgentText(raw.suburb || '', 120).trim() || null,
         note: sanitizeAgentText(raw.note || '', 600).trim() || null,
+        privacyPolicyVersion: leadConsentResult.consent.privacyPolicyVersion,
+        marketingOptIn: leadConsentResult.consent.marketingOptIn,
+        consentRecordedAt: leadConsentResult.consent.consentRecordedAt,
         createdAt: FieldValue.serverTimestamp(),
       };
 
@@ -7297,6 +7352,14 @@ async function startServer() {
         });
       }
 
+      const consentResult = validateMandatoryConsent(req.body);
+      if (!consentResult.ok) {
+        return res.status(400).json({
+          error: consentResult.error,
+          code: consentResult.code,
+        });
+      }
+
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
       const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
       if (!validatedReturnUrl.ok) {
@@ -7329,6 +7392,7 @@ async function startServer() {
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
+        consent: consentResult.consent,
       });
 
       res.json(session);
@@ -8136,6 +8200,22 @@ async function startServer() {
       return res.status(400).json({error: "Missing invite code", code: "MISSING_INVITE_CODE"});
     }
 
+    const consentResult = parseOptionalOnboardingConsent(req.body);
+    if (!consentResult.ok) {
+      return res.status(400).json({
+        error: consentResult.error,
+        code: consentResult.code,
+      });
+    }
+    const consentFields = consentResult.consent
+      ? {
+          termsAcceptedAt: consentResult.consent.termsAcceptedAt,
+          policyVersion: consentResult.consent.policyVersion,
+          privacyPolicyVersion: consentResult.consent.privacyPolicyVersion,
+          marketingOptIn: consentResult.consent.marketingOptIn,
+        }
+      : {};
+
     try {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2);
       // invite redemption acts on the verified caller's own uid.
@@ -8216,7 +8296,8 @@ async function startServer() {
         id: tenantId,
         name: tenantName,
         createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp()
+        updatedAt: FieldValue.serverTimestamp(),
+        ...consentFields,
       }, { merge: true });
 
       // 2. User Mirror Document
@@ -8232,7 +8313,8 @@ async function startServer() {
         workspaceType: 'organization',
         status: 'active',
         lastLoginAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp()
+        updatedAt: FieldValue.serverTimestamp(),
+        ...consentFields,
       }, { merge: true });
 
       // 3. User Profile Document

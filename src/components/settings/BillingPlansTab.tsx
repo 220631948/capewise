@@ -74,6 +74,7 @@ import {
 } from '@/services/billing/planCatalog';
 import type { PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
+import { buildMandatoryConsentPayload } from '@/lib/consent';
 
 const BILLING_ZAR_OPTIONS = {
   spaceAfterSymbol: false,
@@ -180,6 +181,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [pspConfigured, setPspConfigured] = useState(true);
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
   const [pendingPlanChange, setPendingPlanChange] = useState<SubscriptionPlanDefinition | null>(null);
+  const [planTermsAccepted, setPlanTermsAccepted] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -275,12 +277,13 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   }, [loadBillingData]);
 
   const handleConfirmPlanChange = async () => {
-    if (!pendingPlanChange) return;
+    if (!pendingPlanChange || !planTermsAccepted) return;
     const planId = pendingPlanChange.id as PaidPlanTier;
     const isPaidToPaid = Boolean(
       subscription && subscription.planId !== 'free' && subscription.status === 'active'
     );
     setPendingPlanChange(null);
+    setPlanTermsAccepted(false);
     setCheckoutError(null);
     setUpgradingPlan(planId);
     try {
@@ -305,6 +308,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           planId,
           returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
           cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
+          ...buildMandatoryConsentPayload(false),
         }),
       });
 
@@ -734,7 +738,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                             className="w-full text-xs font-semibold"
                             disabled={Boolean(upgradingPlan) || exceedsSeats}
                             data-testid={`plan-action-${plan.id}`}
-                            onClick={() => setPendingPlanChange(plan)}
+                            onClick={() => {
+                              setPlanTermsAccepted(false);
+                              setPendingPlanChange(plan);
+                            }}
                           >
                             {isLoadingThis ? (
                               <>
@@ -867,9 +874,13 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       <ConfirmDialog
         open={Boolean(pendingPlanChange)}
         onOpenChange={(open) => {
-          if (!open) setPendingPlanChange(null);
+          if (!open) {
+            setPendingPlanChange(null);
+            setPlanTermsAccepted(false);
+          }
         }}
         onConfirm={handleConfirmPlanChange}
+        confirmDisabled={!planTermsAccepted}
         title={
           pendingPlanChange
             ? `${pendingPlanChange.monthlyPriceZar < activePlan.monthlyPriceZar ? 'Downgrade' : 'Upgrade'} to ${pendingPlanChange.name}`
@@ -887,7 +898,50 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               ? `Confirm Upgrade to ${pendingPlanChange.name}`
               : 'Confirm'
         }
-      />
+      >
+        <div className="flex items-start gap-3 rounded-lg border border-surface-200 bg-surface-100/70 p-3">
+          <input
+            id="billing-plan-terms-accept"
+            type="checkbox"
+            checked={planTermsAccepted}
+            onChange={(e) => setPlanTermsAccepted(e.target.checked)}
+            className="mt-0.5 h-6 w-6 shrink-0 rounded border-border-control text-primary-600 focus-visible:ring-2 focus-visible:ring-primary-500"
+          />
+          <label
+            htmlFor="billing-plan-terms-accept"
+            className="text-xs leading-relaxed text-surface-700 cursor-pointer"
+          >
+            I agree to the{' '}
+            <a
+              href="/terms"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-primary-600 dark:text-primary-400 underline underline-offset-2 hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Terms of Use
+            </a>
+            ,{' '}
+            <a
+              href="/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-primary-600 dark:text-primary-400 underline underline-offset-2 hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Privacy Policy
+            </a>
+            , and{' '}
+            <a
+              href="/terms#refunds"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-primary-600 dark:text-primary-400 underline underline-offset-2 hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              refund terms
+            </a>{' '}
+            for this workspace subscription.
+          </label>
+        </div>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={showCancelConfirm}

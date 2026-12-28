@@ -63,6 +63,7 @@ import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Mail, MapPin, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { CURRENT_PRIVACY_VERSION } from '@/lib/consent';
 
 const INTENTS = [
   {
@@ -114,6 +115,7 @@ export const PilotInterestPage: React.FC = () => {
   const [erfNumber, setErfNumber] = useState<string>(() => (searchParams.get('erf') ?? '').trim());
   const [suburb, setSuburb] = useState('');
   const [note, setNote] = useState('');
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [status, setStatus] = useState<Status>('idle');
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -137,6 +139,8 @@ export const PilotInterestPage: React.FC = () => {
           suburb: suburb.trim(),
           note: note.trim(),
           source: leadSource,
+          privacyPolicyVersion: CURRENT_PRIVACY_VERSION,
+          marketingOptIn,
         }),
       });
 
@@ -312,6 +316,38 @@ export const PilotInterestPage: React.FC = () => {
                 placeholder="Zoning questions, intended use, or timing."
                 className="w-full rounded-md border border-border-control bg-surface-900 px-3 py-2 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               />
+            </div>
+
+            <div className="rounded-md border border-surface-700 bg-surface-900 p-4 space-y-3">
+              <div className="flex items-start gap-3">
+                <input
+                  id="pilot-marketing-opt-in"
+                  name="marketingOptIn"
+                  type="checkbox"
+                  checked={marketingOptIn}
+                  onChange={(e) => setMarketingOptIn(e.target.checked)}
+                  className="mt-0.5 h-6 w-6 shrink-0 rounded border-border-control accent-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                />
+                <label
+                  htmlFor="pilot-marketing-opt-in"
+                  className="text-xs leading-relaxed text-surface-200 cursor-pointer"
+                >
+                  Yes, send me occasional product updates and pilot announcements by email
+                  (optional — direct marketing opt-in under POPIA Section 69; you can opt out at
+                  any time).
+                </label>
+              </div>
+              <p className="text-xs text-surface-300 leading-relaxed">
+                We use your email address to respond to this enquiry. Review how we handle personal
+                information in our{' '}
+                <Link
+                  to="/privacy"
+                  className="font-medium text-primary-400 underline underline-offset-4 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Privacy Policy
+                </Link>
+                .
+              </p>
             </div>
 
             {status === 'error' && (

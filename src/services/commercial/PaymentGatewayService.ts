@@ -69,6 +69,7 @@
 
 import crypto from 'node:crypto';
 import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
+import type { EmbeddedConsentMetadata } from '../../lib/consent.ts';
 import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
@@ -91,6 +92,7 @@ export interface CreateCheckoutParams {
   upgradeFromOrderId?: string;
   priorPaidAmountZar?: number;
   metadata?: Record<string, any>;
+  consent?: EmbeddedConsentMetadata;
 }
 
 export interface CheckoutSessionResult {
@@ -1011,6 +1013,32 @@ export class PaymentGatewayService {
       },
     });
 
+    if (params.consent && this.db) {
+      const nowIso = new Date().toISOString();
+      const pendingOrderRef = this.db.collection('commercial_transactions').doc(session.sessionId);
+      await pendingOrderRef.set(
+        {
+          sessionId: session.sessionId,
+          amountZar,
+          currency: 'ZAR',
+          buyerEmail: params.buyerEmail,
+          uid: params.uid || null,
+          sg26: params.sg26 || null,
+          erfNumber: params.erfNumber,
+          suburb: params.suburb,
+          profile: params.profile,
+          status: 'PENDING',
+          termsAcceptedAt: params.consent.termsAcceptedAt,
+          policyVersion: params.consent.policyVersion,
+          privacyPolicyVersion: params.consent.privacyPolicyVersion,
+          marketingOptIn: params.consent.marketingOptIn,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+    }
+
     return {
       sessionId: session.sessionId,
       checkoutUrl: session.checkoutUrl,
@@ -1113,6 +1141,17 @@ export class PaymentGatewayService {
         durationHours: 24,
       });
 
+      const existingData = existingDoc.exists ? existingDoc.data() || {} : {};
+      const consentFields =
+        typeof existingData.termsAcceptedAt === 'string' && typeof existingData.policyVersion === 'string'
+          ? {
+              termsAcceptedAt: existingData.termsAcceptedAt,
+              policyVersion: existingData.policyVersion,
+              privacyPolicyVersion: existingData.privacyPolicyVersion ?? existingData.policyVersion,
+              marketingOptIn: Boolean(existingData.marketingOptIn),
+            }
+          : {};
+
       const orderData = {
         pspReference: payload.pspReference,
         sessionId: payload.sessionId,
@@ -1128,6 +1167,7 @@ export class PaymentGatewayService {
         sealId: dummySealId,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+        ...consentFields,
       };
 
       await transaction.set(txRef, orderData);

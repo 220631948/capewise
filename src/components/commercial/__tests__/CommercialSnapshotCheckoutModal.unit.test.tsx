@@ -391,6 +391,59 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.doesNotMatch(tier2Expected, /\bUDZ\b|tax advice|tax practitioner/i);
       assert.match(tier2Expected, /mathematical pre-feasibility screening/i);
       assert.match(tier2Expected, /independent verification/i);
+
+      assert.ok(rootNode.querySelector('a[href="/terms"]'), 'Checkout modal must link to /terms');
+      assert.ok(rootNode.querySelector('a[href="/privacy"]'), 'Checkout modal must link to /privacy');
+      assert.ok(
+        rootNode.querySelector('a[href="/terms#refunds"]'),
+        'Checkout modal must link to /terms#refunds'
+      );
+    });
+  });
+
+  it('sends mandatory consent metadata in POST /api/commercial/checkout/snapshot when acknowledged', async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const mockFetch = (async (url: string | URL, init?: RequestInit) => {
+      if (String(url).includes('/api/commercial/checkout/snapshot')) {
+        capturedBodies.push(init?.body ? JSON.parse(String(init.body)) : {});
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          checkoutUrl: '#payment-redirect',
+          sessionId: 'cs_1',
+          amountZar: 199,
+          profile: 'TIER_1_FACTUAL',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+      const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+      const suburbInput = rootNode.querySelector('#checkout-suburb') as HTMLInputElement;
+      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+      const checkbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+
+      await act(async () => {
+        setInputValue(dom, erfInput, '1234');
+        setInputValue(dom, suburbInput, 'Camps Bay');
+        setInputValue(dom, emailInput, 'buyer@example.com');
+        checkbox.click();
+      });
+
+      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      assert.ok(submitBtn, 'Create Checkout Session button must render');
+
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      assert.strictEqual(capturedBodies.length, 1);
+      assert.strictEqual(capturedBodies[0].termsAccepted, true);
+      assert.strictEqual(typeof capturedBodies[0].policyVersion, 'string');
+      assert.strictEqual(typeof capturedBodies[0].privacyPolicyVersion, 'string');
+      assert.strictEqual(capturedBodies[0].marketingOptIn, false);
     });
   });
 });

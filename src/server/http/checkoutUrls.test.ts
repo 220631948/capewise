@@ -54,7 +54,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import * as grpc from '@grpc/grpc-js';
+import * as protoLoader from '@grpc/proto-loader';
 import {
   DEFAULT_APP_BASE_URL,
   INVALID_REDIRECT_URL_CODE,
@@ -77,6 +80,119 @@ async function freePort(): Promise<number> {
     server.close((error) => (error ? reject(error) : resolve())),
   );
   return address.port;
+}
+
+interface FirestoreFieldValue {
+  stringValue?: string;
+  booleanValue?: boolean;
+}
+
+interface FirestoreCommitRequest {
+  writes?: Array<{
+    update?: {
+      name?: string;
+      fields?: Record<string, FirestoreFieldValue>;
+    };
+  }>;
+}
+
+interface FirestoreBatchGetRequest {
+  documents?: string[];
+}
+
+interface MockFirestoreHandle {
+  port: number;
+  writtenDocs: Map<string, Record<string, FirestoreFieldValue>>;
+  close: () => Promise<void>;
+}
+
+async function startMockFirestoreGrpcServer(): Promise<MockFirestoreHandle> {
+  const protoRoot = path.resolve(
+    process.cwd(),
+    'node_modules/@google-cloud/firestore/build/protos'
+  );
+  const protoPath = path.join(protoRoot, 'google/firestore/v1/firestore.proto');
+  const packageDef = protoLoader.loadSync(protoPath, {
+    keepCase: false,
+    longs: String,
+    enums: String,
+    defaults: true,
+    oneofs: true,
+    includeDirs: [protoRoot],
+  });
+  const grpcPkg = grpc.loadPackageDefinition(packageDef) as unknown as {
+    google: {
+      firestore: {
+        v1: {
+          Firestore: {
+            service: grpc.ServiceDefinition;
+          };
+        };
+      };
+    };
+  };
+  const firestoreService = grpcPkg.google.firestore.v1.Firestore.service;
+  const writtenDocs = new Map<string, Record<string, FirestoreFieldValue>>();
+
+  const server = new grpc.Server();
+  server.addService(firestoreService, {
+    commit(
+      call: grpc.ServerUnaryCall<FirestoreCommitRequest, unknown>,
+      callback: grpc.sendUnaryData<unknown>
+    ) {
+      const writes = Array.isArray(call.request?.writes) ? call.request.writes : [];
+      const writeResults = writes.map((write) => {
+        if (write?.update?.name) {
+          const existing = writtenDocs.get(write.update.name) || {};
+          writtenDocs.set(write.update.name, {
+            ...existing,
+            ...(write.update.fields || {}),
+          });
+        }
+        return { updateTime: { seconds: Math.floor(Date.now() / 1000), nanos: 0 } };
+      });
+      callback(null, {
+        writeResults,
+        commitTime: { seconds: Math.floor(Date.now() / 1000), nanos: 0 },
+      });
+    },
+    getDocument(
+      _call: grpc.ServerUnaryCall<unknown, unknown>,
+      callback: grpc.sendUnaryData<unknown>
+    ) {
+      callback({ code: grpc.status.NOT_FOUND, details: 'Document not found' });
+    },
+    batchGetDocuments(call: grpc.ServerWritableStream<FirestoreBatchGetRequest, unknown>) {
+      const docs = Array.isArray(call.request?.documents) ? call.request.documents : [];
+      for (const name of docs) {
+        call.write({ missing: name });
+      }
+      call.end();
+    },
+    runQuery(call: grpc.ServerWritableStream<unknown, unknown>) {
+      call.end();
+    },
+  });
+
+  const port = await new Promise<number>((resolve, reject) => {
+    server.bindAsync(
+      '127.0.0.1:0',
+      grpc.ServerCredentials.createInsecure(),
+      (err, boundPort) => {
+        if (err) reject(err);
+        else resolve(boundPort);
+      }
+    );
+  });
+
+  return {
+    port,
+    writtenDocs,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.tryShutdown(() => resolve());
+      }),
+  };
 }
 
 test('validateCheckoutRedirectUrl accepts production allowlisted origins and preserves paths and queries', () => {
@@ -320,11 +436,12 @@ test(
   { timeout: 45000 },
   async () => {
     const port = await freePort();
+    const mockFirestore = await startMockFirestoreGrpcServer();
     const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       NODE_ENV: 'production',
-      FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
+      FIRESTORE_EMULATOR_HOST: `127.0.0.1:${mockFirestore.port}`,
       GCE_METADATA_HOST: '127.0.0.1:1',
       PORT: String(port),
       PAYFAST_MERCHANT_ID: '10000100',
@@ -357,6 +474,47 @@ test(
       }
       assert.ok(ready, 'local server must start');
 
+      // 0. Missing or outdated consent must return HTTP 400
+      const missingConsentRes = await fetch(`${base}/api/commercial/checkout/snapshot`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          profile: 'TIER_1_FACTUAL',
+          erfNumber: '1234',
+          suburb: 'Camps Bay',
+          buyerEmail: 'test@capewise.co.za',
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel?erfNumber=1234',
+          termsAccepted: false,
+          policyVersion: '2026-12-01',
+        }),
+      });
+      assert.equal(missingConsentRes.status, 400);
+      const missingConsentBody = (await missingConsentRes.json()) as { code?: string };
+      assert.equal(missingConsentBody.code, 'TERMS_ACCEPTANCE_REQUIRED');
+
+      const outdatedConsentRes = await fetch(`${base}/api/commercial/checkout/snapshot`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          profile: 'TIER_1_FACTUAL',
+          erfNumber: '1234',
+          suburb: 'Camps Bay',
+          buyerEmail: 'test@capewise.co.za',
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel?erfNumber=1234',
+          termsAccepted: true,
+          policyVersion: '2024-01-01',
+        }),
+      });
+      assert.equal(outdatedConsentRes.status, 400);
+      const outdatedConsentBody = (await outdatedConsentRes.json()) as { code?: string };
+      assert.equal(outdatedConsentBody.code, 'POLICY_VERSION_INVALID');
+
       // 1. Disallowed returnUrl/cancelUrl with spoofed Host and X-Forwarded-Proto must return HTTP 400
       const rejectedRes = await fetch(`${base}/api/commercial/checkout/snapshot`, {
         method: 'POST',
@@ -372,6 +530,10 @@ test(
           buyerEmail: 'test@example.invalid',
           returnUrl: 'https://example.invalid/phish',
           cancelUrl: 'https://example.invalid/cancel',
+          termsAccepted: true,
+          policyVersion: '2026-12-01',
+          privacyPolicyVersion: '2026-12-01',
+          marketingOptIn: false,
         }),
       });
       assert.equal(rejectedRes.status, 400);
@@ -394,10 +556,14 @@ test(
           buyerEmail: 'test@capewise.co.za',
           returnUrl: 'https://capewise.co.za/commercial/success',
           cancelUrl: 'https://capewise.co.za/commercial/cancel?erfNumber=1234',
+          termsAccepted: true,
+          policyVersion: '2026-12-01',
+          privacyPolicyVersion: '2026-12-01',
+          marketingOptIn: false,
         }),
       });
       assert.equal(acceptedRes.status, 200);
-      const acceptedBody = (await acceptedRes.json()) as { checkoutUrl: string };
+      const acceptedBody = (await acceptedRes.json()) as { checkoutUrl: string; sessionId: string };
       const checkoutUrl = new URL(acceptedBody.checkoutUrl);
       assert.equal(
         checkoutUrl.searchParams.get('notify_url'),
@@ -411,11 +577,54 @@ test(
         !acceptedBody.checkoutUrl.includes('example.invalid'),
         'signed checkoutUrl must never contain spoofed Host domain',
       );
+
+      // Verify embedded consent metadata was written to commercial_transactions/{sessionId}
+      const txDocEntry = Array.from(mockFirestore.writtenDocs.entries()).find(([name]) =>
+        name.endsWith(`/commercial_transactions/${acceptedBody.sessionId}`)
+      );
+      assert.ok(txDocEntry, 'checkout must persist embedded consent metadata onto commercial_transactions');
+      const [, txFields] = txDocEntry;
+      assert.equal(txFields.policyVersion?.stringValue, '2026-12-01');
+      assert.equal(txFields.privacyPolicyVersion?.stringValue, '2026-12-01');
+      assert.equal(txFields.marketingOptIn?.booleanValue, false);
+      assert.ok(txFields.termsAcceptedAt?.stringValue, 'termsAcceptedAt must be stamped');
+
+      // 3. Verify POST /api/leads/interest enforces privacyPolicyVersion and writes consent fields
+      const badLeadRes = await fetch(`${base}/api/leads/interest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'lead@capewise.co.za',
+          privacyPolicyVersion: '2020-01-01',
+          marketingOptIn: false,
+        }),
+      });
+      assert.equal(badLeadRes.status, 400);
+
+      const goodLeadRes = await fetch(`${base}/api/leads/interest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'lead@capewise.co.za',
+          privacyPolicyVersion: '2026-12-01',
+          marketingOptIn: true,
+        }),
+      });
+      assert.equal(goodLeadRes.status, 200);
+      const leadDocEntry = Array.from(mockFirestore.writtenDocs.entries()).find(([name]) =>
+        name.includes('/pilot_interest/')
+      );
+      assert.ok(leadDocEntry, 'pilot_interest document must be written');
+      const [, leadFields] = leadDocEntry;
+      assert.equal(leadFields.privacyPolicyVersion?.stringValue, '2026-12-01');
+      assert.equal(leadFields.marketingOptIn?.booleanValue, true);
+      assert.ok(leadFields.consentRecordedAt?.stringValue, 'consentRecordedAt must be stamped');
     } finally {
       child.kill('SIGTERM');
       if (child.exitCode === null && child.signalCode === null) {
         await new Promise<void>((resolve) => child.once('exit', () => resolve()));
       }
+      await mockFirestore.close();
     }
   },
 );

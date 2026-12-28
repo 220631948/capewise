@@ -59,6 +59,7 @@ import { motion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import { buildMandatoryConsentPayload } from '@/lib/consent';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
@@ -68,6 +69,7 @@ export const RegisterTenantPage: React.FC = () => {
       'Create a shared CapeWise workspace with role-based memberships for your property, planning or valuation team.',
   });
   const [tenantName, setTenantName] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { user, refreshCustomClaims } = useAuth();
@@ -77,6 +79,11 @@ export const RegisterTenantPage: React.FC = () => {
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!tenantName.trim()) return;
+    if (!termsAccepted) {
+      setError('Please accept the Terms of Use and Privacy Policy to create a workspace.');
+      document.getElementById('register-tenant-terms-accept')?.focus();
+      return;
+    }
 
     setIsSubmitting(true);
     setError(null);
@@ -96,7 +103,10 @@ export const RegisterTenantPage: React.FC = () => {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${idToken}`
         },
-        body: JSON.stringify({ tenantName })
+        body: JSON.stringify({
+          tenantName,
+          ...buildMandatoryConsentPayload(false),
+        })
       });
 
       const data = await res.json();
@@ -206,6 +216,41 @@ export const RegisterTenantPage: React.FC = () => {
               </div>
             </div>
 
+            <div className="flex items-start gap-3 rounded-xl border border-surface-700/60 bg-surface-950/60 p-3.5">
+              <input
+                id="register-tenant-terms-accept"
+                name="termsAccepted"
+                type="checkbox"
+                checked={termsAccepted}
+                onChange={(e) => {
+                  setTermsAccepted(e.target.checked);
+                  if (error) setError(null);
+                }}
+                className="mt-0.5 h-6 w-6 shrink-0 rounded border-border-control accent-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                required
+              />
+              <label
+                htmlFor="register-tenant-terms-accept"
+                className="text-xs leading-relaxed text-surface-200 cursor-pointer"
+              >
+                I agree to the{' '}
+                <Link
+                  to="/terms"
+                  className="font-semibold text-primary-400 underline underline-offset-2 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Terms of Use
+                </Link>{' '}
+                and{' '}
+                <Link
+                  to="/privacy"
+                  className="font-semibold text-primary-400 underline underline-offset-2 hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Privacy Policy
+                </Link>{' '}
+                on behalf of this workspace.
+              </label>
+            </div>
+
             {error && (
               <div id="register-tenant-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono">
                 <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
@@ -215,7 +260,7 @@ export const RegisterTenantPage: React.FC = () => {
 
             <button
               type="submit"
-              disabled={isSubmitting || !tenantName.trim()}
+              disabled={isSubmitting || !tenantName.trim() || !termsAccepted}
               className="w-full bg-primary-fill flex items-center justify-center hover:bg-primary-fill-hover text-fg-on-primary min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               {isSubmitting ? (
