@@ -13,7 +13,6 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { AIStreamingText } from '../AIStreamingText';
-import { InsightPanel } from '../InsightPanel';
 import { geminiService } from '@/services/geminiService';
 import type { ParcelRecord } from '@/types/domain';
 
@@ -30,6 +29,9 @@ function setupJsdom() {
     Node: g.Node,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
+    EventTarget: g.EventTarget,
+    MutationObserver: g.MutationObserver,
+    ResizeObserver: g.ResizeObserver,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
   };
 
@@ -40,6 +42,13 @@ function setupJsdom() {
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
+  g.EventTarget = dom.window.EventTarget;
+  g.MutationObserver = dom.window.MutationObserver;
+  g.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   return {
@@ -162,6 +171,7 @@ describe('InsightPanel cancellation, race protection, and aiProvider updates', (
   it('aborts prior /api/maps/* fetches on parcel switch and prevents stale Parcel A responses from overwriting Parcel B', async () => {
     const env = setupJsdom();
     const { createRoot } = await import('react-dom/client');
+    const { InsightPanel } = await import('../InsightPanel');
     const root = createRoot(env.container);
 
     const prevFetch = globalThis.fetch;
@@ -248,20 +258,21 @@ describe('InsightPanel cancellation, race protection, and aiProvider updates', (
         'Parcel A stream must never start after cancellation',
       );
 
-      // Change aiProvider via AiProviderBadge dropdown -> must regenerate with updated provider
+      // Change aiProvider via AiProviderBadge Radix DropdownMenu -> must regenerate with updated provider
       const providerBtn = (Array.from(env.container.querySelectorAll('button')) as HTMLButtonElement[]).find(
-        (b) => b.getAttribute('aria-haspopup') === 'listbox',
+        (b) => b.getAttribute('aria-haspopup') === 'menu',
       );
-      assert.ok(providerBtn, 'AiProviderBadge interactive button must be present');
+      assert.ok(providerBtn, 'AiProviderBadge interactive menu trigger must be present');
 
       await act(async () => {
-        providerBtn.dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true }));
+        providerBtn.focus();
+        providerBtn.dispatchEvent(new env.dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
 
-      const firebaseOption = (Array.from(env.container.querySelectorAll('button[role="option"]')) as HTMLButtonElement[]).find(
-        (b) => b.textContent?.includes('Firebase AI Logic'),
+      const firebaseOption = (Array.from(env.dom.window.document.querySelectorAll('[role="menuitemradio"]')) as HTMLElement[]).find(
+        (el) => el.textContent?.includes('Firebase AI Logic'),
       );
-      assert.ok(firebaseOption, 'Firebase AI Logic option must render in provider dropdown');
+      assert.ok(firebaseOption, 'Firebase AI Logic radio item must render in provider dropdown');
 
       await act(async () => {
         firebaseOption.dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true }));

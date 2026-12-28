@@ -50,6 +50,9 @@
  *   - 2026-10-28 (B5 perf/CLS): Rendered dimension-stable skeleton cards during loading.
  *   - 2026-12-27: Migrated from client-side mock waterfall and hardcoded Retreat/Cafda
  *     fixtures to unified GET /api/planning/workspace hook with live Erf search,
+ *   - 2026-12-28: Migrated live Erf search widget onto shared Combobox primitive
+ *     with full keyboard navigation, single-element role="option" rows, and
+ *     external role="status" loading announcements.
  *     dynamic /api/suburbs directory, provenance badges, Firestore civic/change
  *     persistence, and working Retry recovery.
  *
@@ -62,6 +65,13 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
+import {
+  Combobox,
+  ComboboxInput,
+  ComboboxList,
+  ComboboxOption,
+  ComboboxStatus,
+} from '@/components/ui/Combobox';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { usePlanningWorkspace } from '@/hooks/usePlanningWorkspace';
@@ -481,24 +491,22 @@ export const PlanningPage: React.FC = () => {
         {/* Live Erf Search Combobox, Dynamic Suburb Selector & Return to Map */}
         <div className="flex flex-wrap items-center gap-3">
           {/* Live Erf Search Combobox */}
-          <div className="relative min-w-[220px] sm:min-w-[260px]">
+          <Combobox
+            open={isErfDropdownOpen}
+            onOpenChange={setIsErfDropdownOpen}
+            listboxId="planning-erf-listbox"
+            className="relative min-w-[220px] sm:min-w-[260px]"
+          >
             <label htmlFor="planning-erf-search" className="sr-only">
               Search Cape Town Erf or address
             </label>
             <div className="relative flex items-center">
               <Search className="w-3.5 h-3.5 text-surface-400 absolute left-3 pointer-events-none" aria-hidden />
-              <input
+              <ComboboxInput
                 id="planning-erf-search"
-                type="text"
-                role="combobox"
-                aria-expanded={isErfDropdownOpen && (erfSearchResults.length > 0 || isSearchingErf)}
-                aria-controls="planning-erf-listbox"
-                aria-autocomplete="list"
+                expanded={isErfDropdownOpen && (erfSearchResults.length > 0 || isSearchingErf)}
                 value={erfQuery}
                 onFocus={() => setIsErfDropdownOpen(true)}
-                onBlur={() => {
-                  window.setTimeout(() => setIsErfDropdownOpen(false), 180);
-                }}
                 onChange={(e) => {
                   setErfQuery(e.target.value);
                   setIsErfDropdownOpen(true);
@@ -519,24 +527,21 @@ export const PlanningPage: React.FC = () => {
             </div>
 
             {isErfDropdownOpen && (erfSearchResults.length > 0 || isSearchingErf) && (
-              <ul
-                id="planning-erf-listbox"
-                role="listbox"
-                aria-label="Erf search suggestions"
-                className="absolute z-tool-strip mt-1 w-full max-h-64 overflow-y-auto rounded-xl border border-border-default bg-elevated shadow-lg divide-y divide-border-default text-xs"
-              >
-                {isSearchingErf && erfSearchResults.length === 0 && (
-                  <li className="px-3 py-2.5 text-surface-500">Searching Cape Town parcels…</li>
-                )}
-                {erfSearchResults.slice(0, 8).map((item) => (
-                  <li key={item.id} role="option" aria-selected={selectedErfId === item.id}>
-                    <button
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        handleSelectErf(item);
-                      }}
-                      className="w-full text-left px-3 py-2.5 min-h-[44px] hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex flex-col gap-0.5"
+              <div className="absolute z-tool-strip mt-1 w-full overflow-hidden rounded-xl border border-border-default bg-elevated shadow-lg text-xs">
+                <ComboboxList
+                  aria-label="Erf search suggestions"
+                  className={cn(
+                    'max-h-64 overflow-y-auto divide-y divide-border-default',
+                    erfSearchResults.length === 0 && 'sr-only'
+                  )}
+                >
+                  {erfSearchResults.slice(0, 8).map((item) => (
+                    <ComboboxOption
+                      key={item.id}
+                      value={item.id}
+                      selected={selectedErfId === item.id}
+                      onSelect={() => handleSelectErf(item)}
+                      className="px-3 py-2.5 hover:bg-muted/70 flex flex-col gap-0.5"
                     >
                       <span className="font-semibold text-fg-primary">
                         Erf {item.erfNumber} {item.suburb ? `— ${item.suburb}` : ''}
@@ -544,12 +549,17 @@ export const PlanningPage: React.FC = () => {
                       <span className="text-[11px] text-surface-500 truncate">
                         {item.address || item.allotmentArea || 'City of Cape Town'}
                       </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                    </ComboboxOption>
+                  ))}
+                </ComboboxList>
+                {isSearchingErf && erfSearchResults.length === 0 && (
+                  <ComboboxStatus className="px-3 py-2.5 text-surface-500">
+                    Searching Cape Town parcels…
+                  </ComboboxStatus>
+                )}
+              </div>
             )}
-          </div>
+          </Combobox>
 
           {/* Dynamic Suburb Directory Selector */}
           <div className="flex items-center gap-2 text-xs">

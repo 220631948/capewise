@@ -437,6 +437,14 @@ import {
   forwardHudExclusiveExpandWindowEvent,
 } from "@/store/overlayRegistryStore";
 import { GuestMapTip } from "@/components/map/GuestMapTip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/DropdownMenu";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
@@ -4071,6 +4079,12 @@ export const MapPage = () => {
     const { lng, lat } = evt.lngLat;
     setContextMenu({ x: evt.point.x, y: evt.point.y, lng, lat });
   }, [setContextMenu]);
+  const focusMapCanvas = useCallback(() => {
+    const canvas =
+      document.querySelector<HTMLElement>('#map-canvas .maplibregl-canvas') ??
+      document.getElementById('map-canvas');
+    canvas?.focus();
+  }, []);
   const handleViewportError = useCallback((err: any) => {
     const msg = err?.error?.message || String(err?.error || '');
     if (msg.includes('openaerialmap.org')) {
@@ -4336,19 +4350,36 @@ export const MapPage = () => {
   const handleSelectionModeChangeRef = useRef(handleSelectionModeChange);
   handleSelectionModeChangeRef.current = handleSelectionModeChange;
 
-  // Keyboard shortcuts for selection modes (1-4) when not typing
+  // Keyboard shortcuts for selection modes (1-4) and map context menu (Shift+F10 / ContextMenu)
   React.useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        const mapCanvas =
+          document.getElementById('map-canvas') ??
+          document.getElementById('unified-map-wrapper');
+        if (mapCanvas && target && (target === mapCanvas || mapCanvas.contains(target))) {
+          e.preventDefault();
+          const rect = mapCanvas.getBoundingClientRect();
+          const x = rect.width > 0 ? Math.round(rect.width / 2) : 320;
+          const y = rect.height > 0 ? Math.round(rect.height / 2) : 240;
+          setContextMenu({
+            x,
+            y,
+            lng: viewState.longitude,
+            lat: viewState.latitude,
+          });
+          return;
+        }
+      }
       if (e.key === '1') handleSelectionModeChangeRef.current('single');
       if (e.key === '2') handleSelectionModeChangeRef.current('multi');
       if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
       if (e.key === '4') handleSelectionModeChangeRef.current('box');
       if (e.key === 'Escape') {
-        if (contextMenu) {
-          setContextMenu(null);
+        if (e.defaultPrevented) {
           return;
         }
         if (useOverlayRegistry.getState().handleGlobalEscape()) {
@@ -4375,7 +4406,7 @@ export const MapPage = () => {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
+  }, [spatialSelection, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf, viewState.latitude, viewState.longitude]);
   const handleDeleteDrawing = () => {
     if (selectedDrawingId) {
       handleDeleteRailDrawing(selectedDrawingId);
@@ -7827,49 +7858,77 @@ export const MapPage = () => {
         </div>
       )}
 
-      {/* Custom Right-Click Context Menu */}
-      <AnimatePresence>
+      {/* Map Coordinate Context Menu (Radix DropdownMenu) */}
+      <DropdownMenu
+        open={Boolean(contextMenu)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setContextMenu(null);
+          }
+        }}
+      >
+        <DropdownMenuTrigger asChild>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute h-0 w-0"
+            style={{
+              top: contextMenu?.y ?? 0,
+              left: contextMenu?.x ?? 0,
+            }}
+          />
+        </DropdownMenuTrigger>
         {contextMenu && (
-          <motion.div
-            key="custom-context-menu"
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ duration: 0.12 }}
-            className="absolute rounded-xl bg-elevated border border-border-default shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-modal pointer-events-auto flex flex-col gap-0.5 text-fg-primary"
-            style={{ top: contextMenu.y, left: contextMenu.x }}
+          <DropdownMenuContent
+            side="bottom"
+            align="start"
+            aria-label="Map coordinate actions"
+            className="w-56 z-modal rounded-xl p-1.5 text-fg-primary"
+            ref={(node) => {
+              if (!node) return;
+              window.requestAnimationFrame(() => {
+                const firstItem = node.querySelector<HTMLElement>(
+                  '[role="menuitem"]:not([data-disabled])'
+                );
+                firstItem?.focus();
+              });
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              focusMapCanvas();
+            }}
           >
-            <div className="px-2 py-1.5 border-b border-border-default mb-1 text-[11px] font-mono text-fg-secondary uppercase tracking-widest flex items-center justify-between">
+            <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-mono text-fg-secondary uppercase tracking-widest flex items-center justify-between">
               <span>Map Coordinates</span>
               <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
-            </div>
-            
-            <button
-              onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+
+            <DropdownMenuItem
+              onSelect={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
+              className="gap-2 rounded-lg px-2.5 text-xs font-medium cursor-pointer"
             >
-              <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+              <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               <span>Center Here</span>
-            </button>
+            </DropdownMenuItem>
 
-            <button
-              onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+            <DropdownMenuItem
+              onSelect={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
+              className="gap-2 rounded-lg px-2.5 text-xs font-medium cursor-pointer"
             >
-              <Copy className="h-4 w-4 text-fg-secondary" />
+              <Copy className="h-4 w-4 text-fg-secondary" aria-hidden="true" />
               <span>Copy Coordinates</span>
-            </button>
+            </DropdownMenuItem>
 
-            <button
-              onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+            <DropdownMenuItem
+              onSelect={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
+              className="gap-2 rounded-lg px-2.5 text-xs font-medium cursor-pointer"
             >
-              <FileText className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+              <FileText className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               <span>Create New Annotation</span>
-            </button>
+            </DropdownMenuItem>
 
-            <button
-              onClick={() => {
+            <DropdownMenuItem
+              onSelect={() => {
                 // Canonical buffer entry: route through ParametricBufferPanel
                 // (legacy radius path hidden). EPSG:4326 + Null-Island guards.
                 const lng = contextMenu.lng;
@@ -7885,14 +7944,14 @@ export const MapPage = () => {
                 setContextMenu(null);
                 setToastMsg("Center set — adjust distance in Buffer Tools.");
               }}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
+              className="gap-2 rounded-lg px-2.5 text-xs font-medium cursor-pointer"
             >
-              <Disc3 className="h-4 w-4 text-state-error animate-spin" />
+              <Disc3 className="h-4 w-4 text-state-error animate-spin" aria-hidden="true" />
               <span>Start Radius Search</span>
-            </button>
-          </motion.div>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
         )}
-      </AnimatePresence>
+      </DropdownMenu>
 
       {/* Real-Time Context Menu Success Toast Notification */}
       <AnimatePresence>

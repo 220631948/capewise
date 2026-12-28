@@ -81,6 +81,9 @@
  *   - 2026-09-04 Noise reduction: Guarded tenant list fetch against permission-denied
  *     warnings to prevent console pollution.
  *   - 2026-09-11: Replaced unassociated label element with span for Municipal Boundary header to eliminate Chrome DevTools form accessibility issue.
+ *   - 2026-12-28: Migrated collapsed and expanded triggers to Radix DropdownMenu with
+ *     DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, and
+ *     DropdownMenuRadioItem for WCAG 2.2 keyboard, ARIA, and focus-return compliance.
  *
  * AI AGENT NOTES:
  *   - Only super admins may enumerate the platform `tenants` registry;
@@ -100,19 +103,28 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useId } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { auth, db } from '@/lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';
 import { collection, getDocs } from 'firebase/firestore';
-import { AlertTriangle, Building2, ChevronDown, Check, Loader2, RefreshCw, Shield, UserCheck } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { AlertTriangle, Building2, ChevronDown, Loader2, RefreshCw, Shield, UserCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { auditService } from '@/services/AuditService';
 import { useAppStore } from '@/store/appStore';
 import { useToast } from '@/components/ui/useToast';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu';
 
 // Static/default municipal tenants in Cape Town
 const SYSTEM_TENANTS = [
@@ -153,28 +165,8 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   const [isSwitching, setIsSwitching] = useState<string | null>(null);
   const [fetchedTenants, setFetchedTenants] = useState<Array<{ id: string; name: string; desc?: string }>>([]);
   const [switchError, setSwitchError] = useState<TenantSwitchFailure | null>(null);
-  const listboxRef = useRef<HTMLDivElement>(null);
   const switcherDescId = useId();
   const { toast } = useToast();
-
-  /** Escape closes the listbox; arrow keys move focus between tenant options. */
-  const handleListboxKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      setIsOpen(false);
-      return;
-    }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const options = Array.from(listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
-    if (options.length === 0) return;
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    const current = options.indexOf(document.activeElement as HTMLElement);
-    const next = current === -1
-      ? (step === 1 ? 0 : options.length - 1)
-      : (current + step + options.length) % options.length;
-    options[next].focus();
-  };
 
   // Fetch all tenants from database if super_admin to provide global registry access
   useEffect(() => {
@@ -356,43 +348,130 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
     }
   };
 
+  const handleSelectTenantById = (tenantId: string) => {
+    const match =
+      platformTenants.find((t) => t.id === tenantId) ||
+      myTenants.find((t) => t.id === tenantId);
+    if (match) {
+      void handleSwitchTenant(match.id, match.name);
+    }
+  };
+
+  const menuContent = (
+    <DropdownMenuContent
+      side={isCollapsed ? 'right' : 'top'}
+      align="start"
+      sideOffset={8}
+      aria-label="Available municipal workspaces"
+      className="w-64 max-h-72 overflow-y-auto z-modal rounded-xl bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-1"
+    >
+      <DropdownMenuRadioGroup value={activeTenantId} onValueChange={handleSelectTenantById}>
+        {isSuperAdmin && fetchedTenants.length > 0 ? (
+          <>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="p-2 flex items-center gap-1.5 text-caption text-state-error font-bold tracking-wider uppercase font-mono">
+                <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                Platform Tenants (SuperAdmin Only)
+              </DropdownMenuLabel>
+              {platformTenants.map((ten) => {
+                const isCur = ten.id === activeTenantId;
+                return (
+                  <DropdownMenuRadioItem
+                    key={`platform-${ten.id}`}
+                    value={ten.id}
+                    className={cn(
+                      "rounded-lg text-xs leading-none cursor-pointer",
+                      isCur
+                        ? "bg-state-error/10 font-medium text-surface-900"
+                        : "text-surface-600 focus:text-surface-900"
+                    )}
+                  >
+                    <div className="flex flex-col min-w-0 py-0.5">
+                      <span className="truncate text-xs font-semibold text-surface-900">{ten.name}</span>
+                      <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
+                    </div>
+                  </DropdownMenuRadioItem>
+                );
+              })}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="p-2 flex items-center gap-1.5 text-caption text-state-success font-bold tracking-wider uppercase font-mono">
+            <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
+            My Assigned Sub-Workspaces
+          </DropdownMenuLabel>
+          {myTenants.map((ten) => {
+            const isCur = ten.id === activeTenantId;
+            return (
+              <DropdownMenuRadioItem
+                key={`assigned-${ten.id}`}
+                value={ten.id}
+                className={cn(
+                  "rounded-lg text-xs leading-none cursor-pointer",
+                  isCur
+                    ? "bg-state-success/10 font-medium text-surface-900"
+                    : "text-surface-600 focus:text-surface-900"
+                )}
+              >
+                <div className="flex flex-col min-w-0 py-0.5">
+                  <span className="truncate text-xs font-semibold text-surface-900">{ten.name}</span>
+                  <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
+                </div>
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuGroup>
+      </DropdownMenuRadioGroup>
+    </DropdownMenuContent>
+  );
+
   if (isCollapsed) {
     return (
       <div className="flex flex-col items-center justify-center gap-1.5 p-1">
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          disabled={isSwitching !== null}
-          aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
-          aria-haspopup="listbox"
-          aria-expanded={isOpen}
-          className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
-          title={activeTenant.name}
-        >
-          {isSwitching ? <Loader2 className="w-4 h-4 animate-spin text-state-success" /> : <Building2 className="w-5 h-5 text-state-success" />}
-        </button>
+        <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              disabled={isSwitching !== null}
+              aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
+              className="w-10 h-10 rounded-xl bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success flex items-center justify-center cursor-pointer hover:bg-surface-200 dark:hover:bg-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
+              title={activeTenant.name}
+            >
+              {isSwitching ? (
+                <Loader2 className="w-4 h-4 animate-spin text-state-success" aria-hidden="true" />
+              ) : (
+                <Building2 className="w-5 h-5 text-state-success" aria-hidden="true" />
+              )}
+            </button>
+          </DropdownMenuTrigger>
+          {menuContent}
+        </DropdownMenu>
         {/* ADM-003: collapsed rail has room for no prose, so the failure is a
             labelled chip that doubles as the retry. Expanding the rail shows the
             full reason. */}
         {switchError && (
-          <button
-            type="button"
-            role="status"
-            onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
-            disabled={isSwitching !== null}
-            aria-label={`Workspace switch to ${switchError.tenantName} failed: ${switchError.message} Retry the switch.`}
-            title={`Switch to ${switchError.tenantName} failed: ${switchError.message} Click to retry.`}
-            className="w-6 h-6 rounded-md bg-state-error/10 border border-state-error/40 text-state-error flex items-center justify-center cursor-pointer hover:bg-state-error/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+          <div role="status">
+            <button
+              type="button"
+              onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
+              disabled={isSwitching !== null}
+              aria-label={`Workspace switch to ${switchError.tenantName} failed: ${switchError.message} Retry the switch.`}
+              title={`Switch to ${switchError.tenantName} failed: ${switchError.message} Click to retry.`}
+              className="w-6 h-6 rounded-md bg-state-error/10 border border-state-error/40 text-state-error flex items-center justify-center cursor-pointer hover:bg-state-error/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
         )}
       </div>
     );
   }
 
   return (
-    <div className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
+    <div className="relative w-full px-1">
       {/* ADM-003: a workspace switch that did not take effect must stay visible.
           A toast is transient and dismissible; this card states which partition is
           authoritative now and offers the retry, so the operator is never left
@@ -434,130 +513,44 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         </span>
       </div>
 
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        disabled={isSwitching !== null}
-        aria-describedby={switcherDescId}
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-        className={cn(
-          "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
-          isSwitching ? "opacity-70 cursor-not-allowed" : ""
-        )}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-state-success/10 border border-state-success/30 flex items-center justify-center shrink-0">
-            {isSwitching ? (
-              <Loader2 className="w-4 h-4 text-state-success animate-spin" />
-            ) : isSuperAdmin ? (
-              <Shield className="w-4 h-4 text-state-error" />
-            ) : (
-              <Building2 className="w-4 h-4 text-state-success" />
+      <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            disabled={isSwitching !== null}
+            aria-describedby={switcherDescId}
+            className={cn(
+              "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-100/80 dark:bg-surface-200/80 border-surface-200 dark:border-surface-300 text-left text-xs text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200 hover:border-surface-200 dark:hover:border-surface-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
+              isSwitching ? "opacity-70 cursor-not-allowed" : ""
             )}
-          </div>
-          <div className="flex flex-col min-w-0">
-            <span className="font-bold truncate text-surface-900 group-hover:text-surface-900 transition-colors text-xs leading-tight">
-              {activeTenant.name}
-            </span>
-            <span className="text-caption text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
-              {isSuperAdmin ? 'Global Root Control' : `ID: ${activeTenant.id.substring(0, 15)}`}
-            </span>
-          </div>
-        </div>
-        <ChevronDown className={cn("w-4 h-4 text-surface-500 group-hover:text-surface-900 transition-transform shrink-0", isOpen ? "rotate-180" : "")} />
-      </button>
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-state-success/10 border border-state-success/30 flex items-center justify-center shrink-0">
+                {isSwitching ? (
+                  <Loader2 className="w-4 h-4 text-state-success animate-spin" aria-hidden="true" />
+                ) : isSuperAdmin ? (
+                  <Shield className="w-4 h-4 text-state-error" aria-hidden="true" />
+                ) : (
+                  <Building2 className="w-4 h-4 text-state-success" aria-hidden="true" />
+                )}
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="font-bold truncate text-surface-900 group-hover:text-surface-900 transition-colors text-xs leading-tight">
+                  {activeTenant.name}
+                </span>
+                <span className="text-caption text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
+                  {isSuperAdmin ? 'Global Root Control' : `ID: ${activeTenant.id.substring(0, 15)}`}
+                </span>
+              </div>
+            </div>
+            <ChevronDown className={cn("w-4 h-4 text-surface-500 group-hover:text-surface-900 transition-transform shrink-0", isOpen ? "rotate-180" : "")} aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        {menuContent}
+      </DropdownMenu>
       <span id={switcherDescId} className="sr-only">
         Switch municipal tenant
       </span>
-
-      <AnimatePresence>
-        {isOpen && (
-          <>
-            {/* Click backdrop */}
-            <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-
-            {/* Dropdown Card */}
-            <motion.div
-              ref={listboxRef}
-              initial={{ opacity: 0, y: 4, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.98 }}
-              transition={{ duration: 0.12 }}
-              role="listbox"
-              aria-label="Available municipal workspaces"
-              className="absolute left-0 right-0 bottom-full mb-2 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.85)] z-50 overflow-hidden p-1 max-h-72 overflow-y-auto"
-            >
-              {/* Dynamic Categories */}
-              {isSuperAdmin && fetchedTenants.length > 0 ? (
-                <>
-                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-error font-bold tracking-wider uppercase font-mono">
-                    <Shield className="w-3.5 h-3.5" />
-                    Platform Tenants (SuperAdmin Only)
-                  </div>
-                  <div className="p-1 space-y-0.5">
-                    {platformTenants.map((ten) => {
-                      const isCur = ten.id === activeTenantId;
-                      return (
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={isCur}
-                          key={ten.id}
-                          onClick={() => handleSwitchTenant(ten.id, ten.name)}
-                          className={cn(
-                            "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            isCur 
-                              ? "bg-state-error/10 border-state-error/20 font-medium" 
-                              : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
-                          )}
-                        >
-                          <div className="flex flex-col min-w-0">
-                            <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
-                            <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
-                          </div>
-                          {isCur && <Check className="w-3.5 h-3.5 text-state-error shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : null}
-
-              <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-success font-bold tracking-wider uppercase font-mono mt-1">
-                <UserCheck className="w-3.5 h-3.5" />
-                My Assigned Sub-Workspaces
-              </div>
-              <div className="p-1 space-y-0.5">
-                {myTenants.map((ten) => {
-                  const isCur = ten.id === activeTenantId;
-                  return (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={isCur}
-                      key={ten.id}
-                      onClick={() => handleSwitchTenant(ten.id, ten.name)}
-                      className={cn(
-                        "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                        isCur 
-                          ? "bg-state-success/10 border-state-success/15 font-medium" 
-                          : "hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900 text-surface-600"
-                      )}
-                    >
-                      <div className="flex flex-col min-w-0">
-                        <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
-                        <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
-                      </div>
-                      {isCur && <Check className="w-3.5 h-3.5 text-state-success shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
     </div>
   );
 };

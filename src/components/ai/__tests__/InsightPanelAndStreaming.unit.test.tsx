@@ -39,7 +39,6 @@ import { JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AIStreamingText } from '../AIStreamingText';
-import { InsightPanel } from '../InsightPanel';
 import { geminiService } from '@/services/geminiService';
 
 function setupDom() {
@@ -47,21 +46,44 @@ function setupDom() {
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
   const prevHTMLElement = globalThis.HTMLElement;
+  const prevElement = globalThis.Element;
   const prevNode = globalThis.Node;
+  const prevEvent = globalThis.Event;
+  const prevCustomEvent = globalThis.CustomEvent;
+  const prevEventTarget = globalThis.EventTarget;
+  const prevMutationObserver = globalThis.MutationObserver;
+  const prevResizeObserver = (globalThis as unknown as Record<string, unknown>).ResizeObserver;
 
   (globalThis as unknown as Record<string, unknown>).window = dom.window;
   (globalThis as unknown as Record<string, unknown>).document = dom.window.document;
   (globalThis as unknown as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
+  (globalThis as unknown as Record<string, unknown>).Element = dom.window.Element;
   (globalThis as unknown as Record<string, unknown>).Node = dom.window.Node;
+  (globalThis as unknown as Record<string, unknown>).Event = dom.window.Event;
+  (globalThis as unknown as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+  (globalThis as unknown as Record<string, unknown>).EventTarget = dom.window.EventTarget;
+  (globalThis as unknown as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
+  (globalThis as unknown as Record<string, unknown>).ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
   (globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
   return {
+    dom,
     container: dom.window.document.getElementById('root')!,
     cleanup: () => {
       (globalThis as unknown as Record<string, unknown>).window = prevWindow;
       (globalThis as unknown as Record<string, unknown>).document = prevDocument;
       (globalThis as unknown as Record<string, unknown>).HTMLElement = prevHTMLElement;
+      (globalThis as unknown as Record<string, unknown>).Element = prevElement;
       (globalThis as unknown as Record<string, unknown>).Node = prevNode;
+      (globalThis as unknown as Record<string, unknown>).Event = prevEvent;
+      (globalThis as unknown as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as unknown as Record<string, unknown>).EventTarget = prevEventTarget;
+      (globalThis as unknown as Record<string, unknown>).MutationObserver = prevMutationObserver;
+      (globalThis as unknown as Record<string, unknown>).ResizeObserver = prevResizeObserver;
     },
   };
 }
@@ -173,7 +195,8 @@ test('AIStreamingText shows inline error + retry and hides completion footer on 
 });
 
 test('InsightPanel cancels stale /api/maps/* calls on parcel switch, reacts to aiProvider changes, and supports retry', async () => {
-  const { container, cleanup } = setupDom();
+  const { dom, container, cleanup } = setupDom();
+  const { InsightPanel } = await import('../InsightPanel');
   const root = createRoot(container);
 
   const prevFetch = globalThis.fetch;
@@ -256,19 +279,20 @@ test('InsightPanel cancels stale /api/maps/* calls on parcel switch, reacts to a
     assert.equal(streamCalls[0].provider, 'proxy');
     assert.ok(container.textContent?.includes('Insight for parcel-B via proxy'));
 
-    // 3. Switch aiProvider via AiProviderBadge -> must trigger regeneration with 'firebase-ai'
+    // 3. Switch aiProvider via AiProviderBadge Radix DropdownMenu -> must trigger regeneration with 'firebase-ai'
     const providerTrigger = Array.from<HTMLButtonElement>(
       container.querySelectorAll('button'),
     ).find((b) => b.textContent?.includes('Gemini Proxy'));
     assert.ok(providerTrigger, 'AiProviderBadge trigger button must be present');
 
     await act(async () => {
-      providerTrigger.click();
+      providerTrigger.focus();
+      providerTrigger.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
-    const firebaseOption = Array.from<HTMLButtonElement>(
-      container.querySelectorAll('button[role="option"]'),
-    ).find((b) => b.textContent?.includes('Firebase AI Logic'));
-    assert.ok(firebaseOption, 'Firebase AI Logic provider option must be present');
+    const firebaseOption = Array.from<HTMLElement>(
+      dom.window.document.querySelectorAll('[role="menuitemradio"]'),
+    ).find((el) => el.textContent?.includes('Firebase AI Logic'));
+    assert.ok(firebaseOption, 'Firebase AI Logic provider radio item must be present');
 
     shouldNextStreamFail = true;
     await act(async () => {

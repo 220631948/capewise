@@ -29,6 +29,9 @@
  *   - Initial implementation
  *   - Refactored for readability and performance
  *   - Added TypeScript types where applicable
+ *   - 2026-12-28: Migrated interactive selector to Radix DropdownMenu with
+ *     DropdownMenuRadioGroup / DropdownMenuRadioItem for WCAG 2.2 keyboard,
+ *     ARIA, and focus-restoration compliance.
  *
  * AI AGENT NOTES:
  *   - File processed by automated header addition script
@@ -48,6 +51,13 @@ import { Cpu, Cloud, Zap, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AiProvider } from '@/lib/firebaseAi';
 import { firebaseAi } from '@/lib/firebaseAi';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu';
 
 interface AiProviderBadgeProps {
   /** Currently selected provider. */
@@ -78,7 +88,6 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
   interactive = false,
   className,
 }) => {
-  const [open, setOpen] = useState(false);
   const [onDeviceCapable, setOnDeviceCapable] = useState(false);
   const badgeDescId = useId();
 
@@ -90,98 +99,79 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
   const current = PROVIDERS.find((p) => p.value === provider) ?? PROVIDERS[0];
   const isFirebaseAi = provider === 'firebase-ai';
 
-  const badge = (
-    <>
-      <button
-        type="button"
-        onClick={() => interactive && setOpen((v) => !v)}
-        className={cn(
-          'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
-          isFirebaseAi
-            ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300'
-            : 'bg-muted text-fg-secondary',
-          interactive && 'cursor-pointer hover:bg-primary-200 dark:hover:bg-primary-800/60',
-          className,
-        )}
-        aria-describedby={badgeDescId}
-        aria-haspopup={interactive ? 'listbox' : undefined}
-        aria-expanded={interactive ? open : undefined}
-      >
-        {isFirebaseAi ? (
-          onDeviceCapable ? (
-            <Cpu className="h-3 w-3" aria-hidden />
-          ) : (
-            <Zap className="h-3 w-3" aria-hidden />
-          )
+  const triggerButton = (
+    <button
+      type="button"
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+        isFirebaseAi
+          ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300'
+          : 'bg-muted text-fg-secondary',
+        interactive && 'cursor-pointer hover:bg-primary-200 dark:hover:bg-primary-800/60',
+        className,
+      )}
+      aria-describedby={badgeDescId}
+    >
+      {isFirebaseAi ? (
+        onDeviceCapable ? (
+          <Cpu className="h-3 w-3" aria-hidden />
         ) : (
-          <Cloud className="h-3 w-3" aria-hidden />
-        )}
-        <span>{current.label}</span>
-        {onDeviceCapable && isFirebaseAi && (
-          <span className="text-[10px] font-normal opacity-70">· on-device</span>
-        )}
-        {interactive && <ChevronDown className="h-3 w-3 opacity-60" aria-hidden />}
-      </button>
-      <span id={badgeDescId} className="sr-only">
-        {`AI provider${interactive ? '. Click to change' : ''}`}
-      </span>
-    </>
+          <Zap className="h-3 w-3" aria-hidden />
+        )
+      ) : (
+        <Cloud className="h-3 w-3" aria-hidden />
+      )}
+      <span>{current.label}</span>
+      {onDeviceCapable && isFirebaseAi && (
+        <span className="text-[10px] font-normal opacity-70">· on-device</span>
+      )}
+      {interactive && <ChevronDown className="h-3 w-3 opacity-60" aria-hidden />}
+    </button>
   );
 
-  if (!interactive) return badge;
+  if (!interactive) {
+    return (
+      <>
+        {triggerButton}
+        <span id={badgeDescId} className="sr-only">
+          AI provider
+        </span>
+      </>
+    );
+  }
 
   return (
     <div className="relative inline-block">
-      {badge}
-      {open && (
-        <>
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setOpen(false)}
-            aria-hidden="true"
-          />
-          {/* Dropdown */}
-          <ul
-            role="listbox"
-            aria-label="Select AI provider"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setOpen(false);
-            }}
-            className={cn(
-              'absolute left-0 top-full z-50 mt-1 min-w-[200px] rounded-xl border',
-              'border-border-default',
-              'bg-elevated',
-              'shadow-lg shadow-surface-900/10 dark:shadow-surface-900/40',
-              'py-1',
-            )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>{triggerButton}</DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          aria-label="Select AI provider"
+          className="min-w-[200px] z-modal rounded-xl py-1"
+        >
+          <DropdownMenuRadioGroup
+            value={provider}
+            onValueChange={(value) => onChange?.(value as AiProvider)}
           >
             {PROVIDERS.map((p) => (
-              <li key={p.value} role="none">
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={p.value === provider}
-                  onClick={() => {
-                    onChange?.(p.value);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full cursor-pointer flex-col px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring',
-                    'hover:bg-muted',
-                    p.value === provider && 'text-primary-600 dark:text-primary-400',
-                  )}
-                >
-                  <span className="font-medium">{p.label}</span>
-                  <span className="text-xs text-fg-secondary">
-                    {p.sublabel}
-                  </span>
-                </button>
-              </li>
+              <DropdownMenuRadioItem
+                key={p.value}
+                value={p.value}
+                className={cn(
+                  'flex cursor-pointer flex-col items-start gap-0.5 py-2 pr-3 text-left text-sm',
+                  p.value === provider && 'text-primary-600 dark:text-primary-400',
+                )}
+              >
+                <span className="font-medium">{p.label}</span>
+                <span className="text-xs text-fg-secondary">{p.sublabel}</span>
+              </DropdownMenuRadioItem>
             ))}
-          </ul>
-        </>
-      )}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <span id={badgeDescId} className="sr-only">
+        AI provider. Click to change
+      </span>
     </div>
   );
 };

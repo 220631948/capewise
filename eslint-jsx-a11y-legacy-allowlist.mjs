@@ -27,6 +27,9 @@
  *   Output: File glob list for eslint.config.js warning downgrade block
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed remediated popup components (TenantSwitcher.tsx,
+ *     AiProviderBadge.tsx, MunicipalitySelector.tsx) after migrating to Radix
+ *     DropdownMenu and shared Combobox primitives.
  *   - 2026-12-28: Removed deleted dead component src/components/map/DrawingStyleEditor.tsx
  *     (Stage 1 mapLazyChrome cleanup).
  *   - 2026-12-21: Initialized with legacy files during eslint-plugin-jsx-a11y
@@ -42,9 +45,7 @@
 
 export const JSX_A11Y_LEGACY_ALLOWLIST = [
   'src/components/3d/MassingSimulator.tsx',
-  'src/components/TenantSwitcher.tsx',
   'src/components/agent/UnifiedIntelligenceRail.tsx',
-  'src/components/ai/AiProviderBadge.tsx',
   'src/components/ai/GisAgentPanel.tsx',
   'src/components/annotations/AnnotationEditor.tsx',
   'src/components/deals/kanban/KanbanCard.tsx',
@@ -59,7 +60,6 @@ export const JSX_A11Y_LEGACY_ALLOWLIST = [
   'src/components/map/LayerAttributionBar.tsx',
   'src/components/map/LayerPanel.tsx',
   'src/components/map/MapPresetSelector.tsx',
-  'src/components/map/MunicipalitySelector.tsx',
   'src/components/map/OsintVerificationModal.tsx',
   'src/components/map/OverviewMiniMap.tsx',
   'src/components/map/RecentActivityPanel.tsx',

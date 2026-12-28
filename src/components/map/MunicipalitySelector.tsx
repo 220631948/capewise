@@ -32,15 +32,25 @@
  *   - Filter applies to the layer stack, not the basemap.
  *   - Added aria-label on search input to satisfy WCAG form label requirements.
  *   - 2026-09-05 a11y: added accessible name to clear-filter button, hid decorative icon.
+ *   - 2026-12-28: Migrated to shared Combobox primitive with aria-controls on trigger,
+ *     full Arrow/Home/End/Escape navigation, external role="status" announcements,
+ *     programmatic search focus (removing autoFocus), and focus restoration to trigger.
  *
  * AI AGENT NOTES:
  *   - Municipality list should come from a shared reference source.
  * ============================================================
  */
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useId, useCallback } from "react";
 import { Search, X, Check, ChevronDown, MapPin, Loader2 } from "lucide-react";
 import { useMunicipalityFilter } from "../../hooks/useMunicipalityFilter";
 import { IconButton } from "@/components/ui/IconButton";
+import {
+  Combobox,
+  ComboboxInput,
+  ComboboxList,
+  ComboboxOption,
+  ComboboxStatus,
+} from "@/components/ui/Combobox";
 import { cn } from "../../lib/utils";
 
 export const MunicipalitySelector: React.FC = () => {
@@ -56,13 +66,24 @@ export const MunicipalitySelector: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const listboxId = useId();
 
   useEffect(() => {
     fetchMunicipalities();
   }, [fetchMunicipalities]);
 
-  // Accessible keyboard navigation and outside click
+  // Move focus into the filter input when the popup opens (avoiding autoFocus prop)
   useEffect(() => {
+    if (isOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [isOpen]);
+
+  // Outside click closes the popup without stealing focus
+  useEffect(() => {
+    if (!isOpen) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (
         containerRef.current &&
@@ -73,7 +94,25 @@ export const MunicipalitySelector: React.FC = () => {
     };
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [isOpen]);
+
+  const closeAndRestoreFocus = useCallback(() => {
+    setIsOpen(false);
+    setSearch("");
+    triggerRef.current?.focus();
   }, []);
+
+  const handleSelectMunicipality = useCallback(
+    (muni: string) => {
+      if (selectedMunicipality === muni) {
+        clearMunicipality();
+      } else {
+        setMunicipality(muni);
+      }
+      closeAndRestoreFocus();
+    },
+    [selectedMunicipality, clearMunicipality, setMunicipality, closeAndRestoreFocus]
+  );
 
   const filteredMuni = availableMunicipalities.filter((m) =>
     m.toLowerCase().includes(search.toLowerCase())
@@ -88,11 +127,13 @@ export const MunicipalitySelector: React.FC = () => {
         )}
       >
         <button
+          ref={triggerRef}
           type="button"
-          className="flex flex-1 items-center justify-between gap-2 px-3 py-2 min-w-0 cursor-pointer text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          onClick={() => setIsOpen(!isOpen)}
+          className="flex flex-1 items-center justify-between gap-2 px-3 py-2 min-h-[44px] min-w-0 cursor-pointer text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          onClick={() => setIsOpen((prev) => !prev)}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
+          aria-controls={listboxId}
         >
           <span className="flex items-center gap-2 truncate text-surface-700">
             <MapPin className="w-4 h-4 text-surface-400 shrink-0" aria-hidden="true" />
@@ -124,69 +165,72 @@ export const MunicipalitySelector: React.FC = () => {
       </div>
 
       {isOpen && (
-        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden motion-enter-pop">
+        <Combobox
+          open={isOpen}
+          onOpenChange={setIsOpen}
+          listboxId={listboxId}
+          onEscape={closeAndRestoreFocus}
+          closeOnOutsideInteraction={false}
+          className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden motion-enter-pop"
+        >
           <div className="flex items-center px-2 border-b border-surface-100 bg-surface-50 focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
-            <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
-            <label htmlFor="municipality-search-input" className="sr-only">Search municipality</label>
-            <input
+            <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" aria-hidden="true" />
+            <label htmlFor="municipality-search-input" className="sr-only">
+              Search municipality
+            </label>
+            <ComboboxInput
+              ref={searchInputRef}
               id="municipality-search-input"
               name="municipality-search"
-              type="text"
               aria-label="Search municipality"
               placeholder="Search municipality"
-              className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-fg-placeholder placeholder:opacity-100"
+              expanded={isOpen}
+              className="w-full py-2 min-h-[44px] border-0 rounded-none bg-transparent outline-none focus-visible:ring-0 text-surface-700 text-sm placeholder:text-fg-placeholder placeholder:opacity-100"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setIsOpen(false);
-              }}
             />
           </div>
-          <ul
-            className="max-h-60 overflow-y-auto py-1"
-            role="listbox"
-          >
-            {isLoading ? (
-              <li className="px-3 py-8 flex flex-col items-center justify-center text-surface-500 gap-2">
-                <Loader2 className="w-5 h-5 animate-spin text-state-error" />
-                <span className="text-xs">Fetching municipalities...</span>
-              </li>
-            ) : filteredMuni.length > 0 ? (
-              filteredMuni.map((muni) => (
-                <li key={muni} role="none">
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={selectedMunicipality === muni}
-                    className={cn(
-                      "flex w-full items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-100 transition-colors text-left text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
-                      selectedMunicipality === muni && "bg-state-error-bg text-state-error font-medium"
-                    )}
-                    onClick={() => {
-                      if (selectedMunicipality === muni) {
-                         clearMunicipality();
-                      } else {
-                         setMunicipality(muni);
-                      }
-                      setIsOpen(false);
-                      setSearch("");
-                    }}
-                  >
-                    <span>{muni}</span>
-                    {selectedMunicipality === muni && (
-                      <Check className="w-4 h-4 text-state-error" aria-hidden="true" />
-                    )}
-                  </button>
-                </li>
-              ))
-            ) : (
-              <li className="px-3 py-4 text-center text-surface-500 italic text-xs">
-                No municipalities found.
-              </li>
+
+          <ComboboxList
+            aria-label="Municipalities"
+            className={cn(
+              "max-h-60 overflow-y-auto",
+              filteredMuni.length > 0 && !isLoading ? "py-1" : "sr-only"
             )}
-          </ul>
-        </div>
+          >
+            {!isLoading &&
+              filteredMuni.map((muni) => (
+                <ComboboxOption
+                  key={muni}
+                  value={muni}
+                  selected={selectedMunicipality === muni}
+                  onSelect={() => handleSelectMunicipality(muni)}
+                  className={cn(
+                    "flex items-center justify-between px-3 py-2 hover:bg-surface-100 text-surface-700",
+                    selectedMunicipality === muni && "bg-state-error-bg text-state-error font-medium"
+                  )}
+                >
+                  <span>{muni}</span>
+                  {selectedMunicipality === muni && (
+                    <Check className="w-4 h-4 text-state-error shrink-0" aria-hidden="true" />
+                  )}
+                </ComboboxOption>
+              ))}
+          </ComboboxList>
+
+          {isLoading && (
+            <ComboboxStatus className="px-3 py-8 flex flex-col items-center justify-center text-surface-500 gap-2">
+              <Loader2 className="w-5 h-5 animate-spin text-state-error" aria-hidden="true" />
+              <span className="text-xs">Fetching municipalities...</span>
+            </ComboboxStatus>
+          )}
+
+          {!isLoading && filteredMuni.length === 0 && (
+            <ComboboxStatus className="px-3 py-4 text-center text-surface-500 italic text-xs">
+              No municipalities found.
+            </ComboboxStatus>
+          )}
+        </Combobox>
       )}
     </div>
   );
