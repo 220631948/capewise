@@ -159,10 +159,7 @@ function assertValidBbox(bbox: [number, number, number, number]): void {
   }
   const centerLng = (minLng + maxLng) / 2;
   const centerLat = (minLat + maxLat) / 2;
-  if (
-    (minLng === 0 && minLat === 0 && maxLng === 0 && maxLat === 0) ||
-    (Math.abs(centerLng) < 0.01 && Math.abs(centerLat) < 0.01)
-  ) {
+  if (Math.abs(centerLng) < 0.01 && Math.abs(centerLat) < 0.01) {
     throw new Error('Null-Island guardrail: refusing to query satellite data for [0, 0]');
   }
 }
