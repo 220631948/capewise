@@ -1509,7 +1509,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         <div className="space-y-1 w-full max-w-md">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-surface-900 shrink-0">{key.name}</span>
-                            <span className="text-[9px] px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">Issued {issuedDate}</span>
+                            <span className="text-caption px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">Issued {issuedDate}</span>
                           </div>
                           
                           {key.token ? (
@@ -1775,7 +1775,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       <div
         ref={bottomActionBarRef}
         data-fixed-bottom-bar="true"
-        className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full"
+        className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-dock flex justify-between items-center max-w-full"
       >
         <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">
           <div className="hidden sm:flex flex-col text-left">
