@@ -22,7 +22,7 @@
  *   (executed by `npm run test:all` and `npm run gates`).
  *
  * KEY ELEMENTS:
- *   - CSS_STUB_LOADER: Node ESM loader stub for `.css` imports
+ *   - registerHooks: synchronous Node ESM load hook stubbing `.css` imports
  *   - withDom: jsdom + createRoot + act test harness
  *   - Stateful TestProviders wrapping WorkspaceContext and ProfileContext
  *
@@ -32,25 +32,21 @@
  * ============================================================
  */
 
-import { register } from 'node:module';
+import { registerHooks } from 'node:module';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { JSDOM } from 'jsdom';
 
 // Stub CSS module imports (maplibre-gl/dist/maplibre-gl.css) under Node ESM.
-const CSS_STUB_LOADER =
-  'data:text/javascript,' +
-  encodeURIComponent(
-    'export async function load(url, context, nextLoad) {' +
-      '  if (url.endsWith(".css")) {' +
-      '    return { format: "module", shortCircuit: true, source: "export default {};" };' +
-      '  }' +
-      '  return nextLoad(url, context);' +
-      '}'
-  );
-
-register(CSS_STUB_LOADER);
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith('.css')) {
+      return { format: 'module', shortCircuit: true, source: 'export default {};' };
+    }
+    return nextLoad(url, context);
+  },
+});
 
 const HOOKS_ERROR = /more hooks|hook order|#310/i;
 
