@@ -86,9 +86,9 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
     ? {
         badgeText: 'Building-plan register unavailable',
         badgeClass:
-          'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-400 border-surface-200 dark:border-surface-700',
+          'bg-muted text-fg-secondary border-border-default',
         icon: Info,
-        iconColor: 'text-surface-500 dark:text-surface-400',
+        iconColor: 'text-fg-secondary',
         title: 'Approval history not retrieved',
         description:
           'The City of Cape Town building-plan register could not be reached, so no approval history is shown. Nothing has been inferred about this parcel.',
@@ -107,9 +107,9 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
       : {
           badgeText: 'No approval history on record',
           badgeClass:
-            'bg-surface-100 text-surface-800 dark:bg-surface-800 dark:text-surface-200 border-surface-200 dark:border-surface-700',
+            'bg-muted text-fg-primary border-border-default',
           icon: Info,
-          iconColor: 'text-surface-600 dark:text-surface-400',
+          iconColor: 'text-fg-secondary',
           title: 'No building-plan approval on record',
           description:
             'The City building-plan register holds no approval for this parcel. That is an absence of record, not a refusal of consent and not a statement that development is permitted.',
@@ -122,14 +122,14 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
       aria-labelledby="development-precedent-heading"
       data-testid="development-precedent-card"
       data-evidence-tier={result.evidenceTier}
-      className={`rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 p-5 shadow-sm transition-all ${className}`}
+      className={`rounded-xl border border-border-default bg-elevated p-5 shadow-sm transition-all ${className}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-200 dark:border-surface-800 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-default pb-3">
         <div className="flex items-center gap-2">
           <StatusIcon className={`h-5 w-5 ${statusConfig.iconColor}`} aria-hidden="true" />
           <h3
             id="development-precedent-heading"
-            className="text-base font-semibold text-surface-900 dark:text-surface-50 tracking-tight"
+            className="text-base font-semibold text-fg-primary tracking-tight"
           >
             Statutory Development Precedent
           </h3>
@@ -143,42 +143,42 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
       </div>
 
       <div className="pt-4">
-        <p className="text-sm font-medium text-surface-900 dark:text-surface-100">
+        <p className="text-sm font-medium text-fg-primary">
           {statusConfig.title}
         </p>
-        <p className="mt-1 text-sm text-surface-700 dark:text-surface-300">{statusConfig.description}</p>
+        <p className="mt-1 text-sm text-fg-secondary">{statusConfig.description}</p>
 
         {isOfficial && summary ? (
           <>
             <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 p-3">
-                <dt className="text-xs text-surface-600 dark:text-surface-400">Approved plans</dt>
-                <dd className="mt-1 text-lg font-semibold text-surface-900 dark:text-surface-50">
+              <div className="rounded-lg border border-border-default bg-muted p-3">
+                <dt className="text-xs text-fg-secondary">Approved plans</dt>
+                <dd className="mt-1 text-lg font-semibold text-fg-primary">
                   {summary.approvedCount}
                 </dd>
               </div>
-              <div className="rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 p-3">
-                <dt className="text-xs text-surface-600 dark:text-surface-400">Completed</dt>
-                <dd className="mt-1 text-lg font-semibold text-surface-900 dark:text-surface-50">
+              <div className="rounded-lg border border-border-default bg-muted p-3">
+                <dt className="text-xs text-fg-secondary">Completed</dt>
+                <dd className="mt-1 text-lg font-semibold text-fg-primary">
                   {summary.completedCount}
                 </dd>
               </div>
-              <div className="rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 p-3">
-                <dt className="text-xs text-surface-600 dark:text-surface-400">Recorded new work</dt>
-                <dd className="mt-1 text-sm font-semibold text-surface-900 dark:text-surface-50">
+              <div className="rounded-lg border border-border-default bg-muted p-3">
+                <dt className="text-xs text-fg-secondary">Recorded new work</dt>
+                <dd className="mt-1 text-sm font-semibold text-fg-primary">
                   {formatArea(summary.totalRecordedAreaM2)}
                 </dd>
               </div>
-              <div className="rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 p-3">
-                <dt className="text-xs text-surface-600 dark:text-surface-400">Recorded value</dt>
-                <dd className="mt-1 text-sm font-semibold text-surface-900 dark:text-surface-50">
+              <div className="rounded-lg border border-border-default bg-muted p-3">
+                <dt className="text-xs text-fg-secondary">Recorded value</dt>
+                <dd className="mt-1 text-sm font-semibold text-fg-primary">
                   {formatValue(summary.totalRecordedValueZar)}
                 </dd>
               </div>
             </dl>
 
             {summary.earliestSubmissionDate && (
-              <p className="mt-3 text-xs text-surface-600 dark:text-surface-400">
+              <p className="mt-3 text-xs text-fg-secondary">
                 Submissions on record from {formatDate(summary.earliestSubmissionDate)}
                 {summary.latestSubmissionDate &&
                 summary.latestSubmissionDate !== summary.earliestSubmissionDate
@@ -195,7 +195,7 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
                   onClick={() => setShowCases((open) => !open)}
                   aria-expanded={showCases}
                   aria-controls="development-precedent-cases"
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-primary-700 dark:text-primary-300 hover:bg-surface-100 dark:hover:bg-surface-800 focus-ring"
+                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-primary-700 dark:text-primary-300 hover:bg-muted focus-ring"
                 >
                   {showCases ? (
                     <ChevronUp className="h-4 w-4" aria-hidden="true" />
@@ -214,39 +214,39 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
                     {result.records.map((record: DevelopmentPrecedentRecord) => (
                       <li
                         key={record.caseId}
-                        className="rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 p-3"
+                        className="rounded-lg border border-border-default bg-muted p-3"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-medium text-surface-900 dark:text-surface-50">
+                          <span className="text-sm font-medium text-fg-primary">
                             {record.typeOfWorkDescription ?? record.caseType ?? 'Building plan'}
                           </span>
-                          <span className="rounded-full border border-surface-200 dark:border-surface-700 px-2 py-0.5 text-xs text-surface-700 dark:text-surface-300">
+                          <span className="rounded-full border border-border-default px-2 py-0.5 text-xs text-fg-secondary">
                             {stageLabel(record.stage)}
                           </span>
                         </div>
-                        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-surface-700 dark:text-surface-300 sm:grid-cols-3">
+                        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-fg-secondary sm:grid-cols-3">
                           <div>
-                            <dt className="text-surface-600 dark:text-surface-400">Case</dt>
+                            <dt className="text-fg-secondary">Case</dt>
                             <dd>{record.caseId}</dd>
                           </div>
                           <div>
-                            <dt className="text-surface-600 dark:text-surface-400">Submitted</dt>
+                            <dt className="text-fg-secondary">Submitted</dt>
                             <dd>{formatDate(record.submissionDate)}</dd>
                           </div>
                           <div>
-                            <dt className="text-surface-600 dark:text-surface-400">Approved</dt>
+                            <dt className="text-fg-secondary">Approved</dt>
                             <dd>{formatDate(record.approvalDate)}</dd>
                           </div>
                           <div>
-                            <dt className="text-surface-600 dark:text-surface-400">New work</dt>
+                            <dt className="text-fg-secondary">New work</dt>
                             <dd>{formatArea(record.areaOfNewWorkM2)}</dd>
                           </div>
                           <div>
-                            <dt className="text-surface-600 dark:text-surface-400">Units</dt>
+                            <dt className="text-fg-secondary">Units</dt>
                             <dd>{record.numberOfUnits ?? 'Not recorded'}</dd>
                           </div>
                           <div>
-                            <dt className="text-surface-600 dark:text-surface-400">Value</dt>
+                            <dt className="text-fg-secondary">Value</dt>
                             <dd>{formatValue(record.buildingWorkValueZar)}</dd>
                           </div>
                         </dl>
@@ -259,8 +259,8 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
           </>
         ) : null}
 
-        <div className="mt-4 border-t border-surface-200 dark:border-surface-800 pt-3">
-          <p className="flex items-start gap-2 text-xs text-surface-600 dark:text-surface-400">
+        <div className="mt-4 border-t border-border-default pt-3">
+          <p className="flex items-start gap-2 text-xs text-fg-secondary">
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{result.statutoryNotice}</span>
           </p>
