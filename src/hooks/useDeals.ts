@@ -49,6 +49,9 @@
  *   - 2026-12-25: Added real user- and tenant-scoped localStorage staging queue,
  *     transient vs permanent Firestore error classification, structured mutation
  *     outcomes ('persisted' | 'staged_locally' | 'failed'), and idempotent retryPendingSync().
+ *   - 2026-12-27: Added module-level tenant-scoped cache and subscriber store keyed by
+ *     (uid, tenantId) so remounting consumers share one in-flight/cached getDocs result,
+ *     stay synchronized across mutations, and clear immediately on sign-out or tenant switch.
  *
  * AI AGENT NOTES:
  *   - activeProject is destructured for tenantId fallback alongside auth claims.
@@ -61,6 +64,7 @@ import { setDoc, updateDoc, getDocs } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { registerCollectionCacheCleaner } from '@/lib/collectionCacheRegistry';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { normalizeDealStage } from '@/types/domain';
 import {
@@ -80,6 +84,103 @@ import {
 } from '@/lib/dealSyncQueue';
 
 const SESSION_STORAGE_KEY = 'capewise_session_deals';
+const DEALS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface DealsCacheEntry {
+  key: string;
+  deals: DealRecord[];
+  isLoading: boolean;
+  error: string | null;
+  fetchedAt: number;
+  inFlight: Promise<void> | null;
+}
+
+interface DealsFirestoreAdapter {
+  getDocs: typeof getDocs;
+  setDoc: typeof setDoc;
+  updateDoc: typeof updateDoc;
+  deleteDoc: typeof deleteDoc;
+}
+
+const dealsCache = new Map<string, DealsCacheEntry>();
+const dealsSubscribers = new Set<() => void>();
+let lastAuthenticatedDealsKey: string | null = null;
+let dealsCacheGeneration = 0;
+let dealsFirestoreAdapter: DealsFirestoreAdapter | null = null;
+
+function getDealsFirestore(): DealsFirestoreAdapter {
+  return dealsFirestoreAdapter ?? { getDocs, setDoc, updateDoc, deleteDoc };
+}
+
+export function __setDealsFirestoreForTesting(adapter: Partial<DealsFirestoreAdapter> | null): void {
+  if (!adapter) {
+    dealsFirestoreAdapter = null;
+    return;
+  }
+  dealsFirestoreAdapter = {
+    getDocs: adapter.getDocs ?? getDocs,
+    setDoc: adapter.setDoc ?? setDoc,
+    updateDoc: adapter.updateDoc ?? updateDoc,
+    deleteDoc: adapter.deleteDoc ?? deleteDoc,
+  };
+}
+
+function notifyDealsSubscribers(): void {
+  for (const listener of Array.from(dealsSubscribers)) {
+    try {
+      listener();
+    } catch (err) {
+      console.warn('[useDeals] Subscriber notification failed:', err);
+    }
+  }
+}
+
+export function clearDealsCache(): void {
+  dealsCacheGeneration += 1;
+  dealsCache.clear();
+  lastAuthenticatedDealsKey = null;
+  notifyDealsSubscribers();
+}
+
+registerCollectionCacheCleaner(clearDealsCache);
+
+function ensureDealsScope(cacheKey: string | null): void {
+  if (!cacheKey) {
+    if (lastAuthenticatedDealsKey !== null || dealsCache.size > 0) {
+      clearDealsCache();
+    }
+    return;
+  }
+  if (lastAuthenticatedDealsKey !== null && lastAuthenticatedDealsKey !== cacheKey) {
+    clearDealsCache();
+  }
+  lastAuthenticatedDealsKey = cacheKey;
+}
+
+function isDealsCacheFresh(entry: DealsCacheEntry | undefined): boolean {
+  return Boolean(entry && entry.fetchedAt > 0 && Date.now() - entry.fetchedAt < DEALS_CACHE_TTL_MS);
+}
+
+function mutateDealsCache(cacheKey: string, updater: (prev: DealRecord[]) => DealRecord[]): void {
+  if (lastAuthenticatedDealsKey !== cacheKey) return;
+  const existing = dealsCache.get(cacheKey);
+  if (existing) {
+    existing.deals = updater(existing.deals);
+    if (existing.fetchedAt === 0) {
+      existing.fetchedAt = Date.now();
+    }
+  } else {
+    dealsCache.set(cacheKey, {
+      key: cacheKey,
+      deals: updater([]),
+      isLoading: false,
+      error: null,
+      fetchedAt: Date.now(),
+      inFlight: null,
+    });
+  }
+  notifyDealsSubscribers();
+}
 
 function getSessionDeals(): DealRecord[] {
   try {
@@ -114,6 +215,97 @@ function notifyPendingDealsUpdated(ownerUid: string, tenantId: string): void {
   }
 }
 
+async function fetchDealsForScope(
+  ownerUid: string,
+  tenantId: string,
+  options: { force: boolean },
+): Promise<void> {
+  const cacheKey = `${ownerUid}::${tenantId}`;
+  ensureDealsScope(cacheKey);
+
+  const existing = dealsCache.get(cacheKey);
+  if (!options.force && isDealsCacheFresh(existing)) {
+    return;
+  }
+  if (existing?.inFlight) {
+    return existing.inFlight;
+  }
+
+  const entry: DealsCacheEntry = existing ?? {
+    key: cacheKey,
+    deals: [],
+    isLoading: true,
+    error: null,
+    fetchedAt: 0,
+    inFlight: null,
+  };
+  dealsCache.set(cacheKey, entry);
+
+  const generation = dealsCacheGeneration;
+  entry.isLoading = true;
+  entry.error = null;
+  notifyDealsSubscribers();
+
+  const requestPromise = (async () => {
+    try {
+      const q = query(
+        collection(db, 'deals'),
+        where('ownerUid', '==', ownerUid)
+      );
+      const snap = await getDealsFirestore().getDocs(q);
+      if (generation !== dealsCacheGeneration || lastAuthenticatedDealsKey !== cacheKey) {
+        return;
+      }
+
+      const firestoreList = snap.docs.map(d => {
+        const raw = { id: d.id, ...d.data() } as DealRecord & { stage: string };
+        const stage = normalizeDealStage(String(raw.stage));
+        return { ...raw, stage } as DealRecord;
+      });
+
+      const queued = readPendingDealQueue(ownerUid, tenantId);
+      const { mergedDeals, remainingPending, prunedCount } = mergeDealsWithPendingQueue(
+        firestoreList,
+        queued,
+      );
+
+      if (prunedCount > 0) {
+        writePendingDealQueue(ownerUid, tenantId, remainingPending);
+        notifyPendingDealsUpdated(ownerUid, tenantId);
+      }
+
+      entry.deals = mergedDeals;
+      entry.error = null;
+      entry.fetchedAt = Date.now();
+    } catch (err: unknown) {
+      if (generation !== dealsCacheGeneration || lastAuthenticatedDealsKey !== cacheKey) {
+        return;
+      }
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to load deals. Please check your connection and retry.';
+      console.warn('Error loading deals:', err);
+      entry.error = message;
+
+      const queued = readPendingDealQueue(ownerUid, tenantId);
+      const pendingCreatedDeals = queued
+        .filter((item): item is Extract<PendingDealOperation, { type: 'create' }> => item.type === 'create')
+        .map((item) => item.deal);
+      entry.deals = pendingCreatedDeals;
+    } finally {
+      if (generation === dealsCacheGeneration && dealsCache.get(cacheKey) === entry) {
+        entry.isLoading = false;
+        entry.inFlight = null;
+        notifyDealsSubscribers();
+      }
+    }
+  })();
+
+  entry.inFlight = requestPromise;
+  return requestPromise;
+}
+
 /** Canonical 10-stage pipeline — strict union, not string. */
 export type { DealStage, DealRecord } from '@/types/domain';
 export type {
@@ -141,12 +333,6 @@ export class DealMutationError extends Error {
 export function useDeals() {
   const { user, claims } = useAuth();
   const { activeProject } = useWorkspace();
-  const [deals, setDeals] = useState<DealRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pendingSyncItems, setPendingSyncItems] = useState<PendingDealOperation[]>([]);
-  const [isSyncingPending, setIsSyncingPending] = useState(false);
-  const isSyncingRef = useRef(false);
 
   const effectiveTenantId = useMemo(() => {
     const claimTenant = typeof claims?.tenantId === 'string' && claims.tenantId.trim() ? claims.tenantId : null;
@@ -162,10 +348,43 @@ export function useDeals() {
     return claimTenant || userTenant || projectTenant || 'tenant_companya';
   }, [claims, user, activeProject]);
 
+  const cacheKey = user?.uid ? `${user.uid}::${effectiveTenantId}` : null;
+  const initialEntry = cacheKey && lastAuthenticatedDealsKey === cacheKey ? dealsCache.get(cacheKey) : undefined;
+
+  const [deals, setDeals] = useState<DealRecord[]>(() => initialEntry?.deals ?? []);
+  const [isLoading, setIsLoading] = useState<boolean>(() => initialEntry?.isLoading ?? false);
+  const [error, setError] = useState<string | null>(() => initialEntry?.error ?? null);
+  const [pendingSyncItems, setPendingSyncItems] = useState<PendingDealOperation[]>([]);
+  const [isSyncingPending, setIsSyncingPending] = useState(false);
+  const isSyncingRef = useRef(false);
+
   const pendingDealIds = useMemo(
     () => new Set(pendingSyncItems.map((item) => item.dealId)),
     [pendingSyncItems],
   );
+
+  // Subscribe to module-level shared cache updates for this (uid, tenantId) scope
+  useEffect(() => {
+    const syncFromCache = () => {
+      if (!cacheKey) return;
+      const entry = dealsCache.get(cacheKey);
+      if (entry) {
+        setDeals(entry.deals);
+        setIsLoading(entry.isLoading);
+        setError(entry.error);
+      } else {
+        setDeals([]);
+        setIsLoading(false);
+        setError(null);
+      }
+    };
+
+    dealsSubscribers.add(syncFromCache);
+    syncFromCache();
+    return () => {
+      dealsSubscribers.delete(syncFromCache);
+    };
+  }, [cacheKey]);
 
   // Sync local pending queue state whenever user/tenant changes or another hook instance writes to it
   useEffect(() => {
@@ -193,70 +412,45 @@ export function useDeals() {
     };
   }, [user?.uid, effectiveTenantId]);
 
-  const fetchDeals = useCallback(async () => {
-    setIsLoading(true);
+  const loadGuestDeals = useCallback(() => {
+    const localList = getSessionDeals().map(d => ({
+      ...d,
+      stage: normalizeDealStage(String(d.stage)),
+    }));
+    setPendingSyncItems([]);
+    setDeals(localList);
     setError(null);
-    try {
-      if (user) {
-        const q = query(
-          collection(db, 'deals'),
-          where('ownerUid', '==', user.uid)
-        );
-        const snap = await getDocs(q);
-        const firestoreList = snap.docs.map(d => {
-          const raw = { id: d.id, ...d.data() } as DealRecord & { stage: string };
-          const stage = normalizeDealStage(String(raw.stage));
-          return { ...raw, stage } as DealRecord;
-        });
+    setIsLoading(false);
+  }, []);
 
-        const queued = readPendingDealQueue(user.uid, effectiveTenantId);
-        const { mergedDeals, remainingPending, prunedCount } = mergeDealsWithPendingQueue(
-          firestoreList,
-          queued,
-        );
-
-        if (prunedCount > 0) {
-          writePendingDealQueue(user.uid, effectiveTenantId, remainingPending);
-          notifyPendingDealsUpdated(user.uid, effectiveTenantId);
-        }
-        setPendingSyncItems(remainingPending);
-        setDeals(mergedDeals);
-        return;
-      }
-
-      // Guest / unauthenticated session fallback
-      const localList = getSessionDeals().map(d => ({
-        ...d,
-        stage: normalizeDealStage(String(d.stage)),
-      }));
-      setPendingSyncItems([]);
-      setDeals(localList);
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Failed to load deals. Please check your connection and retry.';
-      console.warn('Error loading deals:', err);
-      setError(message);
-
-      if (user) {
-        const queued = readPendingDealQueue(user.uid, effectiveTenantId);
-        setPendingSyncItems(queued);
-        const pendingCreatedDeals = queued
-          .filter((item): item is Extract<PendingDealOperation, { type: 'create' }> => item.type === 'create')
-          .map((item) => item.deal);
-        setDeals(pendingCreatedDeals);
-      } else {
-        setDeals([]);
-      }
-    } finally {
-      setIsLoading(false);
+  const fetchDeals = useCallback(async () => {
+    if (user?.uid) {
+      await fetchDealsForScope(user.uid, effectiveTenantId, { force: true });
+      setPendingSyncItems(readPendingDealQueue(user.uid, effectiveTenantId));
+      return;
     }
-  }, [user, effectiveTenantId]);
+
+    ensureDealsScope(null);
+    loadGuestDeals();
+  }, [user?.uid, effectiveTenantId, loadGuestDeals]);
 
   useEffect(() => {
-    fetchDeals();
-  }, [fetchDeals]);
+    ensureDealsScope(cacheKey);
+    if (user?.uid && cacheKey) {
+      const cached = dealsCache.get(cacheKey);
+      if (isDealsCacheFresh(cached) && cached) {
+        setDeals(cached.deals);
+        setIsLoading(false);
+        setError(cached.error);
+        setPendingSyncItems(readPendingDealQueue(user.uid, effectiveTenantId));
+        return;
+      }
+      void fetchDealsForScope(user.uid, effectiveTenantId, { force: false });
+      return;
+    }
+
+    loadGuestDeals();
+  }, [user?.uid, effectiveTenantId, cacheKey, loadGuestDeals]);
 
   const createDeal = useCallback(async (
     deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>,
@@ -279,9 +473,9 @@ export function useDeals() {
       updatedAt: now,
     } as DealRecord;
 
-    if (user) {
+    if (user?.uid && cacheKey) {
       try {
-        await setDoc(doc(db, 'deals', id), newDeal);
+        await getDealsFirestore().setDoc(doc(db, 'deals', id), newDeal);
       } catch (err: unknown) {
         const message = formatDealErrorMessage(err, 'Failed to save deal.');
         const classification = classifyDealWriteError(err);
@@ -296,7 +490,7 @@ export function useDeals() {
             };
           }
           setPendingSyncItems(staged.items);
-          setDeals(prev => [newDeal, ...prev.filter(d => d.id !== id)]);
+          mutateDealsCache(cacheKey, prev => [newDeal, ...prev.filter(d => d.id !== id)]);
           notifyPendingDealsUpdated(user.uid, effectiveTenantId);
           return {
             status: 'staged_locally',
@@ -315,7 +509,7 @@ export function useDeals() {
       const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id);
       setPendingSyncItems(remaining);
       notifyPendingDealsUpdated(user.uid, effectiveTenantId);
-      setDeals(prev => [newDeal, ...prev.filter(d => d.id !== id)]);
+      mutateDealsCache(cacheKey, prev => [newDeal, ...prev.filter(d => d.id !== id)]);
       await fetchDeals();
       return { status: 'persisted', dealId: id };
     }
@@ -332,7 +526,7 @@ export function useDeals() {
     }
     await fetchDeals();
     return { status: 'staged_locally', dealId: id };
-  }, [user, effectiveTenantId, fetchDeals]);
+  }, [user, effectiveTenantId, cacheKey, fetchDeals]);
 
   const updateDealStage = useCallback(async (
     id: string,
@@ -341,7 +535,7 @@ export function useDeals() {
     const normalized = normalizeDealStage(String(stage));
     const now = new Date().toISOString();
 
-    if (user) {
+    if (user?.uid && cacheKey) {
       const queued = readPendingDealQueue(user.uid, effectiveTenantId);
       const pendingCreate = queued.find(
         (item): item is Extract<PendingDealOperation, { type: 'create' }> =>
@@ -355,7 +549,7 @@ export function useDeals() {
           updatedAt: now,
         };
         try {
-          await setDoc(doc(db, 'deals', id), updatedDraft);
+          await getDealsFirestore().setDoc(doc(db, 'deals', id), updatedDraft);
         } catch (err: unknown) {
           const message = formatDealErrorMessage(err, 'Failed to sync staged deal stage update.');
           const classification = classifyDealWriteError(err);
@@ -372,7 +566,7 @@ export function useDeals() {
               return { status: 'failed', dealId: id, error: staged.error };
             }
             setPendingSyncItems(staged.items);
-            setDeals(prev => prev.map(d => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d)));
+            mutateDealsCache(cacheKey, prev => prev.map(d => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d)));
             notifyPendingDealsUpdated(user.uid, effectiveTenantId);
             return { status: 'staged_locally', dealId: id, error: message };
           }
@@ -382,12 +576,12 @@ export function useDeals() {
         const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id);
         setPendingSyncItems(remaining);
         notifyPendingDealsUpdated(user.uid, effectiveTenantId);
-        setDeals(prev => prev.map(d => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d)));
+        mutateDealsCache(cacheKey, prev => prev.map(d => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d)));
         return { status: 'persisted', dealId: id };
       }
 
       try {
-        await updateDoc(doc(db, 'deals', id), { stage: normalized, updatedAt: now });
+        await getDealsFirestore().updateDoc(doc(db, 'deals', id), { stage: normalized, updatedAt: now });
       } catch (err: unknown) {
         const message = formatDealErrorMessage(err, 'Failed to update deal stage.');
         const classification = classifyDealWriteError(err);
@@ -405,7 +599,7 @@ export function useDeals() {
             return { status: 'failed', dealId: id, error: staged.error };
           }
           setPendingSyncItems(staged.items);
-          setDeals(prev => prev.map(d => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d)));
+          mutateDealsCache(cacheKey, prev => prev.map(d => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d)));
           notifyPendingDealsUpdated(user.uid, effectiveTenantId);
           return { status: 'staged_locally', dealId: id, error: message };
         }
@@ -416,7 +610,7 @@ export function useDeals() {
       const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id);
       setPendingSyncItems(remaining);
       notifyPendingDealsUpdated(user.uid, effectiveTenantId);
-      setDeals(prev => prev.map(d => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d)));
+      mutateDealsCache(cacheKey, prev => prev.map(d => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d)));
       return { status: 'persisted', dealId: id };
     }
 
@@ -436,7 +630,7 @@ export function useDeals() {
 
     setDeals(prev => prev.map(d => (d.id === id ? { ...d, stage: normalized, updatedAt: now } : d)));
     return { status: 'staged_locally', dealId: id };
-  }, [user, effectiveTenantId]);
+  }, [user, effectiveTenantId, cacheKey]);
 
   const retryPendingSync = useCallback(async (targetDealId?: string): Promise<RetryPendingSyncResult> => {
     if (!user?.uid) {
@@ -455,10 +649,10 @@ export function useDeals() {
         effectiveTenantId,
         {
           persistCreate: async (queuedDeal) => {
-            await setDoc(doc(db, 'deals', queuedDeal.id), queuedDeal);
+            await getDealsFirestore().setDoc(doc(db, 'deals', queuedDeal.id), queuedDeal);
           },
           persistStageUpdate: async (dealId, stage, updatedAt) => {
-            await updateDoc(doc(db, 'deals', dealId), { stage, updatedAt });
+            await getDealsFirestore().updateDoc(doc(db, 'deals', dealId), { stage, updatedAt });
           },
         },
         { targetDealId },
@@ -477,14 +671,14 @@ export function useDeals() {
     }
   }, [user?.uid, effectiveTenantId, fetchDeals]);
 
-  const updateDeal = async (id: string, updates: Partial<DealRecord> & { stage?: string }) => {
+  const updateDeal = useCallback(async (id: string, updates: Partial<DealRecord> & { stage?: string }) => {
     const normalizedUpdates: Partial<DealRecord> = { ...updates } as Partial<DealRecord>;
     if (updates.stage) normalizedUpdates.stage = normalizeDealStage(String(updates.stage));
     const now = new Date().toISOString();
 
-    if (user) {
+    if (user?.uid && cacheKey) {
       try {
-        await updateDoc(doc(db, 'deals', id), { ...normalizedUpdates, updatedAt: now });
+        await getDealsFirestore().updateDoc(doc(db, 'deals', id), { ...normalizedUpdates, updatedAt: now });
       } catch (err: unknown) {
         const message =
           err instanceof Error && err.message
@@ -492,7 +686,7 @@ export function useDeals() {
             : 'Failed to update deal.';
         throw new DealMutationError('update', message, err);
       }
-      setDeals(prev => prev.map(d => d.id === id ? { ...d, ...normalizedUpdates, updatedAt: now } : d));
+      mutateDealsCache(cacheKey, prev => prev.map(d => d.id === id ? { ...d, ...normalizedUpdates, updatedAt: now } : d));
       return;
     }
 
@@ -504,22 +698,22 @@ export function useDeals() {
     }
 
     setDeals(prev => prev.map(d => d.id === id ? { ...d, ...normalizedUpdates, updatedAt: now } : d));
-  };
+  }, [user?.uid, cacheKey]);
 
-  const deleteDeal = async (id: string) => {
-    if (user) {
+  const deleteDeal = useCallback(async (id: string) => {
+    if (user?.uid && cacheKey) {
       const queued = readPendingDealQueue(user.uid, effectiveTenantId);
       const isPendingCreateOnly = queued.some((item) => item.dealId === id && item.type === 'create');
       if (isPendingCreateOnly) {
         const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id);
         setPendingSyncItems(remaining);
         notifyPendingDealsUpdated(user.uid, effectiveTenantId);
-        setDeals(prev => prev.filter(d => d.id !== id));
+        mutateDealsCache(cacheKey, prev => prev.filter(d => d.id !== id));
         return;
       }
 
       try {
-        await deleteDoc(doc(db, 'deals', id));
+        await getDealsFirestore().deleteDoc(doc(db, 'deals', id));
       } catch (err: unknown) {
         const message =
           err instanceof Error && err.message
@@ -530,14 +724,14 @@ export function useDeals() {
       const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id);
       setPendingSyncItems(remaining);
       notifyPendingDealsUpdated(user.uid, effectiveTenantId);
-      setDeals(prev => prev.filter(d => d.id !== id));
+      mutateDealsCache(cacheKey, prev => prev.filter(d => d.id !== id));
       return;
     }
 
     const currentSession = getSessionDeals();
     saveSessionDeals(currentSession.filter(d => d.id !== id));
     setDeals(prev => prev.filter(d => d.id !== id));
-  };
+  }, [user?.uid, effectiveTenantId, cacheKey]);
 
   return {
     deals,

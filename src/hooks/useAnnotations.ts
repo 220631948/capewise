@@ -18,7 +18,9 @@
  *
  * KEY ELEMENTS:
  *   - Annotation interface
- *   - useAnnotations(projectId?, targetId?)
+ *   - UseAnnotationsOptions interface
+ *   - useAnnotationMutations() (write-only CRUD without live listener subscription)
+ *   - useAnnotations(projectId?, targetId?, options?)
  *   - createAnnotation / updateAnnotation / deleteAnnotation / fetchAnnotations
  *
  * DEPENDENCIES:
@@ -30,7 +32,7 @@
  *
  * DATA FLOW:
  *   Input:
- *     projectId?, targetId?, authenticated user tenant context
+ *     projectId?, targetId?, optional { enabled }, authenticated user tenant context
  *   Output:
  *     annotations list + CRUD operations writing to the `annotations` collection
  *
@@ -38,6 +40,9 @@
  *   - Uses useTenantFirestoreCollection (backed by useSafeFirestoreListener)
  *   - Removed blanket eslint-disable directive and remediated hook/lint violations
  *   - Removed post-mutation fetchAnnotations() scans in favor of live listener sync
+ *   - 2026-12-27: Added write-only useAnnotationMutations() and optional { enabled }
+ *     subscription toggle so write-only callers (e.g. ParcelNotesPanel) never attach
+ *     redundant `annotations` listeners.
  *
  * AI AGENT NOTES:
  *   - Keeps useCallback CRUD handlers and sanitizeForFirestore on create/update local.
@@ -84,22 +89,16 @@ export interface Annotation {
   };
 }
 
-export function useAnnotations(projectId?: string, targetId?: string) {
+export interface UseAnnotationsOptions {
+  enabled?: boolean;
+}
+
+/**
+ * Write-only annotation mutations hook. Does not attach a Firestore onSnapshot
+ * listener to the `annotations` collection.
+ */
+export function useAnnotationMutations() {
   const { user } = useAuth();
-  const {
-    items: annotations,
-    isLoading,
-    error,
-    fetchItems: fetchAnnotations,
-  } = useTenantFirestoreCollection<Annotation>({
-    collectionName: 'annotations',
-    listenerPrefix: 'annotations',
-    errorFallback: 'Failed to load annotations.',
-    filters: [
-      { field: 'projectId', value: projectId },
-      { field: 'targetId', value: targetId },
-    ],
-  });
 
   const createAnnotation = useCallback(async (annotation: Omit<Annotation, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'parcelId'> & { parcelId?: string | null }) => {
     if (!user) throw new Error("Must be logged in.");
@@ -134,6 +133,29 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     if (!user) return;
     await deleteDoc(doc(db, 'annotations', id));
   }, [user]);
+
+  return { createAnnotation, updateAnnotation, deleteAnnotation };
+}
+
+export function useAnnotations(projectId?: string, targetId?: string, options?: UseAnnotationsOptions) {
+  const enabled = options?.enabled ?? true;
+  const {
+    items: annotations,
+    isLoading,
+    error,
+    fetchItems: fetchAnnotations,
+  } = useTenantFirestoreCollection<Annotation>({
+    collectionName: 'annotations',
+    listenerPrefix: 'annotations',
+    errorFallback: 'Failed to load annotations.',
+    filters: [
+      { field: 'projectId', value: projectId },
+      { field: 'targetId', value: targetId },
+    ],
+    enabled,
+  });
+
+  const { createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotationMutations();
 
   return { annotations, isLoading, error, fetchAnnotations, createAnnotation, updateAnnotation, deleteAnnotation };
 }

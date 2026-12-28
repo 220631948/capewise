@@ -61,7 +61,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { useDeals } from '@/hooks/useDeals';
-import { useAnnotations } from '@/hooks/useAnnotations';
+import { useAnnotationMutations } from '@/hooks/useAnnotations';
 
 interface ParcelNotesPanelProps {
   parcel?: Record<string, unknown> & {
@@ -74,7 +74,7 @@ interface ParcelNotesPanelProps {
 
 export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, className }) => {
   const { deals, updateDeal } = useDeals();
-  const { createAnnotation } = useAnnotations();
+  const { createAnnotation } = useAnnotationMutations();
   const { toast } = useToast();
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);

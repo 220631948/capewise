@@ -80,7 +80,6 @@ import { cn } from '@/lib/utils';
 import { DrawerErrorBoundary } from './DrawerErrorBoundary';
 import type { ParcelRecord } from '@/types/domain';
 import { DataConfidenceTier } from '@/types/confidence';
-import { useDeals } from '@/hooks/useDeals';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useAnnotations, type Annotation } from '@/hooks/useAnnotations';
@@ -292,7 +291,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
   const [commercialInitialProfile, setCommercialInitialProfile] =
     useState<DossierProfile>('TIER_1_FACTUAL');
-  const { deals } = useDeals();
   const { toast } = useToast();
   const [compRadiusKm, setCompRadiusKm] = useState<number>(1.0);
   const [compZoningMatchOnly, setCompZoningMatchOnly] = useState<boolean>(false);

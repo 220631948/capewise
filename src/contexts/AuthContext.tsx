@@ -100,6 +100,7 @@ import { useAppStore } from '@/store/appStore';
 import { isAdminEmail } from '@/lib/adminEmails';
 import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
+import { clearAllCollectionCaches } from '@/lib/collectionCacheRegistry';
 import { clearPersistedCompareItems } from '@/contexts/CompareContext';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
 import {
@@ -318,6 +319,23 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const unsubscribeRef = React.useRef<(() => void) | null>(null);
   const initPromiseRef = React.useRef<Promise<void> | null>(null);
   const isMountedRef = React.useRef(true);
+  const lastAuthScopeRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    const resolvedTenant =
+      (typeof claims?.tenantId === 'string' && claims.tenantId.trim() ? claims.tenantId : null) ||
+      (typeof (user as { tenantId?: unknown } | null)?.tenantId === 'string' &&
+      String((user as { tenantId?: unknown } | null)?.tenantId).trim()
+        ? String((user as { tenantId?: unknown } | null)?.tenantId)
+        : null) ||
+      user?.uid ||
+      null;
+    const currentScope = user?.uid && resolvedTenant ? `${user.uid}::${resolvedTenant}` : null;
+    if (lastAuthScopeRef.current !== null && lastAuthScopeRef.current !== currentScope) {
+      clearAllCollectionCaches();
+    }
+    lastAuthScopeRef.current = currentScope;
+  }, [user, claims?.tenantId]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -827,6 +845,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     // Decision A (2026-09-28): Server-side restore only. Clear all local map
     // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
+    clearAllCollectionCaches();
     clearAllMapLocalState();
     clearPersistedCompareItems();
     // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
