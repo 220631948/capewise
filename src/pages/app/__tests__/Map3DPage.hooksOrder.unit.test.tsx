@@ -115,7 +115,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
 describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () => {
   it('switches from SuperAdmin barrier mode to General Browse Mode without throwing a hooks error', async () => {
-    const [{ Map3DPage }, { ProfileContext }, { WorkspaceContext }, { AuthContext }, { MemoryRouter }] =
+    const [{ Map3DPage }, { ProfileContext }, { WorkspaceContext }, { AuthContext }, { MemoryRouter, Routes, Route, useLocation }] =
       await Promise.all([
         import('../Map3DPage'),
         import('@/contexts/useProfile'),
@@ -123,6 +123,15 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
         import('@/contexts/AuthContext'),
         import('react-router'),
       ]);
+
+    const UnifiedMapProbe: React.FC = () => {
+      const loc = useLocation();
+      return React.createElement(
+        'div',
+        { 'data-testid': 'unified-map-probe' },
+        `${loc.pathname}${loc.search}`
+      );
+    };
 
     const Harness: React.FC = () => {
       const [browseMode, setBrowseMode] = useState<'admin' | 'general'>('admin');
@@ -188,7 +197,12 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
             React.createElement(
               ProfileContext,
               { value: profileValue },
-              React.createElement(Map3DPage)
+              React.createElement(
+                Routes,
+                null,
+                React.createElement(Route, { path: '/app/map3d', element: React.createElement(Map3DPage) }),
+                React.createElement(Route, { path: '/app/map', element: React.createElement(UnifiedMapProbe) })
+              )
             )
           )
         )
@@ -219,9 +233,12 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
           null,
           'SuperAdmin barrier should unmount after switching to general mode'
         );
-        assert.ok(
-          container.textContent?.includes('Cape Town 3D Explorer'),
-          '3D explorer UI should render after switching to general mode'
+        const probe = container.querySelector('[data-testid="unified-map-probe"]');
+        assert.ok(probe, 'Map3DPage should redirect to unified /app/map route after switching to general mode');
+        assert.strictEqual(
+          probe.textContent,
+          '/app/map?view=3d&base=hybrid',
+          'Redirect target must enable 3D satellite hybrid mode on /app/map'
         );
       } catch (err) {
         thrown = err;

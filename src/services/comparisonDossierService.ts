@@ -45,7 +45,8 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Extended hydrateComparisonDossierItem and normalization to
  *     auto-hydrate `type: 'area'` items via GET /api/suburbs with GV2025 metrics
- *     and provenance while stripping polygon geometry before localStorage persistence.
+ *     (zarPerSqm, propertyCount, valueChangePct) and verified provenance while
+ *     stripping polygon geometry before localStorage persistence.
  *   - 2026-12-26: Created unified ComparisonDossier domain model, hydration,
  *     DMS 2015 rules resolution, municipal rates calculation, and CSV/GeoJSON exports.
  *
@@ -425,6 +426,7 @@ export function normalizeParcelToDossierEntry(
 
   const retrievedAt =
     toNonEmptyString(rawProv?.retrievalTimestamp) ??
+    toNonEmptyString(rawProv?.retrievedAt) ??
     toNonEmptyString(rawProv?.fetchedAt) ??
     toNonEmptyString(rawProv?.verifiedAt) ??
     new Date().toISOString();
@@ -452,6 +454,11 @@ export function normalizeParcelToDossierEntry(
     item.type === 'area'
       ? suburb !== null && (valuationZar !== null || propertyCount !== null)
       : extentM2 !== null && valuationZar !== null && zoningCode !== null && geometry !== null;
+  const hasHydratedArea =
+    item.type === 'area' &&
+    suburb !== null &&
+    (valuationZar !== null || propertyCount !== null) &&
+    provenance.verificationStatus !== 'unverified';
 
   const resolvedStatus: DossierHydrationStatus =
     status ??
@@ -463,9 +470,11 @@ export function normalizeParcelToDossierEntry(
         ? hasCompleteParcel
           ? 'hydrated'
           : 'partial'
-        : hasCoreData
-          ? 'partial'
-          : 'idle');
+        : hasHydratedArea
+          ? 'hydrated'
+          : hasCoreData
+            ? 'partial'
+            : 'idle');
 
   const resolvedTitle =
     item.type === 'area'
