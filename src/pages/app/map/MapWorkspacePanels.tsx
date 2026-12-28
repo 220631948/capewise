@@ -255,7 +255,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
         {/* Universal GIS Lookup & Open Data Access */}
         <div className="p-3.5 border-b border-border-default bg-canvas/95 backdrop-blur-md shrink-0 z-[var(--z-tool-strip,30)] relative space-y-2">
           <div className="flex flex-col gap-2">
-            <span className="text-[11px] font-medium tracking-normal text-fg-secondary font-mono whitespace-nowrap truncate">
+            <span className="text-[11px] font-medium tracking-normal text-fg-secondary font-mono whitespace-normal break-words">
               Universal GIS Lookup
             </span>
             <button
@@ -314,7 +314,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <Layers className="w-4 h-4 text-state-warning shrink-0" />
-                    <span className="whitespace-normal break-words text-left">Price Valuation Heatmap</span>
+                    <span className="whitespace-normal text-left break-words">Price Valuation Heatmap</span>
                   </span>
                   <span
                     className={cn(

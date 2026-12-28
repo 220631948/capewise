@@ -39,6 +39,9 @@
  *   - 2026-12-26 WCAG 1.4.10: Added flex-wrap, min-w-0, shrink-0 on status icons,
  *     and responsive max-w-full endpoint truncation so rows, badges, and Retry
  *     button reflow cleanly at 320px width and under SC 1.4.12 text spacing.
+ *   - 2026-12-28 WCAG 1.4.12 / 1.4.4: Replaced single-line endpoint URL truncation
+ *     and hover-only title attribute with whitespace-normal break-all so full
+ *     ArcGIS REST endpoint URLs wrap cleanly without clipping.
  *   - Display-only; state is owned by the connection health context
  *
  * AI AGENT NOTES:
@@ -80,7 +83,7 @@ export const ConnectionDashboard: React.FC = () => {
                         <p className="text-sm font-medium text-fg-primary break-words">
                            {service.name}
                         </p>
-                        <p className="text-xs text-fg-secondary font-mono mt-0.5 whitespace-normal break-all max-w-full sm:max-w-md" title={service.endpoint}>
+                        <p className="text-xs text-fg-secondary font-mono mt-0.5 whitespace-normal break-all">
                            {service.endpoint}
                         </p>
                      </div>
