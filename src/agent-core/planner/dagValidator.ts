@@ -23,6 +23,7 @@
  * KEY ELEMENTS:
  *   - ALLOWED_TOOL_NAMES (Set of registered tool names)
  *   - DagValidationResult (valid, error, plan)
+ *   - extractStepReferences(input: unknown): string[]
  *   - validateDagPlan(plan: unknown): DagValidationResult
  *
  * DEPENDENCIES:
@@ -35,6 +36,8 @@
  * CHANGE NOTES:
  *   - 2026-09-07: Initial implementation conforming to architectural
  *     interview decision on strict topological DAG validation.
+ *   - 2026-12-27: Exported extractStepReferences so AgentEngine wave
+ *     scheduling reuses exact $step dependency extraction.
  *
  * AI AGENT NOTES:
  *   - Never execute a plan if valid === false.
@@ -108,7 +111,7 @@ function scanObjectForCoordinates(obj: unknown): string | null {
   return null;
 }
 
-function extractStepReferences(input: unknown): string[] {
+export function extractStepReferences(input: unknown): string[] {
   const refs: string[] = [];
   if (!input || typeof input !== 'object') return refs;
 

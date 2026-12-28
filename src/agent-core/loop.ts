@@ -12,13 +12,18 @@
  * RESPONSIBILITIES:
  *   - Formulate plan using Dual-Mode Hybrid Planner (deterministic fast-path
  *     or gemini-3-flash-preview JSON DAG fallback).
- *   - Execute plan steps sequentially with a per-run step cap (MAX_STEPS = 8).
+ *   - Partition plan steps (capped at MAX_STEPS = 8) into ordered topological
+ *     waves based on $step dependencies, pinning terminal evidence_compile to
+ *     a final barrier wave.
+ *   - Execute independent steps within each wave concurrently (bounded
+ *     concurrency <= 4) using Promise.allSettled while merging results and
+ *     deduplicating evidence in original planned step order.
  *   - Resolve step inputs against prior results ($step references).
  *   - Emit granular AgentStreamEvent callbacks at every phase boundary.
  *   - Track step durations in milliseconds.
- *   - Merge and de-duplicate evidence into run evidence block.
- *   - Apply budget guard: stop and badge 'budget-limited' when total cost
- *     exceeds ctx.budgetRemainingCent.
+ *   - Apply budget guard: reserve synchronously in planned step order, commit
+ *     on success, roll back on failure/abort, and badge 'budget-limited' when
+ *     total cost exceeds ctx.budgetRemainingCent.
  *
  * ARCHITECTURE ROLE:
  *   The core execution kernel of agent-core. Consumed by the Express server
@@ -26,12 +31,15 @@
  *   standalone CLI / demo scripts.
  *
  * KEY ELEMENTS:
+ *   - DEFAULT_MAX_CONCURRENCY (4)
+ *   - partitionStepsIntoWaves(steps): AgentPlanStep[][]
  *   - AgentEngine class
  *   - run(request, ctx, onEvent?): Promise<AgentRunResult>
  *   - answerFromSteps(steps, plannedSteps, badges): string
  *
  * DEPENDENCIES:
  *   - ./planner (planHybrid, planSync)
+ *   - ./planner/dagValidator (extractStepReferences)
  *   - ./tools/registry (findTool)
  *   - ./types (all run, plan, tool, and streaming types)
  *
@@ -49,6 +57,9 @@
  *     step duration tracking, and Dual-Mode Hybrid Planner integration.
  *   - 2026-12-25: Propagated ctx.signal AbortSignal through planning and step
  *     execution to stop in-flight work and suppress events after cancellation.
+ *   - 2026-12-27: Added wave-based topological DAG scheduler with bounded
+ *     concurrency (default 4), synchronous per-wave BudgetGovernor reservation
+ *     and rollback, and deterministic planned-order result/evidence merging.
  *
  * AI AGENT NOTES:
  *   - The $step input resolver must fail fast on missing references.
@@ -58,6 +69,7 @@
  */
 
 import { planHybrid, planSync } from './planner';
+import { extractStepReferences } from './planner/dagValidator';
 import { findTool } from './tools/registry';
 import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
 import type {
@@ -71,15 +83,86 @@ import type {
   CapeWiseTool,
   EvidenceItem,
   RunRequest,
+  ToolResult,
 } from './types';
+
+export const DEFAULT_MAX_CONCURRENCY = 4;
+
+export interface AgentEngineOptions {
+  maxConcurrency?: number;
+}
+
+interface WaveExecutionEntry {
+  step: AgentPlanStep;
+  tool?: CapeWiseTool;
+  handlerInput?: Record<string, unknown>;
+  reservedCent: number;
+  budgetSettled: boolean;
+  ok: boolean;
+  error?: string;
+  result?: ToolResult;
+  durationMs: number;
+}
+
+/**
+ * Partition plan steps into ordered topological waves based on `$step`
+ * references. Independent steps share a wave; dependent steps are placed in
+ * strictly later waves than all referenced upstream steps. Any terminal
+ * `evidence_compile` step is pinned to a final barrier wave after all
+ * preceding data steps complete, even when its input has no `$step` references.
+ */
+export function partitionStepsIntoWaves(steps: AgentPlanStep[]): AgentPlanStep[][] {
+  if (steps.length === 0) return [];
+
+  const waveByStepId = new Map<string, number>();
+  const waves: AgentPlanStep[][] = [];
+  let maxWaveSoFar = -1;
+
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    const refs = extractStepReferences(step.input);
+    let waveIndex = 0;
+
+    for (const ref of refs) {
+      const depWave = waveByStepId.get(ref);
+      if (depWave !== undefined) {
+        waveIndex = Math.max(waveIndex, depWave + 1);
+      }
+    }
+
+    const isTerminalEvidenceCompile =
+      step.toolName === 'evidence_compile' && i === steps.length - 1 && i > 0;
+    if (isTerminalEvidenceCompile) {
+      waveIndex = Math.max(waveIndex, maxWaveSoFar + 1);
+    }
+
+    waveByStepId.set(step.stepId, waveIndex);
+    maxWaveSoFar = Math.max(maxWaveSoFar, waveIndex);
+
+    while (waves.length <= waveIndex) {
+      waves.push([]);
+    }
+    waves[waveIndex].push(step);
+  }
+
+  return waves.filter((wave) => wave.length > 0);
+}
 
 export class AgentEngine {
   private readonly registry: CapeWiseTool[];
   private readonly deps: AgentEngineDeps;
+  private readonly maxConcurrency: number;
 
-  constructor(registry: CapeWiseTool[], deps: AgentEngineDeps) {
+  constructor(
+    registry: CapeWiseTool[],
+    deps: AgentEngineDeps,
+    options?: AgentEngineOptions
+  ) {
     this.registry = registry;
     this.deps = deps;
+    const requested = options?.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
+    const normalized = Number.isFinite(requested) ? Math.floor(requested) : DEFAULT_MAX_CONCURRENCY;
+    this.maxConcurrency = Math.max(1, Math.min(DEFAULT_MAX_CONCURRENCY, normalized));
   }
 
   private throwIfAborted(signal?: AbortSignal): void {
@@ -133,88 +216,224 @@ export class AgentEngine {
     });
 
     try {
-      for (const step of planned.steps.slice(0, MAX_STEPS)) {
+      const waves = partitionStepsIntoWaves(planned.steps.slice(0, MAX_STEPS));
+
+      for (const wave of waves) {
         this.throwIfAborted(ctx.signal);
 
-        const toolName = step.toolName;
-        let ok = false;
-        let error: string | undefined;
-        let result;
-        const startTime = Date.now();
+        const waveEntries: WaveExecutionEntry[] = [];
+        let reservedStepsInWave = 0;
+        let budgetLimited = false;
 
-        await onEvent?.({
-          type: 'step_start',
-          runId,
-          stepId: step.stepId,
-          toolName,
-          input: step.input,
-          rationale: step.rationale,
-          timestamp: this.deps.now().toISOString(),
-        });
-
-        try {
-          const resolvedInput = this.resolveInput(step, stepResults);
-          const tool = findTool(this.registry, toolName);
-
-          // Pre-flight budget verification
-          const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
-          if (!stepCheck.allowed) {
-            badges.push('budget-limited');
-            error = stepCheck.reason || 'Step exceeded budget limits';
-            break;
+        const rollbackUnsettled = (): void => {
+          for (const entry of waveEntries) {
+            if (!entry.budgetSettled) {
+              entry.budgetSettled = true;
+              governor.rollback(entry.reservedCent);
+            }
           }
+        };
 
-          const reservation = governor.reserve(tool.costEstimateCent);
-          const handlerInput = resolvedInput as Record<string, unknown>;
-          result = await tool.handler(
-            handlerInput,
-            { ...ctx, traceId }
-          );
-          this.throwIfAborted(ctx.signal);
-          ok = true;
-          governor.commit(reservation.reservedCent);
-
-          for (const item of result.evidence ?? []) {
+        // Phase A: Synchronous pre-flight resolution and budget reservation in planned order
+        try {
+          for (const step of wave) {
             this.throwIfAborted(ctx.signal);
-            if (!collectedEvidence.find((e) => e.id === item.id)) {
-              collectedEvidence.push(item);
-              await onEvent?.({
-                type: 'evidence_captured',
-                runId,
-                stepId: step.stepId,
-                evidence: item,
-                timestamp: this.deps.now().toISOString(),
+
+            try {
+              const resolvedInput = this.resolveInput(step, stepResults);
+              const tool = findTool(this.registry, step.toolName);
+
+              const stepCheck = governor.checkStep(
+                stepResults.length + reservedStepsInWave,
+                tool.costEstimateCent
+              );
+              if (!stepCheck.allowed) {
+                if (!badges.includes('budget-limited')) {
+                  badges.push('budget-limited');
+                }
+                budgetLimited = true;
+                break;
+              }
+
+              const reservation = governor.reserve(tool.costEstimateCent);
+              if (!reservation.allowed) {
+                if (!badges.includes('budget-limited')) {
+                  badges.push('budget-limited');
+                }
+                budgetLimited = true;
+                break;
+              }
+
+              reservedStepsInWave += 1;
+              waveEntries.push({
+                step,
+                tool,
+                handlerInput: resolvedInput as Record<string, unknown>,
+                reservedCent: reservation.reservedCent,
+                budgetSettled: false,
+                ok: false,
+                durationMs: 0,
+              });
+            } catch (preflightErr) {
+              if (this.isAbortError(preflightErr, ctx.signal)) {
+                throw preflightErr;
+              }
+              waveEntries.push({
+                step,
+                reservedCent: 0,
+                budgetSettled: true,
+                ok: false,
+                error: preflightErr instanceof Error ? preflightErr.message : String(preflightErr),
+                durationMs: 0,
               });
             }
           }
-        } catch (err) {
-          if (this.isAbortError(err, ctx.signal)) {
-            throw err;
-          }
-          error = err instanceof Error ? err.message : String(err);
-          badges.push('partial');
+        } catch (phaseAErr) {
+          rollbackUnsettled();
+          throw phaseAErr;
         }
 
+        // Phase B: Emit step_start events in planned order before launching wave tools
+        try {
+          for (const entry of waveEntries) {
+            this.throwIfAborted(ctx.signal);
+            await onEvent?.({
+              type: 'step_start',
+              runId,
+              stepId: entry.step.stepId,
+              toolName: entry.step.toolName,
+              input: entry.step.input,
+              rationale: entry.step.rationale,
+              timestamp: this.deps.now().toISOString(),
+            });
+          }
+        } catch (startErr) {
+          rollbackUnsettled();
+          throw startErr;
+        }
+
+        // Phase C: Execute runnable steps concurrently up to maxConcurrency via Promise.allSettled
+        const runnableEntries = waveEntries.filter((entry) => entry.tool !== undefined);
+        let waveAbortError: unknown;
+
+        if (runnableEntries.length > 0) {
+          let nextIndex = 0;
+          const workerCount = Math.min(this.maxConcurrency, runnableEntries.length);
+
+          const runWorker = async (): Promise<void> => {
+            while (true) {
+              if (ctx.signal?.aborted) {
+                return;
+              }
+              const currentIndex = nextIndex;
+              nextIndex += 1;
+              if (currentIndex >= runnableEntries.length) {
+                return;
+              }
+
+              const entry = runnableEntries[currentIndex];
+              const startTime = Date.now();
+
+              try {
+                this.throwIfAborted(ctx.signal);
+                const toolResult = await entry.tool!.handler(
+                  entry.handlerInput!,
+                  { ...ctx, traceId }
+                );
+                entry.durationMs = Date.now() - startTime;
+
+                if (ctx.signal?.aborted) {
+                  if (!entry.budgetSettled) {
+                    entry.budgetSettled = true;
+                    governor.rollback(entry.reservedCent);
+                  }
+                  return;
+                }
+
+                entry.result = toolResult;
+                entry.ok = true;
+                if (!entry.budgetSettled) {
+                  entry.budgetSettled = true;
+                  governor.commit(entry.reservedCent);
+                }
+              } catch (err) {
+                entry.durationMs = Date.now() - startTime;
+                if (!entry.budgetSettled) {
+                  entry.budgetSettled = true;
+                  governor.rollback(entry.reservedCent);
+                }
+                if (this.isAbortError(err, ctx.signal)) {
+                  if (waveAbortError === undefined) {
+                    waveAbortError = err;
+                  }
+                  return;
+                }
+                entry.ok = false;
+                entry.error = err instanceof Error ? err.message : String(err);
+              }
+            }
+          };
+
+          await Promise.allSettled(
+            Array.from({ length: workerCount }, () => runWorker())
+          );
+        }
+
+        rollbackUnsettled();
+
+        if (waveAbortError !== undefined) {
+          throw waveAbortError;
+        }
         this.throwIfAborted(ctx.signal);
 
-        const durationMs = Date.now() - startTime;
-        stepResults.push({ stepId: step.stepId, toolName, ok, error, result });
+        // Phase D: Merge stepResults, deduplicate evidence, and emit completion events in planned order
+        for (const entry of waveEntries) {
+          this.throwIfAborted(ctx.signal);
 
-        await onEvent?.({
-          type: 'step_complete',
-          runId,
-          stepId: step.stepId,
-          toolName,
-          ok,
-          durationMs,
-          result,
-          error,
-          evidenceCount: result?.evidence?.length ?? 0,
-          timestamp: this.deps.now().toISOString(),
-        });
+          if (!entry.ok) {
+            badges.push('partial');
+          } else if (entry.result) {
+            for (const item of entry.result.evidence ?? []) {
+              this.throwIfAborted(ctx.signal);
+              if (!collectedEvidence.find((e) => e.id === item.id)) {
+                collectedEvidence.push(item);
+                await onEvent?.({
+                  type: 'evidence_captured',
+                  runId,
+                  stepId: entry.step.stepId,
+                  evidence: item,
+                  timestamp: this.deps.now().toISOString(),
+                });
+              }
+            }
+          }
 
-        if (governor.isExhausted()) {
-          badges.push('budget-limited');
+          stepResults.push({
+            stepId: entry.step.stepId,
+            toolName: entry.step.toolName,
+            ok: entry.ok,
+            error: entry.error,
+            result: entry.result,
+          });
+
+          await onEvent?.({
+            type: 'step_complete',
+            runId,
+            stepId: entry.step.stepId,
+            toolName: entry.step.toolName,
+            ok: entry.ok,
+            durationMs: entry.durationMs,
+            result: entry.result,
+            error: entry.error,
+            evidenceCount: entry.result?.evidence?.length ?? 0,
+            timestamp: this.deps.now().toISOString(),
+          });
+        }
+
+        if (budgetLimited || governor.isExhausted()) {
+          if (!badges.includes('budget-limited')) {
+            badges.push('budget-limited');
+          }
           break;
         }
       }
