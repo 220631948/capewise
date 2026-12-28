@@ -52,6 +52,7 @@ import type { AuthedRequest } from '../authGuard.ts';
 import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
+  createUpgradeWorkspaceToOrganizationHandler,
 } from './workspaceProvisioningRoutes.ts';
 
 function createMockFirestore() {
@@ -73,6 +74,7 @@ function createMockFirestore() {
             async get() {
               const data = col.get(id);
               return {
+                id,
                 exists: data !== undefined,
                 data: () => (data ? { ...data } : undefined),
               };
@@ -83,6 +85,20 @@ function createMockFirestore() {
               } else {
                 col.set(id, { ...payload });
               }
+            },
+          };
+        },
+        where(field: string, _op: string, value: unknown) {
+          return {
+            async get() {
+              const docs = Array.from(col.entries())
+                .filter(([, data]) => data[field] === value)
+                .map(([docId, data]) => ({
+                  id: docId,
+                  exists: true,
+                  data: () => ({ ...data }),
+                }));
+              return { docs, size: docs.length, empty: docs.length === 0 };
             },
           };
         },
@@ -829,4 +845,86 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
 
   assert.equal(mockRes.getStatus(), 500);
   assert.match(mockRes.getBody().error, /not initialized/i);
+});
+
+test('provision-personal-workspace assigns PLAN_CATALOG.free.maxUsers (2) instead of 50 for organization workspaces', async () => {
+  const { db, getCollection } = createMockFirestore();
+  getCollection('users').set('uid-org-new', {
+    uid: 'uid-org-new',
+    tenantId: 'org-fresh',
+    workspaceType: 'organization',
+    role: 'tenant_admin',
+  });
+  const { adminAuth } = createMockAdminAuth();
+  const handler = createProvisionPersonalWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as unknown as import('firebase-admin/auth').Auth,
+  });
+
+  const req = {
+    auth: {
+      decodedToken: { uid: 'uid-org-new', email: 'founder@org.test', name: 'Founder' },
+      identity: { uid: 'uid-org-new', role: 'tenant_admin', tenantId: 'org-fresh' },
+    },
+  } as unknown as AuthedRequest;
+  const mockRes = createMockRes();
+  await handler(req, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  const tenantDoc = getCollection('tenants').get('org-fresh');
+  assert.ok(tenantDoc, 'Tenant doc must be created');
+  assert.equal(tenantDoc.maxUsers, 2);
+});
+
+test('upgrade-to-organization assigns PLAN_CATALOG.free.maxUsers (2) for free workspaces and respects active paid subscriptions', async () => {
+  const { db, getCollection } = createMockFirestore();
+  getCollection('tenants').set('personal_u1', {
+    id: 'personal_u1',
+    name: 'Solo Analyst',
+    ownerId: 'u1',
+    workspaceType: 'personal',
+    maxUsers: 1,
+    currentUsers: 1,
+    status: 'active',
+  });
+  getCollection('users').set('u1', {
+    uid: 'u1',
+    tenantId: 'personal_u1',
+    role: 'tenant_admin',
+    status: 'active',
+  });
+
+  const { adminAuth } = createMockAdminAuth();
+  const handler = createUpgradeWorkspaceToOrganizationHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as unknown as import('firebase-admin/auth').Auth,
+  });
+
+  const req = {
+    body: { name: 'Cape Valuations' },
+    auth: {
+      decodedToken: { uid: 'u1', role: 'tenant_admin', tenantId: 'personal_u1' },
+      identity: { uid: 'u1', role: 'tenant_admin', tenantId: 'personal_u1', isSuperAdmin: false },
+    },
+  } as unknown as AuthedRequest;
+  const mockRes = createMockRes();
+  await handler(req, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  assert.equal(mockRes.getBody().maxUsers, 2);
+  assert.equal(mockRes.getBody().currentUsers, 1);
+  assert.equal(mockRes.getBody().tenant.workspaceType, 'organization');
+  assert.equal(getCollection('tenants').get('personal_u1')?.maxUsers, 2);
+
+  // When an active Pro subscription exists, upgrading resolves 5 seats from PLAN_CATALOG
+  getCollection('subscriptions').set('personal_u1', {
+    tenantId: 'personal_u1',
+    planId: 'pro',
+    status: 'active',
+  });
+  const proRes = createMockRes();
+  await handler(req, proRes.res, () => {});
+  assert.equal(proRes.getStatus(), 200);
+  assert.equal(proRes.getBody().maxUsers, 5);
+  assert.equal(getCollection('tenants').get('personal_u1')?.maxUsers, 5);
 });

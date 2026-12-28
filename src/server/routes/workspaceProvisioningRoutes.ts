@@ -58,6 +58,11 @@ import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { PLAN_CATALOG } from '../../services/billing/planCatalog.ts';
+import {
+  resolveEffectiveMaxUsers,
+  reconcileTenantCurrentUsers,
+} from '../../services/tenancy/seatCapService.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
@@ -184,7 +189,7 @@ export function createProvisionPersonalWorkspaceHandler(
           ownerId: uid,
           workspaceType,
           status: 'active',
-          maxUsers: workspaceType === 'personal' ? 1 : 50,
+          maxUsers: workspaceType === 'personal' ? 1 : PLAN_CATALOG.free.maxUsers,
           currentUsers: 1,
           createdAt: nowIso,
           updatedAt: nowIso,
@@ -412,6 +417,130 @@ export function createAutoProvisionWorkspaceHandler(
     } catch (err: any) {
       console.error('AUTO_PROVISION_WORKSPACE_ERROR', err?.stack || err);
       sendSafeError(res, err, { message: 'Failed to provision workspace.' });
+    }
+  };
+}
+
+/**
+ * POST /api/workspace/upgrade-to-organization
+ * Server-authoritative upgrade from a personal workspace to an organization
+ * workspace. Derives `maxUsers` from active `/subscriptions/{tenantId}` and
+ * `PLAN_CATALOG` (defaulting to `PLAN_CATALOG.free.maxUsers` = 2) and
+ * reconciles `currentUsers` against the live `users` collection.
+ */
+export function createUpgradeWorkspaceToOrganizationHandler(
+  deps: WorkspaceProvisioningDependencies,
+): RequestHandler {
+  return async (req, res) => {
+    const db = deps.getDb();
+    if (!db) {
+      return res.status(500).json({ error: 'Database not initialized' });
+    }
+
+    try {
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const uid = decodedToken.uid;
+      const requestedName = nonEmptyString(req.body?.name);
+
+      if (!requestedName) {
+        return res.status(400).json({
+          error: 'Enter an organization name before upgrading your workspace.',
+          code: 'INVALID_ORGANIZATION_NAME',
+        });
+      }
+
+      const role = identity?.role || (typeof decodedToken.role === 'string' ? decodedToken.role : '');
+      const isSuperAdmin = Boolean(identity?.isSuperAdmin || role === 'super_admin');
+      const requestedTenantId = nonEmptyString(req.body?.tenantId);
+      const callerTenantId =
+        nonEmptyString(identity?.tenantId) ||
+        nonEmptyString(decodedToken.tenantId);
+
+      const tenantId = isSuperAdmin && requestedTenantId ? requestedTenantId : callerTenantId;
+      if (!tenantId) {
+        return res.status(403).json({
+          error: 'Tenant context required to upgrade workspace.',
+          code: 'TENANT_REQUIRED',
+        });
+      }
+
+      if (!isSuperAdmin && requestedTenantId && requestedTenantId !== callerTenantId) {
+        return res.status(403).json({
+          error: 'Cannot upgrade another tenant workspace.',
+          code: 'TENANT_MISMATCH',
+        });
+      }
+
+      const tenantRef = db.collection('tenants').doc(tenantId);
+      const tenantSnap = await tenantRef.get();
+      const tenantData = tenantSnap?.exists ? (tenantSnap.data() || {}) : null;
+
+      const isOwner =
+        tenantData?.ownerId === uid ||
+        tenantData?.ownerUid === uid;
+      const isAllowedRole =
+        isSuperAdmin ||
+        role === 'tenant_admin' ||
+        role === 'owner' ||
+        isOwner;
+
+      if (!isAllowedRole) {
+        return res.status(403).json({
+          error: 'Only workspace administrators can upgrade a workspace to an organization.',
+          code: 'PERMISSION_DENIED',
+        });
+      }
+
+      const effectivePlan = await resolveEffectiveMaxUsers(db, tenantId);
+      const { currentUsers } = await reconcileTenantCurrentUsers(db, tenantId, { minimumCount: 1 });
+      const nowIso = new Date().toISOString();
+
+      const tenantPatch = {
+        id: tenantId,
+        tenantId,
+        name: requestedName,
+        workspaceType: 'organization' as const,
+        maxUsers: effectivePlan.maxUsers,
+        currentUsers,
+        status: (typeof tenantData?.status === 'string' && tenantData.status) || 'active',
+        updatedAt: nowIso,
+      };
+
+      await tenantRef.set(tenantPatch, { merge: true });
+
+      await Promise.all([
+        db.collection('users').doc(uid).set(
+          {
+            workspaceType: 'organization',
+            updatedAt: nowIso,
+          },
+          { merge: true },
+        ),
+        db.collection('user_profiles').doc(uid).set(
+          {
+            tenantName: requestedName,
+            workspaceType: 'organization',
+            updatedAt: nowIso,
+          },
+          { merge: true },
+        ),
+      ]);
+
+      return res.json({
+        success: true,
+        tenant: {
+          ...(tenantData || {}),
+          ...tenantPatch,
+          ownerId: tenantData?.ownerId || uid,
+        },
+        planId: effectivePlan.planId,
+        maxUsers: effectivePlan.maxUsers,
+        currentUsers,
+      });
+    } catch (err: unknown) {
+      const errorStack = err instanceof Error ? err.stack : err;
+      console.error('UPGRADE_WORKSPACE_ERROR', errorStack);
+      sendSafeError(res, err, { message: 'Failed to upgrade workspace.' });
     }
   };
 }

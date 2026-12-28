@@ -43,7 +43,7 @@ import {
   db, 
   auth 
 } from './firebase';
-import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, deleteDoc } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;
 
 export interface TenantSettingsValues {
@@ -327,17 +327,73 @@ export const updateMemberRole = async (userId: string, newRole: string, crudPerm
   await updateDoc(userRef, data);
 };
 
-export const removeMemberFromTenant = async (tenantId: string, userId: string) => {
-  const userRef = doc(db, 'users', userId);
-  await updateDoc(userRef, {
-    tenantId: null,
-    role: null,
-    updatedAt: serverTimestamp()
+export interface UpgradeWorkspaceResult {
+  success: boolean;
+  tenant: Partial<Tenant>;
+  planId: string;
+  maxUsers: number;
+  currentUsers: number;
+}
+
+export const upgradeWorkspaceToOrganization = async (
+  tenantId: string,
+  name: string,
+  getIdTokenOverride?: () => Promise<string | null>,
+): Promise<UpgradeWorkspaceResult> => {
+  const idToken = getIdTokenOverride
+    ? await getIdTokenOverride()
+    : await auth.currentUser?.getIdToken() ?? null;
+  if (!idToken) {
+    throw new Error('You must be signed in to upgrade your workspace.');
+  }
+
+  const response = await fetch('/api/workspace/upgrade-to-organization', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      tenantId,
+      name: name.trim(),
+    }),
   });
 
-  // Decrement tenant user count
-  const tenantRef = doc(db, 'tenants', tenantId);
-  await updateDoc(tenantRef, {
-    currentUsers: increment(-1)
-  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to upgrade workspace.');
+  }
+
+  return {
+    success: true,
+    tenant: payload.tenant || { id: tenantId, name: name.trim(), workspaceType: 'organization' },
+    planId: typeof payload.planId === 'string' ? payload.planId : 'free',
+    maxUsers: Number(payload.maxUsers ?? 2),
+    currentUsers: Number(payload.currentUsers ?? 1),
+  };
+};
+
+export const removeMemberFromTenant = async (tenantId: string, userId: string) => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('You must be signed in to remove team members.');
+  }
+
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch(
+    `/api/tenants/members/${encodeURIComponent(userId)}?tenantId=${encodeURIComponent(tenantId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ tenantId }),
+    },
+  );
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to remove member from workspace.');
+  }
 };

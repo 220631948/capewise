@@ -752,5 +752,53 @@ test('/join route, auth hydration, provisioning deferral, and invite preview end
     serverSource.includes('tenant.workspace.upgraded'),
     'server.ts must log tenant.workspace.upgraded audit events on personal workspace upgrades'
   );
+  assert.ok(
+    joinPageSource.includes("case 'SEAT_LIMIT_REACHED':"),
+    'JoinPage must handle SEAT_LIMIT_REACHED with clear admin-contact instructions'
+  );
+  assert.ok(
+    serverSource.includes('maxUsers: PLAN_CATALOG.free.maxUsers'),
+    'POST /api/register-tenant must use PLAN_CATALOG.free.maxUsers instead of hardcoded 50'
+  );
+  assert.ok(
+    serverSource.includes("app.post(\n    '/api/workspace/upgrade-to-organization'"),
+    'server.ts must register POST /api/workspace/upgrade-to-organization'
+  );
+  assert.ok(
+    serverSource.includes("app.delete(\n    '/api/tenants/members/:userId'"),
+    'server.ts must register DELETE /api/tenants/members/:userId for server-side member removal and counter reconciliation'
+  );
+});
+
+test('TenantInviteService - createInvite caps maxUses to tenant plan maxAllowedUses', async () => {
+  const store = new InMemoryTenantInviteStore();
+  const service = new TenantInviteService(store);
+  const alphaAdmin = { uid: 'adm-1', role: 'tenant_admin', tenantId: 'tenant-free' };
+
+  // Allowed when maxUses <= maxAllowedUses (2 for free plan)
+  const validInvite = await service.createInvite(alphaAdmin, {
+    role: 'standard_user',
+    maxUses: 2,
+    maxAllowedUses: 2,
+  });
+  assert.strictEqual(validInvite.maxUses, 2);
+
+  // Rejected when maxUses exceeds maxAllowedUses
+  await assert.rejects(
+    async () => {
+      await service.createInvite(alphaAdmin, {
+        role: 'standard_user',
+        maxUses: 3,
+        maxAllowedUses: 2,
+      });
+    },
+    (err: any) => {
+      assert.strictEqual(err instanceof TenantInviteError, true);
+      assert.strictEqual(err.code, 'INVALID_INVITE_PARAMS');
+      assert.strictEqual(err.statusCode, 400);
+      assert.match(err.message, /between 1 and 2/i);
+      return true;
+    }
+  );
 });
 

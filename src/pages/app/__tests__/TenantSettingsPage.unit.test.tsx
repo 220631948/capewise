@@ -47,6 +47,17 @@ const mockProfileValue: ProfileContextValue = {
 interface TestHarnessOptions {
   loadTenant?: (tenantId: string) => Promise<Tenant | null>;
   saveTenant?: (tenantId: string, data: Partial<Tenant>) => Promise<void>;
+  upgradeWorkspace?: (
+    tenantId: string,
+    name: string,
+    getIdToken?: () => Promise<string | null>
+  ) => Promise<{
+    success: boolean;
+    tenant: Partial<Tenant>;
+    planId: string;
+    maxUsers: number;
+    currentUsers: number;
+  }>;
   updateProfile?: ProfileContextValue['updateProfile'];
   getIdToken?: () => Promise<string | null>;
   uploadLogo?: (tenantId: string, file: File) => Promise<string>;
@@ -161,6 +172,7 @@ async function withTenantSettingsDom(
                   React.createElement(TenantSettingsPage, {
                     loadTenant: options.loadTenant ?? (async () => tenant),
                     saveTenant: options.saveTenant,
+                    upgradeWorkspace: options.upgradeWorkspace,
                     getIdToken: options.getIdToken,
                     uploadLogo: options.uploadLogo,
                   }),
@@ -525,9 +537,20 @@ describe('TenantSettingsPage', () => {
           workspaceType: 'organization',
         });
         assert.equal(container.querySelector('[data-testid="profile-sync-warning"]'), null);
+        assert.ok(
+          container.textContent?.includes('1 / 2'),
+          'upgraded free organization must display 1 / 2 seats from server catalog limit, not 50'
+        );
       },
       {
         saveTenant: async () => {},
+        upgradeWorkspace: async (tenantId, name) => ({
+          success: true,
+          tenant: { id: tenantId, name, workspaceType: 'organization', maxUsers: 2, currentUsers: 1 },
+          planId: 'free',
+          maxUsers: 2,
+          currentUsers: 1,
+        }),
         updateProfile: updateProfileMock,
         profileOverrides: { workspaceType: 'personal' },
       }

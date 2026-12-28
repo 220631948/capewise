@@ -186,6 +186,16 @@ export function resolveJoinErrorCopy(
         recoveryHint:
           'You can sign out and accept this invitation with a different email address, or contact CapeWise support or your administrator for migration assistance.',
       };
+    case 'SEAT_LIMIT_REACHED':
+      return {
+        code,
+        title: 'Workspace seat limit reached',
+        description: options?.tenantName
+          ? `${options.tenantName} has reached its maximum number of active workspace seats.`
+          : 'This workspace has reached its maximum number of active seats.',
+        recoveryHint:
+          'Please contact your workspace administrator to free up a seat or upgrade the workspace plan, then try this invitation link again.',
+      };
     case 'RATE_LIMITED':
       return {
         code,

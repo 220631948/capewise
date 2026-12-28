@@ -68,10 +68,12 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
   getTenant,
   updateTenant,
+  upgradeWorkspaceToOrganization,
   DEFAULT_TENANT_SETTINGS,
   resolveTenantSettings,
   type Tenant,
 } from '@/lib/tenancy';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
@@ -123,6 +125,7 @@ import { formatWorkspaceLabel } from '@/utils/displayCopy';
 interface TenantSettingsPageProps {
   loadTenant?: typeof getTenant;
   saveTenant?: typeof updateTenant;
+  upgradeWorkspace?: typeof upgradeWorkspaceToOrganization;
   getIdToken?: () => Promise<string | null>;
   uploadLogo?: (tenantId: string, file: File) => Promise<string>;
 }
@@ -157,6 +160,7 @@ async function defaultUploadTenantLogo(tenantId: string, file: File): Promise<st
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   loadTenant = getTenant,
   saveTenant = updateTenant,
+  upgradeWorkspace = upgradeWorkspaceToOrganization,
   getIdToken,
   uploadLogo = defaultUploadTenantLogo,
 }) => {
@@ -580,13 +584,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setErrorMsg(null);
     setProfileSyncWarning(null);
     try {
-      const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
+      const result = await upgradeWorkspace(profile.tenantId, trimmedName, getIdToken);
+      const nextMaxUsers = result.maxUsers;
+      const nextCurrentUsers = result.currentUsers;
       const upgradePatch: Partial<Tenant> = {
         name: trimmedName,
         workspaceType: 'organization',
         maxUsers: nextMaxUsers,
+        currentUsers: nextCurrentUsers,
       };
-      await saveTenant(profile.tenantId, upgradePatch);
       setTenant((prev) => ({
         ...(prev || {
           id: profile.tenantId!,
@@ -594,7 +600,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           ownerId: profile.uid,
           createdAt: null,
           maxUsers: nextMaxUsers,
-          currentUsers: 1,
+          currentUsers: nextCurrentUsers,
           status: 'active',
         }),
         ...upgradePatch,
@@ -986,12 +992,12 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-[10px] font-mono opacity-80">
                     <span>Active Seats</span>
-                    <span>{tenant.currentUsers || 1} / {tenant.maxUsers || 50}</span>
+                    <span>{tenant.currentUsers || 1} / {tenant.maxUsers || PLAN_CATALOG.free.maxUsers}</span>
                   </div>
                   <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
                     <div 
                       className="h-full bg-state-success transition-all duration-500" 
-                      style={{ width: `${((tenant.currentUsers || 1) / (tenant.maxUsers || 50)) * 100}%` }} 
+                      style={{ width: `${Math.min(100, ((tenant.currentUsers || 1) / (tenant.maxUsers || PLAN_CATALOG.free.maxUsers)) * 100)}%` }} 
                     />
                   </div>
                 </div>

@@ -381,6 +381,7 @@ export class TenantInviteService {
       tenantName?: string;
       role?: CanonicalRole;
       maxUses?: number;
+      maxAllowedUses?: number;
       expiresInHours?: number;
       targetEmail?: string;
     }
@@ -422,9 +423,15 @@ export class TenantInviteService {
       );
     }
 
+    const maxUsesCap =
+      typeof params.maxAllowedUses === 'number' &&
+      Number.isInteger(params.maxAllowedUses) &&
+      params.maxAllowedUses >= 1
+        ? Math.min(100, params.maxAllowedUses)
+        : 100;
     const maxUses = params.maxUses ?? 1;
-    if (typeof maxUses !== 'number' || !Number.isInteger(maxUses) || maxUses < 1 || maxUses > 100) {
-      throw new TenantInviteError('maxUses must be an integer between 1 and 100', 'INVALID_INVITE_PARAMS', 400);
+    if (typeof maxUses !== 'number' || !Number.isInteger(maxUses) || maxUses < 1 || maxUses > maxUsesCap) {
+      throw new TenantInviteError(`maxUses must be an integer between 1 and ${maxUsesCap}`, 'INVALID_INVITE_PARAMS', 400);
     }
 
     const expiresInHours = params.expiresInHours ?? 72;

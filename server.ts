@@ -508,7 +508,18 @@ import {
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
-import { createAutoProvisionWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
+import {
+  createAutoProvisionWorkspaceHandler,
+  createUpgradeWorkspaceToOrganizationHandler,
+} from './src/server/routes/workspaceProvisioningRoutes.ts';
+import {
+  SeatLimitReachedError,
+  assertTenantHasAvailableSeat,
+  countActiveTenantMembers,
+  reconcileTenantCurrentUsers,
+  resolveEffectiveMaxUsers,
+  withTenantSeatLock,
+} from './src/services/tenancy/seatCapService.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
 import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
@@ -2092,12 +2103,34 @@ async function startServer() {
     const { tenantId, tenantName, role, maxUses, expiresInHours, targetEmail } = req.body || {};
 
     try {
+      const db = getDb();
+      const isSuper = requester.role === 'super_admin';
+      const callerTenantId = typeof requester.tenantId === 'string' ? requester.tenantId.trim() : '';
+      if (!isSuper && !callerTenantId) {
+        return res.status(403).json({
+          error: 'Tenant administrator must be bound to a valid tenantId to mint invitations',
+          code: 'TENANT_REQUIRED',
+        });
+      }
+      if (!isSuper && tenantId && tenantId !== callerTenantId) {
+        return res.status(403).json({
+          error: `Cannot mint invitations for other tenants (requested: ${tenantId})`,
+          code: 'TENANT_MISMATCH',
+        });
+      }
+
+      const effectiveTenantId = isSuper ? (tenantId || callerTenantId || 'default') : callerTenantId;
+      const seatCheck = db
+        ? await assertTenantHasAvailableSeat(db, effectiveTenantId, { audience: 'admin' })
+        : null;
+
       const inviteService = getTenantInviteService();
       const invite = await inviteService.createInvite(requester, {
         tenantId,
         tenantName,
         role,
         maxUses: maxUses !== undefined ? parseInt(String(maxUses), 10) : undefined,
+        maxAllowedUses: seatCheck?.maxUsers,
         expiresInHours: expiresInHours !== undefined ? parseInt(String(expiresInHours), 10) : undefined,
         targetEmail,
       });
@@ -2137,6 +2170,9 @@ async function startServer() {
         tenantId: invite.tenantId,
       });
     } catch (err) {
+      if (err instanceof SeatLimitReachedError) {
+        return res.status(err.statusCode).json(err.toResponsePayload());
+      }
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -2278,22 +2314,7 @@ async function startServer() {
         return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
       }
       const tenantData = tenantSnap.data() || {};
-      const subStore = new SubscriptionStore({ db });
-      const subscription = await subStore.getSubscription(resolvedTenantId);
-      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
-      const currentUsers = Number(tenantData.currentUsers ?? 1);
-
-      if (currentUsers >= maxUsers) {
-        return res.status(409).json({
-          error: `Workspace seat limit reached (${currentUsers} of ${maxUsers} seats used). Upgrade your plan to add more team members.`,
-          code: 'SEAT_LIMIT_REACHED',
-          upgradeRequired: true,
-          upgradeUrl: '/app/settings?tab=billing',
-          currentUsers,
-          maxUsers,
-        });
-      }
+      const seatCheck = await assertTenantHasAvailableSeat(db, resolvedTenantId, { audience: 'admin' });
 
       const requester = {
         uid: decodedToken.uid,
@@ -2307,6 +2328,7 @@ async function startServer() {
         tenantName: typeof tenantData.name === 'string' && tenantData.name ? tenantData.name : resolvedTenantId,
         role: normalizedRequestedRole,
         maxUses: 1,
+        maxAllowedUses: seatCheck.maxUsers,
         expiresInHours: 72,
         targetEmail: emailRaw,
       });
@@ -2363,12 +2385,111 @@ async function startServer() {
         expiresAt: invite.expiresAt,
       });
     } catch (err) {
+      if (err instanceof SeatLimitReachedError) {
+        return res.status(err.statusCode).json(err.toResponsePayload());
+      }
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
       return sendSafeError(res, err, { message: 'Failed to create member invitation' });
     }
   });
+
+  const requireMemberRemovalTenant = createRequireAuthorizedTenant({
+    extractRequestedTenant: (req) => req.body?.tenantId ?? (typeof req.query?.tenantId === 'string' ? req.query.tenantId : undefined),
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: false,
+    formatError: (failure) => {
+      if (failure.reason === 'cross_tenant') {
+        return { status: 403, body: { error: 'Cross-tenant member removal denied', code: 'TENANT_MISMATCH' } };
+      }
+      return { status: 403, body: { error: 'Tenant context required', code: 'TENANT_REQUIRED' } };
+    },
+  });
+
+  app.delete(
+    '/api/tenants/members/:userId',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    requireDbInitialized,
+    requireMemberRemovalTenant,
+    async (req, res) => {
+      const db = getDb()!;
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const resolvedTenantId = getAuthorizedTenantId(res);
+      const targetUserId = Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId;
+
+      if (!targetUserId || typeof targetUserId !== 'string' || !targetUserId.trim()) {
+        return res.status(400).json({ error: 'Missing target userId', code: 'INVALID_USER_ID' });
+      }
+      if (targetUserId === decodedToken.uid) {
+        return res.status(400).json({ error: 'You cannot remove your own account from the workspace.', code: 'SELF_REMOVAL_FORBIDDEN' });
+      }
+
+      try {
+        const result = await withTenantSeatLock(resolvedTenantId, async () => {
+          const userRef = db.collection('users').doc(targetUserId);
+          const userSnap = await userRef.get();
+          const userData = userSnap.exists ? (userSnap.data() || {}) : null;
+
+          if (!userData || userData.tenantId !== resolvedTenantId) {
+            return { notFound: true as const };
+          }
+          if (!identity.isSuperAdmin && (userData.role === 'super_admin' || userData.isSuperAdmin === true)) {
+            return { forbiddenSuperAdmin: true as const };
+          }
+
+          await Promise.all([
+            userRef.set(
+              {
+                tenantId: null,
+                role: null,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true },
+            ),
+            db.collection('user_profiles').doc(targetUserId).set(
+              {
+                tenantId: null,
+                role: null,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true },
+            ),
+          ]);
+
+          const adminAuth = getAdminAuth();
+          if (adminAuth) {
+            try {
+              await adminAuth.setCustomUserClaims(targetUserId, {});
+            } catch (claimErr) {
+              console.warn('[Tenant Member Removal] Failed to clear custom claims:', claimErr);
+            }
+          }
+
+          const reconciled = await reconcileTenantCurrentUsers(db, resolvedTenantId);
+          return { notFound: false as const, forbiddenSuperAdmin: false as const, currentUsers: reconciled.currentUsers };
+        });
+
+        if (result.notFound) {
+          return res.status(404).json({ error: 'Member not found in this workspace.', code: 'MEMBER_NOT_FOUND' });
+        }
+        if (result.forbiddenSuperAdmin) {
+          return res.status(403).json({ error: 'Only a super_admin can remove another super_admin.', code: 'PERMISSION_DENIED' });
+        }
+
+        return res.json({
+          success: true,
+          userId: targetUserId,
+          tenantId: resolvedTenantId,
+          currentUsers: result.currentUsers,
+        });
+      } catch (err) {
+        return sendSafeError(res, err, { message: 'Failed to remove workspace member' });
+      }
+    },
+  );
 
   const authDiagnosticsDeps: AuthDiagnosticsRouteDependencies = {
     getDb,
@@ -2714,44 +2835,69 @@ async function startServer() {
       if (!isSuper && role === 'super_admin') {
         return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
+      if (!tenantId || typeof tenantId !== 'string' || !tenantId.trim()) {
+        return res.status(400).json({ error: "Missing tenantId" });
+      }
 
-      // 1. Create user with password
-      const user = await getAdminAuth()!.createUser({
-        email,
-        password,
-        displayName,
-        emailVerified: true, // Auto verify since admin is creating
+      const createdResult = await withTenantSeatLock(tenantId, async () => {
+        const seatCheck = await assertTenantHasAvailableSeat(db, tenantId, { audience: 'admin' });
+
+        // 1. Create user with password
+        const user = await getAdminAuth()!.createUser({
+          email,
+          password,
+          displayName,
+          emailVerified: true, // Auto verify since admin is creating
+        });
+
+        // 2. Set custom claims for tenant isolation
+        await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
+
+        // 3. Create user profile in firestore
+        await db.collection('user_profiles').doc(user.uid).set({
+          email,
+          fullName: displayName,
+          role,
+          tenantId,
+          createdAt: FieldValue.serverTimestamp()
+        });
+
+        // Keep legacy users collection synced just in case
+        await db.collection('users').doc(user.uid).set({
+          uid: user.uid,
+          email,
+          name: displayName,
+          role,
+          tenantId,
+          status: 'active',
+          createdAt: FieldValue.serverTimestamp()
+        });
+
+        const reconciled = await reconcileTenantCurrentUsers(db, tenantId);
+        if (reconciled.currentUsers > seatCheck.maxUsers) {
+          await Promise.allSettled([
+            db.collection('users').doc(user.uid).delete(),
+            db.collection('user_profiles').doc(user.uid).delete(),
+            getAdminAuth()!.deleteUser(user.uid),
+          ]);
+          const afterRollback = await reconcileTenantCurrentUsers(db, tenantId);
+          throw new SeatLimitReachedError(afterRollback.currentUsers, seatCheck.maxUsers, 'admin');
+        }
+
+        return { uid: user.uid, currentUsers: reconciled.currentUsers };
       });
 
-      // 2. Set custom claims for tenant isolation
-      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
-
-      // 3. Create user profile in firestore
-      await db.collection('user_profiles').doc(user.uid).set({
-        email,
-        fullName: displayName,
-        role,
-        tenantId,
-        createdAt: FieldValue.serverTimestamp()
-      });
-      
-      // Keep legacy users collection synced just in case
-      await db.collection('users').doc(user.uid).set({
-        email,
-        name: displayName,
-        role,
-        tenantId,
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
+      res.json({ success: true, uid: createdResult.uid, currentUsers: createdResult.currentUsers, message: "User created and initialized successfully" });
     } catch (err) {
+      if (err instanceof SeatLimitReachedError) {
+        return res.status(err.statusCode).json(err.toResponsePayload());
+      }
       console.error('Create User Error', err);
       sendSafeError(res, err);
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2775,40 +2921,74 @@ async function startServer() {
       if (!isSuper && role === 'super_admin') {
         return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
+      if (!tenantId || typeof tenantId !== 'string' || !tenantId.trim()) {
+        return res.status(400).json({ error: "Missing tenantId" });
+      }
 
-      // 1. Create user without password
-      const user = await getAdminAuth()!.createUser({
-        email,
-        displayName,
-        emailVerified: false,
+      const inviteResult = await withTenantSeatLock(tenantId, async () => {
+        const seatCheck = await assertTenantHasAvailableSeat(db, tenantId, { audience: 'admin' });
+
+        // 1. Create user without password
+        const user = await getAdminAuth()!.createUser({
+          email,
+          displayName,
+          emailVerified: false,
+        });
+
+        // 2. Set custom claims for tenant isolation
+        await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
+
+        // 3. Log invite in /adminInvites collection
+        await db.collection('adminInvites').doc(user.uid).set({
+          email,
+          role,
+          tenantId,
+          invitedBy: decodedToken.uid,
+          status: 'pending',
+          createdAt: FieldValue.serverTimestamp()
+        });
+
+        // 4. Record the user in tenant mapping and users collection
+        await Promise.all([
+          db.collection('tenantUsers').doc(user.uid).set({
+            tenantId,
+            role,
+            email,
+            createdAt: FieldValue.serverTimestamp()
+          }),
+          db.collection('users').doc(user.uid).set({
+            uid: user.uid,
+            email,
+            name: displayName || email.split('@')[0] || 'User',
+            role,
+            tenantId,
+            status: 'active',
+            createdAt: FieldValue.serverTimestamp()
+          }, { merge: true }),
+        ]);
+
+        const reconciled = await reconcileTenantCurrentUsers(db, tenantId);
+        if (reconciled.currentUsers > seatCheck.maxUsers) {
+          await Promise.allSettled([
+            db.collection('users').doc(user.uid).delete(),
+            db.collection('tenantUsers').doc(user.uid).delete(),
+            db.collection('adminInvites').doc(user.uid).delete(),
+            getAdminAuth()!.deleteUser(user.uid),
+          ]);
+          const afterRollback = await reconcileTenantCurrentUsers(db, tenantId);
+          throw new SeatLimitReachedError(afterRollback.currentUsers, seatCheck.maxUsers, 'admin');
+        }
+
+        // 5. Generate setup link
+        const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
+        return { inviteLink, currentUsers: reconciled.currentUsers };
       });
 
-      // 2. Set custom claims for tenant isolation
-      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
-
-      // 3. Log invite in /adminInvites collection
-      await db.collection('adminInvites').doc(user.uid).set({
-        email,
-        role,
-        tenantId,
-        invitedBy: decodedToken.uid,
-        status: 'pending',
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      // 4. Record the user in tenant mapping
-      await db.collection('tenantUsers').doc(user.uid).set({
-        tenantId,
-        role,
-        email,
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      // 5. Generate setup link
-      const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
-
-      res.json({ success: true, inviteLink, message: "User invited successfully" });
+      res.json({ success: true, inviteLink: inviteResult.inviteLink, currentUsers: inviteResult.currentUsers, message: "User invited successfully" });
     } catch (err) {
+      if (err instanceof SeatLimitReachedError) {
+        return res.status(err.statusCode).json(err.toResponsePayload());
+      }
       console.error('Invite Error', err);
       sendSafeError(res, err);
     }
@@ -3274,19 +3454,20 @@ async function startServer() {
 
     try {
       const subStore = new SubscriptionStore({ db });
-      const [storedSub, tenantSnap] = await Promise.all([
+      const [storedSub, tenantSnap, liveMembers] = await Promise.all([
         subStore.getSubscription(tenantId),
         db.collection('tenants').doc(tenantId).get(),
+        countActiveTenantMembers(db, tenantId),
       ]);
 
       const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-      const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
-      const plan = PLAN_CATALOG[planId];
+      const effectivePlan = await resolveEffectiveMaxUsers(db, tenantId, { subscription: storedSub });
+      const plan = effectivePlan.plan;
 
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
-            maxUsers: storedSub.maxUsers ?? plan.maxUsers,
+            maxUsers: effectivePlan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
           })
@@ -3298,7 +3479,7 @@ async function startServer() {
             currentPeriodEnd: null,
             exportQuota: PLAN_CATALOG.free.exportQuota,
             exportsUsed: 0,
-            maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
+            maxUsers: effectivePlan.maxUsers,
             monthlyPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
@@ -3307,8 +3488,8 @@ async function startServer() {
           };
 
       const seatUsage = {
-        currentUsers: Number(tenantData.currentUsers ?? 1),
-        maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
+        currentUsers: liveMembers.count > 0 ? liveMembers.count : Number(tenantData.currentUsers ?? 0),
+        maxUsers: effectivePlan.maxUsers,
       };
 
       res.json({
@@ -5541,7 +5722,7 @@ async function startServer() {
         name: tenantName,
         ownerId: uid,
         workspaceType: 'organization',
-        maxUsers: 50,
+        maxUsers: PLAN_CATALOG.free.maxUsers,
         currentUsers: 1,
         status: "active",
         createdAt: new Date().toISOString(),
@@ -5602,6 +5783,16 @@ async function startServer() {
     requireAuth(),
     autoProvisionLimiter,
     createAutoProvisionWorkspaceHandler({
+      getDb,
+      getAdminAuth,
+    }),
+  );
+
+  app.post(
+    '/api/workspace/upgrade-to-organization',
+    adminWriteLimiter,
+    requireAuth(),
+    createUpgradeWorkspaceToOrganizationHandler({
       getDb,
       getAdminAuth,
     }),
@@ -8156,12 +8347,12 @@ async function startServer() {
 
       const inviteService = getTenantInviteService();
       let isPersonalWorkspaceUpgrade = false;
+      const preCheck = await inviteService.getInvite(cleanCode);
 
       // Invariant: An account cannot be rebound to another organization tenant.
       // Single-owner auto-provisioned personal workspaces may upgrade ONLY after
       // server-side Firestore verification and explicit user confirmation.
       if (existingTenantId) {
-        const preCheck = await inviteService.getInvite(cleanCode);
         if (preCheck && preCheck.tenantId !== existingTenantId) {
           const existingTenantSnap = await db.collection('tenants').doc(existingTenantId).get();
           const existingTenantData = existingTenantSnap.exists ? existingTenantSnap.data() : null;
@@ -8195,75 +8386,131 @@ async function startServer() {
         }
       }
 
-      const { invite, alreadyClaimed } = await inviteService.redeemInvite(cleanCode, {
-        uid,
-        email: decodedToken.email,
-        emailVerified: decodedToken.email_verified === true,
-        existingTenantId,
-        allowPersonalWorkspaceUpgrade: isPersonalWorkspaceUpgrade,
-      });
+      const executeRedemptionAndBind = async () => {
+        const preCheckIsActive =
+          Boolean(preCheck) &&
+          preCheck!.active !== false &&
+          !preCheck!.revokedAt &&
+          new Date(preCheck!.expiresAt).getTime() > Date.now() &&
+          (preCheck!.usedCount < preCheck!.maxUses || preCheck!.claimedBy.includes(uid));
+
+        let seatCheck: Awaited<ReturnType<typeof assertTenantHasAvailableSeat>> | null = null;
+        if (preCheck?.tenantId && preCheckIsActive) {
+          seatCheck = await assertTenantHasAvailableSeat(db, preCheck.tenantId, {
+            targetUid: uid,
+            audience: 'invitee',
+          });
+        }
+
+        const { invite, alreadyClaimed } = await inviteService.redeemInvite(cleanCode, {
+          uid,
+          email: decodedToken.email,
+          emailVerified: decodedToken.email_verified === true,
+          existingTenantId,
+          allowPersonalWorkspaceUpgrade: isPersonalWorkspaceUpgrade,
+        });
+
+        const { tenantId, tenantName, role } = invite;
+
+        if (!seatCheck) {
+          seatCheck = await assertTenantHasAvailableSeat(db, tenantId, {
+            targetUid: uid,
+            audience: 'invitee',
+          });
+        }
+
+        const previousUserData = existingCallerSnap.exists ? (existingCallerSnap.data() || null) : null;
+        const previousProfileData = existingProfileSnap.exists ? (existingProfileSnap.data() || null) : null;
+
+        console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
+
+        const tenantRef = db.collection('tenants').doc(tenantId);
+        const existingTargetTenantSnap = await tenantRef.get();
+
+        // Perform atomic server-side provisioning of all user and tenant documents
+        const batch = db.batch();
+
+        // 1. Tenant Document (preserve existing createdAt timestamp)
+        const tenantUpdatePayload: Record<string, unknown> = {
+          id: tenantId,
+          name: tenantName,
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+        if (!existingTargetTenantSnap.exists) {
+          tenantUpdatePayload.createdAt = FieldValue.serverTimestamp();
+          tenantUpdatePayload.maxUsers = seatCheck.maxUsers;
+        }
+        batch.set(tenantRef, tenantUpdatePayload, { merge: true });
+
+        // 2. User Mirror Document
+        const userRef = db.collection('users').doc(uid);
+        batch.set(userRef, {
+          uid,
+          email: decodedToken.email || '',
+          displayName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
+          photoURL: decodedToken.picture || null,
+          role,
+          roles: [role],
+          tenantId,
+          workspaceType: 'organization',
+          status: 'active',
+          lastLoginAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        // 3. User Profile Document
+        const profileRef = db.collection('user_profiles').doc(uid);
+        batch.set(profileRef, {
+          uid,
+          fullName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
+          role,
+          tenantId,
+          tenantName,
+          workspaceType: 'organization',
+          defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+          defaultZoom: 12,
+          defaultBasemap: 'hybrid',
+          theme: 'analyst-neutral',
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        // 4. Layer Preferences Document
+        const layerPrefsRef = db.collection('layer_preferences').doc(uid);
+        batch.set(layerPrefsRef, {
+          ownerUid: uid,
+          tenantId,
+          lastBasemap: 'hybrid',
+          opacityOverrides: {},
+          layerOrder: ['osm', 'parcels', 'zoning'],
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        await batch.commit();
+
+        const reconciled = await reconcileTenantCurrentUsers(db, tenantId);
+        if (!seatCheck.alreadyMember && reconciled.currentUsers > seatCheck.maxUsers) {
+          // Cross-instance concurrent join exceeded seat cap: roll back user binding.
+          await Promise.allSettled([
+            previousUserData ? userRef.set(previousUserData) : userRef.delete(),
+            previousProfileData ? profileRef.set(previousProfileData) : profileRef.delete(),
+          ]);
+          const afterRollback = await reconcileTenantCurrentUsers(db, tenantId);
+          throw new SeatLimitReachedError(afterRollback.currentUsers, seatCheck.maxUsers, 'invitee');
+        }
+
+        if (isPersonalWorkspaceUpgrade && existingTenantId && existingTenantId !== tenantId) {
+          await reconcileTenantCurrentUsers(db, existingTenantId).catch(() => {});
+        }
+
+        return { invite, alreadyClaimed, currentUsers: reconciled.currentUsers };
+      };
+
+      const { invite, alreadyClaimed } = preCheck?.tenantId
+        ? await withTenantSeatLock(preCheck.tenantId, executeRedemptionAndBind)
+        : await executeRedemptionAndBind();
 
       const { tenantId, tenantName, role } = invite;
-
-      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
-
-      // Perform atomic server-side provisioning of all user and tenant documents
-      const batch = db.batch();
-
-      // 1. Tenant Document
-      const tenantRef = db.collection('tenants').doc(tenantId);
-      batch.set(tenantRef, {
-        id: tenantId,
-        name: tenantName,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp()
-      }, { merge: true });
-
-      // 2. User Mirror Document
-      const userRef = db.collection('users').doc(uid);
-      batch.set(userRef, {
-        uid,
-        email: decodedToken.email || '',
-        displayName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
-        photoURL: decodedToken.picture || null,
-        role,
-        roles: [role],
-        tenantId,
-        workspaceType: 'organization',
-        status: 'active',
-        lastLoginAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp()
-      }, { merge: true });
-
-      // 3. User Profile Document
-      const profileRef = db.collection('user_profiles').doc(uid);
-      batch.set(profileRef, {
-        uid,
-        fullName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
-        role,
-        tenantId,
-        tenantName,
-        workspaceType: 'organization',
-        defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-        defaultZoom: 12,
-        defaultBasemap: 'hybrid',
-        theme: 'analyst-neutral',
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp()
-      }, { merge: true });
-
-      // 4. Layer Preferences Document
-      const layerPrefsRef = db.collection('layer_preferences').doc(uid);
-      batch.set(layerPrefsRef, {
-        ownerUid: uid,
-        tenantId,
-        lastBasemap: 'hybrid',
-        opacityOverrides: {},
-        layerOrder: ['osm', 'parcels', 'zoning'],
-        updatedAt: FieldValue.serverTimestamp()
-      }, { merge: true });
-
-      await batch.commit();
       console.log(`[API Invite] Database updates successfully committed for UID: ${uid}`);
 
       // Apply Custom Custom User Claims
@@ -8337,6 +8584,9 @@ async function startServer() {
       });
 
     } catch (err) {
+      if (err instanceof SeatLimitReachedError) {
+        return res.status(err.statusCode).json(err.toResponsePayload());
+      }
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
@@ -8376,57 +8626,101 @@ async function startServer() {
          return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
 
-      // Find or create user
-      let targetUser;
-      let created = false;
-      try {
-         targetUser = await getAdminAuth()!.getUserByEmail(email);
-      } catch (e) {
-         if (e.code === 'auth/user-not-found') {
-             // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
-             targetUser = await getAdminAuth()!.createUser({ email, emailVerified: false });
-             created = true;
-         } else {
-             throw e;
-         }
-      }
-
-      // Invariant: Guard against privilege escalation and silent cross-tenant user hijacking
-      if (!created && targetUser && !isSuper) {
-        const existingTargetSnap = await db.collection('users').doc(targetUser.uid).get();
-        const existingProfile = existingTargetSnap.exists ? (existingTargetSnap.data() ?? null) : null;
-        const effectiveTargetClaims = resolveEffectiveTargetClaims(
-          targetUser.customClaims,
-          existingProfile
-        );
-        const access = evaluateAdminTargetAccess(identity, effectiveTargetClaims, 'add or modify');
-        if (!access.allowed) {
-          if (access.reason === 'tenant_mismatch') {
-            return res.status(403).json({
-              error: `${access.error ?? 'Forbidden'}. Silent cross-tenant account rebinding is forbidden.`,
-              code: 'CROSS_TENANT_REBIND_FORBIDDEN',
-            });
+      const addMemberOutcome = await withTenantSeatLock(targetTenantId, async () => {
+        // Look up existing user (read-only) before enforcing seats so we never orphan new auth accounts.
+        let targetUser: Awaited<ReturnType<NonNullable<ReturnType<typeof getAdminAuth>>['getUserByEmail']>> | null = null;
+        let created = false;
+        try {
+          targetUser = await getAdminAuth()!.getUserByEmail(email);
+        } catch (e: unknown) {
+          const authErr = e as { code?: string };
+          if (authErr?.code !== 'auth/user-not-found') {
+            throw e;
           }
-          return res.status(access.status ?? 403).json({
-            error: access.error ?? 'Forbidden',
-          });
         }
+
+        // Invariant: Guard against privilege escalation and silent cross-tenant user hijacking
+        let previousUserData: Record<string, unknown> | null = null;
+        if (targetUser) {
+          const existingTargetSnap = await db.collection('users').doc(targetUser.uid).get();
+          previousUserData = existingTargetSnap.exists ? (existingTargetSnap.data() ?? null) : null;
+          if (!isSuper) {
+            const effectiveTargetClaims = resolveEffectiveTargetClaims(
+              targetUser.customClaims,
+              previousUserData
+            );
+            const access = evaluateAdminTargetAccess(identity, effectiveTargetClaims, 'add or modify');
+            if (!access.allowed) {
+              if (access.reason === 'tenant_mismatch') {
+                return {
+                  errorResponse: {
+                    status: 403,
+                    body: {
+                      error: `${access.error ?? 'Forbidden'}. Silent cross-tenant account rebinding is forbidden.`,
+                      code: 'CROSS_TENANT_REBIND_FORBIDDEN',
+                    },
+                  },
+                };
+              }
+              return {
+                errorResponse: {
+                  status: access.status ?? 403,
+                  body: {
+                    error: access.error ?? 'Forbidden',
+                  },
+                },
+              };
+            }
+          }
+        }
+
+        const seatCheck = await assertTenantHasAvailableSeat(db, targetTenantId, {
+          targetUid: targetUser?.uid ?? null,
+          audience: 'admin',
+        });
+
+        if (!targetUser) {
+          // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
+          targetUser = await getAdminAuth()!.createUser({ email, emailVerified: false });
+          created = true;
+        }
+
+        const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
+        await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
+
+        const firestoreUser = {
+          uid: targetUser.uid,
+          email: email,
+          role: role,
+          tenantId: targetTenantId,
+          status: 'active',
+          isSuperAdmin: role === 'super_admin',
+          updatedAt: FieldValue.serverTimestamp()
+        };
+
+        await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
+        await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
+
+        const reconciled = await reconcileTenantCurrentUsers(db, targetTenantId);
+        if (!seatCheck.alreadyMember && reconciled.currentUsers > seatCheck.maxUsers) {
+          await Promise.allSettled([
+            previousUserData
+              ? db.collection('users').doc(targetUser.uid).set(previousUserData)
+              : db.collection('users').doc(targetUser.uid).delete(),
+            created ? getAdminAuth()!.deleteUser(targetUser.uid) : Promise.resolve(),
+          ]);
+          const afterRollback = await reconcileTenantCurrentUsers(db, targetTenantId);
+          throw new SeatLimitReachedError(afterRollback.currentUsers, seatCheck.maxUsers, 'admin');
+        }
+
+        return { targetUser, created, currentUsers: reconciled.currentUsers };
+      });
+
+      if ('errorResponse' in addMemberOutcome && addMemberOutcome.errorResponse) {
+        return res.status(addMemberOutcome.errorResponse.status).json(addMemberOutcome.errorResponse.body);
       }
 
-      const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
-      await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
-
-      const firestoreUser = {
-        uid: targetUser.uid,
-        email: email,
-        role: role,
-        tenantId: targetTenantId,
-        isSuperAdmin: role === 'super_admin',
-        updatedAt: FieldValue.serverTimestamp()
-      };
-
-      await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
-      await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
+      const { targetUser, created, currentUsers } = addMemberOutcome;
 
       try {
         await getAuditLogService().logEvent({
@@ -8454,11 +8748,15 @@ async function startServer() {
       res.json({
         message: "Member added successfully",
         uid: targetUser.uid,
+        currentUsers,
         // A freshly provisioned account has no password; the invitee must
         // complete a password-reset flow before they can sign in.
         requiresPasswordSetup: created
       });
     } catch (err) {
+      if (err instanceof SeatLimitReachedError) {
+        return res.status(err.statusCode).json(err.toResponsePayload());
+      }
       console.error("ADD_MEMBER_ERROR", (err as Error).stack);
       sendSafeError(res, err);
     }
