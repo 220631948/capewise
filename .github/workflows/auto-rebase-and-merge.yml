@@ -44,6 +44,7 @@
 #
 # DEPENDENCIES:
 #   - `gh` CLI and `jq` (preinstalled on `ubuntu-latest` runners)
+#   - `.github/scripts/list-open-prs.sh` and `.github/scripts/check-sensitive-paths.sh`
 #   - Repository setting `allow_auto_merge = true` and
 #     `allow_squash_merge = true`
 #
@@ -86,6 +87,14 @@
 #     added default-branch checkout and fail-closed sensitive-path
 #     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
 #     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
+#   - 2026-12-27: switched open PR inventory to cursor-paginated 20-PR
+#     GraphQL batches with retry via `.github/scripts/list-open-prs.sh`,
+#     queued `pr-branch-sync-sweep` (`cancel-in-progress: false` for
+#     sweeps while keeping per-PR `pull_request` guards cancellable),
+#     sorted `auto-merge`-labeled/armed PRs first then oldest-first by PR
+#     number, added configurable per-run branch-update cap (default 25)
+#     while still disarming ineligible armed PRs across the full queue,
+#     and emitted pagination/deferral summary metrics.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -119,6 +128,10 @@ on:
         description: Optional PR number to process (leave empty to sweep all open PRs targeting master)
         required: false
         type: string
+      max_updates:
+        description: Optional maximum number of PR branches to update in this sweep (default 25)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -130,7 +143,7 @@ concurrency:
       github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '' && format('{0}-pr-{1}', github.workflow, github.event.inputs.pr_number) || 'pr-branch-sync-sweep')
     }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   update-pr-branches:
@@ -192,8 +205,17 @@ jobs:
           HAS_APP_TOKEN: ${{ steps.app_token.outputs.token != '' }}
           REPO: ${{ github.repository }}
           TARGET_PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          MAX_BRANCH_UPDATES: ${{ github.event.inputs.max_updates || '25' }}
         run: |
           set -euo pipefail
+
+          if [[ ! "$MAX_BRANCH_UPDATES" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid max_updates input: must be a positive integer."
+            exit 1
+          fi
+
+          STATS_FILE=""
+          trap '[[ -n "${STATS_FILE:-}" ]] && rm -f "$STATS_FILE"' EXIT
 
           disable_auto_merge() {
             local pr_num="$1"
@@ -227,6 +249,7 @@ jobs:
             echo "|----|--------|---------------|------------|"
           } >> "$GITHUB_STEP_SUMMARY"
 
+          PAGES_FETCHED=0
           if [[ -n "$TARGET_PR_NUMBER" ]]; then
             if [[ ! "$TARGET_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
               echo "::error::Invalid pr_number input: must be a positive integer."
@@ -236,16 +259,30 @@ jobs:
               --repo "$REPO" \
               --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
             PRS_JSON=$(printf '%s\n' "$SINGLE_PR" | jq -c '[.]')
+            PAGES_FETCHED=1
           else
-            PRS_JSON=$(gh pr list \
+            STATS_FILE="$(mktemp /tmp/list-open-prs-stats.XXXXXX.json)"
+            PRS_JSON=$(bash .github/scripts/list-open-prs.sh \
               --repo "$REPO" \
-              --state open \
               --base master \
-              --limit 100 \
-              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
+              --page-size 20 \
+              --include-merge-state \
+              --include-auto-merge \
+              --stats-file "$STATS_FILE")
+            PAGES_FETCHED=$(jq -r '.pages_fetched // 0' "$STATS_FILE")
           fi
 
+          # Process auto-merge labeled or armed PRs first, then remaining PRs oldest-first by PR number.
+          PRS_JSON=$(printf '%s\n' "$PRS_JSON" | jq -c '
+            sort_by([
+              (if (.autoMergeRequest != null) or (any(.labels[]?; .name == "auto-merge")) then 0 else 1 end),
+              .number
+            ])
+          ')
+
+          TOTAL_SCANNED_COUNT=$(printf '%s\n' "$PRS_JSON" | jq 'length')
           UPDATED_COUNT=0
+          DEFERRED_COUNT=0
           UP_TO_DATE_COUNT=0
           AUTOMERGE_DISARMED_COUNT=0
           AUTOMERGE_ARMED_ELIGIBLE_COUNT=0
@@ -340,6 +377,10 @@ jobs:
               echo "::warning::PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping branch update."
               UPDATE_STATUS="Skipped (merge conflict / dirty)"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+            elif [[ "$UPDATED_COUNT" -ge "$MAX_BRANCH_UPDATES" ]]; then
+              echo "PR #$PR_NUM: deferring branch update to next sweep (per-run cap $MAX_BRANCH_UPDATES reached)."
+              UPDATE_STATUS="Deferred (per-run cap: $MAX_BRANCH_UPDATES)"
+              DEFERRED_COUNT=$((DEFERRED_COUNT + 1))
             else
               # Determine whether master has commits not yet in the PR branch.
               # compare/{HEAD_SHA}...master reports ahead_by = commits in master missing from PR head.
@@ -384,7 +425,10 @@ jobs:
           {
             echo ""
             echo "### Summary"
-            echo "- Branches updated: $UPDATED_COUNT"
+            echo "- Total open PRs scanned: $TOTAL_SCANNED_COUNT"
+            echo "- GraphQL pages fetched: $PAGES_FETCHED"
+            echo "- Branches updated: $UPDATED_COUNT (cap: $MAX_BRANCH_UPDATES)"
+            echo "- Deferred to next sweep (per-run cap): $DEFERRED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Ineligible auto-merge disarmed: $AUTOMERGE_DISARMED_COUNT"
             echo "- Eligible auto-merge preserved: $AUTOMERGE_ARMED_ELIGIBLE_COUNT"
