@@ -58,18 +58,30 @@ async function digestSha256Hex(bytes: Uint8Array): Promise<string> {
   return toLowerHex(hashBuffer);
 }
 
-export function canonicalizeObject(obj: Record<string, unknown>): string {
-  const sortedKeys = Object.keys(obj).sort();
-  const sortedObj: Record<string, unknown> = {};
-  for (const key of sortedKeys) {
-    const val = obj[key];
-    if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-      sortedObj[key] = JSON.parse(canonicalizeObject(val as Record<string, unknown>));
-    } else {
-      sortedObj[key] = val;
-    }
+function canonicalizeValue(val: unknown): unknown {
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val.toISOString();
   }
-  return JSON.stringify(sortedObj);
+  if (Array.isArray(val)) {
+    return val.map((item) => (item === undefined ? null : canonicalizeValue(item)));
+  }
+  if (val !== null && typeof val === 'object') {
+    const record = val as Record<string, unknown>;
+    const sortedKeys = Object.keys(record).sort();
+    const sortedObj: Record<string, unknown> = {};
+    for (const key of sortedKeys) {
+      const entry = record[key];
+      if (entry !== undefined) {
+        sortedObj[key] = canonicalizeValue(entry);
+      }
+    }
+    return sortedObj;
+  }
+  return val;
+}
+
+export function canonicalizeObject(obj: Record<string, unknown>): string {
+  return JSON.stringify(canonicalizeValue(obj));
 }
 
 export async function computeCanonicalPayloadDigestAsync(

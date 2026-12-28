@@ -55,12 +55,8 @@
 
 import type { RequestHandler } from 'express';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
-import {
-  computeCanonicalPayloadDigest,
-  createReportSealRecord,
-  deriveShortCode,
-} from '../../services/reports/ReportSealEngine.ts';
-import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
+import { sealAndPersistReport } from '../../services/reports/ReportSealingGateway.ts';
+import type { CanonicalSealPayload } from '../../services/reports/types.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
 import {
@@ -448,7 +444,7 @@ export function createValuationAppealPacketHandler(
         );
 
         // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId)
-        const sealDigest = computeCanonicalPayloadDigest({
+        const canonicalSealPayload: CanonicalSealPayload = {
           erfNumber,
           allotmentArea: suburb,
           valuationZar: proposedValuationZar,
@@ -456,40 +452,48 @@ export function createValuationAppealPacketHandler(
           zoningCode: isCommercial ? 'GB1' : 'SR1',
           coordinates: [coordLng, coordLat],
           generatedAt: timestamp,
-          tenantId
-        });
-        const shortCode = deriveShortCode(sealDigest);
-        const sealRecord = createReportSealRecord(
-          {
-            erfNumber,
-            allotmentArea: suburb,
-            valuationZar: proposedValuationZar,
-            monthlyRatesZar: proposedRatesMonthly,
-            zoningCode: isCommercial ? 'GB1' : 'SR1',
-            coordinates: [coordLng, coordLat],
-            generatedAt: timestamp,
-            tenantId
-          },
-          {
-            parcelId: String(raw.parcelId || erfNumber),
-            reportType: 'valuation_objection_pack',
-            generatedByUserId: (req as any).auth?.identity?.uid,
-            expiresAt: null
-          }
-        );
+          tenantId,
+        };
 
         const db = getDb();
-        if (db) {
-          try {
-            const sealStore = new ReportSealStore({ db });
-            await sealStore.saveSeal(sealRecord);
-
+        let sealRecord;
+        try {
+          const sealed = await sealAndPersistReport(
+            {
+              canonicalPayload: canonicalSealPayload,
+              parcelId: String(raw.parcelId || erfNumber),
+              reportType: 'valuation_objection_pack',
+              dossierProfile: 'TIER_2_FEASIBILITY',
+              generatedByUserId: (req as any).auth?.identity?.uid,
+              expiresAt: null,
+              pdfBytes,
+            },
+            { db }
+          );
+          sealRecord = sealed.sealRecord;
+          if (db) {
             const subStore = new SubscriptionStore({ db });
             await subStore.recordExportUsage(tenantId);
-          } catch (storageErr) {
+          }
+        } catch (storageErr) {
+          if (db) {
             console.warn('[ValuationObjection] Storage warning:', storageErr);
+            const fallbackSealed = await sealAndPersistReport({
+              canonicalPayload: canonicalSealPayload,
+              parcelId: String(raw.parcelId || erfNumber),
+              reportType: 'valuation_objection_pack',
+              dossierProfile: 'TIER_2_FEASIBILITY',
+              generatedByUserId: (req as any).auth?.identity?.uid,
+              expiresAt: null,
+              pdfBytes,
+            });
+            sealRecord = fallbackSealed.sealRecord;
+          } else {
+            throw storageErr;
           }
         }
+        const sealDigest = sealRecord.id;
+        const shortCode = sealRecord.shortCode;
 
         res.json({
           success: true,

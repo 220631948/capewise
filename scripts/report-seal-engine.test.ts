@@ -77,3 +77,50 @@ test('createReportSealRecord: assembles full Record with canonical json', () => 
   assert.equal(record.reportType, 'due_diligence_dossier');
   assert.ok(record.canonicalJson);
 });
+
+test('computeCanonicalPayloadDigest: recursively sorts object keys inside arrays and serializes Date values to ISO 8601', () => {
+  const fixedDate = new Date('2026-10-11T12:34:56.789Z');
+  const payloadA: any = {
+    erfNumber: '1234',
+    allotmentArea: 'Cape Town',
+    valuationZar: 4500000,
+    monthlyRatesZar: 2850,
+    zoningCode: 'GR2',
+    coordinates: [18.4241, -33.9249],
+    generatedAt: fixedDate,
+    tenantId: 'tenant-test',
+    nestedItems: [
+      { zKey: 1, aKey: 'first', meta: { b: true, a: fixedDate } },
+      { second: [{ y: 2, x: 1 }] },
+    ],
+  };
+
+  const payloadB: any = {
+    tenantId: 'tenant-test',
+    nestedItems: [
+      { meta: { a: '2026-10-11T12:34:56.789Z', b: true }, aKey: 'first', zKey: 1 },
+      { second: [{ x: 1, y: 2 }] },
+    ],
+    generatedAt: '2026-10-11T12:34:56.789Z',
+    coordinates: [18.4241, -33.9249],
+    zoningCode: 'GR2',
+    monthlyRatesZar: 2850,
+    valuationZar: 4500000,
+    allotmentArea: 'Cape Town',
+    erfNumber: '1234',
+  };
+
+  const digestA = computeCanonicalPayloadDigest(payloadA);
+  const digestB = computeCanonicalPayloadDigest(payloadB);
+  assert.equal(digestA.length, 64);
+  assert.equal(digestA, digestB, 'Array element object keys and Date instances must canonicalize identically');
+
+  const record = createReportSealRecord(payloadA, {
+    parcelId: 'parcel-1234',
+    reportType: 'feasibility_dossier',
+    dossierProfile: 'TIER_1_FACTUAL',
+  });
+  assert.equal(record.dossierProfile, 'TIER_1_FACTUAL');
+  assert.ok(record.canonicalJson.includes('"2026-10-11T12:34:56.789Z"'));
+  assert.ok(record.canonicalJson.includes('{"aKey":"first","meta":{"a":"2026-10-11T12:34:56.789Z","b":true},"zKey":1}'));
+});

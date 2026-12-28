@@ -90,7 +90,7 @@ const commercialErf: ErfRecord = {
 };
 
 describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
-  test('1. Valued residential parcel produces identical output and canonical SHA-256 seal across builder and FeasibilityDossierService', async () => {
+  test('1. Valued residential parcel produces identical rates/zoning/provenance across builder (unsealed_draft) and FeasibilityDossierService (server preview seal)', async () => {
     const fromBuilder = await buildBaseFeasibilityDossierPayload({
       erfNumber: '1029',
       sg26Code: 'ERF-1029',
@@ -112,10 +112,14 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       fixedTimestamp: FIXED_TIMESTAMP,
     });
 
-    assert.deepStrictEqual(
-      { ...fromBuilder, dossierId: 'NORM' },
-      { ...fromService, dossierId: 'NORM' }
-    );
+    // Builder produces identical domain data (property, rates, zoning, statutory notices)
+    // while keeping client/offline builds strictly unsealed (no unregistered CW- shortCode).
+    assert.deepStrictEqual(fromBuilder.property, fromService.property);
+    assert.deepStrictEqual(fromBuilder.municipalRates, fromService.municipalRates);
+    assert.deepStrictEqual(fromBuilder.zoning, fromService.zoning);
+    assert.strictEqual(fromBuilder.legalAndProvenance.sealStatus, 'unsealed_draft');
+    assert.strictEqual(fromBuilder.legalAndProvenance.cryptographicSealSha256, '');
+    assert.strictEqual(fromBuilder.legalAndProvenance.shortCode, '');
 
     const expectedSeal = await computeCanonicalPayloadDigestAsync({
       erf: '1029',
@@ -128,8 +132,8 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       tenantId: 'tenant-abc',
     } as unknown as CanonicalSealPayload);
 
-    assert.strictEqual(fromBuilder.legalAndProvenance.cryptographicSealSha256, expectedSeal);
-    assert.strictEqual(fromBuilder.legalAndProvenance.shortCode, deriveShortCode(expectedSeal));
+    assert.strictEqual(fromService.legalAndProvenance.cryptographicSealSha256, expectedSeal);
+    assert.strictEqual(fromService.legalAndProvenance.shortCode, deriveShortCode(expectedSeal));
     assert.strictEqual(fromBuilder.municipalRates.judicialNotice, SAPOA_JUDICIAL_NOTICE);
     assert.strictEqual(fromBuilder.legalAndProvenance.statutoryDisclaimer, DOSSIER_LEGAL_STATUTORY_DISCLAIMER);
     assert.strictEqual(fromBuilder.legalAndProvenance.dataLicenseAttribution, DOSSIER_DATA_LICENSE_ATTRIBUTION);
@@ -159,10 +163,9 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
     assert.deepStrictEqual(fromBuilder.municipalRates, fromService.municipalRates);
     assert.strictEqual(fromBuilder.municipalRates.interimUniformModel.rateFactor, 0.01308);
     assert.match(fromBuilder.municipalRates.interimUniformModel.description, /1\.308% Commercial Base/);
-    assert.strictEqual(
-      fromBuilder.legalAndProvenance.cryptographicSealSha256,
-      fromService.legalAndProvenance.cryptographicSealSha256
-    );
+    assert.strictEqual(fromBuilder.legalAndProvenance.sealStatus, 'unsealed_draft');
+    assert.strictEqual(fromBuilder.legalAndProvenance.shortCode, '');
+    assert.match(fromService.legalAndProvenance.shortCode, /^CW-[A-F0-9]{8}$/);
   });
 
   test('3. Unvalued parcels honor includeUnvaluedExplanatoryNote (included for service, omitted for fallback)', async () => {
@@ -282,7 +285,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
     assert.strictEqual('pdfBinarySha256' in withoutOptionals.legalAndProvenance, false);
   });
 
-  test('6. Headless buildDossierPdfDocument fallback delegates to shared builder and produces valid PDF with CW- shortCode', async () => {
+  test('6. Headless buildDossierPdfDocument fallback produces valid unsealed offline preview PDF without unregistered CW- shortCode', async () => {
     assert.strictEqual(typeof (globalThis as Record<string, unknown>).window, 'undefined');
 
     const pdfBytes = await buildDossierPdfDocument({
@@ -297,10 +300,12 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
     assert.ok(pdfBytes.length > 2000);
     const loadedDoc = await PDFDocument.load(pdfBytes);
     assert.ok(loadedDoc.getPageCount() >= 1);
-    assert.match(loadedDoc.getSubject() || '', /CW-[A-F0-9]{8}/);
+    const subject = loadedDoc.getSubject() || '';
+    assert.match(subject, /Unsealed Offline Preview/i);
+    assert.doesNotMatch(subject, /CW-[A-F0-9]{8}/, 'Offline preview PDF must never stamp an unregistered CW- shortCode');
   });
 
-  test('7. Bundle Hygiene: feasibilityDossierBuilder.ts has zero runtime imports of server-only or PDF modules and dossierPdfService.ts removed sha256HexBrowserSafe', () => {
+  test('7. Bundle Hygiene: feasibilityDossierBuilder.ts has zero runtime imports of server-only, sealing, or PDF modules and dossierPdfService.ts removed sha256HexBrowserSafe', () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const stripComments = (src: string) =>
       src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
@@ -319,8 +324,8 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
     );
     assert.doesNotMatch(
       builderSrc,
-      /^\s*import\s+(?!type\b)[^;]*?from\s+['"][^'"]*(?:ReportSealEngine|FeasibilityDossierService|pdf-lib)['"]/m,
-      'feasibilityDossierBuilder.ts must never runtime-import ReportSealEngine, FeasibilityDossierService, or pdf-lib'
+      /^\s*import\s+(?!type\b)[^;]*?from\s+['"][^'"]*(?:ReportSealEngine|FeasibilityDossierService|browserSealDigest|pdf-lib)['"]/m,
+      'feasibilityDossierBuilder.ts must never runtime-import ReportSealEngine, FeasibilityDossierService, browserSealDigest, or pdf-lib'
     );
     assert.doesNotMatch(
       dossierPdfSrc,

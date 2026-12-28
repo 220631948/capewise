@@ -62,8 +62,8 @@
 
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import type { SolarScreeningDossier } from '../../types/solarReport';
-import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine';
-import { ReportSealStore } from '../reports/ReportSealStore';
+import { sealAndPersistReport } from '../reports/ReportSealingGateway';
+import type { CanonicalSealPayload } from '../reports/types';
 import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
@@ -399,10 +399,8 @@ async function sealPdfArtifact(
   options: SolarDossierPdfOptions
 ): Promise<{ sealRecord: any; pdfBytes: Uint8Array }> {
   const manifest = dossier.manifest;
-  const crypto = await import('node:crypto');
-  const pdfDigest = crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
 
-  const payload = {
+  const canonicalPayload: CanonicalSealPayload = {
     erfNumber: manifest.erfNumber ?? 'UNKNOWN',
     allotmentArea: manifest.suburb ?? 'UNKNOWN',
     valuationZar: 0,
@@ -413,22 +411,20 @@ async function sealPdfArtifact(
     tenantId: manifest.siteId,
   };
 
-  const sealOptions = {
-    parcelId: manifest.siteId,
-    reportType: 'feasibility_dossier' as const,
-    generatedByUserId: options.generatedByUserId,
-    expiresAt: null,
-  };
+  const { sealRecord, pdfBytes: sealedBytes } = await sealAndPersistReport(
+    {
+      canonicalPayload,
+      parcelId: manifest.siteId,
+      reportType: 'feasibility_dossier',
+      dossierProfile: 'TIER_2_FEASIBILITY',
+      generatedByUserId: options.generatedByUserId,
+      expiresAt: null,
+      pdfBytes,
+    },
+    { db: options.sealStoreDb ?? null }
+  );
 
-  const sealRecord = createReportSealRecordWithArtifact(payload, sealOptions, pdfBytes);
-  sealRecord.pdfBinarySha256 = pdfDigest;
-
-  if (options.sealStoreDb) {
-    const store = new ReportSealStore({ db: options.sealStoreDb });
-    await store.saveSeal(sealRecord);
-  }
-
-  return { sealRecord, pdfBytes };
+  return { sealRecord, pdfBytes: sealedBytes };
 }
 
 /**

@@ -479,8 +479,11 @@ import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type Cadastr
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
-import type { ReportSealRecord } from './src/services/reports/types.ts';
-import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
+import type { ReportSealRecord, SealDossierProfile } from './src/services/reports/types.ts';
+import { deriveShortCode } from "./src/services/reports/ReportSealEngine.ts";
+import { sealAndPersistReport } from "./src/services/reports/ReportSealingGateway.ts";
+import { buildDossierPdfFromPayload } from "./src/services/dossierPdfService.ts";
+import { resolveServerTenantBranding } from "./src/services/branding/enterpriseEligibility.ts";
 import {
   SubscriptionStore,
   sanitizeSubscriptionForClient,
@@ -6807,20 +6810,41 @@ async function startServer() {
           fiscalYear: '2025',
         });
       }
-      const sealRecord = createReportSealRecord(mapped.canonical, {
-        parcelId: sg26,
-        reportType: 'due_diligence_dossier',
-        generatedByUserId: (req as any).auth?.identity?.uid,
-        expiresAt: null,
-      });
-      const sealStore = new ReportSealStore({ db });
-      await sealStore.saveSeal(sealRecord);
+      const dossierProfile: SealDossierProfile =
+        payload.dossierProfile === 'TIER_1_FACTUAL' ? 'TIER_1_FACTUAL' : 'TIER_2_FEASIBILITY';
+      const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
+      const { sealRecord, pdfBytes, pdfBinarySha256 } = await sealAndPersistReport(
+        {
+          canonicalPayload: mapped.canonical,
+          parcelId: sg26,
+          reportType: 'feasibility_dossier',
+          dossierProfile,
+          generatedByUserId: (req as any).auth?.identity?.uid,
+          expiresAt: null,
+          renderPdf: async ({ sealId, shortCode }) =>
+            buildDossierPdfFromPayload(
+              {
+                ...payload,
+                dossierProfile,
+                legalAndProvenance: {
+                  ...payload.legalAndProvenance,
+                  cryptographicSealSha256: sealId,
+                  shortCode,
+                },
+              },
+              { branding: resolvedBranding }
+            ),
+        },
+        { db }
+      );
       res.json({
         status: 'sealed',
         sealId: sealRecord.id,
         shortCode: sealRecord.shortCode,
+        pdfBinarySha256,
+        pdfBase64: Buffer.from(pdfBytes).toString('base64'),
         verificationPath: `/api/reports/verify/${sealRecord.shortCode}`,
-        dossierProfile: String(payload.dossierProfile || ''),
+        dossierProfile: sealRecord.dossierProfile ?? dossierProfile,
       });
     } catch (err) {
       planningError(res, err);

@@ -12,20 +12,32 @@
  */
 
 import crypto from 'node:crypto';
-import type { CanonicalSealPayload, ReportSealRecord } from './types.js';
+import type { CanonicalSealPayload, ReportSealRecord, SealDossierProfile } from './types.js';
+
+function canonicalizeValue(val: unknown): unknown {
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val.toISOString();
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => (item === undefined ? null : canonicalizeValue(item)));
+  }
+  if (val !== null && typeof val === 'object') {
+    const record = val as Record<string, unknown>;
+    const sortedKeys = Object.keys(record).sort();
+    const sortedObj: Record<string, unknown> = {};
+    for (const key of sortedKeys) {
+      const entry = record[key];
+      if (entry !== undefined) {
+        sortedObj[key] = canonicalizeValue(entry);
+      }
+    }
+    return sortedObj;
+  }
+  return val;
+}
 
 export function canonicalizeObject(obj: Record<string, any>): string {
-  const sortedKeys = Object.keys(obj).sort();
-  const sortedObj: Record<string, any> = {};
-  for (const key of sortedKeys) {
-    const val = obj[key];
-    if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-      sortedObj[key] = JSON.parse(canonicalizeObject(val));
-    } else {
-      sortedObj[key] = val;
-    }
-  }
-  return JSON.stringify(sortedObj);
+  return JSON.stringify(canonicalizeValue(obj));
 }
 
 export function computeCanonicalPayloadDigest(payload: CanonicalSealPayload): string {
@@ -53,8 +65,12 @@ export function createReportSealRecord(
   options: {
     parcelId: string;
     reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+    dossierProfile?: SealDossierProfile;
     generatedByUserId?: string;
     expiresAt?: string | null;
+    supersedesSealId?: string;
+    statutorySchemeVersion?: string;
+    zoningRuleHash?: string;
   }
 ): ReportSealRecord {
   const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
@@ -76,7 +92,11 @@ export function createReportSealRecord(
     generatedAt: payload.generatedAt,
     expiresAt: options.expiresAt ?? null,
     reportType: options.reportType,
+    ...(options.dossierProfile ? { dossierProfile: options.dossierProfile } : {}),
     canonicalJson,
+    ...(options.supersedesSealId ? { supersedesSealId: options.supersedesSealId } : {}),
+    ...(options.statutorySchemeVersion ? { statutorySchemeVersion: options.statutorySchemeVersion } : {}),
+    ...(options.zoningRuleHash ? { zoningRuleHash: options.zoningRuleHash } : {}),
   };
 }
 
@@ -90,8 +110,12 @@ export function createReportSealRecordWithArtifact(
   options: {
     parcelId: string;
     reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+    dossierProfile?: SealDossierProfile;
     generatedByUserId?: string;
     expiresAt?: string | null;
+    supersedesSealId?: string;
+    statutorySchemeVersion?: string;
+    zoningRuleHash?: string;
   },
   pdfBytes: Uint8Array | Buffer
 ): ReportSealRecord {

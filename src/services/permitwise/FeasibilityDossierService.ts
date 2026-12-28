@@ -56,8 +56,13 @@
 
 import { ErfRecord } from '@/types/spatial';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
-import { computeArtifactDigestAsync } from '@/services/reports/browserSealDigest';
+import {
+  computeArtifactDigestAsync,
+  computeCanonicalPayloadDigestAsync,
+  deriveShortCode,
+} from '@/services/reports/browserSealDigest';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
+import type { CanonicalSealPayload } from '@/services/reports/types';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -150,6 +155,8 @@ export interface FeasibilityDossierPayload {
   legalAndProvenance: {
     cryptographicSealSha256: string;
     shortCode: string;
+    /** Distinguishes authoritative/compiled seals from unsealed offline previews. */
+    sealStatus?: 'sealed' | 'unsealed_draft';
     statutoryDisclaimer: string;
     dataLicenseAttribution: string;
     cadastralSource: string;
@@ -199,7 +206,8 @@ export class FeasibilityDossierService {
       pdfBinarySha256 = await computeArtifactDigestAsync(options.pdfBytes);
     }
 
-    // 1-4. Delegate base payload assembly (rates, zoning rights, canonical SHA-256 seal, provenance)
+    // 1-4. Delegate base payload assembly (rates, zoning rights, provenance)
+    const tenantId = options?.tenantId || 'public';
     const payload = await buildBaseFeasibilityDossierPayload({
       erfNumber: erf,
       sg26Code,
@@ -209,7 +217,7 @@ export class FeasibilityDossierService {
       zoningCode,
       municipalValuationZar: rawValuation,
       profile,
-      tenantId: options?.tenantId || 'public',
+      tenantId,
       generatedAt: generatedIso,
       dossierId,
       address: feature.address,
@@ -218,6 +226,25 @@ export class FeasibilityDossierService {
     });
 
     const zoningResolved = payload.zoning.code !== 'UNAVAILABLE';
+
+    // Server-side deterministic preview digest for compiled payloads;
+    // authoritative persisted seals are minted exclusively by ReportSealingGateway.
+    const canonicalPreviewPayload = {
+      erf,
+      extentM2,
+      zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
+      sg26Code,
+      valuationZar: rawValuation > 0 ? rawValuation : 0,
+      profile,
+      generatedAt: generatedIso,
+      tenantId,
+    };
+    const previewSeal = await computeCanonicalPayloadDigestAsync(
+      canonicalPreviewPayload as unknown as CanonicalSealPayload
+    );
+    payload.legalAndProvenance.cryptographicSealSha256 = previewSeal;
+    payload.legalAndProvenance.shortCode = deriveShortCode(previewSeal);
+    payload.legalAndProvenance.sealStatus = 'sealed';
 
     // 5. Profile-Specific Field Aggregation
     if (profile === 'TIER_2_FEASIBILITY') {

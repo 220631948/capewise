@@ -268,10 +268,16 @@ describe('3. Sealed PDF Generation, Seal Ledger Persistence & Azure Blob Deliver
     const header = Buffer.from(fulfilled.pdfBytes.slice(0, 5)).toString('ascii');
     assert.equal(header, '%PDF-');
 
-    // Verify seal was persisted in ReportSealStore with matching pdfBinarySha256
+    // Verify seal was persisted in ReportSealStore with matching pdfBinarySha256, canonicalJson hash, and dossierProfile
     const storedSeal = await sealStore.getSealById(fulfilled.sealRecord.id);
     assert.ok(storedSeal, 'seal must be persisted in ReportSealStore');
     assert.equal(storedSeal.pdfBinarySha256, fulfilled.pdfBinarySha256);
+    assert.equal(storedSeal.dossierProfile, 'TIER_1_FACTUAL');
+    const canonicalSha = crypto
+      .createHash('sha256')
+      .update(storedSeal.canonicalJson, 'utf8')
+      .digest('hex');
+    assert.equal(storedSeal.id, canonicalSha, 'stored seal id must equal SHA-256(canonicalJson)');
 
     // Verify stored blob bytes match seal SHA-256 so /verify/:sealId succeeds
     const fetched = await fetchVerifiedSealedPdf(storedSeal, blobStore);

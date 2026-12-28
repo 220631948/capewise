@@ -26,6 +26,8 @@ export interface CanonicalSealPayload {
   tenantId: string;
 }
 
+export type SealDossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+
 export interface ReportSealRecord {
   id: string;                    // Full 64-char lowercase SHA-256 Hex Digest
   shortCode: string;             // e.g. "CW-A1B2C3D4"
@@ -41,6 +43,7 @@ export interface ReportSealRecord {
   generatedAt: string;
   expiresAt: string | null;
   reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+  dossierProfile?: SealDossierProfile;
   canonicalJson: string;
   pdfBinarySha256?: string;      // SHA-256 of final PDF artefact bytes (PBI-042)
   supersedesSealId?: string;     // Link to historical baseline that this report replaces (PBI-035)

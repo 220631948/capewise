@@ -329,4 +329,111 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     assert.ok(postBlock.includes('planningLimiter'), 'POST artifact route must be rate-limited via planningLimiter');
   });
 
+  await t.test('11. Persisted dossierProfile accurately classifies Tier 1 and Tier 2 dossiers', () => {
+    const tier1Record: ReportSealRecord = {
+      ...MOCK_SEAL_RECORD,
+      dossierProfile: 'TIER_1_FACTUAL',
+      canonicalJson: JSON.stringify({ erfNumber: '1029', zoningCode: 'SR1' }),
+    };
+    const tier2Record: ReportSealRecord = {
+      ...MOCK_SEAL_RECORD,
+      dossierProfile: 'TIER_2_FEASIBILITY',
+      canonicalJson: JSON.stringify({ erfNumber: '1029', zoningCode: 'SR1' }),
+    };
+
+    const tier1Sanitized = sanitizePublicVerification(
+      tier1Record,
+      verifyArtifactIntegrity(tier1Record, SAMPLE_PDF_BYTES)
+    );
+    const tier2Sanitized = sanitizePublicVerification(
+      tier2Record,
+      verifyArtifactIntegrity(tier2Record, SAMPLE_PDF_BYTES)
+    );
+
+    assert.strictEqual(tier1Sanitized.profileType, 'TIER_1_FACTUAL');
+    assert.strictEqual(tier2Sanitized.profileType, 'TIER_2_FEASIBILITY');
+  });
+
+  await t.test('12. Legacy seals missing pdfBinarySha256 return unregistered (not tampered) on GET ?artifactSha256 and POST /artifact', async () => {
+    const legacySeal: ReportSealRecord = {
+      ...MOCK_SEAL_RECORD,
+      pdfBinarySha256: undefined,
+    };
+    const mockDeps: ReportVerificationDeps = {
+      getSeal: async () => legacySeal,
+    };
+
+    // GET /api/reports/verify/:sealId?artifactSha256=...
+    let getStatus = 200;
+    let getBody: any = null;
+    await handleReportVerification(
+      {
+        params: { sealId: 'CW-A1B2C3D4' },
+        query: { artifactSha256: SAMPLE_PDF_SHA256 },
+      } as any,
+      {
+        status(code: number) {
+          getStatus = code;
+          return this;
+        },
+        json(body: any) {
+          getBody = body;
+          return this;
+        },
+      } as any,
+      mockDeps
+    );
+    assert.strictEqual(getStatus, 200);
+    assert.strictEqual(getBody.status, 'unregistered', 'Legacy seal without pdfBinarySha256 must return unregistered, not tampered');
+    assert.strictEqual(getBody.artifactVerified, undefined);
+
+    // POST /api/reports/verify/:sealId/artifact
+    let postStatus = 200;
+    let postBody: any = null;
+    await handleArtifactVerification(
+      {
+        params: { sealId: 'CW-A1B2C3D4' },
+        body: { artifactSha256: SAMPLE_PDF_SHA256 },
+      } as any,
+      {
+        status(code: number) {
+          postStatus = code;
+          return this;
+        },
+        json(body: any) {
+          postBody = body;
+          return this;
+        },
+      } as any,
+      mockDeps
+    );
+    assert.strictEqual(postStatus, 200);
+    assert.strictEqual(postBody.status, 'unregistered', 'POST /artifact on legacy seal must return unregistered, not tampered');
+    assert.strictEqual(postBody.artifactVerified, undefined);
+
+    // POST /artifact with tampered digest on a modern seal -> tampered
+    let tamperedStatus = 200;
+    let tamperedBody: any = null;
+    await handleArtifactVerification(
+      {
+        params: { sealId: 'CW-A1B2C3D4' },
+        body: { artifactSha256: TAMPERED_PDF_SHA256 },
+      } as any,
+      {
+        status(code: number) {
+          tamperedStatus = code;
+          return this;
+        },
+        json(body: any) {
+          tamperedBody = body;
+          return this;
+        },
+      } as any,
+      { getSeal: async () => MOCK_SEAL_RECORD }
+    );
+    assert.strictEqual(tamperedStatus, 200);
+    assert.strictEqual(tamperedBody.status, 'tampered');
+    assert.strictEqual(tamperedBody.artifactVerified, false);
+  });
+
 });

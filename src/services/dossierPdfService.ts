@@ -129,6 +129,49 @@ function createDossierPalette(rgb: RgbFactory, branding: ResolvedPdfBranding): D
 }
 
 /**
+ * Returns true only when the payload carries a valid server-issued SHA-256 seal
+ * and CW- short code (and is not explicitly marked as an unsealed offline draft).
+ */
+function isAuthoritativelySealed(payload: FeasibilityDossierPayload): boolean {
+  const prov = payload.legalAndProvenance;
+  return (
+    prov.sealStatus !== 'unsealed_draft' &&
+    /^[a-f0-9]{64}$/i.test(prov.cryptographicSealSha256 || '') &&
+    /^CW-[A-F0-9]{8}$/i.test(prov.shortCode || '')
+  );
+}
+
+/**
+ * Draws a prominent unsealed offline draft watermark banner on unsealed previews.
+ */
+function drawUnsealedDraftWatermark(
+  page: PDFPage,
+  fontBold: PDFFont,
+  colors: Pick<DossierPalette, 'alertAmberBg' | 'alertAmberText' | 'alertRedText'>
+) {
+  const { width } = page.getSize();
+  page.drawRectangle({
+    x: 36,
+    y: 48,
+    width: width - 72,
+    height: 14,
+    color: colors.alertAmberBg,
+    borderColor: colors.alertAmberText,
+    borderWidth: 0.6,
+  });
+  page.drawText(
+    'UNVERIFIED OFFLINE PREVIEW - NOT SEALED ON CAPEWISE VERIFICATION LEDGER',
+    {
+      x: 44,
+      y: 52,
+      size: 6.8,
+      font: fontBold,
+      color: colors.alertRedText,
+    }
+  );
+}
+
+/**
  * Draws the standardized footer with seal, short code, and statutory notice.
  */
 function drawPageFooter(
@@ -138,11 +181,19 @@ function drawPageFooter(
   payload: FeasibilityDossierPayload,
   pageIndex: number,
   totalPages: number,
-  colors: Pick<DossierPalette, 'dividerColor' | 'textMuted' | 'primaryDark'>
+  colors: Pick<
+    DossierPalette,
+    'dividerColor' | 'textMuted' | 'primaryDark' | 'alertAmberBg' | 'alertAmberText' | 'alertRedText'
+  >
 ) {
-  const { dividerColor, textMuted, primaryDark } = colors;
+  const { dividerColor, textMuted, primaryDark, alertAmberText } = colors;
   const { width } = page.getSize();
   const footerY = 24;
+  const isSealed = isAuthoritativelySealed(payload);
+
+  if (!isSealed) {
+    drawUnsealedDraftWatermark(page, fontBold, colors);
+  }
 
   // Divider line
   page.drawLine({
@@ -164,17 +215,30 @@ function drawPageFooter(
     }
   );
 
-  // Verification short code and URL
-  page.drawText(
-    `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
-    {
-      x: 36,
-      y: footerY + 2,
-      size: 6.5,
-      font: fontBold,
-      color: primaryDark,
-    }
-  );
+  // Verification short code and URL (only for authoritatively sealed dossiers)
+  if (isSealed) {
+    page.drawText(
+      `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
+      {
+        x: 36,
+        y: footerY + 2,
+        size: 6.5,
+        font: fontBold,
+        color: primaryDark,
+      }
+    );
+  } else {
+    page.drawText(
+      'UNSEALED OFFLINE DRAFT   |   NOT REGISTERED ON VERIFICATION LEDGER (NO OFFICIAL SEAL)',
+      {
+        x: 36,
+        y: footerY + 2,
+        size: 6.5,
+        font: fontBold,
+        color: alertAmberText,
+      }
+    );
+  }
 
   // Page numbering
   page.drawText(`Page ${pageIndex + 1} of ${totalPages}`, {
@@ -211,13 +275,18 @@ export async function buildDossierPdfFromPayload(
   } = palette;
 
   const isProfileA = payload.dossierProfile === 'TIER_1_FACTUAL';
+  const isSealed = isAuthoritativelySealed(payload);
   const pdfDoc = await PDFDocument.create();
 
   const brandName = resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise';
   const titlePrefix = isProfileA ? `${brandName} Factual Snapshot` : `${brandName} Feasibility Dossier`;
   pdfDoc.setTitle(`${titlePrefix} - Erf ${payload.property.erfNumber} ${payload.property.suburb}`);
   pdfDoc.setAuthor(resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise Spatial Intelligence Engine');
-  pdfDoc.setSubject(`Property Intelligence Report: Erf ${payload.property.erfNumber} [${payload.legalAndProvenance.shortCode}]`);
+  pdfDoc.setSubject(
+    isSealed
+      ? `Property Intelligence Report: Erf ${payload.property.erfNumber} [${payload.legalAndProvenance.shortCode}]`
+      : `Property Intelligence Report (Unsealed Offline Preview): Erf ${payload.property.erfNumber}`
+  );
   pdfDoc.setCreationDate(new Date(payload.generatedAt));
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -280,13 +349,18 @@ export async function buildDossierPdfFromPayload(
     color: rgb(0.92, 0.97, 1),
   });
 
-  page1.drawText(`SHORT CODE: ${payload.legalAndProvenance.shortCode}`, {
-    x: pageWidth - 180,
-    y: pageHeight - 32,
-    size: 9,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
+  page1.drawText(
+    isSealed
+      ? `SHORT CODE: ${payload.legalAndProvenance.shortCode}`
+      : 'STATUS: UNSEALED OFFLINE DRAFT',
+    {
+      x: pageWidth - 180,
+      y: pageHeight - 32,
+      size: 9,
+      font: fontBold,
+      color: rgb(1, 1, 1),
+    }
+  );
 
   page1.drawText(`DATE: ${payload.generatedAt.slice(0, 10)} UTC`, {
     x: pageWidth - 180,
@@ -981,34 +1055,47 @@ export async function buildDossierPdfDocument(
   let payload: FeasibilityDossierPayload;
   if (typeof window !== 'undefined' && typeof fetch === 'function') {
     const parcelId = `ERF-${erfNumber}`;
-    const resp = await fetch(
-      resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(parcelId)}/dossier/compile`),
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          feature: {
-            id: parcelId,
-            erfNumber,
-            suburb,
-            allotmentArea: suburb,
-            areaSqm: extentM2 ?? 540,
-            zoning: zoningCode,
-            lastValuation: municipalValuationZar ?? 0,
-            center: coordinates ? { lng: coordinates[0], lat: coordinates[1] } : undefined,
+    try {
+      const resp = await fetch(
+        resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(parcelId)}/dossier/compile`),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            feature: {
+              id: parcelId,
+              erfNumber,
+              suburb,
+              allotmentArea: suburb,
+              areaSqm: extentM2 ?? 540,
+              zoning: zoningCode,
+              lastValuation: municipalValuationZar ?? 0,
+              center: coordinates ? { lng: coordinates[0], lat: coordinates[1] } : undefined,
+            },
+            profile: 'TIER_1_FACTUAL',
+          }),
+        }
+      );
+      const body = await resp.json().catch(() => null as Record<string, unknown> | null);
+      if (!resp.ok || !body || typeof body !== 'object' || !('property' in body)) {
+        payload = await buildLocalTier1FallbackPayload(options);
+      } else {
+        // Compiled previews are not yet sealed on the server verification ledger;
+        // mark as unsealed_draft so offline/quick exports never display unregistered CW- codes.
+        const compiled = body as unknown as FeasibilityDossierPayload;
+        payload = {
+          ...compiled,
+          legalAndProvenance: {
+            ...compiled.legalAndProvenance,
+            cryptographicSealSha256: '',
+            shortCode: '',
+            sealStatus: 'unsealed_draft',
           },
-          profile: 'TIER_1_FACTUAL',
-        }),
+        };
       }
-    );
-    const body = await resp.json().catch(() => null as Record<string, unknown> | null);
-    if (!resp.ok || !body || typeof body !== 'object' || !('property' in body)) {
-      const msg =
-        (body && typeof body.error === 'string' && body.error.trim()) ||
-        `Failed to compile feasibility dossier (HTTP ${resp.status}).`;
-      throw new Error(msg);
+    } catch {
+      payload = await buildLocalTier1FallbackPayload(options);
     }
-    payload = body as unknown as FeasibilityDossierPayload;
   } else {
     payload = await buildLocalTier1FallbackPayload(options);
   }
@@ -1077,25 +1164,12 @@ function sanitizePdfText(value: string): string {
     .replace(/[^\x20-\x7E]/g, ' ');
 }
 
-function computeSimpleVerificationDigest(seed: string): { shortCode: string; digestHex: string } {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < seed.length; i++) {
-    const c = seed.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
-  }
-  const hex = `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
-  return {
-    shortCode: `CW-${hex.slice(0, 8).toUpperCase()}`,
-    digestHex: hex,
-  };
-}
-
 /**
  * Generates a branded A4 vector PDF summary for statutory due-diligence dossiers
  * (rezoning wizard, heritage screening, valuation appeal) with verified source
- * provenance, cryptographic verification footer, and mandatory statutory disclaimers.
+ * provenance and mandatory statutory disclaimers.
+ * Client-generated summaries are clearly marked as unsealed advisory previews
+ * and never mint unregistered CW- short codes.
  * Keeps pdf-lib dynamically imported to avoid bloating initial client bundles.
  */
 export async function buildStatutorySummaryPdf(
@@ -1106,21 +1180,10 @@ export async function buildStatutorySummaryPdf(
   const palette = createDossierPalette(rgb, resolvedBranding);
   const pdfDoc = await PDFDocument.create();
   const generatedAt = options.provenance.retrievedAt || new Date().toISOString();
-  const digestSeed = JSON.stringify({
-    type: options.dossierType,
-    erf: options.erfNumber,
-    parcelId: options.parcelId,
-    projectId: options.projectId,
-    dossierId: options.dossierId,
-    version: options.version,
-    provenance: options.provenance,
-    generatedAt,
-  });
-  const { shortCode, digestHex } = computeSimpleVerificationDigest(digestSeed);
 
   pdfDoc.setTitle(sanitizePdfText(`${options.title} - Erf ${options.erfNumber}`));
   pdfDoc.setAuthor('CapeWise Spatial Intelligence Engine');
-  pdfDoc.setSubject(sanitizePdfText(`Statutory Dossier [${shortCode}] - Erf ${options.erfNumber}`));
+  pdfDoc.setSubject(sanitizePdfText(`Statutory Dossier (Unsealed Advisory Preview) - Erf ${options.erfNumber}`));
   pdfDoc.setCreationDate(new Date(generatedAt));
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -1156,15 +1219,15 @@ export async function buildStatutorySummaryPdf(
     font: fontRegular,
     color: rgb(0.92, 0.97, 1),
   });
-  page.drawText(`CODE: ${shortCode}`, {
-    x: pageWidth - 155,
+  page.drawText('STATUS: UNSEALED PREVIEW', {
+    x: pageWidth - 165,
     y: pageHeight - 30,
     size: 8.5,
     font: fontBold,
     color: rgb(1, 1, 1),
   });
   page.drawText(`VERSION: v${options.version} | ${generatedAt.slice(0, 10)}`, {
-    x: pageWidth - 155,
+    x: pageWidth - 165,
     y: pageHeight - 46,
     size: 7.5,
     font: fontRegular,
@@ -1355,14 +1418,14 @@ export async function buildStatutorySummaryPdf(
     );
     p.drawText(
       sanitizePdfText(
-        `VERIFICATION: https://capewise.io/verify/${shortCode}  |  PROVENANCE: ${options.provenance.parcelSource}  |  DIGEST: ${digestHex}`
+        `UNSEALED ADVISORY PREVIEW  |  NOT REGISTERED ON VERIFICATION LEDGER  |  PROVENANCE: ${options.provenance.parcelSource}`
       ),
       {
         x: marginX,
         y: footerY + 2,
         size: 6.3,
         font: fontBold,
-        color: palette.primaryDark,
+        color: palette.alertAmberText,
       }
     );
     p.drawText(`Page ${i + 1} of ${totalPages}`, {

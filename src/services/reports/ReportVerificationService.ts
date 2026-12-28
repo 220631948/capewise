@@ -25,6 +25,7 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { ReportSealRecord, PublicVerificationResult } from './types.ts';
+import { verifyArtifactIntegrity } from './ReportSealStore.ts';
 
 // ---------------------------------------------------------------------------
 // Constants & Types
@@ -164,22 +165,28 @@ export function sanitizePublicVerification(
 ): SanitizedPublicVerification {
   const statutoryCurrency = evaluateStatutoryCurrency(record.generatedAt);
 
-  // Derive profile type from record or canonical json
+  // Derive profile type from explicit record.dossierProfile first, falling back to canonicalJson for legacy seals
   let profileType: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' = 'TIER_2_FEASIBILITY';
-  try {
-    if (record.canonicalJson) {
-      const parsed = JSON.parse(record.canonicalJson);
-      if (parsed.dossierProfile === 'TIER_1_FACTUAL') {
-        profileType = 'TIER_1_FACTUAL';
+  if (record.dossierProfile === 'TIER_1_FACTUAL' || record.dossierProfile === 'TIER_2_FEASIBILITY') {
+    profileType = record.dossierProfile;
+  } else {
+    try {
+      if (record.canonicalJson) {
+        const parsed = JSON.parse(record.canonicalJson);
+        if (parsed.dossierProfile === 'TIER_1_FACTUAL' || parsed.profile === 'TIER_1_FACTUAL') {
+          profileType = 'TIER_1_FACTUAL';
+        }
       }
+    } catch {
+      // fallback default
     }
-  } catch {
-    // fallback default
   }
 
   // Determine artifact verification status if artifact digest was evaluated
   let artifactVerified: boolean | undefined = undefined;
-  if (options?.artifactSha256) {
+  if (verification.status === 'unregistered') {
+    artifactVerified = undefined;
+  } else if (options?.artifactSha256) {
     const cleanArtifactSha = options.artifactSha256.toLowerCase().trim();
     artifactVerified = Boolean(
       record.pdfBinarySha256 &&
@@ -272,32 +279,12 @@ export async function handleReportVerification(
     let verification: PublicVerificationResult;
 
     if (queryArtifactSha && queryArtifactSha.length === 64) {
-      // Evaluate artifact SHA query directly
       const cleanSha = queryArtifactSha.toLowerCase();
-      const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === cleanSha);
-      verification = {
-        status: matches ? 'verified' : 'tampered',
-        sealId: record.id,
-        shortCode: record.shortCode,
-        verifiedAt: new Date().toISOString(),
-        attestationText: matches
-          ? 'Artefact digest matches sealed record — document intact'
-          : 'Artefact digest does NOT match sealed record — document may have been altered',
-        integrityClaim: matches
-          ? `SHA-256 of PDF bytes (${cleanSha.slice(0, 16)}…) matches sealed record digest`
-          : `SHA-256 of queried bytes (${cleanSha.slice(0, 16)}…) does NOT match sealed record digest`,
-        issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
-        sourceTruthClaim: matches
-          ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
-          : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
-        professionalApprovalClaim: matches
-          ? 'Not a substitute for SACPLAN-registered professional advice'
-          : 'Not applicable — artefact integrity failed, professional approval void',
-      };
+      verification = verifyArtifactIntegrity(record, { sha256: cleanSha });
 
       const sanitized = sanitizePublicVerification(record, verification, {
         artifactSha256: cleanSha,
-        artifactMatches: matches,
+        artifactMatches: verification.status === 'verified',
       });
       res.json(sanitized);
       return;
@@ -411,31 +398,11 @@ export async function handleArtifactVerification(
       return;
     }
 
-    const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === artifactDigest);
-
-    const verification: PublicVerificationResult = {
-      status: matches ? 'verified' : 'tampered',
-      sealId: record.id,
-      shortCode: record.shortCode,
-      verifiedAt: new Date().toISOString(),
-      attestationText: matches
-        ? 'Artefact digest matches sealed record — document intact'
-        : 'Artefact digest does NOT match sealed record — document may have been altered',
-      integrityClaim: matches
-        ? `SHA-256 of PDF bytes (${artifactDigest.slice(0, 16)}…) matches sealed record digest`
-        : `SHA-256 of submitted bytes (${artifactDigest.slice(0, 16)}…) does NOT match sealed record digest`,
-      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
-      sourceTruthClaim: matches
-        ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
-        : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
-      professionalApprovalClaim: matches
-        ? 'Not a substitute for SACPLAN-registered professional advice'
-        : 'Not applicable — artefact integrity failed, professional approval void',
-    };
+    const verification = verifyArtifactIntegrity(record, { sha256: artifactDigest });
 
     const sanitized = sanitizePublicVerification(record, verification, {
       artifactSha256: artifactDigest,
-      artifactMatches: matches,
+      artifactMatches: verification.status === 'verified',
     });
 
     res.json(sanitized);

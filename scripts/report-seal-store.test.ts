@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ReportSealStore } from '../src/services/reports/ReportSealStore.js';
+import { ReportSealStore, SealAlreadyExistsError } from '../src/services/reports/ReportSealStore.js';
 import type { ReportSealRecord } from '../src/services/reports/types.js';
 
 function createFakeFirestore() {
@@ -136,4 +136,56 @@ test('ReportSealStore: getSealByIdOrShortCode returns null for nonexistent seal'
 
   const notFound = await sealStore.getSealByIdOrShortCode('CW-UNKNOWN9');
   assert.equal(notFound, null);
+});
+
+test('ReportSealStore: saveSeal enforces write-once immutability via get/set fallback and create()', async () => {
+  // 1. Fake Firestore without docRef.create() -> falls back to get() existence check
+  const fakeDbFallback = createFakeFirestore();
+  const storeFallback = new ReportSealStore({ db: fakeDbFallback as any });
+  await storeFallback.saveSeal(mockSeal);
+
+  await assert.rejects(
+    () => storeFallback.saveSeal({ ...mockSeal, valuationZar: 9999999 }),
+    (err: unknown) => err instanceof SealAlreadyExistsError && err.code === 'SEAL_ALREADY_EXISTS' && err.status === 409
+  );
+
+  // Original record remains untouched
+  const unchanged = await storeFallback.getSealById(mockSeal.id);
+  assert.equal(unchanged?.valuationZar, 5000000);
+
+  // 2. Fake Firestore with atomic docRef.create() -> throws ALREADY_EXISTS mapped to SealAlreadyExistsError
+  const storeMap = new Map<string, Record<string, unknown>>();
+  const fakeDbCreate = {
+    collection: (collName: string) => ({
+      doc: (docId: string) => {
+        const key = `${collName}/${docId}`;
+        return {
+          create: async (data: Record<string, unknown>) => {
+            if (storeMap.has(key)) {
+              const err = new Error('ALREADY_EXISTS') as Error & { code: number };
+              err.code = 6;
+              throw err;
+            }
+            storeMap.set(key, { ...data });
+          },
+          get: async () => ({
+            exists: storeMap.has(key),
+            data: () => storeMap.get(key) || null,
+          }),
+          set: async (data: Record<string, unknown>) => {
+            storeMap.set(key, { ...data });
+          },
+        };
+      },
+    }),
+  };
+  const storeCreate = new ReportSealStore({ db: fakeDbCreate as any });
+  await storeCreate.saveSeal(mockSeal);
+
+  await assert.rejects(
+    () => storeCreate.saveSeal({ ...mockSeal, valuationZar: 1 }),
+    (err: unknown) => err instanceof SealAlreadyExistsError && err.status === 409
+  );
+  const unchangedCreate = await storeCreate.getSealById(mockSeal.id);
+  assert.equal(unchangedCreate?.valuationZar, 5000000);
 });

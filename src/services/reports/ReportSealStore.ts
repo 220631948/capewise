@@ -47,6 +47,18 @@ function stripUndefinedDeep(value: unknown): unknown {
   return value;
 }
 
+export class SealAlreadyExistsError extends Error {
+  public readonly code = 'SEAL_ALREADY_EXISTS';
+  public readonly status = 409;
+  public readonly sealId: string;
+
+  constructor(sealId: string) {
+    super(`Report seal "${sealId}" already exists and cannot be overwritten.`);
+    this.name = 'SealAlreadyExistsError';
+    this.sealId = sealId;
+  }
+}
+
 export class ReportSealStore {
   private collectionName = 'report_seals';
 
@@ -56,7 +68,31 @@ export class ReportSealStore {
     const docRef = this.deps.db.collection(this.collectionName).doc(record.id);
     // Firestore rejects any `undefined` in a document; optional record fields
     // that were never supplied must be absent, not undefined.
-    await docRef.set(stripUndefinedDeep(record) as Record<string, unknown>);
+    const payload = stripUndefinedDeep(record) as Record<string, unknown>;
+
+    // Prefer native Firestore create() for atomic server-side write-once immutability.
+    if (typeof docRef.create === 'function') {
+      try {
+        await docRef.create(payload);
+        return;
+      } catch (err: any) {
+        const code = err?.code;
+        if (code === 6 || code === 'ALREADY_EXISTS' || code === 'already-exists') {
+          throw new SealAlreadyExistsError(record.id);
+        }
+        throw err;
+      }
+    }
+
+    // Fallback for test doubles implementing get()/set() without create().
+    if (typeof docRef.get === 'function') {
+      const existing = await docRef.get();
+      if (existing?.exists) {
+        throw new SealAlreadyExistsError(record.id);
+      }
+    }
+
+    await docRef.set(payload);
   }
 
   async getSealById(id: string): Promise<ReportSealRecord | null> {
@@ -147,9 +183,9 @@ export class ReportSealStore {
  * - 'tampered'   when stored pdfBinarySha256 differs from computed digest
  * - 'unregistered' when no record exists for the seal id
  */
-export function verifyArtifactIntegrity(
+export function verifyArtifactDigestIntegrity(
   record: ReportSealRecord | null,
-  pdfBytes: Uint8Array | Buffer
+  artifactDigest: string
 ): PublicVerificationResult {
   const now = new Date().toISOString();
 
@@ -166,8 +202,8 @@ export function verifyArtifactIntegrity(
     };
   }
 
-  const computedDigest = computeArtifactDigest(pdfBytes);
-  const storedDigest = record.pdfBinarySha256;
+  const computedDigest = artifactDigest.trim().toLowerCase();
+  const storedDigest = record.pdfBinarySha256?.trim().toLowerCase();
 
   if (!storedDigest) {
     return {
@@ -214,6 +250,17 @@ export function verifyArtifactIntegrity(
     sourceTruthClaim: 'Cannot confirm source truth — artefact bytes have been modified post-seal',
     professionalApprovalClaim: 'Not applicable — artefact integrity failed, professional approval void',
   };
+}
+
+export function verifyArtifactIntegrity(
+  record: ReportSealRecord | null,
+  pdfBytesOrDigest: Uint8Array | Buffer | { sha256: string }
+): PublicVerificationResult {
+  const computedDigest =
+    pdfBytesOrDigest instanceof Uint8Array || Buffer.isBuffer(pdfBytesOrDigest)
+      ? computeArtifactDigest(pdfBytesOrDigest)
+      : pdfBytesOrDigest.sha256;
+  return verifyArtifactDigestIntegrity(record, computedDigest);
 }
 
 /**

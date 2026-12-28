@@ -125,7 +125,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedSeal, setCopiedSeal] = useState(false);
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
-  const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
+  const [sealInfo, setSealInfo] = useState<{
+    shortCode: string;
+    verificationPath: string;
+    sealId?: string;
+    pdfBinarySha256?: string;
+    pdfBase64?: string;
+  } | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
   const [isCommercialCheckoutOpen, setIsCommercialCheckoutOpen] = useState(false);
   const [guestEntitledToken, setGuestEntitledToken] = useState<string | null>(null);
@@ -262,10 +268,16 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setTimeout(() => setCopiedSeal(false), 2000);
   };
 
-  // PBI-032: register the computed dossier in the server seal ledger so the
-  // public /api/reports/verify endpoint can resolve the short code.
+  // PBI-032 / Server-Authoritative Gateway: register the compiled dossier in the
+  // server seal ledger and receive the server-sealed PDF bytes + short code.
   // Injects Bearer token from Firebase Auth.
-  const handleRegisterSeal = async (): Promise<string | null> => {
+  const handleRegisterSeal = async (): Promise<{
+    shortCode: string;
+    verificationPath: string;
+    sealId?: string;
+    pdfBinarySha256?: string;
+    pdfBase64?: string;
+  } | null> => {
     if (!dossier || !feature.center) {
       setSealError('Missing dossier or parcel center — cannot anchor the seal.');
       setSealState('error');
@@ -306,10 +318,35 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
       const shortCode = String(json.shortCode || dossier.legalAndProvenance.shortCode);
       const verificationPath = String(json.verificationPath || `/api/reports/verify/${shortCode}`);
-      setSealInfo({ shortCode, verificationPath });
+      const sealId = typeof json.sealId === 'string' ? json.sealId : undefined;
+      const pdfBinarySha256 =
+        typeof json.pdfBinarySha256 === 'string' ? json.pdfBinarySha256 : undefined;
+      const pdfBase64 = typeof json.pdfBase64 === 'string' ? json.pdfBase64 : undefined;
+
+      const resolvedInfo = {
+        shortCode,
+        verificationPath,
+        sealId,
+        pdfBinarySha256,
+        pdfBase64,
+      };
+      setSealInfo(resolvedInfo);
       setSealState('registered');
-      dossier.legalAndProvenance.shortCode = shortCode;
-      return shortCode;
+      setDossier((prev) =>
+        prev
+          ? {
+              ...prev,
+              legalAndProvenance: {
+                ...prev.legalAndProvenance,
+                shortCode,
+                ...(sealId ? { cryptographicSealSha256: sealId } : {}),
+                ...(pdfBinarySha256 ? { pdfBinarySha256 } : {}),
+                sealStatus: 'sealed',
+              },
+            }
+          : prev
+      );
+      return resolvedInfo;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Seal registration failed.';
       setSealError(msg);
@@ -318,7 +355,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     }
   };
 
-  // Real Vector PDF download using pdf-lib (buildDossierPdfFromPayload)
+  // Official server-sealed Vector PDF download (uses server-sealed bytes from
+  // ReportSealingGateway when available, falling back to dynamic client renderer).
   const handleDownloadVectorPdf = async () => {
     if (!dossier) return;
 
@@ -341,21 +379,41 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
     try {
       // Auto-register seal if not yet registered. Block the download until
-      // registration succeeds (QDR-130: extend until fulfilled — do not ship an
-      // unregistered/unsealed paid artifact).
-      if (sealState !== 'registered') {
-        const registered = await handleRegisterSeal();
-        if (!registered) {
+      // registration succeeds so no unregistered/unsealed paid artifact is shipped.
+      let activeSealInfo = sealState === 'registered' ? sealInfo : null;
+      if (!activeSealInfo) {
+        activeSealInfo = await handleRegisterSeal();
+        if (!activeSealInfo) {
           setPdfError('Seal registration failed — download blocked until the seal is registered. Please retry.');
           return;
         }
       }
 
-      // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
-      const brandingPromise = fetchActiveTenantBranding();
-      const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
-      const resolvedBranding = await brandingPromise;
-      const pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });
+      const resolvedBranding = await fetchActiveTenantBranding();
+      let pdfBytes: Uint8Array;
+      if (activeSealInfo.pdfBase64) {
+        const binaryStr = window.atob(activeSealInfo.pdfBase64);
+        pdfBytes = new Uint8Array(binaryStr.length);
+        for (let i = 0; i < binaryStr.length; i += 1) {
+          pdfBytes[i] = binaryStr.charCodeAt(i);
+        }
+      } else {
+        // Fallback for non-gateway responses (dynamically imported to defer pdf-lib)
+        const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
+        const sealedPayload: FeasibilityDossierPayload = {
+          ...dossier,
+          legalAndProvenance: {
+            ...dossier.legalAndProvenance,
+            shortCode: activeSealInfo.shortCode,
+            ...(activeSealInfo.sealId ? { cryptographicSealSha256: activeSealInfo.sealId } : {}),
+            ...(activeSealInfo.pdfBinarySha256
+              ? { pdfBinarySha256: activeSealInfo.pdfBinarySha256 }
+              : {}),
+            sealStatus: 'sealed',
+          },
+        };
+        pdfBytes = await buildDossierPdfFromPayload(sealedPayload, { branding: resolvedBranding });
+      }
 
       // Trigger browser download
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
