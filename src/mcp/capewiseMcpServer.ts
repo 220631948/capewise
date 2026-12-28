@@ -31,6 +31,7 @@
  *   - get_satellite_ndvi tool: Sentinel-2 STAC NDVI with 90-day low-cloud fallback
  *
  * DEPENDENCIES:
+ *   - @capewise/privacy-egress (serializeMcpToolResponse)
  *   - @modelcontextprotocol/sdk/server/mcp.js (McpServer)
  *   - @modelcontextprotocol/sdk/types.js (McpError, ErrorCode)
  *   - zod (z)
@@ -45,11 +46,15 @@
  *   Input:
  *     Tool call parameters via MCP JSON-RPC protocol (erf numbers, addresses, coordinates, zoning codes, areas)
  *   Output:
- *     Structured CallToolResult containing formatted JSON text content or structured McpError
+ *     Structured CallToolResult containing allowlist-projected JSON text content or structured McpError
  *
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
+ *   - 2026-12-28: Replaced raw JSON.stringify outputs with centralized allowlist
+ *     serializeMcpToolResponse from @capewise/privacy-egress, stripping actor/userId/
+ *     tenantId/role/sessionId from all 6 tools and projecting property dossiers through
+ *     an explicit safe schema.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -59,6 +64,7 @@
  * ============================================================
  */
 
+import { serializeMcpToolResponse } from '@capewise/privacy-egress';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -120,21 +126,15 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
  * Creates and configures the CapeWise MCP Server with all 6 statutory
  * and environmental spatial intelligence tools registered.
  *
- * @param actorContext Optional principal/tenant/session context. When present
- *   (SSE transport with a verified Firebase ID token), tool results are tagged
- *   with the actor and tenant-scoped data is filtered to the actor's tenantId.
- *   When absent (stdio transport or API-key-only auth), tools operate on public
- *   reference data only.
+ * @param _actorContext Optional principal/tenant/session context bound to the
+ *   transport session for server-side authorization. Identity metadata is never
+ *   echoed in outbound MCP tool responses.
  */
-export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
+export function createCapewiseMcpServer(_actorContext?: McpActorContext | null): McpServer {
   const server = new McpServer({
     name: 'capewise-mcp',
     version: '1.0.0',
   });
-
-  const actorLabel = actorContext
-    ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`
-    : 'actor=unbound';
 
   // ==========================================================================
   // TOOL 1: search_parcels
@@ -256,18 +256,13 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         content: [
           {
             type: 'text',
-            text: JSON.stringify(
-              {
-                success: true,
-                query: cleanQuery,
-                actor: actorLabel,
-                lookupDurationMs: durationMs,
-                matchCount: matches.length,
-                parcels: matches,
-              },
-              null,
-              2
-            ),
+            text: serializeMcpToolResponse('search_parcels', {
+              success: true,
+              query: cleanQuery,
+              lookupDurationMs: durationMs,
+              matchCount: matches.length,
+              parcels: matches,
+            }),
           },
         ],
       };
@@ -339,7 +334,10 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, actor: actorLabel, dossier }, null, 2),
+              text: serializeMcpToolResponse('get_property_dossier', {
+                success: true,
+                dossier,
+              }),
             },
           ],
         };
@@ -413,7 +411,10 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, actor: actorLabel, zoningEnvelope: envelopeData }, null, 2),
+              text: serializeMcpToolResponse('compute_zoning_envelope', {
+                success: true,
+                zoningEnvelope: envelopeData,
+              }),
             },
           ],
         };
@@ -480,35 +481,30 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         content: [
           {
             type: 'text',
-            text: JSON.stringify(
-              {
-                success: true,
-                rates: {
-                  valuationZar: rates.valuationZar,
-                  taxableValueZar: rates.taxableValueZar,
-                  exemptValueZar: rates.exemptValueZar,
-                  monthlyPropertyRatesZar: Number(finalMonthlyRates.toFixed(2)),
-                  pensionerRebateApplied: pensionerRebate,
-                  pensionerRebateZar,
-                  monthlyWaterBaseZar: rates.monthlyWaterBaseZar,
-                  monthlyElectricityBaseZar: rates.monthlyElectricityBaseZar,
-                  monthlyRefuseBaseZar: rates.monthlyRefuseBaseZar,
-                  totalMonthlyUtilityEstimateZar: Number(totalEstimate.toFixed(2)),
-                  isCommercial: rates.isCommercial,
-                  rateFactorApplied: rates.isCommercial
-                    ? rates.band.commercialRateFactor
-                    : rates.band.residentialRateFactor,
-                  valuationBand: rates.band.name,
-                  valuationTier: rates.band.tier,
-                  fiscalYear,
-                  statutoryDisclaimer:
-                    'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
-                },
-                actor: actorLabel,
+            text: serializeMcpToolResponse('calculate_municipal_rates', {
+              success: true,
+              rates: {
+                valuationZar: rates.valuationZar,
+                taxableValueZar: rates.taxableValueZar,
+                exemptValueZar: rates.exemptValueZar,
+                monthlyPropertyRatesZar: Number(finalMonthlyRates.toFixed(2)),
+                pensionerRebateApplied: pensionerRebate,
+                pensionerRebateZar,
+                monthlyWaterBaseZar: rates.monthlyWaterBaseZar,
+                monthlyElectricityBaseZar: rates.monthlyElectricityBaseZar,
+                monthlyRefuseBaseZar: rates.monthlyRefuseBaseZar,
+                totalMonthlyUtilityEstimateZar: Number(totalEstimate.toFixed(2)),
+                isCommercial: rates.isCommercial,
+                rateFactorApplied: rates.isCommercial
+                  ? rates.band.commercialRateFactor
+                  : rates.band.residentialRateFactor,
+                valuationBand: rates.band.name,
+                valuationTier: rates.band.tier,
+                fiscalYear,
+                statutoryDisclaimer:
+                  'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
               },
-              null,
-              2
-            ),
+            }),
           },
         ],
       };
@@ -545,17 +541,12 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  transitSummary: res.data,
-                  lifecycleState: res.state,
-                  attribution: res.sourceAttribution || res.data?.attribution,
-                },
-                null,
-                2
-              ),
+              text: serializeMcpToolResponse('query_overpass_transit', {
+                success: true,
+                transitSummary: res.data,
+                lifecycleState: res.state,
+                attribution: res.sourceAttribution || res.data?.attribution,
+              }),
             },
           ],
         };
@@ -608,17 +599,12 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  earthObservation: result.data,
-                  lifecycleState: result.state,
-                  attribution: result.data?.attribution ?? null,
-                },
-                null,
-                2
-              ),
+              text: serializeMcpToolResponse('get_satellite_ndvi', {
+                success: true,
+                earthObservation: result.data,
+                lifecycleState: result.state,
+                attribution: result.data?.attribution ?? null,
+              }),
             },
           ],
         };

@@ -18,15 +18,16 @@
  *   Called when the deterministic keyword classifier returns 'unknown'.
  *
  * KEY ELEMENTS:
- *   - planWithLlm(request: RunRequest, apiKey?: string): Promise<AgentPlan | null>
+ *   - planWithLlm(request: RunRequest, apiKey?: string, signal?: AbortSignal, options?: LlmPlannerOptions): Promise<AgentPlan | null>
  *
  * DEPENDENCIES:
+ *   - @capewise/privacy-egress (createLlmEgressGateway, PrivacyAuditLogger)
  *   - @google/genai (dynamic import to preserve bundle portability)
  *   - ./dagValidator (validateDagPlan)
  *   - ../types (AgentPlan, RunRequest)
  *
  * DATA FLOW:
- *   Input: RunRequest { query, center?, radiusMeters?, erfNo? }, optional apiKey.
+ *   Input: RunRequest { query, center?, radiusMeters?, erfNo?, suburb? }, optional apiKey/signal/options.
  *   Output: Validated AgentPlan or null on failure.
  *
  * CHANGE NOTES:
@@ -37,6 +38,8 @@
  *   - 2026-12-06: Synced SYSTEM_PROMPT with all 19 tools in REGISTERED_TOOL_NAMES
  *     and fixed schema parameter names (polygonJson, query, items, etc.).
  *   - 2026-12-25: Added optional AbortSignal parameter to cancel planning early.
+ *   - 2026-12-28: Routed all outbound prompts through @capewise/privacy-egress
+ *     LlmEgressGateway for fail-closed field allowlisting and POPIA PII redaction.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -45,8 +48,18 @@
  * ============================================================
  */
 
+import {
+  createLlmEgressGateway,
+  type PrivacyAuditLogger,
+} from '@capewise/privacy-egress';
 import { validateDagPlan } from './dagValidator';
 import type { AgentPlan, RunRequest } from '../types';
+
+export interface LlmPlannerOptions {
+  generateContent?: (prompt: string) => Promise<string | undefined>;
+  auditLogger?: PrivacyAuditLogger;
+  traceId?: string;
+}
 
 export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
@@ -103,7 +116,8 @@ PLANNING RULES:
 export async function planWithLlm(
   request: RunRequest,
   apiKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: LlmPlannerOptions
 ): Promise<AgentPlan | null> {
   if (signal?.aborted) {
     const abortErr = new Error('Agent planning aborted');
@@ -115,83 +129,87 @@ export async function planWithLlm(
     apiKey ||
     (typeof process !== 'undefined' && process.env ? process.env.GEMINI_API_KEY : undefined);
 
-  if (!resolvedKey) {
+  if (!options?.generateContent && !resolvedKey) {
     return null;
   }
 
   try {
-    const { GoogleGenAI, Type } = await import('@google/genai');
-    if (signal?.aborted) {
-      const abortErr = new Error('Agent planning aborted');
-      abortErr.name = 'AbortError';
-      throw abortErr;
-    }
-    const ai = new GoogleGenAI({
-      apiKey: resolvedKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'capewise-agent-planner',
-        },
-      },
-    });
-
-    const prompt = `User Query: "${request.query}"\n` +
-      (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
-      (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
-      (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
-      (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
-      `Generate the optimal tool execution DAG plan.`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: prompt,
-      config: {
-        abortSignal: signal,
-        systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            intent: {
-              type: Type.STRING,
-              description: "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
-            },
-            query: {
-              type: Type.STRING,
-              description: 'The original user query',
-            },
-            steps: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  stepId: {
-                    type: Type.STRING,
-                    description: "Step index (e.g. '1', '2', '3')",
-                  },
-                  toolName: {
-                    type: Type.STRING,
-                    description: 'Exact tool name from the registry',
-                  },
-                  rationale: {
-                    type: Type.STRING,
-                    description: 'Why this step is necessary',
-                  },
-                  input: {
-                    type: Type.OBJECT,
-                    description: 'Input parameters or step references for the tool',
-                  },
-                },
-                required: ['stepId', 'toolName', 'rationale', 'input'],
-              },
+    const transport =
+      options?.generateContent ??
+      (async (sanitizedPrompt: string): Promise<string | undefined> => {
+        const { GoogleGenAI, Type } = await import('@google/genai');
+        if (signal?.aborted) {
+          const abortErr = new Error('Agent planning aborted');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
+        const ai = new GoogleGenAI({
+          apiKey: resolvedKey,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'capewise-agent-planner',
             },
           },
-          required: ['intent', 'query', 'steps'],
-        },
-      },
-    });
+        });
 
-    const rawText = response.text;
+        const response = await ai.models.generateContent({
+          model: 'gemini-3-flash-preview',
+          contents: sanitizedPrompt,
+          config: {
+            abortSignal: signal,
+            systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                intent: {
+                  type: Type.STRING,
+                  description:
+                    "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
+                },
+                query: {
+                  type: Type.STRING,
+                  description: 'The original user query',
+                },
+                steps: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      stepId: {
+                        type: Type.STRING,
+                        description: "Step index (e.g. '1', '2', '3')",
+                      },
+                      toolName: {
+                        type: Type.STRING,
+                        description: 'Exact tool name from the registry',
+                      },
+                      rationale: {
+                        type: Type.STRING,
+                        description: 'Why this step is necessary',
+                      },
+                      input: {
+                        type: Type.OBJECT,
+                        description: 'Input parameters or step references for the tool',
+                      },
+                    },
+                    required: ['stepId', 'toolName', 'rationale', 'input'],
+                  },
+                },
+              },
+              required: ['intent', 'query', 'steps'],
+            },
+          },
+        });
+
+        return response.text;
+      });
+
+    const gateway = createLlmEgressGateway(transport, {
+      surface: 'agent-core:llmPlanner',
+      auditLogger: options?.auditLogger,
+    });
+    const { text: rawText } = await gateway.generatePlan(request, undefined, options?.traceId);
     if (!rawText) return null;
 
     const parsed = JSON.parse(rawText);

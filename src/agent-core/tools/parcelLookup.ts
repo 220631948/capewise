@@ -23,6 +23,7 @@
  *   - createParcelLookupTool(): (deps: AgentEngineDeps) => CapeWiseTool
  *
  * DEPENDENCIES:
+ *   - @capewise/privacy-egress (projectParcelPayload)
  *   - ../types (CapeWiseTool, ToolResult, AgentToolContext, AgentEngineDeps,
  *     LngLat, EvidenceItem)
  *
@@ -30,18 +31,21 @@
  *   Input:
  *     { erfNo?: string; lngLat?: LngLat }
  *   Output:
- *     ToolResult JSON with the parcel feature, or text explaining the miss.
+ *     ToolResult JSON with allowlist-projected parcel feature, or text explaining the miss.
  *
  * CHANGE NOTES:
  *   - 2026-09-06: Initial 3-tier-lookup tool for the agent skeleton.
+ *   - 2026-12-28: Enforced fail-closed allowlist feature projection via
+ *     @capewise/privacy-egress projectParcelPayload before returning ToolResult.
  *
  * AI AGENT NOTES:
  *   - When parcelLookup is absent, fail loudly with a wiring hint rather
  *     than silently degrading to an empty result.
- *   - Evidence stays geometry-only; PII-bearing attributes are the store's
- *     concern (POPIA) and are not logged here.
+ *   - Every parcel feature leaving this tool must pass through projectParcelPayload
+ *     so unapproved upstream attributes are dropped and audit-logged.
  * ============================================================
  */
+import { projectParcelPayload } from '@capewise/privacy-egress';
 import type {
   AgentEngineDeps,
   AgentToolContext,
@@ -109,8 +113,12 @@ export function createParcelLookupTool(
           `Resolved parcel via ${input.erfNo ? `erf ${input.erfNo}` : 'point lookup'}`,
         ],
       };
+      const projected = projectParcelPayload(feature, {
+        surface: 'agent-core:parcel_lookup',
+        traceId: ctx.traceId,
+      });
       return {
-        content: [{ type: 'json', data: feature }],
+        content: [{ type: 'json', data: projected.data }],
         evidence: [evidence],
       };
     },

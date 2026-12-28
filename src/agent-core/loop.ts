@@ -31,6 +31,7 @@
  *   - answerFromSteps(steps, plannedSteps, badges): string
  *
  * DEPENDENCIES:
+ *   - @capewise/privacy-egress (projectAgentToolResult)
  *   - ./planner (planHybrid, planSync)
  *   - ./tools/registry (findTool)
  *   - ./types (all run, plan, tool, and streaming types)
@@ -49,6 +50,9 @@
  *     step duration tracking, and Dual-Mode Hybrid Planner integration.
  *   - 2026-12-25: Propagated ctx.signal AbortSignal through planning and step
  *     execution to stop in-flight work and suppress events after cancellation.
+ *   - 2026-12-28: Enforced fail-closed allowlist step output projection via
+ *     @capewise/privacy-egress projectAgentToolResult before ToolResult enters
+ *     stepResults or SSE events.
  *
  * AI AGENT NOTES:
  *   - The $step input resolver must fail fast on missing references.
@@ -57,6 +61,7 @@
  * ============================================================
  */
 
+import { projectAgentToolResult } from '@capewise/privacy-egress';
 import { planHybrid, planSync } from './planner';
 import { findTool } from './tools/registry';
 import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
@@ -71,6 +76,7 @@ import type {
   CapeWiseTool,
   EvidenceItem,
   RunRequest,
+  ToolResult,
 } from './types';
 
 export class AgentEngine {
@@ -166,11 +172,15 @@ export class AgentEngine {
 
           const reservation = governor.reserve(tool.costEstimateCent);
           const handlerInput = resolvedInput as Record<string, unknown>;
-          result = await tool.handler(
+          const rawResult = await tool.handler(
             handlerInput,
             { ...ctx, traceId }
           );
           this.throwIfAborted(ctx.signal);
+          result = projectAgentToolResult<EvidenceItem>(toolName, rawResult, {
+            surface: `agent-core:loop:${toolName}`,
+            traceId,
+          }).data as ToolResult;
           ok = true;
           governor.commit(reservation.reservedCent);
 

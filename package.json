@@ -9,7 +9,8 @@
   },
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --external:vite --sourcemap --define:import.meta.env=process.env --outfile=dist/server.cjs",
+    "build": "npm run build:privacy && vite build && esbuild server.ts --bundle --platform=node --format=cjs --external:vite --sourcemap --define:import.meta.env=process.env --outfile=dist/server.cjs",
+    "build:privacy": "npm --prefix packages/privacy-egress run build",
     "start": "NODE_ENV=production node dist/server.cjs",
     "preview": "vite preview",
     "seed": "tsx scripts/seed.ts",
@@ -50,7 +51,7 @@
     "docs:specs": "node scripts/qa/verify-specification-suite.mjs",
     "docs:mermaid": "node scripts/qa/verify-mermaid-blocks.mjs",
     "governance:gate": "node scripts/qa/verify-user-facing-governance-leaks.mjs",
-    "prepare": "[ ! -e .git ] || git config core.hooksPath .githooks",
+    "prepare": "([ ! -e .git ] || git config core.hooksPath .githooks) && npm run build:privacy",
     "deploy:hosting": "./scripts/deploy-firebase.sh",
     "deploy:azure": "./scripts/deploy-azure.sh",
     "deploy:all": "./scripts/deploy-all.sh",
@@ -62,6 +63,7 @@
   },
   "dependencies": {
     "@azure/storage-blob": "^12.34.0",
+    "@capewise/privacy-egress": "file:packages/privacy-egress",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

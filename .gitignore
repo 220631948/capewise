@@ -11,6 +11,8 @@ coverage/
 .deploy/
 uploads/
 functions/lib/
+functions/vendor/
+packages/privacy-egress/dist/
 
 # Logs
 *.log

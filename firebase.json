@@ -11,7 +11,11 @@
     "runtime": "nodejs24",
     "predeploy": [
       "npm --prefix functions ci",
-      "npm --prefix functions run build"
+      "npm --prefix functions run build",
+      "node scripts/pack-functions-privacy.mjs --stage"
+    ],
+    "postdeploy": [
+      "node scripts/pack-functions-privacy.mjs --restore"
     ]
   },
   "hosting": {

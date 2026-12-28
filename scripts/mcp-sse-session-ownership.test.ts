@@ -535,7 +535,7 @@ describe('MCP Streamable HTTP session ownership integration', () => {
       assert.equal(apiKeyDeleteRes.status, 403);
       assert.deepEqual(await apiKeyDeleteRes.json(), MCP_SESSION_FORBIDDEN_BODY);
 
-      // 5. User A calls tool on User A's own session -> must succeed (200) and carry User A actorContext
+      // 5. User A calls tool on User A's own session -> must succeed (200) without leaking actorContext identity
       const userAToolRes = await fetch(`${baseUrl}/api/mcp`, {
         method: 'POST',
         headers: {
@@ -550,7 +550,8 @@ describe('MCP Streamable HTTP session ownership integration', () => {
       assert.equal(userAToolRes.status, 200);
       const toolBody = await userAToolRes.text();
       assert.match(toolBody, /"id":2/, 'User A should receive tool call response');
-      assert.match(toolBody, /user-a-admin/, 'Tool response should carry User A actorContext');
+      assert.doesNotMatch(toolBody, /user-a-admin/, 'Tool response must not leak actor userId');
+      assert.doesNotMatch(toolBody, /"actor"\s*:/, 'Tool response must not include actor field');
 
       // 6. User A terminates session via DELETE /api/mcp -> cleaned up, subsequent POST returns 404
       const deleteRes = await fetch(`${baseUrl}/api/mcp`, {
