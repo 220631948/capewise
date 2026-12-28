@@ -9,7 +9,7 @@
  *
  * RESPONSIBILITIES:
  *   - Implement GeospatialDataProvider contract for STAC Sentinel-2 catalog
- *   - Query Element84 Earth Search (AWS Sentinel-2 L2A) and Microsoft Planetary Computer
+ *   - Query Element84 Earth Search (AWS Sentinel-2 L2A) STAC API
  *   - Compute parcel-level NDVI: (NIR - RED) / (NIR + RED) with strict math validation
  *   - Classify canopy health ratings, urban heat resilience tiers, and burn scar risk
  *   - Enforce 15% cloud cover threshold with automatic 90-day historical fallback
@@ -80,6 +80,7 @@ export type BurnScarRiskTier = 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
 
 export interface StacSceneSummary {
   id: string;
+  itemUrl?: string;
   datetime: string;
   cloudCoverPercent: number;
   thumbnailUrl?: string;
@@ -90,6 +91,14 @@ export interface StacSceneSummary {
     sclUrl?: string;
   };
   properties?: Record<string, unknown>;
+}
+
+export interface StacSceneSearchOptions {
+  maxDays?: number;
+  date?: string;
+  maxCloudCover?: number;
+  signal?: AbortSignal;
+  throwOnError?: boolean;
 }
 
 export interface PropertyEarthObservationSummary {
@@ -275,7 +284,6 @@ export class StacSentinelProvider implements GeospatialDataProvider {
   public readonly defaultAttribution = 'Copernicus Sentinel-2 (ESA) via Element84 STAC';
 
   private readonly stacEndpoint = 'https://earth-search.aws.element84.com/v1/search';
-  private readonly fallbackEndpoint = 'https://planetarycomputer.microsoft.com/api/stac/v1/search';
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
     try {
@@ -629,20 +637,33 @@ export class StacSentinelProvider implements GeospatialDataProvider {
   }
 
   /**
-   * Queries public STAC API endpoints (Element84 Earth Search / Planetary Computer)
-   * for recent Sentinel-2 L2A scenes intersecting a bounding box over maxDays.
+   * Queries Element84 Earth Search STAC API for Sentinel-2 L2A scenes
+   * intersecting a bounding box over an explicit ISO date/range or lookback window.
    */
   public async fetchStacScenes(
     bbox: [number, number, number, number],
-    maxDays: number = 90
+    maxDaysOrOptions: number | StacSceneSearchOptions = 90
   ): Promise<StacSceneSummary[]> {
     const [minLng, minLat, maxLng, maxLat] = bbox;
+    const options: StacSceneSearchOptions =
+      typeof maxDaysOrOptions === 'number' ? { maxDays: maxDaysOrOptions } : maxDaysOrOptions;
 
-    const now = new Date();
-    const past = new Date(now.getTime() - maxDays * 24 * 60 * 60 * 1000);
-    const datetimeRange = `${past.toISOString()}/${now.toISOString()}`;
+    let datetimeRange: string;
+    if (options.date) {
+      if (options.date.includes('T')) {
+        datetimeRange = options.date;
+      } else {
+        const [startDate, endDate = startDate] = options.date.split('/');
+        datetimeRange = `${startDate}T00:00:00.000Z/${endDate}T23:59:59.999Z`;
+      }
+    } else {
+      const maxDays = options.maxDays ?? 90;
+      const now = new Date();
+      const past = new Date(now.getTime() - maxDays * 24 * 60 * 60 * 1000);
+      datetimeRange = `${past.toISOString()}/${now.toISOString()}`;
+    }
 
-    const body = {
+    const body: Record<string, unknown> = {
       collections: ['sentinel-2-l2a'],
       bbox: [minLng, minLat, maxLng, maxLat],
       datetime: datetimeRange,
@@ -650,43 +671,76 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       limit: 20
     };
 
+    if (options.maxCloudCover !== undefined && Number.isFinite(options.maxCloudCover)) {
+      body.query = {
+        'eo:cloud_cover': { lte: options.maxCloudCover }
+      };
+    }
+
     try {
-      let res = await fetch(this.stacEndpoint, {
+      const res = await fetch(this.stacEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: options.signal
       });
-
-      if (!res.ok) {
-        // Fallback to Microsoft Planetary Computer
-        res = await fetch(this.fallbackEndpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
-        });
-      }
 
       if (!res.ok) {
         throw new Error(`STAC search failed with status ${res.status}`);
       }
 
-      const json = await res.json();
-      const features = (json.features as Record<string, any>[]) || [];
+      const json = (await res.json()) as {
+        features?: Array<{
+          id: string;
+          collection?: string;
+          links?: Array<{ rel?: string; href?: string }>;
+          properties?: Record<string, unknown>;
+          assets?: Record<string, { href?: string } | undefined>;
+        }>;
+      };
+      const features = json.features ?? [];
 
-      return features.map((scene: any) => ({
-        id: scene.id,
-        datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
-        cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
-        thumbnailUrl: scene.assets?.thumbnail?.href,
-        assets: {
-          redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
-          nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
-          visualUrl: scene.assets?.visual?.href,
-          sclUrl: scene.assets?.scl?.href
-        },
-        properties: scene.properties
-      }));
+      return features.map(scene => {
+        const selfLink = Array.isArray(scene.links)
+          ? scene.links.find(link => link?.rel === 'self' && typeof link.href === 'string')?.href
+          : undefined;
+        const collection =
+          typeof scene.collection === 'string' && scene.collection.length > 0
+            ? scene.collection
+            : 'sentinel-2-l2a';
+        const itemUrl =
+          selfLink ??
+          `https://earth-search.aws.element84.com/v1/collections/${encodeURIComponent(collection)}/items/${encodeURIComponent(String(scene.id))}`;
+        const props = scene.properties ?? {};
+        const cloudCover =
+          typeof props['eo:cloud_cover'] === 'number' ? props['eo:cloud_cover'] : 0;
+        const datetime =
+          (typeof props.datetime === 'string' && props.datetime) ||
+          (typeof props.start_datetime === 'string' && props.start_datetime) ||
+          new Date().toISOString();
+
+        return {
+          id: scene.id,
+          itemUrl,
+          datetime,
+          cloudCoverPercent: cloudCover,
+          thumbnailUrl: scene.assets?.thumbnail?.href,
+          assets: {
+            redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
+            nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
+            visualUrl: scene.assets?.visual?.href,
+            sclUrl: scene.assets?.scl?.href
+          },
+          properties: scene.properties
+        };
+      });
     } catch (err) {
+      const isAbort =
+        Boolean(options.signal?.aborted) ||
+        (err instanceof Error && err.name === 'AbortError');
+      if (isAbort || options.throwOnError) {
+        throw err;
+      }
       console.warn('[StacSentinelProvider] Failed fetching STAC scenes:', err);
       return [];
     }

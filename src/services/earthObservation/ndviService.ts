@@ -26,17 +26,20 @@ import type {
 } from '@/types/earthObservation';
 
 const CANONICAL_NDVI = '(B08-B04)/(B08+B04)' as const;
+export const TITILER_STAC_NDVI_EXPRESSION =
+  '((nir-1000)-(red-1000))/((nir-1000)+(red-1000))' as const;
 const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_TIMEOUT_MS = 10_000;
 const MAX_RESULTS = 20;
 
 /**
- * Raster COG hosts that Sentinel-2 L2A assets legitimately resolve to.
+ * Element84 Earth Search STAC and AWS Sentinel-2 L2A COG hosts that
+ * Sentinel-2 assets legitimately resolve to.
  * Exact hosts only: a suffix match would accept `…amazonaws.com.evil.test`.
  */
-const NDVI_ASSET_HOST_ALLOWLIST: ReadonlySet<string> = new Set([
-  'sentinel-cogs.s3.us-west-2.amazonaws.com',
-  'ai4edataeuwest.blob.core.windows.net'
+export const NDVI_ASSET_HOST_ALLOWLIST: ReadonlySet<string> = new Set([
+  'earth-search.aws.element84.com',
+  'sentinel-cogs.s3.us-west-2.amazonaws.com'
 ]);
 
 export function validateNdviAssetUrl(raw: string): string {
@@ -130,7 +133,11 @@ export function validateNdviQuery(input: Record<string, unknown>): NdviQueryInpu
 
 export function validateNdviTileQuery(input: Record<string, unknown>): void {
   const expression = String(input.expression ?? CANONICAL_NDVI).replace(/\s+/g, '');
-  if (expression !== CANONICAL_NDVI && expression.toLowerCase() !== 'ndvi') {
+  if (
+    expression !== CANONICAL_NDVI &&
+    expression !== TITILER_STAC_NDVI_EXPRESSION &&
+    expression.toLowerCase() !== 'ndvi'
+  ) {
     throw new NdviQueryValidationError('expression is not in the NDVI allowlist');
   }
 
@@ -146,16 +153,25 @@ export function validateNdviTileQuery(input: Record<string, unknown>): void {
   if (input.assetUrl !== undefined) {
     validateNdviAssetUrl(String(input.assetUrl));
   }
+
+  if (input.itemUrl !== undefined) {
+    validateNdviAssetUrl(String(input.itemUrl));
+  }
 }
 
 function dateRange(query: NdviQueryInput): { start: number; end: number } {
-  const [start, end = start] = query.date.split('/').map(value => Date.parse(`${value}T23:59:59.999Z`));
+  const [startDate, endDate = startDate] = query.date.split('/');
+  const start = Date.parse(`${startDate}T00:00:00.000Z`);
+  const end = Date.parse(`${endDate}T23:59:59.999Z`);
   return { start, end };
 }
 
 export function normalizeStacScene(scene: StacSceneSummary, retrievedAt = new Date().toISOString()): NormalizedStacScene {
   const red = scene.assets.redUrl;
   const nir = scene.assets.nirUrl;
+  const itemUrl =
+    scene.itemUrl ??
+    `https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/${encodeURIComponent(scene.id)}`;
   const provenance: EarthObservationProvenance = {
     evidenceTier: 1,
     provider: 'Element84 Earth Search',
@@ -164,11 +180,13 @@ export function normalizeStacScene(scene: StacSceneSummary, retrievedAt = new Da
     retrievedAt,
     sceneId: scene.id,
     acquisitionDate: scene.datetime,
+    itemUrl,
     assetUrls: { red, nir }
   };
 
   return {
     id: scene.id,
+    itemUrl,
     acquisitionDate: scene.datetime,
     cloudCoverPercent: scene.cloudCoverPercent,
     assets: { red, nir, visual: scene.assets.visualUrl },
@@ -176,8 +194,17 @@ export function normalizeStacScene(scene: StacSceneSummary, retrievedAt = new Da
   };
 }
 
+export interface NdviSceneSearchOptions {
+  date: string;
+  maxCloudCover: number;
+}
+
 export interface NdviSceneSearch {
-  search: (bbox: Bbox, signal: AbortSignal) => Promise<StacSceneSummary[]>;
+  search: (
+    bbox: Bbox,
+    signal: AbortSignal,
+    options?: NdviSceneSearchOptions
+  ) => Promise<StacSceneSummary[]>;
   timeoutMs?: number;
 }
 
@@ -186,7 +213,15 @@ export class NdviStacService {
   private readonly timeoutMs: number;
 
   public constructor(options: Partial<NdviSceneSearch> = {}) {
-    this.search = options.search ?? ((bbox, _signal) => stacSentinelProvider.fetchStacScenes(bbox, 90));
+    this.search =
+      options.search ??
+      ((bbox, signal, searchOptions) =>
+        stacSentinelProvider.fetchStacScenes(bbox, {
+          date: searchOptions?.date,
+          maxCloudCover: searchOptions?.maxCloudCover,
+          signal,
+          throwOnError: true
+        }));
     this.timeoutMs = Math.min(Math.max(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1), MAX_TIMEOUT_MS);
   }
 
@@ -195,7 +230,10 @@ export class NdviStacService {
     let timeout: ReturnType<typeof setTimeout>;
     try {
       const scenes = await Promise.race([
-        this.search(query.bbox, controller.signal),
+        this.search(query.bbox, controller.signal, {
+          date: query.date,
+          maxCloudCover: query.maxCloudCover
+        }),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => {
             controller.abort();

@@ -13,16 +13,25 @@
  */
 
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { test } from 'node:test';
-import { createTileProxyHandler } from '../src/server/routes/ndviRoutes.ts';
+import express from 'express';
+import { createNdviRouter, createTileProxyHandler } from '../src/server/routes/ndviRoutes.ts';
 import {
+  NDVI_ASSET_HOST_ALLOWLIST,
   NdviQueryValidationError,
   NdviStacService,
+  TITILER_STAC_NDVI_EXPRESSION,
   normalizeStacScene,
   validateNdviAssetUrl,
   validateNdviQuery,
   validateNdviTileQuery
 } from '../src/services/earthObservation/ndviService.ts';
+import {
+  StacSentinelProvider,
+  stacSentinelProvider
+} from '../src/services/geospatialProviders/StacSentinelProvider.ts';
+import { getLayer } from '../src/registry/mapLayerRegistry.ts';
 
 const scene = {
   id: 'S2A_TEST',
@@ -185,4 +194,286 @@ test('emits the seven-day public caching contract on success and no-store on fai
 
   assert.equal(failState.statusCode, 502);
   assert.equal(failState.headers['cache-control'], 'no-store');
+});
+
+const ELEMENT84_ITEM_URL =
+  'https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_34HBH_20261015_0_L2A';
+
+test('single-date query includes daytime Sentinel-2 overpass at 08:30:00.000Z and excludes adjacent days', async () => {
+  const service = new NdviStacService({
+    search: async () => [
+      {
+        ...scene,
+        id: 'PREV_DAY_END',
+        datetime: '2026-10-14T23:59:59.999Z'
+      },
+      {
+        ...scene,
+        id: 'CAPE_TOWN_OVERPASS',
+        itemUrl: ELEMENT84_ITEM_URL,
+        datetime: '2026-10-15T08:30:00.000Z'
+      },
+      {
+        ...scene,
+        id: 'NEXT_DAY_START',
+        datetime: '2026-10-16T00:00:00.000Z'
+      }
+    ]
+  });
+
+  const results = await service.searchScenes(
+    validateNdviQuery({
+      bbox: '18.3,-34.2,18.5,-34.0',
+      date: '2026-10-15',
+      maxCloudCover: '15'
+    })
+  );
+
+  assert.deepEqual(
+    results.map(item => item.id),
+    ['CAPE_TOWN_OVERPASS']
+  );
+  assert.equal(results[0].itemUrl, ELEMENT84_ITEM_URL);
+  assert.equal(results[0].provenance.itemUrl, ELEMENT84_ITEM_URL);
+});
+
+test('NdviStacService forwards date, maxCloudCover, and AbortSignal to StacSentinelProvider.fetchStacScenes and aborts hung fetches', async () => {
+  const originalFetchStacScenes = stacSentinelProvider.fetchStacScenes.bind(stacSentinelProvider);
+  let capturedArgs:
+    | { bbox: [number, number, number, number]; options: unknown }
+    | undefined;
+  let signalAborted = false;
+
+  stacSentinelProvider.fetchStacScenes = (async (
+    bbox: [number, number, number, number],
+    options?: unknown
+  ) => {
+    capturedArgs = { bbox, options };
+    const signal = (options as { signal?: AbortSignal } | undefined)?.signal;
+    return await new Promise((_, reject) => {
+      signal?.addEventListener('abort', () => {
+        signalAborted = true;
+        const err = new Error('The operation was aborted.');
+        err.name = 'AbortError';
+        reject(err);
+      });
+    });
+  }) as typeof stacSentinelProvider.fetchStacScenes;
+
+  try {
+    const service = new NdviStacService({ timeoutMs: 15 });
+    await assert.rejects(
+      service.searchScenes(
+        validateNdviQuery({
+          bbox: '18.3,-34.2,18.5,-34.0',
+          date: '2026-10-15',
+          maxCloudCover: '12'
+        })
+      ),
+      /timed out/
+    );
+
+    assert.ok(capturedArgs, 'fetchStacScenes must be called');
+    assert.deepEqual(capturedArgs.bbox, [18.3, -34.2, 18.5, -34.0]);
+    const opts = capturedArgs.options as {
+      date?: string;
+      maxCloudCover?: number;
+      signal?: AbortSignal;
+    };
+    assert.equal(opts.date, '2026-10-15');
+    assert.equal(opts.maxCloudCover, 12);
+    assert.ok(opts.signal instanceof AbortSignal);
+    assert.equal(signalAborted, true);
+  } finally {
+    stacSentinelProvider.fetchStacScenes = originalFetchStacScenes;
+  }
+});
+
+test('StacSentinelProvider.fetchStacScenes queries Element84 Earth Search only with cloud cover filter, AbortSignal, and STAC itemUrl', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ url: string; body: Record<string, unknown>; signal?: AbortSignal | null }> = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    calls.push({ url, body, signal: init?.signal });
+    return new Response(
+      JSON.stringify({
+        type: 'FeatureCollection',
+        features: [
+          {
+            id: 'S2A_34HBH_20261015_0_L2A',
+            collection: 'sentinel-2-l2a',
+            links: [{ rel: 'self', href: ELEMENT84_ITEM_URL }],
+            properties: {
+              datetime: '2026-10-15T08:30:00.000Z',
+              'eo:cloud_cover': 6.5
+            },
+            assets: {
+              red: { href: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/B04.tif' },
+              nir: { href: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/B08.tif' }
+            }
+          }
+        ]
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const provider = new StacSentinelProvider();
+    const controller = new AbortController();
+    const scenes = await provider.fetchStacScenes([18.3, -34.2, 18.5, -34.0], {
+      date: '2026-10-15',
+      maxCloudCover: 15,
+      signal: controller.signal,
+      throwOnError: true
+    });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://earth-search.aws.element84.com/v1/search');
+    assert.equal(calls[0].body.datetime, '2026-10-15T00:00:00.000Z/2026-10-15T23:59:59.999Z');
+    assert.deepEqual(calls[0].body.query, { 'eo:cloud_cover': { lte: 15 } });
+    assert.equal(calls[0].signal, controller.signal);
+    assert.equal(scenes.length, 1);
+    assert.equal(scenes[0].itemUrl, ELEMENT84_ITEM_URL);
+
+    // Verify no Planetary Computer fallback when Element84 fails
+    calls.length = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), body: {}, signal: init?.signal });
+      return new Response('upstream error', { status: 503 });
+    }) as typeof fetch;
+
+    await assert.rejects(
+      provider.fetchStacScenes([18.3, -34.2, 18.5, -34.0], {
+        date: '2026-10-15',
+        maxCloudCover: 15,
+        throwOnError: true
+      }),
+      /STAC search failed with status 503/
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://earth-search.aws.element84.com/v1/search');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('NDVI_ASSET_HOST_ALLOWLIST allows Element84 STAC and AWS COG hosts and rejects Planetary Computer', () => {
+  assert.deepEqual(
+    [...NDVI_ASSET_HOST_ALLOWLIST].sort(),
+    ['earth-search.aws.element84.com', 'sentinel-cogs.s3.us-west-2.amazonaws.com']
+  );
+  assert.equal(validateNdviAssetUrl(ELEMENT84_ITEM_URL), ELEMENT84_ITEM_URL);
+  assert.throws(
+    () => validateNdviAssetUrl('https://ai4edataeuwest.blob.core.windows.net/sentinel-2-l2a/B08.tif'),
+    NdviQueryValidationError
+  );
+});
+
+test('createTileProxyHandler targets TiTiler-STAC /stac/tiles with nir/red assets, Baseline 04.00+ offset expression, rescale, and colormap', async () => {
+  let requestedUrl: URL | undefined;
+  const handler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.example.test',
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      requestedUrl = new URL(String(input));
+      return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200 });
+    }) as typeof fetch
+  });
+
+  const state = { headers: {} as Record<string, string> };
+  await handler(
+    { z: '12', x: '2256', y: '2459', query: { assetUrl: ELEMENT84_ITEM_URL } },
+    fakeResponse(state)
+  );
+
+  assert.equal(state.statusCode, 200);
+  assert.equal(state.headers['cache-control'], 'public, max-age=604800');
+  assert.ok(requestedUrl, 'TiTiler upstream must be requested');
+  assert.equal(requestedUrl.pathname, '/stac/tiles/12/2256/2459.png');
+  assert.equal(requestedUrl.searchParams.get('url'), ELEMENT84_ITEM_URL);
+  assert.deepEqual(requestedUrl.searchParams.getAll('assets'), ['nir', 'red']);
+  assert.equal(requestedUrl.searchParams.get('expression'), TITILER_STAC_NDVI_EXPRESSION);
+  assert.equal(
+    requestedUrl.searchParams.get('expression'),
+    '((nir-1000)-(red-1000))/((nir-1000)+(red-1000))'
+  );
+  assert.equal(requestedUrl.searchParams.get('rescale'), '-1,1');
+  assert.equal(requestedUrl.searchParams.get('colormap_name'), 'rdylgn');
+});
+
+async function withRouterServer(
+  router: ReturnType<typeof createNdviRouter>,
+  fn: (baseUrl: string) => Promise<void>
+): Promise<void> {
+  const app = express();
+  app.use(router);
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  try {
+    await fn(baseUrl);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close(err => (err ? reject(err) : resolve()))
+    );
+  }
+}
+
+test('createNdviRouter returns HTTP 400 only for validation errors, HTTP 504 for TiTiler timeouts, and HTTP 502 for TiTiler failures', async () => {
+  const timeoutProxy = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => {
+      const err = new Error('The operation timed out');
+      err.name = 'TimeoutError';
+      throw err;
+    }) as typeof fetch
+  });
+
+  await withRouterServer(createNdviRouter(new NdviStacService(), timeoutProxy), async baseUrl => {
+    // Validation error (Planetary Computer host rejected -> 400)
+    const badHostRes = await fetch(
+      `${baseUrl}/api/raster/stac/tiles/12/2256/2459.png?assetUrl=${encodeURIComponent(
+        'https://ai4edataeuwest.blob.core.windows.net/sentinel-2-l2a/B08.tif'
+      )}`
+    );
+    assert.equal(badHostRes.status, 400);
+    assert.equal(badHostRes.headers.get('cache-control'), 'no-store');
+
+    // Upstream timeout -> 504
+    const timeoutRes = await fetch(
+      `${baseUrl}/api/raster/stac/tiles/12/2256/2459.png?assetUrl=${encodeURIComponent(ELEMENT84_ITEM_URL)}`
+    );
+    assert.equal(timeoutRes.status, 504);
+    assert.equal(timeoutRes.headers.get('cache-control'), 'no-store');
+  });
+
+  const errorProxy = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => {
+      throw new TypeError('fetch failed: ECONNREFUSED');
+    }) as typeof fetch
+  });
+
+  await withRouterServer(createNdviRouter(new NdviStacService(), errorProxy), async baseUrl => {
+    // Upstream network error -> 502
+    const errorRes = await fetch(
+      `${baseUrl}/api/raster/stac/tiles/12/2256/2459.png?assetUrl=${encodeURIComponent(ELEMENT84_ITEM_URL)}`
+    );
+    assert.equal(errorRes.status, 502);
+    assert.equal(errorRes.headers.get('cache-control'), 'no-store');
+  });
+});
+
+test('mapLayerRegistry sentinel2_ndvi entry aligns with /api/raster/stac/tiles/{z}/{x}/{y}.png and Element84 Earth Search attribution', () => {
+  const layer = getLayer('sentinel2_ndvi');
+  assert.ok(layer, 'sentinel2_ndvi must exist in mapLayerRegistry');
+  assert.ok(layer.tileUrl?.includes('/api/raster/stac/tiles/{z}/{x}/{y}.png'));
+  assert.ok(layer.tileUrl?.includes('assetUrl='));
+  assert.match(String(layer.attribution), /Element84 Earth Search/);
+  assert.doesNotMatch(String(layer.attribution), /Planetary Computer/i);
+  assert.match(String(layer.metadata?.provider), /Element84 Earth Search/);
 });

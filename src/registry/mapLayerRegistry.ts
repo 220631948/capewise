@@ -1188,9 +1188,9 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     minZoom: 9,
     maxZoom: 18,
     style: { color: '#16a34a', fillOpacity: 0.5, lineWidth: 1, outlineColor: '#15803d', icon: 'trees' },
-    tileUrl: resolveApiUrl('/api/raster/stac/tiles/{z}/{x}/{y}?expression=(B08-B04)/(B08%2BB04)'),
+    tileUrl: resolveApiUrl('/api/raster/stac/tiles/{z}/{x}/{y}.png?assetUrl={itemUrl}&expression=(B08-B04)/(B08%2BB04)'),
     licenceDatasetId: 'DATA-030',
-    attribution: 'ESA Copernicus Sentinel-2 / Microsoft Planetary Computer',
+    attribution: 'ESA Copernicus Sentinel-2 / Element84 Earth Search',
     legend: {
       type: 'color',
       items: [
@@ -1204,7 +1204,9 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Dynamic Sentinel-2 10m resolution NDVI raster showing vegetation density, canopy health, and urban greening',
     sourceId: 'sentinel2-l2a-stac',
     metadata: {
-      provider: 'Microsoft Planetary Computer / Copernicus',
+      provider: 'Element84 Earth Search / Copernicus',
+      stacEndpoint: 'https://earth-search.aws.element84.com/v1/search',
+      sceneSearchUrl: '/api/raster/stac/ndvi',
       resolution: '10m ground sampling distance',
     },
   },

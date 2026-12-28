@@ -29,6 +29,7 @@ export interface EarthObservationProvenance {
   retrievedAt: string;
   sceneId: string;
   acquisitionDate: string;
+  itemUrl?: string;
   assetUrls: {
     red?: string;
     nir?: string;
@@ -37,6 +38,7 @@ export interface EarthObservationProvenance {
 
 export interface NormalizedStacScene {
   id: string;
+  itemUrl?: string;
   acquisitionDate: string;
   cloudCoverPercent: number;
   bbox?: Bbox;
@@ -49,7 +51,7 @@ export interface NormalizedStacScene {
 }
 
 export interface TileUnavailableResponse {
-  code: 'TITILER_UNAVAILABLE' | 'TITILER_ERROR';
+  code: 'TITILER_UNAVAILABLE' | 'TITILER_ERROR' | 'TITILER_TIMEOUT';
   message: string;
   available: false;
   provenance: {

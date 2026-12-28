@@ -20,6 +20,7 @@ import { Router, type Request, type Response } from 'express';
 import {
   NdviQueryValidationError,
   NdviStacService,
+  TITILER_STAC_NDVI_EXPRESSION,
   validateNdviAssetUrl,
   validateNdviQuery,
   validateNdviTileQuery
@@ -29,6 +30,20 @@ import type { TileUnavailableResponse } from '@/types/earthObservation';
 export interface TileProxyOptions {
   titilerUrl?: string;
   fetchImpl?: typeof fetch;
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+    return true;
+  }
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError')) {
+    return true;
+  }
+  return /timed?\s*out|aborted/i.test(error.message);
 }
 
 export function createTileProxyHandler(options: TileProxyOptions = {}) {
@@ -51,7 +66,7 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       return;
     }
 
-    const rawAssetUrl = request.query.assetUrl;
+    const rawAssetUrl = request.query.assetUrl ?? request.query.itemUrl;
     if (!rawAssetUrl) {
       res.setHeader('Cache-Control', 'no-store');
       res.status(400).json({
@@ -73,11 +88,37 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       return;
     }
 
-    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/cog/tiles/${request.z}/${request.x}/${request.y}.png`);
-    target.searchParams.set('expression', request.query.expression ?? '(B08-B04)/(B08+B04)');
+    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/stac/tiles/${request.z}/${request.x}/${request.y}.png`);
     target.searchParams.set('url', assetUrl);
+    target.searchParams.append('assets', 'nir');
+    target.searchParams.append('assets', 'red');
+    target.searchParams.set('expression', TITILER_STAC_NDVI_EXPRESSION);
+    target.searchParams.set('rescale', '-1,1');
+    target.searchParams.set('colormap_name', 'rdylgn');
 
-    const upstream = await fetchImpl(target, { signal: AbortSignal.timeout(8_000) });
+    let upstream: globalThis.Response;
+    try {
+      upstream = await fetchImpl(target, { signal: AbortSignal.timeout(8_000) });
+    } catch (error) {
+      res.setHeader('Cache-Control', 'no-store');
+      if (isTimeoutError(error)) {
+        res.status(504).json({
+          code: 'TITILER_TIMEOUT',
+          message: 'TiTiler tile request timed out.',
+          available: false,
+          provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
+        } satisfies TileUnavailableResponse);
+        return;
+      }
+      res.status(502).json({
+        code: 'TITILER_ERROR',
+        message: 'TiTiler tile request failed.',
+        available: false,
+        provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
+      } satisfies TileUnavailableResponse);
+      return;
+    }
+
     if (!upstream.ok) {
       res.setHeader('Cache-Control', 'no-store');
       res.status(502).json({
@@ -119,8 +160,27 @@ export function createNdviRouter(service = new NdviStacService(), tileProxy = cr
         y: String(req.params.y),
         query: req.query as Record<string, string | undefined>
       }, res);
-    } catch {
-      res.status(400).json({ code: 'INVALID_NDVI_QUERY', message: 'Invalid NDVI tile query.' });
+    } catch (error) {
+      res.setHeader('Cache-Control', 'no-store');
+      if (error instanceof NdviQueryValidationError) {
+        res.status(400).json({ code: error.code, message: error.message });
+        return;
+      }
+      if (isTimeoutError(error)) {
+        res.status(504).json({
+          code: 'TITILER_TIMEOUT',
+          message: 'TiTiler tile request timed out.',
+          available: false,
+          provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
+        } satisfies TileUnavailableResponse);
+        return;
+      }
+      res.status(502).json({
+        code: 'TITILER_ERROR',
+        message: 'TiTiler tile request failed.',
+        available: false,
+        provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
+      } satisfies TileUnavailableResponse);
     }
   });
 
