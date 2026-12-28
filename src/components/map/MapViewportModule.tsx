@@ -70,7 +70,7 @@ const MapViewportModule = React.memo(function MapViewportModule({
   bridge,
   className,
   id,
-  attributionControl = false,
+  attributionControl = true,
   padding,
   preserveDrawingBuffer = true,
   initialViewState,

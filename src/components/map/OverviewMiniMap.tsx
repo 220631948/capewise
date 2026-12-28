@@ -46,7 +46,7 @@
  * ============================================================
  */
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import Map, { Source, Layer } from 'react-map-gl/maplibre';
+import Map, { Source, Layer, AttributionControl } from 'react-map-gl/maplibre';
 import '@/utils/maplibreConfig';
 import { Minimize2, Maximize2, Compass, AlertTriangle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -114,6 +114,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           type: 'raster' as const,
           tiles: [basemapTileUrl],
           tileSize: 256,
+          attribution: 'Tiles © Esri',
         },
       },
       layers: [
@@ -431,6 +432,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                 doubleClickZoom={false}
                 keyboard={false}
               >
+                <AttributionControl position="bottom-right" compact />
                 {/* Outline of current viewport extent */}
                 {isMiniMapReady && extentGeoJSON && (
                   <Source id="overview-viewport-src" type="geojson" data={extentGeoJSON}>

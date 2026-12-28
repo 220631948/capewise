@@ -292,7 +292,7 @@ export function computeSheetLayout(options: {
 
   const contentWidth = dims.width - margin * 2;
   const headerHeight = options.hasSubtitleOrNotes ? 74 : 62;
-  const footerHeight = options.paperSize === 'A3' ? 54 : 50;
+  const footerHeight = options.paperSize === 'A3' ? 70 : 66;
 
   const header: LayoutBox = {
     x: margin,
@@ -985,14 +985,14 @@ function drawSharedStatutoryFooter(params: {
 
   const padX = 8;
   const innerWidth = box.width - padX * 2;
-  let textY = box.y + box.height - 12;
+  let textY = box.y + box.height - 10;
 
   if (coordinateStamp) {
     const coordLine = `${coordinateStamp.wgs84Label}   |   ${coordinateStamp.lo19Label}`;
-    page.drawText(truncateText(coordLine, fontMono, 6.8, innerWidth - 90), {
+    page.drawText(truncateText(coordLine, fontMono, 6.6, innerWidth - 90), {
       x: box.x + padX,
       y: textY,
-      size: 6.8,
+      size: 6.6,
       font: fontMono,
       color: palette.inkDark,
     });
@@ -1000,34 +1000,63 @@ function drawSharedStatutoryFooter(params: {
     page.drawText('Coordinate stamp omitted or unavailable', {
       x: box.x + padX,
       y: textY,
-      size: 6.8,
+      size: 6.6,
       font: fontMono,
       color: palette.inkMuted,
     });
   }
 
   const pageLabelClean = sanitizePdfText(pageLabel);
-  const pageLabelWidth = fontMono.widthOfTextAtSize(pageLabelClean, 6.8);
+  const pageLabelWidth = fontMono.widthOfTextAtSize(pageLabelClean, 6.6);
   page.drawText(pageLabelClean, {
     x: box.x + box.width - padX - pageLabelWidth,
     y: textY,
-    size: 6.8,
+    size: 6.6,
     font: fontMono,
     color: palette.inkMuted,
   });
 
-  textY -= 10;
-  const disclaimer = branding.customDisclaimer ?? DOSSIER_STATUTORY_DISCLAIMER;
-  const lines = wrapTextLines(disclaimer, fontRegular, 6.2, innerWidth, 3);
-  for (const line of lines) {
+  textY -= 8.5;
+  const basemapCredits =
+    'Map credits: © OpenStreetMap contributors (ODbL), © CARTO, © Esri, City of Cape Town Open Data & Chief Surveyor-General';
+  const creditLines = wrapTextLines(basemapCredits, fontRegular, 5.8, innerWidth, 1);
+  for (const line of creditLines) {
     page.drawText(line, {
       x: box.x + padX,
       y: textY,
-      size: 6.2,
+      size: 5.8,
+      font: fontRegular,
+      color: palette.inkDark,
+    });
+    textY -= 7.5;
+  }
+
+  const statutoryLines = wrapTextLines(DOSSIER_STATUTORY_DISCLAIMER, fontRegular, 5.8, innerWidth, 3);
+  for (const line of statutoryLines) {
+    page.drawText(line, {
+      x: box.x + padX,
+      y: textY,
+      size: 5.8,
       font: fontRegular,
       color: palette.inkMuted,
     });
-    textY -= 8.2;
+    textY -= 7.2;
+  }
+
+  const customDisclaimer = branding.customDisclaimer?.trim();
+  if (customDisclaimer) {
+    const customLines = wrapTextLines(customDisclaimer, fontRegular, 5.8, innerWidth, 2);
+    for (const line of customLines) {
+      if (textY < box.y + 3) break;
+      page.drawText(line, {
+        x: box.x + padX,
+        y: textY,
+        size: 5.8,
+        font: fontRegular,
+        color: palette.inkMuted,
+      });
+      textY -= 7.2;
+    }
   }
 }
 
@@ -1599,7 +1628,7 @@ export async function composePlanningDossierPdf(
   const margin = 28;
   const contentWidth = dims.width - margin * 2;
   const headerHeight = 68;
-  const footerHeight = 52;
+  const footerHeight = 66;
   const minCursorY = margin + footerHeight + 16;
 
   const pages: PDFPage[] = [];

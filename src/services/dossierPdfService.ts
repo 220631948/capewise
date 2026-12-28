@@ -146,11 +146,23 @@ function drawPageFooter(
 
   // Divider line
   page.drawLine({
-    start: { x: 36, y: footerY + 22 },
-    end: { x: width - 36, y: footerY + 22 },
+    start: { x: 36, y: footerY + 30 },
+    end: { x: width - 36, y: footerY + 30 },
     thickness: 0.5,
     color: dividerColor,
   });
+
+  // Third-party dataset & basemap attributions
+  page.drawText(
+    'ATTRIBUTIONS: © OpenStreetMap contributors (ODbL) | © CARTO | © Esri | Western Cape Government | Copernicus Sentinel',
+    {
+      x: 36,
+      y: footerY + 21,
+      size: 5.8,
+      font: fontRegular,
+      color: textMuted,
+    }
+  );
 
   // Statutory notice (small)
   page.drawText(
@@ -447,7 +459,18 @@ export async function buildDossierPdfFromPayload(
     });
   }
 
-  currentY -= mapPlateHeight + 15;
+  page1.drawText(
+    'Map & Imagery Credits: © OpenStreetMap contributors (ODbL) | © CARTO | © Esri | Western Cape Government | Copernicus Sentinel',
+    {
+      x: 36,
+      y: currentY - mapPlateHeight - 9,
+      size: 6,
+      font: fontRegular,
+      color: textMuted,
+    }
+  );
+
+  currentY -= mapPlateHeight + 18;
 
   // 3. DMS 2015 Base Zoning Rights (Two-Column Layout)
   page1.drawText(`ZONING RIGHTS: ${payload.zoning.code} - ${payload.zoning.schemeName.toUpperCase()}`, {
@@ -1338,11 +1361,21 @@ export async function buildStatutorySummaryPdf(
     const p = pdfDoc.getPage(i);
     const footerY = 24;
     p.drawLine({
-      start: { x: marginX, y: footerY + 22 },
-      end: { x: pageWidth - marginX, y: footerY + 22 },
+      start: { x: marginX, y: footerY + 30 },
+      end: { x: pageWidth - marginX, y: footerY + 30 },
       thickness: 0.5,
       color: palette.dividerColor,
     });
+    p.drawText(
+      'ATTRIBUTIONS: © OpenStreetMap contributors (ODbL) | © CARTO | © Esri | Western Cape Government | Copernicus Sentinel',
+      {
+        x: marginX,
+        y: footerY + 21,
+        size: 5.8,
+        font: fontRegular,
+        color: palette.textMuted,
+      }
+    );
     p.drawText(
       'STATUTORY NOTICE: Non-authoritative advisory brief. Formal approvals require CoCT / HWC / SACPLAN / registered valuer verification.',
       {

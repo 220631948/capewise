@@ -324,7 +324,7 @@ export const CinematicMapCanvas = ({
         zoom: INITIAL_POSE.zoom,
         pitch: INITIAL_POSE.pitch,
         bearing: INITIAL_POSE.bearing,
-        attributionControl: false,
+        attributionControl: { compact: true },
       });
 
       // Initially disable interactive gestures for cinematic scroll control

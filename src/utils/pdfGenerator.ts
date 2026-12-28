@@ -464,6 +464,7 @@ export async function buildPropertyPDFReportBytes(
   // Imagery chain: Street View static first, cadastral static-thumbnail second.
   // Null-Island guardrail: reject [0,0] and out-of-range EPSG:4326 before fetch.
   let imageEmbedded = false;
+  let streetViewUsed = false;
   let staticOverviewUsed = false;
   const [lng, lat] = data.lngLat;
   const coordsValid =
@@ -502,6 +503,7 @@ export async function buildPropertyPDFReportBytes(
       const imageRes = await fetchWithAuthRetry(staticUrl);
       if (imageRes.ok) {
         imageEmbedded = await embedImageBytes(await imageRes.arrayBuffer());
+        streetViewUsed = imageEmbedded;
       }
     } catch {
       imageEmbedded = false;
@@ -567,13 +569,29 @@ export async function buildPropertyPDFReportBytes(
 
   cursorY -= (imgBoxHeight + 20);
 
-  // 7. Disclaimer & Watermark Footer
+  // 7. Disclaimer, Imagery Attribution & Watermark Footer
+  const imageryAttribution = streetViewUsed
+    ? 'Imagery: © Google Maps Street View | Cadastre: © City of Cape Town & Chief Surveyor-General'
+    : staticOverviewUsed
+      ? 'Map data: © OpenStreetMap contributors (ODbL), © CARTO | Cadastre: © City of Cape Town & Chief Surveyor-General'
+      : null;
+
   page.drawLine({
-    start: { x: margin, y: 48 },
-    end: { x: width - margin, y: 48 },
+    start: { x: margin, y: imageryAttribution ? 58 : 48 },
+    end: { x: width - margin, y: imageryAttribution ? 58 : 48 },
     thickness: 0.5,
     color: colorBorder,
   });
+
+  if (imageryAttribution) {
+    page.drawText(imageryAttribution, {
+      x: margin,
+      y: 47,
+      size: 6.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+  }
 
   if (resolvedBranding.customDisclaimer) {
     page.drawText(resolvedBranding.customDisclaimer.slice(0, 110), {
@@ -587,7 +605,7 @@ export async function buildPropertyPDFReportBytes(
 
   page.drawText(`${resolvedBranding.displayName} — City of Cape Town Statutory Property Record`, {
     x: margin,
-    y: 25,
+    y: 24,
     size: 7.5,
     font: fontHelvetica,
     color: colorTextMuted,
@@ -595,7 +613,7 @@ export async function buildPropertyPDFReportBytes(
 
   page.drawText(`Page 1 of 1`, {
     x: width - margin - 45,
-    y: 25,
+    y: 24,
     size: 7.5,
     font: fontHelvetica,
     color: colorTextMuted,
