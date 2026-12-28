@@ -61,8 +61,26 @@ export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
 export { stacSentinelNdviTool } from './tools/stacSentinelNdvi';
+export { createPostgisSpatialQueryTool } from './tools/postgisSpatialQuery';
+export {
+  compileSpatialQueryAst,
+  SpatialQueryCompileError,
+  ALLOWLISTED_SPATIAL_LAYERS,
+  ALLOWLISTED_HAZARD_LAYERS,
+  MAX_SPATIAL_QUERY_LIMIT,
+  DEFAULT_SPATIAL_QUERY_LIMIT,
+} from './tools/postgisAstCompiler';
+export type {
+  SpatialQueryAst,
+  CompiledSpatialQuery,
+  AllowlistedSpatialLayer,
+  AllowlistedHazardLayer,
+  SpatialAttributeFilter,
+  SpatialPredicate,
+  SpatialSortSpec,
+} from './tools/postgisAstCompiler';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
-export { planHybrid, planSync } from './planner/hybridPlanner';
+export { planHybrid, planSync, isCompositeSpatialQuery } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
 export { planWithLlm } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';

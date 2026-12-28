@@ -188,6 +188,43 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
       });
 
       if (action === 'parseQuery') {
+        // Deprecated legacy flat 7-field filter path: emit standard Deprecation
+        // headers pointing callers to POST /api/agent/run (postgis_spatial_query),
+        // while supporting `payload.format === 'ast'` to emit a typed SpatialQueryAst
+        // and keeping legacy flat JSON output intact for backwards compatibility.
+        res.setHeader('Deprecation', 'true');
+        res.setHeader('Link', '</api/agent/run>; rel="successor-version"');
+
+        if (payload.format === 'ast') {
+          const astResult = await ai.models.generateContent({
+            model: "gemini-3-flash-preview",
+            contents: `Convert the following Cape Town property search query into a typed PostGIS SpatialQueryAst JSON object: "${payload.query}"
+
+Schema:
+{
+  "target_layer": "properties" | "planning_environmental_hazard_zones" | "flood_zones" | "property_observations",
+  "filters": [{ "column": "zoning" | "current_valuation_zar" | "erf_number", "op": "=" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "not_in" | "ilike", "value": ... }],
+  "spatial_predicates": [
+    { "type": "dwithin", "center": [lng, lat], "distance_meters": number, "srid": 4326 },
+    { "type": "intersects", "bbox": [minLng, minLat, maxLng, maxLat] },
+    { "type": "exclude_layer", "layer": "planning_environmental_hazard_zones" | "flood_zones", "srid": 32734, "layer_filters": [{ "column": "hazard_type", "op": "=", "value": "flood_1_100" }] }
+  ],
+  "sort": { "column": "current_valuation_zar", "direction": "asc" },
+  "limit": 50
+}
+Never emit raw SQL. Never emit [0, 0] coordinates. Return ONLY the JSON object.`,
+            config: {
+              responseMimeType: "application/json",
+            }
+          });
+          return res.json({
+            text: astResult.text,
+            format: 'ast',
+            deprecated: true,
+            successor: '/api/agent/run',
+          });
+        }
+
         const result = await ai.models.generateContent({
           model: "gemini-3-flash-preview",
           contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
@@ -206,7 +243,11 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             responseMimeType: "application/json",
           }
         });
-        return res.json({ text: result.text });
+        return res.json({
+          text: result.text,
+          deprecated: true,
+          successor: '/api/agent/run',
+        });
       } else if (action === 'chat' || action === 'insights') {
         const config: any = {
           systemInstruction: payload.systemInstruction,

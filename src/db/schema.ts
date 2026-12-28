@@ -40,7 +40,21 @@
  * ============================================================
  */
 import { relations } from 'drizzle-orm';
-import { integer, pgTable, serial, text, timestamp, boolean } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  date,
+  geometry,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
 
 // Define the 'users' table
 export const users = pgTable('users', {
@@ -207,6 +221,116 @@ export const inspectionPhotosRelations = relations(inspectionPhotos, ({ one }) =
   inspection: one(fieldInspections, {
     fields: [inspectionPhotos.inspectionId],
     references: [fieldInspections.id],
+  }),
+}));
+
+// ============================================================
+// PostGIS Spatial Planning & Environmental Hazard Schemas
+// Mirrors src/db/postgres-planning-schema.sql and
+// src/db/migrations/environmental_hazards.sql so Drizzle and
+// deployment migrations expose spatial tables + GIST indexes.
+// ============================================================
+
+export const zoningCodeEnum = pgEnum('zoning_code', [
+  'RES',
+  'COM',
+  'MU',
+  'IND',
+  'GB1',
+  'SR2-Commercial',
+  'LI',
+]);
+
+export const riskRatingEnum = pgEnum('risk_rating', ['low', 'medium', 'high']);
+
+export const valuationTierEnum = pgEnum('valuation_tier', ['A', 'B', 'C', 'D', 'E']);
+
+// Primary spatial property inventory (tenant-scoped via user_id + PostgreSQL RLS)
+export const properties = pgTable(
+  'properties',
+  {
+    id: serial('id').primaryKey(),
+    uuid: uuid('uuid').notNull().unique(),
+    userId: text('user_id').notNull(),
+    erfNumber: text('erf_number').notNull(),
+    geom: geometry('geom', { type: 'point', mode: 'tuple', srid: 4326 }).notNull(),
+    zoning: zoningCodeEnum('zoning').notNull(),
+    currentValuationZar: bigint('current_valuation_zar', { mode: 'number' }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_properties_geom_gist').using('gist', table.geom),
+    index('idx_properties_user_id').on(table.userId),
+    index('idx_properties_erf_number').on(table.erfNumber),
+  ]
+);
+
+// Spatial property observations linked to properties (tenant-scoped via user_id + RLS)
+export const propertyObservations = pgTable(
+  'property_observations',
+  {
+    id: serial('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    propertyId: integer('property_id')
+      .references(() => properties.id, { onDelete: 'cascade' })
+      .notNull(),
+    observationText: text('observation_text').notNull(),
+    riskRating: riskRatingEnum('risk_rating').notNull(),
+    geom: geometry('geom', { type: 'point', mode: 'tuple', srid: 4326 }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_property_observations_geom_gist').using('gist', table.geom),
+  ]
+);
+
+// Statutory environmental hazard polygons (floodlines, coastal setbacks, HWM buffers)
+export const planningEnvironmentalHazardZones = pgTable(
+  'planning_environmental_hazard_zones',
+  {
+    id: varchar('id', { length: 64 }).primaryKey(),
+    hazardType: varchar('hazard_type', { length: 32 }).notNull(),
+    recurrenceInterval: integer('recurrence_interval'),
+    watercourseOrReach: varchar('watercourse_or_reach', { length: 255 }).notNull(),
+    sourceAuthority: varchar('source_authority', { length: 64 }).notNull(),
+    gazetteRef: varchar('gazette_ref', { length: 255 }).notNull(),
+    regulatoryNotice: text('regulatory_notice').notNull(),
+    effectiveDate: date('effective_date'),
+    sourceUrl: varchar('source_url', { length: 512 }),
+    retrievedAt: timestamp('retrieved_at', { withTimezone: true }).defaultNow().notNull(),
+    geom: geometry('geom', { type: 'polygon', mode: 'tuple', srid: 4326 }).notNull(),
+  },
+  (table) => [
+    index('idx_env_hazards_geom').using('gist', table.geom),
+  ]
+);
+
+// Municipal flood zone polygons referenced by risk_score() and spatial exclusion queries
+export const floodZones = pgTable(
+  'flood_zones',
+  {
+    id: serial('id').primaryKey(),
+    zoneName: text('zone_name').notNull(),
+    hazardType: varchar('hazard_type', { length: 32 }).notNull().default('flood_1_100'),
+    recurrenceInterval: integer('recurrence_interval'),
+    sourceAuthority: varchar('source_authority', { length: 64 }).notNull().default('City of Cape Town'),
+    geom: geometry('geom', { type: 'multipolygon', mode: 'tuple', srid: 4326 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_flood_zones_geom_gist').using('gist', table.geom),
+  ]
+);
+
+export const propertiesRelations = relations(properties, ({ many }) => ({
+  observations: many(propertyObservations),
+}));
+
+export const propertyObservationsRelations = relations(propertyObservations, ({ one }) => ({
+  property: one(properties, {
+    fields: [propertyObservations.propertyId],
+    references: [properties.id],
   }),
 }));
 

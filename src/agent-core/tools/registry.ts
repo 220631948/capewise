@@ -83,6 +83,7 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { createPostgisSpatialQueryTool } from './postgisSpatialQuery';
 
 export type {
   CapeWiseTool,
@@ -126,6 +127,7 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'postgis_spatial_query',
 ]);
 
 function widen<TSchema>(
@@ -155,6 +157,7 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     widen(createDevelopmentPrecedentTool(deps)),
     widen(createHeritageLookupTool(deps)),
+    widen(createPostgisSpatialQueryTool(deps)),
   ];
 
   // Drift guard both directions. A tool built here but missing from

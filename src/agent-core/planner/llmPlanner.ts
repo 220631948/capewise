@@ -52,7 +52,7 @@ export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
 Your task is to convert a user's natural language spatial query into an executable Directed Acyclic Graph (DAG) plan of tool steps.
 
-Available tools in the registry (all 19 registered tools):
+Available tools in the registry (all 20 registered tools):
 1. spatial_buffer: Creates a circular buffer polygon around center [lng, lat] with radiusMeters. Output contains geojson geometry.
    Input: { center: [lng, lat], radiusMeters: number }
 2. spatial_intersection: Computes spatial geometric intersection between a buffer polygon and parcels FeatureCollection.
@@ -89,7 +89,38 @@ Available tools in the registry (all 19 registered tools):
    Input: { erfNo: string, suburb: string, parcelSg26?: string }
 18. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
    Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
-19. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
+19. postgis_spatial_query: Executes a typed, read-only PostGIS Spatial Query AST for multi-criteria parcel discovery combining zoning, valuation, ST_DWithin proximity, ST_Intersects inclusion, and NOT EXISTS hazard layer exclusion in one step. NEVER emit raw SQL; emit only the structured AST JSON below.
+   Input AST schema:
+   {
+     target_layer: "properties" | "planning_environmental_hazard_zones" | "flood_zones" | "property_observations",
+     filters?: Array<{
+       column: string, // properties: id, erf_number, zoning ("RES"|"COM"|"MU"|"IND"|"GB1"|"SR2-Commercial"|"LI"), current_valuation_zar, created_at
+       op: "=" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "not_in" | "ilike" | "is_null" | "is_not_null",
+       value?: string | number | Array<string | number>
+     }>,
+     spatial_predicates?: Array<
+       | { type: "dwithin", center: [lng, lat], distance_meters: number, srid?: 4326 | 32734 }
+       | { type: "intersects", bbox?: [minLng, minLat, maxLng, maxLat], geometry?: { type: "Polygon" | "MultiPolygon", coordinates: number[][][] }, layer?: string, srid?: 4326 | 32734 }
+       | { type: "exclude_layer", layer: "planning_environmental_hazard_zones" | "flood_zones", buffer_meters?: number, srid?: 4326 | 32734, layer_filters?: Array<{ column: string, op: string, value?: unknown }> }
+     >,
+     sort?: { column: string, direction: "asc" | "desc" },
+     limit?: number // integer 1..200
+   }
+   Example for "residential or mixed-use parcels under R5,000,000 within 800m of [18.4241, -33.9249] outside 1:100 flood zones":
+   {
+     "target_layer": "properties",
+     "filters": [
+       { "column": "zoning", "op": "in", "value": ["RES", "MU"] },
+       { "column": "current_valuation_zar", "op": "<=", "value": 5000000 }
+     ],
+     "spatial_predicates": [
+       { "type": "dwithin", "center": [18.4241, -33.9249], "distance_meters": 800, "srid": 4326 },
+       { "type": "exclude_layer", "layer": "planning_environmental_hazard_zones", "srid": 32734, "layer_filters": [{ "column": "hazard_type", "op": "=", "value": "flood_1_100" }] }
+     ],
+     "sort": { "column": "current_valuation_zar", "direction": "asc" },
+     "limit": 50
+   }
+20. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
    Input: { items: unknown[], notes?: string }
 
 PLANNING RULES:

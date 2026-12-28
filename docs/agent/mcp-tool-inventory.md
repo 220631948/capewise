@@ -33,6 +33,7 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `parcels_in_buffer` | New (agent-core) | — | `center, radiusM` | Intersected parcels | Core spatial query |
 | `osm_query` | Overpass (direct) | POST | `query (QL), timeoutSeconds?, maxElements?` | OSM elements (nodes/ways/relations) | "What amenities/facilities are here?" |
 | `osm_geocoder` | Nominatim (direct) | GET | `query` OR `lat, lon`, `limit?` | Resolved address + coordinates | "Where is X?" |
+| `postgis_spatial_query` | Read-only PostGIS (injected via `AgentEngineDeps`) | — | `target_layer, filters?, spatial_predicates?, sort?, limit?` | Tenant-scoped EPSG:4326 parcel/feature rows + Tier-1 evidence | Multi-criteria zoning, valuation, proximity, and hazard exclusion screening |
 
 ### Tier 2: Planning Intelligence
 

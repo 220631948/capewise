@@ -170,6 +170,25 @@ export interface AgentRunResult {
   badges: AgentBadge[];
 }
 
+export interface PostgisQueryExecutionOptions {
+  tenantId: string;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+export interface PostgisQueryExecutionResult {
+  rows: Record<string, unknown>[];
+  rowCount: number;
+  layerExists?: boolean;
+  missingRelation?: string | null;
+}
+
+export type PostgisReadOnlyQueryFn = (
+  sql: string,
+  params: readonly unknown[],
+  options: PostgisQueryExecutionOptions
+) => Promise<PostgisQueryExecutionResult>;
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
@@ -178,6 +197,7 @@ export interface AgentEngineDeps {
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext
   ) => Promise<Feature | FeatureCollection | null>;
+  postgisQuery?: PostgisReadOnlyQueryFn;
 }
 
 export interface RunRequest {
