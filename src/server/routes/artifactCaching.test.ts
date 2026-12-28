@@ -260,6 +260,20 @@ describe('Production /app/map and SPA fallback routes (productionSpaRoutes.ts)',
       assert.equal(htmlPathRes.status, 200);
       assert.equal(await htmlPathRes.text(), SAMPLE_INDEX_HTML);
 
+      const supportRedirectRes = await fetch(`${baseUrl}/support.html`, { redirect: 'manual' });
+      assert.equal(supportRedirectRes.status, 301);
+      assert.equal(supportRedirectRes.headers.get('location'), '/support');
+
+      const supportQueryRedirectRes = await fetch(
+        `${baseUrl}/support.html?category=popia_paia_request&erf=1234`,
+        { redirect: 'manual' },
+      );
+      assert.equal(supportQueryRedirectRes.status, 301);
+      assert.equal(
+        supportQueryRedirectRes.headers.get('location'),
+        '/support?category=popia_paia_request&erf=1234',
+      );
+
       const missingAssetRes = await fetch(`${baseUrl}/missing-bundle.js`);
       assert.equal(missingAssetRes.status, 404);
       assert.equal(await missingAssetRes.text(), 'Asset not found');

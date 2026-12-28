@@ -20,6 +20,7 @@
  *
  * KEY ELEMENTS:
  *   - preloadProductionIndexHtml(distPath)
+ *   - registerLegacyHtmlRedirects(app)
  *   - registerProductionMapSsrRoute(app, options)
  *   - registerProductionSpaFallbackRoute(app, options)
  *   - registerProductionSpaRoutes(app, options)
@@ -32,15 +33,18 @@
  *
  * DATA FLOW:
  *   Input: Express app, distPath, preloaded Buffer | null, optional renderMapShell
- *   Output: 200 text/html; charset=utf-8 responses from memory or 404 when absent
+ *   Output: 301 redirects for legacy static HTML paths, 200 text/html; charset=utf-8
+ *           responses from memory, or 404 when absent
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Created to eliminate per-request fs.existsSync calls from
  *     server.ts production /app/map and SPA fallback handlers.
+ *   - 2026-12-28: Added registerLegacyHtmlRedirects() to permanently redirect
+ *     /support.html -> /support (HTTP 301) while preserving query parameters.
  *
  * AI AGENT NOTES:
  *   - Never use synchronous fs calls (existsSync/readFileSync/statSync) here.
- *   - Preserve exact status codes (200, 404) and Content-Type headers.
+ *   - Preserve exact status codes (200, 301, 404) and Content-Type headers.
  * ============================================================
  */
 
@@ -53,6 +57,18 @@ export interface ProductionSpaRouteOptions {
   distPath: string;
   cachedIndexHtml: Buffer | null;
   renderMapShell?: (distPath?: string) => Promise<string>;
+}
+
+/**
+ * Registers permanent 301 redirects from retired static HTML paths to their
+ * canonical React SPA routes while preserving query parameters.
+ */
+export function registerLegacyHtmlRedirects(app: Express): void {
+  app.get('/support.html', (req: Request, res: Response) => {
+    const parsed = new URL(req.originalUrl, 'http://localhost');
+    const target = parsed.search ? `/support${parsed.search}` : '/support';
+    res.redirect(301, target);
+  });
 }
 
 /**
@@ -108,6 +124,8 @@ export function registerProductionSpaFallbackRoute(
 ): void {
   const { cachedIndexHtml } = options;
 
+  registerLegacyHtmlRedirects(app);
+
   app.get(['/', '/*splat'], (req: Request, res: Response) => {
     // If the request looks like a missing file (has an extension), don't serve index.html
     if (req.path.includes('.') && !req.path.endsWith('.html')) {
@@ -123,12 +141,13 @@ export function registerProductionSpaFallbackRoute(
 }
 
 /**
- * Convenience helper registering both GET /app/map and SPA fallback routes.
+ * Convenience helper registering legacy HTML redirects, GET /app/map, and SPA fallback routes.
  */
 export function registerProductionSpaRoutes(
   app: Express,
   options: ProductionSpaRouteOptions,
 ): void {
+  registerLegacyHtmlRedirects(app);
   registerProductionMapSsrRoute(app, options);
   registerProductionSpaFallbackRoute(app, options);
 }

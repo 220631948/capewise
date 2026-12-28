@@ -585,6 +585,7 @@ import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
 import { renderMapShell, warmMapShellCache } from './src/entry-server.tsx';
 import {
   preloadProductionIndexHtml,
+  registerLegacyHtmlRedirects,
   registerProductionMapSsrRoute,
   registerProductionSpaFallbackRoute,
 } from './src/server/routes/productionSpaRoutes.ts';
@@ -8997,6 +8998,10 @@ async function startServer() {
     }
     next();
   });
+
+  // Permanent 301 redirects for retired static HTML paths (e.g. /support.html -> /support)
+  // mounted ahead of both Vite dev middleware and production static/SPA handlers.
+  registerLegacyHtmlRedirects(app);
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {

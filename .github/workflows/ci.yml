@@ -71,6 +71,9 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-28: added blocking static-HTML vs SPA route parity gate (`npm run qa:static-html-routes`)
+#     to `jobs.lint-typecheck-build` right after `npm run build` so both `public/` and built `dist/`
+#     are checked against `src/App.tsx`, `firebase.json`, `public/sitemap.xml`, and CSP rules.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -122,6 +125,9 @@ jobs:
 
       - name: Verify lazy chunk boundaries
         run: npm run qa:lazy-chunks
+
+      - name: Verify static HTML and SPA route parity
+        run: npm run qa:static-html-routes
 
   tests:
     name: Tests (shard ${{ matrix.shard }}/4)
