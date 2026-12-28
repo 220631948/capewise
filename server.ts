@@ -540,6 +540,7 @@ import {
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
+import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
@@ -7954,63 +7955,20 @@ async function startServer() {
   });
 
   // 15. MPRA Section 49 Objection Packet Synthesis API
-  const objectionPackEntitlementMiddleware: express.RequestHandler = async (req, res, next) => {
+  const objectionPackEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
     const db = getDb();
     if (!db) {
       return next();
     }
-    const identity = (req as any).auth?.identity;
-    if (!identity) {
-      return next();
-    }
-    const tenantId = typeof identity.tenantId === 'string' ? identity.tenantId.trim() : '';
-    if (!tenantId) {
-      return res.status(403).json({
-        error: 'Missing tenant isolation context',
-        code: 'TENANT_REQUIRED',
-      });
-    }
-    if (identity.role === 'super_admin' || identity.isSuperAdmin) {
-      (req as any).quotaReserved = false;
-      return next();
-    }
     const subStore = new SubscriptionStore({ db });
-    try {
-      const reservation = await subStore.reserveExportUsage(tenantId);
-      if (reservation.allowed) {
-        (req as any).entitlementSource = 'subscription';
-        (req as any).quotaReserved = true;
-        (req as any).quotaReservedTenantId = tenantId;
-        return next();
-      }
-      if (reservation.reason === 'QUOTA_EXHAUSTED') {
-        return res.status(402).json({
-          error: `Monthly quota of ${reservation.exportQuota} for 'objection-pack' has been exhausted`,
-          code: 'QUOTA_EXHAUSTED',
-          exportsUsed: reservation.exportsUsed,
-          exportQuota: reservation.exportQuota,
-          currentPeriodEnd: reservation.currentPeriodEnd,
-        });
-      }
-      if (reservation.reason === 'SUBSCRIPTION_INACTIVE') {
-        return res.status(402).json({
-          error: `Subscription is ${reservation.status || 'inactive'}. Payment required.`,
-          code: 'SUBSCRIPTION_INACTIVE',
-          status: reservation.status,
-          feature: 'objection-pack',
-        });
-      }
-      return res.status(402).json({
-        error: "Feature 'objection-pack' requires an active subscription",
-        code: 'SUBSCRIPTION_REQUIRED',
-        feature: 'objection-pack',
-      });
-    } catch {
-      return res.status(500).json({
-        error: 'Failed to verify commercial entitlement',
-        code: 'ENTITLEMENT_CHECK_FAILED',
-      });
-    }
+    createRequireEntitlement(
+      {
+        getSubscription: (tId) => subStore.getSubscription(tId),
+        reserveExportUsage: (tId) => subStore.reserveExportUsage(tId),
+      },
+      'objection-pack',
+      { enforceQuota: true },
+    )(req, res, next);
   };
 
   const valuationAppealPacketDeps: ValuationAppealPacketDependencies = {

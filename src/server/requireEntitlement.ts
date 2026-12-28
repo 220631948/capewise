@@ -7,10 +7,12 @@
  * ARCHITECTURE:
  *   1. Chained AFTER requireAuth(). If unauthenticated, delegates downstream so
  *      requireAuth handles 401 (R1 defense).
- *   2. Inspects req.auth.token.plan first (low latency custom claims).
- *   3. If token claim is absent or non-pro, falls back to injected getSubscription(tenantId)
- *      to ensure eventually consistent claims do not lock out paying tenants.
- *   4. Blocks access with 402 Payment Required if plan/quota is insufficient.
+ *   2. Super admins bypass commercial quota checks.
+ *   3. Always evaluates live SubscriptionStore state (never trusts cached JWT plan claims)
+ *      and treats elapsed currentPeriodEnd as SUBSCRIPTION_INACTIVE.
+ *   4. When enforceQuota is true and reserveExportUsage is injected, atomically reserves
+ *      a quota unit pre-render and marks req.quotaReserved for render-failure refunds.
+ *   5. Blocks access with 402 Payment Required if plan/quota is insufficient.
  * ============================================================
  */
 
@@ -20,9 +22,11 @@ import {
   type SubscriptionRecord,
   type PlanTier,
 } from '../services/billing/types.js';
+import type { ExportQuotaReservationResult } from '../services/billing/SubscriptionStore.js';
 
 export interface EntitlementDeps {
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
+  reserveExportUsage?: (tenantId: string) => Promise<ExportQuotaReservationResult>;
   now?: () => Date;
 }
 
@@ -42,7 +46,9 @@ export function createRequireEntitlement(
       return next();
     }
 
-    const { tenantId } = req.auth.identity;
+    const tenantId = typeof req.auth.identity.tenantId === 'string'
+      ? req.auth.identity.tenantId.trim()
+      : '';
     if (!tenantId) {
       res.status(403).json({
         error: 'Missing tenant isolation context',
@@ -53,11 +59,49 @@ export function createRequireEntitlement(
 
     // 2. Super admins bypass commercial quota checks
     if (req.auth.identity.role === 'super_admin' || req.auth.identity.isSuperAdmin) {
+      (req as any).quotaReserved = false;
       return next();
     }
 
     // 3. Always evaluate live SubscriptionStore state (never trust cached JWT plan claims)
     try {
+      // 3a. Atomic transactional quota reservation path when enforceQuota + reserveExportUsage are enabled
+      if (options.enforceQuota && deps.reserveExportUsage) {
+        const reservation = await deps.reserveExportUsage(tenantId);
+        if (reservation.allowed) {
+          (req as any).entitlementSource = 'subscription';
+          (req as any).quotaReserved = true;
+          (req as any).quotaReservedTenantId = tenantId;
+          return next();
+        }
+        if (reservation.reason === 'QUOTA_EXHAUSTED') {
+          res.status(402).json({
+            error: `Monthly quota of ${reservation.exportQuota} for '${featureKey}' has been exhausted`,
+            code: 'QUOTA_EXHAUSTED',
+            exportsUsed: reservation.exportsUsed,
+            exportQuota: reservation.exportQuota,
+            currentPeriodEnd: reservation.currentPeriodEnd,
+          });
+          return;
+        }
+        if (reservation.reason === 'SUBSCRIPTION_INACTIVE') {
+          res.status(402).json({
+            error: `Subscription is ${reservation.status || 'inactive'}. Payment required.`,
+            code: 'SUBSCRIPTION_INACTIVE',
+            status: reservation.status,
+            currentPeriodEnd: reservation.currentPeriodEnd,
+            feature: featureKey,
+          });
+          return;
+        }
+        res.status(402).json({
+          error: `Feature '${featureKey}' requires an active subscription`,
+          code: 'SUBSCRIPTION_REQUIRED',
+          feature: featureKey,
+        });
+        return;
+      }
+
       const subscription = await deps.getSubscription(tenantId);
 
       if (!subscription) {

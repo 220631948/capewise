@@ -245,3 +245,42 @@ test('requireEntitlement returns 402 with QUOTA_EXHAUSTED when export quota is f
   assert.equal(getStatus(), 402);
   assert.equal(getPayload().code, 'QUOTA_EXHAUSTED');
 });
+
+test('requireEntitlement uses atomic reserveExportUsage when provided with enforceQuota and marks req.quotaReserved', async () => {
+  let reservedTenant: string | null = null;
+  const deps: EntitlementDeps = {
+    getSubscription: async () => {
+      throw new Error('getSubscription should not be called when reserveExportUsage is used');
+    },
+    reserveExportUsage: async (tenantId) => {
+      reservedTenant = tenantId;
+      return {
+        allowed: true,
+        planId: 'pro',
+        status: 'active',
+        exportsUsed: 4,
+        exportQuota: 20,
+        currentPeriodEnd: new Date(Date.now() + 86_400_000).toISOString(),
+      };
+    },
+  };
+  const middleware = createRequireEntitlement(deps, 'objection-pack', { enforceQuota: true });
+  const { req, res } = createMockReqRes({
+    auth: {
+      identity: { tenantId: 'tenant-atomic', uid: 'user-6' },
+      token: { tenantId: 'tenant-atomic' },
+    },
+  });
+
+  let nextCalled = false;
+  await middleware(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+  assert.equal(reservedTenant, 'tenant-atomic');
+  assert.equal((req as any).quotaReserved, true);
+  assert.equal((req as any).quotaReservedTenantId, 'tenant-atomic');
+  assert.equal((req as any).entitlementSource, 'subscription');
+});
+
