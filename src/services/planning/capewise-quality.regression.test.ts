@@ -247,7 +247,19 @@ async function main(): Promise<void> {
       parkingBaysProvided: 3,
     };
     const ok = PlanningScreeningService.evaluateProposal(RETREAT_1029, okProposal, 'tenant_companya');
-    assert.equal(ok.overallStatus, 'clear');
+    // Fail-closed heritage screening: live HPOZ layer is unavailable in sync mode, so
+    // NHRA-HERITAGE-04 reports insufficient_data while FAR/height/parking rules remain clear.
+    assert.equal(ok.overallStatus, 'insufficient_data');
+    assert.ok(
+      ok.ruleEvaluations.some((r) => r.ruleId === 'NHRA-HERITAGE-04' && r.status === 'insufficient_data'),
+      'NHRA-HERITAGE-04 must fail closed to insufficient_data when live HPOZ is unavailable',
+    );
+    assert.ok(
+      ok.ruleEvaluations
+        .filter((r) => r.ruleId !== 'NHRA-HERITAGE-04')
+        .every((r) => r.status === 'clear'),
+      'Non-heritage zoning/parking rules must remain clear for okProposal',
+    );
     assert.equal(ok.tenantId, 'tenant_companya');
     for (const r of ok.ruleEvaluations) {
       assert.match(r.ruleVersion, /^\d{4}\.\d+$/, `unversioned rule ${r.ruleId}`);
