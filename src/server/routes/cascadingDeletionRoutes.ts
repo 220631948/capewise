@@ -58,7 +58,7 @@ export function isValidTenantId(value: unknown): value is string {
  * DELETE /api/account — self-service cascading deletion for the authenticated caller.
  */
 export function createDeleteAccountHandler(deps: CascadingDeletionDeps): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const auth = (req as AuthedRequest).auth;
     const uid = auth?.decodedToken?.uid || auth?.identity?.uid || '';
     if (!uid) {
@@ -104,7 +104,7 @@ export function createDeleteAccountHandler(deps: CascadingDeletionDeps): Request
  * Requires super_admin (any tenant) or tenant_admin (own assigned tenant only).
  */
 export function createDeleteTenantHandler(deps: CascadingDeletionDeps): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const auth = (req as AuthedRequest).auth;
     const identity = auth?.identity;
     if (!identity) {
