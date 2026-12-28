@@ -48,6 +48,8 @@
  *     fallbackFocusSelector props; added NonModalDrawer primitives (modal={false},
  *     inline/non-portaled default, outside-interaction suppression for MapLibre
  *     canvas, input-guarded Escape, and controlled onCloseAutoFocus restoration).
+ *     Fallback selector targets main[tabindex="-1"], main instead of role="main"
+ *     to honor the single-main-landmark static contract.
  *
  * AI AGENT NOTES:
  *   - Keep per-side slide classes in sideClasses map
@@ -61,7 +63,7 @@ import { X } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 
 const DEFAULT_FALLBACK_FOCUS_SELECTOR =
-  'main [tabindex="-1"], [data-panel-id="map-viewport"] button:not([disabled]), main button:not([disabled]), [role="main"]';
+  'main [tabindex="-1"], [data-panel-id="map-viewport"] button:not([disabled]), main button:not([disabled]), main[tabindex="-1"], main';
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!target || typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) {
