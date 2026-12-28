@@ -110,7 +110,7 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
 
   if (state.kind === 'empty') {
     return (
-      <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 text-sm text-surface-600 dark:text-surface-400">
+      <div className="rounded-xl border border-border-default bg-elevated p-4 text-sm text-fg-secondary">
         Approval history is unavailable because this parcel's erf number or suburb is not present in the cadastral record.
       </div>
     );
@@ -118,12 +118,12 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
 
   if (state.kind === 'loading') {
     return (
-      <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4" aria-busy="true" aria-live="polite">
-        <div className="h-4 w-2/5 rounded bg-surface-200 dark:bg-surface-700 animate-pulse" />
-        <div className="mt-3 h-3 w-4/5 rounded bg-surface-200 dark:bg-surface-700 animate-pulse" />
-        <div className="mt-2 h-3 w-3/5 rounded bg-surface-200 dark:bg-surface-700 animate-pulse" />
+      <div className="rounded-xl border border-border-default bg-elevated p-4" aria-busy="true" aria-live="polite">
+        <div className="h-4 w-2/5 rounded bg-muted animate-pulse" />
+        <div className="mt-3 h-3 w-4/5 rounded bg-muted animate-pulse" />
+        <div className="mt-2 h-3 w-3/5 rounded bg-muted animate-pulse" />
         {state.slow && (
-          <p className="mt-3 text-xs text-surface-500 dark:text-surface-400">
+          <p className="mt-3 text-xs text-fg-secondary">
             The municipal register is responding slowly — still working…
           </p>
         )}
@@ -133,9 +133,9 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
 
   if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
     return (
-      <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4 flex items-start gap-3">
-        <Lock className="mt-0.5 h-4 w-4 text-surface-500 dark:text-surface-400 shrink-0" aria-hidden="true" />
-        <p className="text-sm text-surface-600 dark:text-surface-400">
+      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+        <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
+        <p className="text-sm text-fg-secondary">
           {state.kind === 'unauthorized'
             ? 'Sign in to view this parcel’s official approval history.'
             : 'Your account does not have access to this parcel’s approval history.'}
@@ -146,10 +146,10 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
 
   if (state.kind === 'offline') {
     return (
-      <div className="rounded-xl border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 p-4">
+      <div className="rounded-xl border border-border-default bg-elevated p-4">
         <div className="flex items-start gap-3">
-          <WifiOff className="mt-0.5 h-4 w-4 text-surface-500 dark:text-surface-400 shrink-0" aria-hidden="true" />
-          <p className="text-sm text-surface-600 dark:text-surface-400">
+          <WifiOff className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
+          <p className="text-sm text-fg-secondary">
             You appear to be offline. The approval history will load when your connection returns.
           </p>
         </div>
@@ -161,7 +161,7 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
   }
 
   return (
-    <div className="rounded-xl border border-state-error/40 bg-surface-50 dark:bg-surface-900 p-4" role="alert">
+    <div className="rounded-xl border border-state-error/40 bg-elevated p-4" role="alert">
       <p className="text-sm text-state-error">{state.message}</p>
       <Button variant="secondary" size="sm" className="mt-3" onClick={run}>
         <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry

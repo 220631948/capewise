@@ -728,7 +728,7 @@ export const FeatureVerificationPage: React.FC = () => {
                     value={osintQuery}
                     onChange={(e) => setOsintQuery(e.target.value)}
                     rows={2}
-                    className="w-full text-xs font-mono p-3 border border-surface-200 bg-surface-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
+                    className="w-full text-xs font-mono p-3 border border-border-control bg-surface-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
                   />
                 </div>
 
@@ -981,10 +981,10 @@ export const FeatureVerificationPage: React.FC = () => {
           
           {/* Subsystem State Checklist */}
           <div className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-surface-500 flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-surface-500 flex items-center justify-between">
               State Synchronisation
               <Activity className="w-4 h-4 text-primary-500" />
-            </h3>
+            </h2>
             
             <p className="text-xs text-surface-600 leading-relaxed">
               Seamlessly save drawing layers, custom geometries, annotations, and layer preferences locally and in Firestore.
@@ -1038,7 +1038,7 @@ export const FeatureVerificationPage: React.FC = () => {
              <div className="w-8 h-8 bg-primary-500/20 text-primary-300 rounded-lg flex items-center justify-center">
                 <ShieldCheck className="w-4 h-4" />
              </div>
-             <h4 className="font-bold text-sm text-white">Direct Auditing Sign-Off</h4>
+             <h3 className="font-bold text-sm text-white">Direct Auditing Sign-Off</h3>
              <p className="text-[11px] text-primary-200 leading-relaxed">
                All mock transactions, verification checks, role masking, and OSINT cross-referencing completed in this terminal conform strictly to CCT tenant controls.
              </p>
