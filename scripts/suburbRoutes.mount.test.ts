@@ -128,8 +128,8 @@ describe('suburbRoutes mount and HTTP contract', () => {
     const mountIdx = serverSource.indexOf('registerSuburbRoutes(app)');
     assert.notEqual(mountIdx, -1, 'server.ts must invoke registerSuburbRoutes(app)');
 
-    const apiNotFoundIdx = serverSource.indexOf("req.path.startsWith('/api/')");
-    assert.notEqual(apiNotFoundIdx, -1, 'server.ts must contain /api 404 catch-all');
+    const apiNotFoundIdx = serverSource.indexOf('registerApiNotFoundGuard(app)');
+    assert.notEqual(apiNotFoundIdx, -1, 'server.ts must mount registerApiNotFoundGuard(app) for /api 404 catch-all');
     assert.ok(
       mountIdx < apiNotFoundIdx,
       'registerSuburbRoutes(app) must be mounted before the /api 404 catch-all'

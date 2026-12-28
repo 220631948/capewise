@@ -34,6 +34,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { withMiddlewareTestServer } from '../middleware/createMiddlewareTestApp.ts';
 import { createHealthHandler, registerHealthRoute } from './healthRoute.ts';
 
 function makeDeps(hasAdmin = true) {
@@ -83,22 +84,21 @@ test('createHealthHandler reports hasAdmin false when admin app missing', () => 
   assert.equal(body.hasAdmin, false);
 });
 
-test('registerHealthRoute serves GET /api/health publicly (no auth middleware)', async () => {
-  const express = (await import('express')).default;
-  const app = express();
-  registerHealthRoute(app, makeDeps(false));
-  const http = await import('node:http');
-  const srv = http.createServer(app);
-  srv.listen(0);
-  await new Promise<void>((resolve) => srv.once('listening', resolve));
-  const port = (srv.address() as { port: number }).port;
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/health`);
-    assert.equal(res.status, 200, 'health must be reachable without any Authorization header');
-    const body = (await res.json()) as Record<string, unknown>;
-    assert.equal(body.status, 'ok');
-    assert.equal(body.hasAdmin, false);
-  } finally {
-    await new Promise<void>((resolve) => srv.close(() => resolve()));
-  }
+test('registerHealthRoute serves GET /api/health publicly through shared middleware', async () => {
+  await withMiddlewareTestServer(
+    {
+      mountRoutes: (app) => {
+        registerHealthRoute(app, makeDeps(false));
+      },
+    },
+    async ({ baseUrl }) => {
+      const res = await fetch(`${baseUrl}/api/health`);
+      assert.equal(res.status, 200, 'health must be reachable without any Authorization header');
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(res.headers.get('x-powered-by'), null);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.status, 'ok');
+      assert.equal(body.hasAdmin, false);
+    },
+  );
 });

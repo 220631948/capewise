@@ -101,17 +101,28 @@ test('server.ts wires contentSecurityPolicyForMode and has no hardcoded unsafe-i
     'server.ts must invoke contentSecurityPolicyForMode() to build the active CSP',
   );
 
-  const cspHeaderMatch = serverSource.match(
+  const coreMiddlewareSource = readFileSync(
+    resolve(ROOT, 'src/server/middleware/createCoreMiddleware.ts'),
+    'utf8',
+  );
+
+  assert.match(
+    serverSource,
+    /\bcreateCoreMiddleware\s*\(\s*\{[^}]*\bcontentSecurityPolicy\b/s,
+    'server.ts must pass contentSecurityPolicy to createCoreMiddleware()',
+  );
+
+  const cspHeaderMatch = coreMiddlewareSource.match(
     /res\.setHeader\s*\(\s*['"]Content-Security-Policy['"]\s*,\s*([^)]+)\)/,
   );
   assert.ok(
     cspHeaderMatch,
-    'server.ts must set the Content-Security-Policy response header',
+    'createCoreMiddleware.ts must set the Content-Security-Policy response header',
   );
   const cspHeaderArg = cspHeaderMatch[1].trim();
   assert.ok(
     !/^['"`]/.test(cspHeaderArg),
-    `server.ts must not pass a hardcoded CSP string to Content-Security-Policy (found ${cspHeaderArg})`,
+    `createCoreMiddleware.ts must not pass a hardcoded CSP string to Content-Security-Policy (found ${cspHeaderArg})`,
   );
 
   assert.match(

@@ -300,7 +300,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  * ============================================================
  */
 
-import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { safeErrorMessage, sendSafeError } from './src/server/http/sendSafeError.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -392,10 +392,9 @@ import fs from 'fs';
 import crypto from 'crypto';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
-import { rateLimit } from 'express-rate-limit';
-import cors from 'cors';
-import compression from 'compression';
-import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
+import { createCoreMiddleware } from './src/server/middleware/createCoreMiddleware.ts';
+import { createGlobalErrorHandler } from './src/server/middleware/createGlobalErrorHandler.ts';
+import { createRateLimiter, createRateLimiters } from './src/server/middleware/createRateLimiters.ts';
 import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
@@ -703,118 +702,21 @@ import {
 } from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
-const impersonateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200, // limit each IP to 200 requests per windowMs
-  message: { error: "Too many impersonation requests, please try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-const geminiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
-  message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-const proxyLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000, // 1 minute
-  // One all-layer viewport settle issues ~130 distinct POSTs (count + objectId
-  // chunks per active layer), so 60/min guaranteed 429s for normal use. The
-  // SSRF allowlist/DNS guard remains the security control; this limiter only
-  // shapes load, and 300/min still bounds it.
-  max: 300, // 300 requests per minute
-  message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-// Rate limiters for previously unprotected endpoints (M7)
-const cctCadastreLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 30,
-  message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const searchLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 60,
-  message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const adminBootstrapLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const adminWriteLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const tenantBrandingReadLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 120,
-  message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const registerTenantLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 3,
-  message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const autoProvisionLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const invitePreviewLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 30,
-  message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const billingLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 60,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-// Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
-// limiter protects the descriptor read without coupling it to authenticated app
-// traffic; the client falls back to /api/tiles on any non-200 response.
-const pmtilesDescriptorLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 120,
-  message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
+const {
+  impersonateLimiter,
+  geminiLimiter,
+  proxyLimiter,
+  cctCadastreLimiter,
+  searchLimiter,
+  adminBootstrapLimiter,
+  adminWriteLimiter,
+  tenantBrandingReadLimiter,
+  registerTenantLimiter,
+  autoProvisionLimiter,
+  invitePreviewLimiter,
+  billingLimiter,
+  pmtilesDescriptorLimiter,
+} = createRateLimiters();
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
@@ -843,36 +745,16 @@ async function startServer() {
     cspNonce = crypto.randomBytes(16).toString('base64');
     contentSecurityPolicy = contentSecurityPolicyForMode('development', cspNonce);
   }
+  const PORT = Number(process.env.PORT) || 3000;
   const solarSiteService = new SolarSiteService();
   const httpServer = http.createServer(app);
-  app.disable('x-powered-by');
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
-    res.setHeader('Content-Security-Policy', contentSecurityPolicy);
-    next();
+  const coreMiddleware = createCoreMiddleware({
+    contentSecurityPolicy,
+    nodeEnv: process.env.NODE_ENV,
+    port: PORT,
+    corsOriginsEnv: process.env.CORS_ORIGINS,
   });
-  // HTTP compression FIRST among response middleware (before static + API
-  // routes) so the ~4.5MB uncompressed /app/map transfer collapses over the
-  // wire. Filter SKIPS already-compressed/binary bodies: MVT vector tiles
-  // (application/x-protobuf / .pbf), images, video, audio, woff2 fonts, and
-  // any response that already sets Content-Encoding. Default 1KB threshold
-  // kept: below that gzip headers outweigh savings; vendor JS/CSS/JSON/HTML
-  // chunks are orders of magnitude larger so all clear it.
-  const shouldCompress = (req: express.Request, res: express.Response): boolean => {
-    if (res.getHeader('Content-Encoding')) return false;
-    const contentType = String(res.getHeader('Content-Type') || '').toLowerCase();
-    if (/^(image|video|audio)\//.test(contentType)) return false;
-    if (contentType.includes('application/x-protobuf')) return false;
-    if (contentType.includes('woff2') || contentType.includes('font')) return false;
-    if (/\.pbf(\?|$)/i.test(req.path)) return false;
-    if (/\.(png|jpe?g|gif|webp|avif|ico|svgz|mp4|webm|ogg|mp3|woff2?)$/i.test(req.path)) return false;
-    return compression.filter(req, res);
-  };
-  app.use(compression({ filter: shouldCompress }));
-  const PORT = Number(process.env.PORT) || 3000;
+  coreMiddleware.registerEarlyMiddleware(app);
 
   console.log(`[INIT] Starting server initialization...`);
   console.log(`[INIT] Mode: ${process.env.NODE_ENV || 'development'}`);
@@ -1126,13 +1008,7 @@ async function startServer() {
   // CORS for the Firebase-hosted SPA and (non-production) dev origins calling this backend cross-origin.
   // Allowlist = exact production Hosting origins + optional CORS_ORIGINS (credentialed)
   // + exact loopback dev origins when NODE_ENV !== 'production' (non-credentialed).
-  app.use('/api', cors(createApiCorsOptionsDelegate({
-    nodeEnv: process.env.NODE_ENV,
-    port: PORT,
-    corsOriginsEnv: process.env.CORS_ORIGINS,
-  })));
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  coreMiddleware.registerApiMiddleware(app);
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
   // Exact-host allowlist (no wildcard suffix matching)
   const allowedDomains = new Set([
@@ -1291,13 +1167,7 @@ async function startServer() {
   }
 
   if (DEV_LOGIN_ENABLED && devIdentities.length > 0) {
-    const devLoginLimiter = rateLimit({
-      windowMs: 15 * 60 * 1000,
-      max: 20,
-      standardHeaders: true,
-      legacyHeaders: false,
-      message: { error: 'Too many dev-login attempts. Try again later.' },
-    });
+    const devLoginLimiter = createRateLimiter('devLoginLimiter');
 
     const devLoginHandler = async (req: express.Request, res: express.Response) => {
       console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
@@ -1742,35 +1612,17 @@ async function startServer() {
   app.post('/api/spatial-analyze', requireAuth(), createSpatialAnalyzeHandler(geminiRouteDeps));
 
   // Google Maps Platform Proxies limits
-  const mapsLimiter = rateLimit({
-    windowMs: 1 * 60 * 1000, // 1 minute
-    max: 100, // 100 requests per minute
-    message: { error: "Too many requests to Google Maps proxy." },
-    validate: { 
-      trustProxy: false,
-      forwardedHeader: false
-    }
-  });
+  const mapsLimiter = createRateLimiter('mapsLimiter');
 
   registerPlacesRoutes(app, { getDb, getAdminAuth, mapsLimiter });
 
   // Geocoding proxy — authenticated, rate-limited, server-side keys only.
-  const geocodeLimiter = rateLimit({
-    windowMs: 1 * 60 * 1000, // 1 minute
-    max: 60,
-    message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
-  });
+  const geocodeLimiter = createRateLimiter('geocodeLimiter');
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
   // CSV import — authenticated, rate-limited.
-  const importLimiter = rateLimit({
-    windowMs: 1 * 60 * 1000, // 1 minute
-    max: 30,
-    message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
-  });
+  const importLimiter = createRateLimiter('importLimiter');
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
 
@@ -2616,13 +2468,7 @@ async function startServer() {
   }
 
   if (DEV_SEED_ENABLED && bootstrapSeedUsers.length > 0) {
-    const devSeedLimiter = rateLimit({
-      windowMs: 15 * 60 * 1000,
-      max: 5,
-      standardHeaders: true,
-      legacyHeaders: false,
-      message: { error: 'Too many bootstrap attempts. Try again later.' },
-    });
+    const devSeedLimiter = createRateLimiter('devSeedLimiter');
 
     app.post('/api/auth/seed-if-empty', devSeedLimiter, async (req, res) => {
       const db = getDb();
@@ -5007,15 +4853,7 @@ async function startServer() {
     return undefined;
   };
 
-  const mcpLimiter = rateLimit({
-    windowMs: 1 * 60 * 1000, // 1 minute
-    max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
-    message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
-  });
+  const mcpLimiter = createRateLimiter('mcpLimiter');
 
   const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
     const raw = req.headers?.['x-capewise-api-key'];
@@ -5278,15 +5116,7 @@ async function startServer() {
   // short-lived (15min) SAS URLs scoped to users/{uid}/** paths.
   // Endpoints answer 503 with a setup guide when Azure is unconfigured.
   // ==========================================
-  const azureStorageLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 200, // limit each IP to 200 requests per windowMs
-    message: { error: 'Too many storage requests, please try again later.' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
-  });
+  const azureStorageLimiter = createRateLimiter('azureStorageLimiter');
 
   type AzureStorageConfig = { connectionString: string; account: string; container: string };
 
@@ -5618,12 +5448,7 @@ async function startServer() {
   // capewise-default scoping. All routes rate-limited + input-capped.
   // =========================================================================
 
-  const planningLimiter = rateLimit({
-    windowMs: 1 * 60 * 1000,
-    max: 60,
-    message: { success: false, error: "Too many planning requests, try again later.", code: "RATE_LIMITED" },
-    validate: { trustProxy: false, forwardedHeader: false }
-  });
+  const planningLimiter = createRateLimiter('planningLimiter');
 
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
   const assertPlanningId = (id: string) => {
@@ -5735,16 +5560,7 @@ async function startServer() {
   // Guest-reachable, rate-limited support ticket intake (public visitors from
   // /support, /privacy, /terms, /paia, /pilot as well as authenticated users
   // from ProfilePage and RightDetailDrawer).
-  const supportLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 20,
-    message: {
-      success: false,
-      error: 'Too many support requests. Please wait a few minutes and try again.',
-      code: 'RATE_LIMITED',
-    },
-    validate: { trustProxy: false, forwardedHeader: false },
-  });
+  const supportLimiter = createRateLimiter('supportLimiter');
 
   app.post('/api/support/tickets', supportLimiter, async (req, res) => {
     try {
@@ -7737,15 +7553,7 @@ async function startServer() {
   // 4f. Report recovery — verifies buyer email + seal against paid orders and
   // delivers a short-lived (1-hour) download link strictly out of band to the
   // buyer's email address (never inline in the HTTP response).
-  const commercialRecoveryLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 10,
-    message: {
-      error: 'Too many recovery requests. Please wait a few minutes and try again.',
-      code: 'RATE_LIMITED',
-    },
-    validate: { trustProxy: false, forwardedHeader: false },
-  });
+  const commercialRecoveryLimiter = createRateLimiter('commercialRecoveryLimiter');
   const recoveryEmailRateLimiter = new RecoveryEmailRateLimiter({
     windowMs: 15 * 60 * 1000,
     maxRequests: 3,
@@ -8988,15 +8796,7 @@ async function startServer() {
   // 200 text/html, which hid missing routes behind a page no API caller can
   // parse — /api/suburbs/choropleth once looked healthy while the running
   // binary had no such route.
-  app.use((req, res, next) => {
-    if (req.path === '/api' || req.path.startsWith('/api/')) {
-      return res.status(404).json({
-        error: 'not_found',
-        detail: `No API route is mounted for ${req.method} ${req.path}`,
-      });
-    }
-    next();
-  });
+  coreMiddleware.registerApiNotFoundGuard(app);
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
@@ -9079,24 +8879,7 @@ async function startServer() {
   // VQ-007: Centralized production error middleware. Returns a generic,
   // non-revealing message to the client in production; detail is already
   // captured server-side via Sentry (scrubbed by serverBeforeSendScrubber).
-  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    if (res.headersSent) return _next(err);
-    const isProd = process.env.NODE_ENV === 'production';
-
-    // Body-parser failures are the caller's fault, never the server's. Label them
-    // as such instead of reporting "Internal server error" for a 400, which sent
-    // clients looking for a server fault.
-    if (isBodyParserError(err)) {
-      const tooLarge = (err as { type?: string }).type === 'entity.too.large';
-      return res.status(tooLarge ? 413 : 400).json({
-        error: tooLarge ? 'payload_too_large' : 'invalid_json',
-        detail: tooLarge ? 'Request body exceeds the size limit.' : 'Request body is not valid JSON.',
-      });
-    }
-
-    const status = (err as { status?: number; statusCode?: number }).status || (err as { status?: number; statusCode?: number }).statusCode || 500;
-    res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
-  });
+  app.use(createGlobalErrorHandler());
   activeHttpServer = httpServer;
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);

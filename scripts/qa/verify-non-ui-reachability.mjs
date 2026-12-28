@@ -90,6 +90,10 @@ export const ALLOWLIST = new Map([
     'src/hooks/useSiteReport.ts',
     'Hardened fail-closed standalone parcel hook retained for external/standalone callers outside ParcelDetailContext and covered by unit tests',
   ],
+  [
+    'src/server/middleware/createMiddlewareTestApp.ts',
+    'Shared Express middleware test harness imported by src/server/middleware/*.test.ts and src/server/routes/*.test.ts',
+  ],
 ]);
 
 /**

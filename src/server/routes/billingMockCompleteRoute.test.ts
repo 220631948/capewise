@@ -38,9 +38,9 @@
  */
 
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { test } from 'node:test';
-import express, { type RequestHandler } from 'express';
+import type { RequestHandler } from 'express';
+import { withMiddlewareTestServer } from '../middleware/createMiddlewareTestApp.ts';
 import {
   MockPaymentProvider,
   PayFastPaymentProvider,
@@ -93,44 +93,30 @@ async function withServer(
   run: (baseUrl: string, db: ReturnType<typeof makeInMemoryDb>, registered: boolean) => Promise<void>
 ) {
   const db = makeInMemoryDb();
-  const app = express();
-  app.use(express.json());
+  let registered = false;
 
-  const registered = registerMockPaymentCompleteRoute(app, {
-    authMiddleware: fakeAuthMiddleware,
-    getDb: () => db,
-    getEnv: () => env,
-    getPaymentGatewayService: (database) =>
-      new PaymentGatewayService({
-        provider: providerFactory(),
-        db: database as ReturnType<typeof makeInMemoryDb>,
-        secretKey: 'unit-test-hmac-secret',
-      }),
-  });
-
-  // Match server.ts unmatched /api/* JSON 404 middleware
-  app.use((req, res, next) => {
-    if (req.path === '/api' || req.path.startsWith('/api/')) {
-      return res.status(404).json({
-        error: 'not_found',
-        detail: `No API route is mounted for ${req.method} ${req.path}`,
-      });
-    }
-    next();
-  });
-
-  const server = http.createServer(app);
-  server.listen(0, '127.0.0.1');
-  await new Promise<void>((resolve) => server.once('listening', resolve));
-  const address = server.address();
-  assert.ok(address && typeof address !== 'string');
-  const baseUrl = `http://127.0.0.1:${address.port}`;
-
-  try {
-    await run(baseUrl, db, registered);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
+  await withMiddlewareTestServer(
+    {
+      nodeEnv: env.NODE_ENV,
+      isProduction: env.NODE_ENV === 'production',
+      mountRoutes: (app) => {
+        registered = registerMockPaymentCompleteRoute(app, {
+          authMiddleware: fakeAuthMiddleware,
+          getDb: () => db,
+          getEnv: () => env,
+          getPaymentGatewayService: (database) =>
+            new PaymentGatewayService({
+              provider: providerFactory(),
+              db: database as ReturnType<typeof makeInMemoryDb>,
+              secretKey: 'unit-test-hmac-secret',
+            }),
+        });
+      },
+    },
+    async ({ baseUrl }) => {
+      await run(baseUrl, db, registered);
+    },
+  );
 }
 
 test('isMockPaymentCompleteEnabled enforces non-production, explicit MOCK_PAYFAST=true, and absent PayFast creds', () => {

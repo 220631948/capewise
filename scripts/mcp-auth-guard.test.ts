@@ -12,16 +12,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { RATE_LIMITER_CONFIGS } from '../src/server/middleware/createRateLimiters.ts';
 
 const serverPath = path.resolve(process.cwd(), 'server.ts');
 const serverContent = fs.readFileSync(serverPath, 'utf8');
 
 test('PBI-012: authenticateMcp strictly guards MCP endpoints with rate limiting', () => {
-  // 1. Verify mcpLimiter is configured at 60 req/min
+  // 1. Verify mcpLimiter is wired from createRateLimiters and configured at 60 req/min
   assert.match(
     serverContent,
-    /const mcpLimiter\s*=\s*rateLimit\(\{[\s\S]*?max:\s*60[\s\S]*?RATE_LIMIT_EXCEEDED/,
-    'server.ts must define mcpLimiter with max 60 req/min and RATE_LIMIT_EXCEEDED code'
+    /const mcpLimiter\s*=\s*createRateLimiter\(['"]mcpLimiter['"]\)/,
+    'server.ts must instantiate mcpLimiter via createRateLimiter(\'mcpLimiter\')'
+  );
+  assert.equal(RATE_LIMITER_CONFIGS.mcpLimiter.max, 60, 'mcpLimiter must enforce max 60 req/min');
+  assert.equal(RATE_LIMITER_CONFIGS.mcpLimiter.windowMs, 60_000, 'mcpLimiter must use a 1-minute window');
+  assert.equal(
+    RATE_LIMITER_CONFIGS.mcpLimiter.message.code,
+    'RATE_LIMIT_EXCEEDED',
+    'mcpLimiter must return RATE_LIMIT_EXCEEDED code'
   );
 
   // 2. Verify /api/mcp (POST, GET, DELETE) uses mcpLimiter
