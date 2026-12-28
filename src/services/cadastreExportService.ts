@@ -72,9 +72,17 @@ import { downloadBlob } from '@/utils/blobDownload';
 import { wgs84ToLo19, formatLoDisplay } from '@/services/coordinateTransformService';
 import {
   NULL_ISLAND_EPSILON_EXACT,
+  NULL_ISLAND_EPSILON_1E4,
   isNullIsland as isNullIslandGuard,
+  isValidLngLat as isValidLngLatGuard,
 } from '@/utils/coordinateGuards';
 import { formatZar, formatNumberZa } from '@/utils/formatters';
+import { SAPOA_JUDICIAL_NOTICE } from '@/utils/municipalRatesCalculator';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '@/config/complianceFlags';
+import type {
+  SuburbAnomalyScanItem,
+  SuburbAnomalyScanResult,
+} from '@/types/valuationAppeal';
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -289,6 +297,39 @@ export function exportCadastreCsv(
 // CSV — bulk CSV import enrichment & error reports (UTF-8 BOM, RFC4180)
 // ---------------------------------------------------------------------------
 
+export interface EnrichedImportRatesShock {
+  valuationStatus: 'VALUED' | 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED';
+  promulgatedMonthlyRatesZar: number | null;
+  promulgatedAnnualRatesZar: number | null;
+  promulgatedRateFactor: number;
+  interimUniformMonthlyRatesZar: number | null;
+  interimUniformAnnualRatesZar: number | null;
+  interimUniformRateFactor: number;
+  annualRatesDeltaZar: number | null;
+  gv2022AnnualRatesZar: number | null;
+  rollRatesShockZar: number | null;
+  rollValuationChangePercent: number | null;
+  judicialNotice: string;
+}
+
+export interface EnrichedImportPerilExposure {
+  floodTier: 'Low' | 'Moderate' | 'High' | 'Critical' | 'Unknown';
+  floodScore: number | null;
+  floodReason: string;
+  coastalTier: 'Low' | 'Moderate' | 'High' | 'Critical' | 'Unknown';
+  coastalScore: number | null;
+  coastalDistanceMeters: number | null;
+  coastalReason: string;
+  wildfireTier: 'LOW' | 'MODERATE' | 'HIGH' | 'EXTREME' | 'unavailable';
+  wildfireScore: number | null;
+  nearestFireDistanceMeters: number | null;
+  activeFiresWithin10km: number | null;
+  wildfireReason: string;
+  overallPerilStatus: 'verified' | 'partial' | 'unverified';
+  isSafeTierEligible: boolean;
+  evaluatedAt: string;
+}
+
 export interface EnrichedImportExportRow {
   row: number;
   status: 'matched' | 'ambiguous' | 'failed';
@@ -302,9 +343,13 @@ export interface EnrichedImportExportRow {
   zoningDescription?: string | null;
   extentM2?: number | null;
   valuationZar?: number | null;
+  gv2022ValuationZar?: number | null;
+  valuationSource?: 'coct-valuation-roll' | 'user-supplied-csv' | 'unvalued' | null;
+  ratesShock?: EnrichedImportRatesShock | null;
+  perilExposure?: EnrichedImportPerilExposure | null;
   lng?: number | null;
   lat?: number | null;
-  geometry?: { type?: string } | null;
+  geometry?: GeoJSON.Geometry | { type?: string } | null;
   provenance: string;
   verificationStatus?: string | null;
   retrievedAt?: string | null;
@@ -1017,4 +1062,700 @@ export async function generateCadastreGisPdf(
     }
     throw err;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Portfolio Screening Matrix & Underwriting Bordereau (CSV / GeoJSON / PDF)
+// ---------------------------------------------------------------------------
+
+const BORDEREAU_PII_KEY_PATTERNS: RegExp[] = [
+  /^owner$/i,
+  /owner[_ -]?name/i,
+  /owner[_ -]?type/i,
+  /ownership[_ -]?category/i,
+  /registered[_ -]?owner/i,
+  /title[_ -]?holder/i,
+  /^id[_ -]?number$/i,
+  /identity[_ -]?number/i,
+  /^sa[_ -]?id$/i,
+  /passport/i,
+  /tax[_ -]?number/i,
+  /email/i,
+  /phone/i,
+  /telephone/i,
+  /mobile/i,
+  /^cell$/i,
+  /cellphone/i,
+  /contact[_ -]?(name|number|person|details)/i,
+  /postal[_ -]?address/i,
+];
+
+export function isBordereauPiiField(fieldName: string): boolean {
+  const trimmed = fieldName.trim();
+  if (!trimmed) return false;
+  return BORDEREAU_PII_KEY_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+export function scrubBordereauRecord<T extends Record<string, unknown>>(record: T): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (isBordereauPiiField(key)) continue;
+    clean[key] = value;
+  }
+  return clean;
+}
+
+export interface PortfolioPerilDistribution {
+  flood: { Low: number; Moderate: number; High: number; Critical: number; Unknown: number };
+  coastal: { Low: number; Moderate: number; High: number; Critical: number; Unknown: number };
+  wildfire: { LOW: number; MODERATE: number; HIGH: number; EXTREME: number; unavailable: number };
+  verifiedAllPerilsCount: number;
+  partialPerilsCount: number;
+  unverifiedPerilsCount: number;
+  safeTierVerifiedCount: number;
+}
+
+export interface PortfolioScreeningSummary {
+  matchedCount: number;
+  valuedCount: number;
+  unvaluedCount: number;
+  totalPortfolioValuationZar: number;
+  totalPromulgatedAnnualRatesZar: number;
+  totalInterimUniformAnnualRatesZar: number;
+  annualRatesDeltaZar: number;
+  flaggedObjectionCount: number;
+  totalPotentialFiveYearSavingsZar: number;
+  perilDistribution: PortfolioPerilDistribution;
+  judicialNotice: string;
+  commercialClearanceNotice: string | null;
+}
+
+export function computePortfolioScreeningSummary(
+  rows: EnrichedImportExportRow[],
+  anomalyResult?: SuburbAnomalyScanResult | null,
+): PortfolioScreeningSummary {
+  const matched = rows.filter((r) => r.status === 'matched');
+  let valuedCount = 0;
+  let unvaluedCount = 0;
+  let totalPortfolioValuationZar = 0;
+  let totalPromulgatedAnnualRatesZar = 0;
+  let totalInterimUniformAnnualRatesZar = 0;
+
+  const perilDistribution: PortfolioPerilDistribution = {
+    flood: { Low: 0, Moderate: 0, High: 0, Critical: 0, Unknown: 0 },
+    coastal: { Low: 0, Moderate: 0, High: 0, Critical: 0, Unknown: 0 },
+    wildfire: { LOW: 0, MODERATE: 0, HIGH: 0, EXTREME: 0, unavailable: 0 },
+    verifiedAllPerilsCount: 0,
+    partialPerilsCount: 0,
+    unverifiedPerilsCount: 0,
+    safeTierVerifiedCount: 0,
+  };
+
+  for (const row of matched) {
+    const val = row.valuationZar;
+    const isValued = typeof val === 'number' && Number.isFinite(val) && val > 0;
+    if (isValued) {
+      valuedCount += 1;
+      totalPortfolioValuationZar += val;
+      if (row.ratesShock?.promulgatedAnnualRatesZar != null) {
+        totalPromulgatedAnnualRatesZar += row.ratesShock.promulgatedAnnualRatesZar;
+      }
+      if (row.ratesShock?.interimUniformAnnualRatesZar != null) {
+        totalInterimUniformAnnualRatesZar += row.ratesShock.interimUniformAnnualRatesZar;
+      }
+    } else {
+      unvaluedCount += 1;
+    }
+
+    const peril = row.perilExposure;
+    const floodTier = peril?.floodTier ?? 'Unknown';
+    const coastalTier = peril?.coastalTier ?? 'Unknown';
+    const wildfireTier = peril?.wildfireTier ?? 'unavailable';
+
+    perilDistribution.flood[floodTier] += 1;
+    perilDistribution.coastal[coastalTier] += 1;
+    perilDistribution.wildfire[wildfireTier] += 1;
+
+    const status = peril?.overallPerilStatus ?? 'unverified';
+    if (status === 'verified') {
+      perilDistribution.verifiedAllPerilsCount += 1;
+      // Only fully verified rows with low/moderate peril across all three dimensions qualify for safe-tier totals
+      if (
+        (floodTier === 'Low' || floodTier === 'Moderate') &&
+        (coastalTier === 'Low' || coastalTier === 'Moderate') &&
+        (wildfireTier === 'LOW' || wildfireTier === 'MODERATE')
+      ) {
+        perilDistribution.safeTierVerifiedCount += 1;
+      }
+    } else if (status === 'partial') {
+      perilDistribution.partialPerilsCount += 1;
+    } else {
+      perilDistribution.unverifiedPerilsCount += 1;
+    }
+  }
+
+  return {
+    matchedCount: matched.length,
+    valuedCount,
+    unvaluedCount,
+    totalPortfolioValuationZar: Math.round(totalPortfolioValuationZar),
+    totalPromulgatedAnnualRatesZar: Math.round(totalPromulgatedAnnualRatesZar),
+    totalInterimUniformAnnualRatesZar: Math.round(totalInterimUniformAnnualRatesZar),
+    annualRatesDeltaZar: Math.round(totalPromulgatedAnnualRatesZar - totalInterimUniformAnnualRatesZar),
+    flaggedObjectionCount: anomalyResult?.anomalousCount ?? 0,
+    totalPotentialFiveYearSavingsZar: anomalyResult?.totalPotentialFiveYearSavingsZar ?? 0,
+    perilDistribution,
+    judicialNotice: SAPOA_JUDICIAL_NOTICE,
+    commercialClearanceNotice: COCT_COMMERCIAL_CLEARANCE_APPROVED
+      ? null
+      : 'Internal analytical screening only: municipal open data redistribution requires written City of Cape Town clearance.',
+  };
+}
+
+export interface PortfolioBordereauOptions {
+  anomalyResult?: SuburbAnomalyScanResult | null;
+  fileName?: string | null;
+  dateStr?: string;
+  tenantId?: string | null;
+}
+
+function buildAnomalyLookup(
+  anomalyResult?: SuburbAnomalyScanResult | null,
+): Map<string, SuburbAnomalyScanItem> {
+  const map = new Map<string, SuburbAnomalyScanItem>();
+  if (!anomalyResult?.anomalies) return map;
+  for (const item of anomalyResult.anomalies) {
+    const key = `${item.erfNumber.trim().toUpperCase()}|${(item.suburb || '').trim().toUpperCase()}`;
+    map.set(key, item);
+    map.set(item.erfNumber.trim().toUpperCase(), item);
+  }
+  return map;
+}
+
+function lookupRowAnomaly(
+  row: EnrichedImportExportRow,
+  lookup: Map<string, SuburbAnomalyScanItem>,
+): SuburbAnomalyScanItem | null {
+  if (!row.erfNumber) return null;
+  const erfKey = row.erfNumber.trim().toUpperCase();
+  const subKey = `${erfKey}|${(row.suburb || '').trim().toUpperCase()}`;
+  return lookup.get(subKey) ?? lookup.get(erfKey) ?? null;
+}
+
+export const PORTFOLIO_BORDEREAU_CSV_HEADERS = [
+  'Row',
+  'Erf Number',
+  'Street Address',
+  'Suburb',
+  'Zoning Code',
+  'Extent (m²)',
+  'Valuation Status',
+  'Valuation Source',
+  'GV2022 Valuation (ZAR)',
+  'GV2025 Valuation (ZAR)',
+  'Roll Change (%)',
+  'Promulgated Annual Rates (ZAR)',
+  'Interim Uniform Annual Rates (ZAR)',
+  'Annual Rates Delta (ZAR)',
+  'Objection Flagged',
+  'Objection Severity',
+  'Objection Viability',
+  '5-Year Potential Savings (ZAR)',
+  'Flood Peril Tier',
+  'Flood Peril Reason',
+  'Coastal Peril Tier',
+  'Coastal Distance (m)',
+  'Coastal Peril Reason',
+  'Wildfire Peril Tier',
+  'Wildfire Peril Reason',
+  'Peril Verification Status',
+  'Longitude (EPSG:4326)',
+  'Latitude (EPSG:4326)',
+  'Data Provenance',
+  'Retrieved At',
+  'Judicial Notice',
+] as const;
+
+export function buildPortfolioBordereauCsvContent(
+  rows: EnrichedImportExportRow[],
+  opts: PortfolioBordereauOptions = {},
+): string {
+  const BOM = '\uFEFF';
+  const matched = rows.filter((r) => r.status === 'matched');
+  const anomalyLookup = buildAnomalyLookup(opts.anomalyResult);
+
+  const headerRow = PORTFOLIO_BORDEREAU_CSV_HEADERS.map(escapeCsvCell).join(',');
+
+  const lines = matched.map((item) => {
+    const hasValidCoord =
+      typeof item.lng === 'number' &&
+      typeof item.lat === 'number' &&
+      isValidLngLatGuard(item.lng, item.lat, NULL_ISLAND_EPSILON_1E4);
+
+    const anomaly = lookupRowAnomaly(item, anomalyLookup);
+    const valuationStatus =
+      item.ratesShock?.valuationStatus ??
+      (item.valuationZar != null && item.valuationZar > 0
+        ? 'VALUED'
+        : 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED');
+
+    const peril = item.perilExposure;
+    const cells = [
+      String(item.row),
+      escapeCsvCell(item.erfNumber ?? ''),
+      escapeCsvCell(item.address ?? ''),
+      escapeCsvCell(item.suburb ?? ''),
+      escapeCsvCell(item.zoningCode ?? ''),
+      item.extentM2 != null && Number.isFinite(item.extentM2) ? String(item.extentM2) : '',
+      escapeCsvCell(valuationStatus),
+      escapeCsvCell(item.valuationSource ?? 'unvalued'),
+      item.gv2022ValuationZar != null && item.gv2022ValuationZar > 0 ? String(Math.round(item.gv2022ValuationZar)) : '',
+      item.valuationZar != null && item.valuationZar > 0 ? String(Math.round(item.valuationZar)) : '',
+      item.ratesShock?.rollValuationChangePercent != null ? String(item.ratesShock.rollValuationChangePercent) : '',
+      item.ratesShock?.promulgatedAnnualRatesZar != null ? String(Math.round(item.ratesShock.promulgatedAnnualRatesZar)) : '',
+      item.ratesShock?.interimUniformAnnualRatesZar != null ? String(Math.round(item.ratesShock.interimUniformAnnualRatesZar)) : '',
+      item.ratesShock?.annualRatesDeltaZar != null ? String(Math.round(item.ratesShock.annualRatesDeltaZar)) : '',
+      anomaly ? 'YES' : 'NO',
+      escapeCsvCell(anomaly?.anomalySeverity ?? ''),
+      escapeCsvCell(anomaly?.appealViability ?? ''),
+      anomaly ? String(Math.round(anomaly.potentialFiveYearSavingsZar)) : '',
+      escapeCsvCell(peril?.floodTier ?? 'Unknown'),
+      escapeCsvCell(peril?.floodReason ?? 'Flood hazard status unavailable'),
+      escapeCsvCell(peril?.coastalTier ?? 'Unknown'),
+      peril?.coastalDistanceMeters != null ? String(peril.coastalDistanceMeters) : '',
+      escapeCsvCell(peril?.coastalReason ?? 'Coastal setback distance unavailable'),
+      escapeCsvCell(peril?.wildfireTier ?? 'unavailable'),
+      escapeCsvCell(peril?.wildfireReason ?? 'NASA FIRMS wildfire telemetry unavailable'),
+      escapeCsvCell(peril?.overallPerilStatus ?? 'unverified'),
+      hasValidCoord ? String(item.lng) : '',
+      hasValidCoord ? String(item.lat) : '',
+      escapeCsvCell(item.provenance ?? ''),
+      escapeCsvCell(item.retrievedAt ?? ''),
+      escapeCsvCell(item.ratesShock?.judicialNotice ?? SAPOA_JUDICIAL_NOTICE),
+    ];
+
+    return cells.join(',');
+  });
+
+  return BOM + [headerRow, ...lines].join('\r\n');
+}
+
+export function exportPortfolioBordereauCsv(
+  rows: EnrichedImportExportRow[],
+  opts: PortfolioBordereauOptions = {},
+): string {
+  const matched = rows.filter((r) => r.status === 'matched');
+  if (matched.length === 0) throw new Error('No matched parcels to export.');
+  const content = buildPortfolioBordereauCsvContent(rows, opts);
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const dateStr = opts.dateStr ?? isoDate();
+  const filename = `capewise_bordereau_${dateStr}.csv`;
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+export function buildPortfolioBordereauGeoJson(
+  rows: EnrichedImportExportRow[],
+  opts: PortfolioBordereauOptions = {},
+): GeoJSON.FeatureCollection & { properties: Record<string, unknown> } {
+  const matched = rows.filter((r) => r.status === 'matched');
+  const anomalyLookup = buildAnomalyLookup(opts.anomalyResult);
+  const summary = computePortfolioScreeningSummary(rows, opts.anomalyResult);
+  const exportedAt = new Date().toISOString();
+
+  const features: GeoJSON.Feature[] = [];
+  for (const item of matched) {
+    const hasValidCoord =
+      typeof item.lng === 'number' &&
+      typeof item.lat === 'number' &&
+      isValidLngLatGuard(item.lng, item.lat, NULL_ISLAND_EPSILON_1E4);
+
+    let geometry: GeoJSON.Geometry | null = null;
+    if (item.geometry && 'coordinates' in item.geometry) {
+      geometry = item.geometry as GeoJSON.Geometry;
+    } else if (hasValidCoord) {
+      geometry = {
+        type: 'Point',
+        coordinates: [item.lng as number, item.lat as number],
+      };
+    }
+    if (!geometry) continue;
+
+    const anomaly = lookupRowAnomaly(item, anomalyLookup);
+    const peril = item.perilExposure;
+    const valuationStatus =
+      item.ratesShock?.valuationStatus ??
+      (item.valuationZar != null && item.valuationZar > 0
+        ? 'VALUED'
+        : 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED');
+
+    const properties = scrubBordereauRecord({
+      row: item.row,
+      erfNumber: item.erfNumber ?? null,
+      address: item.address ?? null,
+      suburb: item.suburb ?? null,
+      zoningCode: item.zoningCode ?? null,
+      zoningDescription: item.zoningDescription ?? null,
+      extentM2: item.extentM2 ?? null,
+      valuationStatus,
+      valuationSource: item.valuationSource ?? 'unvalued',
+      gv2022ValuationZar: item.gv2022ValuationZar ?? null,
+      valuationZar: item.valuationZar ?? null,
+      promulgatedAnnualRatesZar: item.ratesShock?.promulgatedAnnualRatesZar ?? null,
+      interimUniformAnnualRatesZar: item.ratesShock?.interimUniformAnnualRatesZar ?? null,
+      annualRatesDeltaZar: item.ratesShock?.annualRatesDeltaZar ?? null,
+      rollValuationChangePercent: item.ratesShock?.rollValuationChangePercent ?? null,
+      objectionFlagged: Boolean(anomaly),
+      objectionSeverity: anomaly?.anomalySeverity ?? null,
+      appealViability: anomaly?.appealViability ?? null,
+      potentialFiveYearSavingsZar: anomaly?.potentialFiveYearSavingsZar ?? null,
+      floodTier: peril?.floodTier ?? 'Unknown',
+      floodReason: peril?.floodReason ?? 'Flood hazard status unavailable',
+      coastalTier: peril?.coastalTier ?? 'Unknown',
+      coastalDistanceMeters: peril?.coastalDistanceMeters ?? null,
+      coastalReason: peril?.coastalReason ?? 'Coastal setback distance unavailable',
+      wildfireTier: peril?.wildfireTier ?? 'unavailable',
+      wildfireReason: peril?.wildfireReason ?? 'NASA FIRMS wildfire telemetry unavailable',
+      overallPerilStatus: peril?.overallPerilStatus ?? 'unverified',
+      isSafeTierEligible: peril?.isSafeTierEligible ?? false,
+      longitude: hasValidCoord ? item.lng : null,
+      latitude: hasValidCoord ? item.lat : null,
+      datum: 'WGS84 / EPSG:4326',
+      provenance: item.provenance,
+      retrievedAt: item.retrievedAt ?? exportedAt,
+      judicialNotice: item.ratesShock?.judicialNotice ?? SAPOA_JUDICIAL_NOTICE,
+    });
+
+    features.push({
+      type: 'Feature',
+      id: item.erfNumber ?? `row-${item.row}`,
+      geometry,
+      properties,
+    });
+  }
+
+  return {
+    type: 'FeatureCollection',
+    features,
+    properties: {
+      name: 'CapeWise Underwriting Bordereau',
+      fileName: opts.fileName ?? null,
+      crs: 'EPSG:4326',
+      datum: 'WGS84',
+      exportedAt,
+      matchedCount: summary.matchedCount,
+      valuedCount: summary.valuedCount,
+      unvaluedCount: summary.unvaluedCount,
+      totalPortfolioValuationZar: summary.totalPortfolioValuationZar,
+      annualRatesDeltaZar: summary.annualRatesDeltaZar,
+      flaggedObjectionCount: summary.flaggedObjectionCount,
+      totalPotentialFiveYearSavingsZar: summary.totalPotentialFiveYearSavingsZar,
+      perilDistribution: summary.perilDistribution,
+      judicialNotice: summary.judicialNotice,
+      commercialClearanceNotice: summary.commercialClearanceNotice,
+    },
+  };
+}
+
+export function exportPortfolioBordereauGeoJson(
+  rows: EnrichedImportExportRow[],
+  opts: PortfolioBordereauOptions = {},
+): string {
+  const matched = rows.filter((r) => r.status === 'matched');
+  if (matched.length === 0) throw new Error('No matched parcels to export.');
+  const fc = buildPortfolioBordereauGeoJson(rows, opts);
+  const blob = new Blob([JSON.stringify(fc, null, 2)], { type: 'application/geo+json;charset=utf-8;' });
+  const dateStr = opts.dateStr ?? isoDate();
+  const filename = `capewise_bordereau_${dateStr}.geojson`;
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+function sanitizePdfWinAnsi(text: string): string {
+  return text
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2022/g, '*')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ');
+}
+
+export async function buildPortfolioBordereauPdfBytes(
+  rows: EnrichedImportExportRow[],
+  opts: PortfolioBordereauOptions = {},
+): Promise<Uint8Array> {
+  const matched = rows.filter((r) => r.status === 'matched');
+  if (matched.length === 0) throw new Error('No matched parcels to export.');
+
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const summary = computePortfolioScreeningSummary(rows, opts.anomalyResult);
+  const anomalyLookup = buildAnomalyLookup(opts.anomalyResult);
+  const dateStr = opts.dateStr ?? isoDate();
+  const exportedAt = new Date().toISOString();
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(`CapeWise Underwriting Bordereau (${dateStr})`);
+  pdfDoc.setAuthor('CapeWise Urban Property Intelligence');
+  pdfDoc.setSubject('Batch Portfolio Rates Shock and Multi-Peril Underwriting Bordereau');
+  pdfDoc.setCreator('CapeWise GIS');
+
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
+
+  const primary = rgb(0.055, 0.596, 0.851);
+  const darkText = rgb(0.12, 0.16, 0.23);
+  const mutedText = rgb(0.4, 0.45, 0.53);
+  const borderCol = rgb(0.84, 0.87, 0.91);
+  const headerBg = rgb(0.08, 0.12, 0.2);
+
+  const pageWidth = 842; // A4 Landscape
+  const pageHeight = 595;
+  const margin = 28;
+  const contentWidth = pageWidth - margin * 2;
+
+  let page = pdfDoc.addPage([pageWidth, pageHeight]);
+  const drawText = (
+    text: string,
+    x: number,
+    y: number,
+    size: number,
+    color = darkText,
+    font = fontRegular,
+  ) => {
+    page.drawText(sanitizePdfWinAnsi(text), { x, y, size, font, color });
+  };
+
+  // Header Banner
+  page.drawRectangle({ x: 0, y: pageHeight - 48, width: pageWidth, height: 48, color: primary });
+  drawText('CAPEWISE  |  PORTFOLIO RATES SHOCK & PERIL BORDEREAU', margin, pageHeight - 22, 11, rgb(1, 1, 1), fontBold);
+  drawText(
+    `Generated ${exportedAt}  |  ${summary.matchedCount} matched parcels  |  EPSG:4326 WGS84  |  Zero Owner PII`,
+    margin,
+    pageHeight - 36,
+    7,
+    rgb(0.92, 0.96, 1),
+    fontMono,
+  );
+
+  let cursorY = pageHeight - 62;
+
+  // Portfolio Summary Cards
+  const kpis = [
+    { label: 'TOTAL VALUATION', value: formatZar(summary.totalPortfolioValuationZar) },
+    { label: 'VALUED / UNVALUED', value: `${summary.valuedCount} / ${summary.unvaluedCount}` },
+    { label: 'ANNUAL RATES DELTA', value: formatZar(summary.annualRatesDeltaZar) },
+    { label: 'OBJECTION FLAGS', value: String(summary.flaggedObjectionCount) },
+    { label: '5-YR POTENTIAL SAVINGS', value: formatZar(summary.totalPotentialFiveYearSavingsZar) },
+  ];
+  const cardW = (contentWidth - 16) / kpis.length;
+  kpis.forEach((kpi, idx) => {
+    const x = margin + idx * (cardW + 4);
+    page.drawRectangle({
+      x,
+      y: cursorY - 32,
+      width: cardW,
+      height: 32,
+      color: rgb(0.97, 0.98, 0.99),
+      borderColor: borderCol,
+      borderWidth: 0.7,
+    });
+    drawText(kpi.label, x + 7, cursorY - 12, 5.5, mutedText, fontBold);
+    drawText(kpi.value, x + 7, cursorY - 24, 8, darkText, fontBold);
+  });
+  cursorY -= 42;
+
+  // Peril Tier Distribution Summary
+  const pd = summary.perilDistribution;
+  page.drawRectangle({
+    x: margin,
+    y: cursorY - 38,
+    width: contentWidth,
+    height: 38,
+    color: rgb(0.98, 0.99, 1),
+    borderColor: borderCol,
+    borderWidth: 0.6,
+  });
+  drawText('PERIL TIER DISTRIBUTION (UNVERIFIED / UNKNOWN ROWS EXCLUDED FROM SAFE-TIER TOTALS)', margin + 8, cursorY - 11, 6, primary, fontBold);
+  drawText(
+    `Flood: Crit ${pd.flood.Critical} | High ${pd.flood.High} | Mod ${pd.flood.Moderate} | Low ${pd.flood.Low} | Unknown ${pd.flood.Unknown}   ||   Coastal: Crit ${pd.coastal.Critical} | High ${pd.coastal.High} | Mod ${pd.coastal.Moderate} | Low ${pd.coastal.Low} | Unknown ${pd.coastal.Unknown}`,
+    margin + 8,
+    cursorY - 22,
+    6,
+    darkText,
+    fontMono,
+  );
+  drawText(
+    `Wildfire (NASA FIRMS): Extreme ${pd.wildfire.EXTREME} | High ${pd.wildfire.HIGH} | Mod ${pd.wildfire.MODERATE} | Low ${pd.wildfire.LOW} | Unavailable ${pd.wildfire.unavailable}   ||   Verified Safe-Tier: ${pd.safeTierVerifiedCount} / ${summary.matchedCount}`,
+    margin + 8,
+    cursorY - 32,
+    6,
+    darkText,
+    fontMono,
+  );
+  cursorY -= 48;
+
+  // Judicial & Commercial Clearance Notice
+  drawText('STATUTORY & PROVENANCE NOTICE', margin, cursorY, 6.5, darkText, fontBold);
+  cursorY -= 9;
+  drawText(summary.judicialNotice.slice(0, 155), margin, cursorY, 5.5, mutedText);
+  cursorY -= 8;
+  if (summary.judicialNotice.length > 155) {
+    drawText(summary.judicialNotice.slice(155, 310), margin, cursorY, 5.5, mutedText);
+    cursorY -= 8;
+  }
+  if (summary.commercialClearanceNotice) {
+    drawText(summary.commercialClearanceNotice, margin, cursorY, 5.5, mutedText);
+    cursorY -= 10;
+  }
+
+  // Per-parcel Table Header
+  const colX = [
+    margin + 4,
+    margin + 58,
+    margin + 148,
+    margin + 206,
+    margin + 292,
+    margin + 372,
+    margin + 452,
+    margin + 530,
+    margin + 602,
+    margin + 676,
+  ];
+  const headers = [
+    'Erf',
+    'Suburb',
+    'Zoning',
+    'Valuation ZAR',
+    'Promulgated/yr',
+    'Interim/yr',
+    'Objection',
+    'Flood',
+    'Coastal',
+    'Wildfire',
+  ];
+  const headerH = 14;
+  const drawTableHeader = () => {
+    page.drawRectangle({ x: margin, y: cursorY - headerH, width: contentWidth, height: headerH, color: headerBg });
+    headers.forEach((h, i) => drawText(h, colX[i], cursorY - 10, 6, rgb(1, 1, 1), fontBold));
+    cursorY -= headerH + 3;
+  };
+  drawTableHeader();
+
+  const rowH = 11;
+  const maxRows = Math.min(matched.length, 250);
+  for (let i = 0; i < maxRows; i++) {
+    if (cursorY < 42) {
+      page = pdfDoc.addPage([pageWidth, pageHeight]);
+      cursorY = pageHeight - margin;
+      drawTableHeader();
+    }
+    const item = matched[i];
+    const anomaly = lookupRowAnomaly(item, anomalyLookup);
+    const peril = item.perilExposure;
+    const isValued = item.valuationZar != null && item.valuationZar > 0;
+
+    if (i % 2 === 0) {
+      page.drawRectangle({
+        x: margin,
+        y: cursorY - rowH,
+        width: contentWidth,
+        height: rowH,
+        color: rgb(0.98, 0.98, 0.99),
+      });
+    }
+
+    drawText(String(item.erfNumber ?? '-').slice(0, 10), colX[0], cursorY - 8, 6, darkText, fontMono);
+    drawText(String(item.suburb ?? '-').slice(0, 15), colX[1], cursorY - 8, 6, darkText);
+    drawText(String(item.zoningCode ?? '-').slice(0, 8), colX[2], cursorY - 8, 6, darkText, fontMono);
+    drawText(
+      isValued ? `R ${formatNumberZa(Math.round(item.valuationZar as number))}` : 'UNVALUED',
+      colX[3],
+      cursorY - 8,
+      5.5,
+      darkText,
+      fontMono,
+    );
+    drawText(
+      item.ratesShock?.promulgatedAnnualRatesZar != null
+        ? `R ${formatNumberZa(Math.round(item.ratesShock.promulgatedAnnualRatesZar))}`
+        : '-',
+      colX[4],
+      cursorY - 8,
+      5.5,
+      primary,
+      fontMono,
+    );
+    drawText(
+      item.ratesShock?.interimUniformAnnualRatesZar != null
+        ? `R ${formatNumberZa(Math.round(item.ratesShock.interimUniformAnnualRatesZar))}`
+        : '-',
+      colX[5],
+      cursorY - 8,
+      5.5,
+      mutedText,
+      fontMono,
+    );
+    drawText(
+      anomaly ? `${anomaly.anomalySeverity} (${formatZar(anomaly.potentialFiveYearSavingsZar)})`.slice(0, 14) : 'None',
+      colX[6],
+      cursorY - 8,
+      5.5,
+      darkText,
+      fontMono,
+    );
+    drawText(String(peril?.floodTier ?? 'Unknown'), colX[7], cursorY - 8, 5.5, darkText, fontMono);
+    drawText(String(peril?.coastalTier ?? 'Unknown'), colX[8], cursorY - 8, 5.5, darkText, fontMono);
+    drawText(String(peril?.wildfireTier ?? 'unavailable'), colX[9], cursorY - 8, 5.5, darkText, fontMono);
+    cursorY -= rowH;
+  }
+
+  if (matched.length > maxRows) {
+    if (cursorY < 42) {
+      page = pdfDoc.addPage([pageWidth, pageHeight]);
+      cursorY = pageHeight - margin;
+    }
+    drawText(
+      `+ ${matched.length - maxRows} additional parcels included in full CSV and GeoJSON bordereau downloads.`,
+      margin,
+      cursorY - 8,
+      6,
+      mutedText,
+    );
+  }
+
+  // Page Footers
+  const pages = pdfDoc.getPages();
+  pages.forEach((pg, idx) => {
+    pg.drawLine({
+      start: { x: margin, y: 26 },
+      end: { x: pageWidth - margin, y: 26 },
+      thickness: 0.5,
+      color: borderCol,
+    });
+    pg.drawText(
+      sanitizePdfWinAnsi(`CapeWise GIS Underwriting Bordereau | Exported ${exportedAt} | Owner PII Scrubbed`),
+      { x: margin, y: 16, size: 5.5, font: fontRegular, color: mutedText },
+    );
+    pg.drawText(
+      `Page ${idx + 1} of ${pages.length}`,
+      { x: pageWidth - margin - 56, y: 16, size: 5.5, font: fontMono, color: mutedText },
+    );
+  });
+
+  return pdfDoc.save();
+}
+
+export async function exportPortfolioBordereauPdf(
+  rows: EnrichedImportExportRow[],
+  opts: PortfolioBordereauOptions = {},
+): Promise<string> {
+  const matched = rows.filter((r) => r.status === 'matched');
+  if (matched.length === 0) throw new Error('No matched parcels to export.');
+  const dateStr = opts.dateStr ?? isoDate();
+  const filename = `capewise_bordereau_${dateStr}.pdf`;
+  const bytes = await buildPortfolioBordereauPdfBytes(rows, { ...opts, dateStr });
+  const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
+  downloadBlob(blob, filename);
+  return filename;
 }

@@ -54,6 +54,7 @@ import {
   SpatialComputationService,
 } from '@/services/SpatialComputationService';
 import { downloadPdfBytes } from '@/utils/blobDownload';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type {
   ValuationRollCycle,
   ValuationRollRecord,
@@ -64,6 +65,7 @@ import type {
   ComparableAppealEvidence,
   MpraObjectionPayload,
   MpraObjectionPacketResponse,
+  PortfolioAnomalyParcelInput,
   SuburbAnomalyScanResult
 } from '@/types/valuationAppeal';
 
@@ -508,23 +510,34 @@ export class ValuationAppealService {
   }
 
   /**
-   * Scans a suburb for valuation anomalies.
+   * Scans an authenticated batch of up to 500 enriched portfolio parcels
+   * for municipal valuation anomalies and five-year MPRA Section 49 savings.
    */
   public static async scanSuburbAnomalies(
     suburb: string,
-    thresholdPercent: number = 25
+    thresholdPercent: number = 25,
+    parcels: PortfolioAnomalyParcelInput[] = [],
+    medianSuburbGrowthPercent?: number
   ): Promise<SuburbAnomalyScanResult> {
-    const response = await fetch('/api/valuation/anomaly-scan', {
+    const response = await fetchWithAuthRetry('/api/valuation/anomaly-scan', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ suburb, thresholdPercent })
+      body: JSON.stringify({
+        suburb,
+        thresholdPercent,
+        parcels,
+        ...(medianSuburbGrowthPercent !== undefined ? { medianSuburbGrowthPercent } : {}),
+      })
     });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || `HTTP ${response.status}: Failed to scan suburb anomalies`);
+      const msg =
+        (typeof errorData?.error === 'object' ? errorData.error?.message : errorData?.error) ||
+        `HTTP ${response.status}: Failed to scan portfolio valuation anomalies`;
+      throw new Error(msg);
     }
 
     return await response.json();

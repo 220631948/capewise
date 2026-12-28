@@ -301,6 +301,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import {
+  MAX_ANOMALY_SCAN_PARCELS,
+  scanPortfolioValuationAnomalies,
+} from './src/server/services/portfolioAnomalyScanService.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -369,6 +373,7 @@ registerServerProcessErrorHandlers({
 
 import http from 'http';
 import express from "express";
+import { z } from 'zod';
 import path from "path";
 import { FieldValue, FieldPath } from 'firebase-admin/firestore';
 import {
@@ -7840,71 +7845,75 @@ async function startServer() {
   // Valuation Anomaly & MPRA Objection Appeal Engine Endpoints
   // ---------------------------------------------------------------------------
 
-  // 14. Suburb-Wide Valuation Anomaly Scan API
+  // 14. Portfolio / Suburb Valuation Anomaly Scan API (up to 500 caller-supplied enriched parcels)
+  const anomalyScanParcelSchema = z.object({
+    erfNumber: z.string().min(1).max(60),
+    address: z.string().max(240).nullable().optional(),
+    suburb: z.string().max(120).nullable().optional(),
+    zoning: z.string().max(60).nullable().optional(),
+    extentM2: z.number().finite().positive().nullable().optional(),
+    gv2022ValuationZar: z.number().finite().nonnegative().nullable().optional(),
+    gv2025ValuationZar: z.number().finite().nonnegative().nullable().optional(),
+    coordinates: z.tuple([z.number().finite(), z.number().finite()]).nullable().optional(),
+  });
+
+  const anomalyScanBodySchema = z.object({
+    suburb: z.string().max(120).optional(),
+    thresholdPercent: z.number().finite().min(5).max(150).optional(),
+    medianSuburbGrowthPercent: z.number().finite().min(-100).max(500).optional(),
+    parcels: z.array(anomalyScanParcelSchema).min(1).max(MAX_ANOMALY_SCAN_PARCELS),
+  });
+
   app.post('/api/valuation/anomaly-scan', planningLimiter, requireAuth(), async (req, res) => {
     try {
-      const raw = req.body || {};
-      const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-      const thresholdPercent = clampInt(raw.thresholdPercent, 25, 5, 150);
-
-      // Representative high-density cadastral samples in Western Cape / CoCT
-      const sampleParcels = [
-        { erfNumber: '1042', address: '1042 Main Road', extentM2: 780, zoning: 'SR1', gv2022: 3400000, gv2025: 4850000, coords: [18.4241, -33.9249] },
-        { erfNumber: '1088', address: '14 Kloof Nek Rd', extentM2: 920, zoning: 'SR1', gv2022: 5200000, gv2025: 7900000, coords: [18.4112, -33.9315] },
-        { erfNumber: '1120', address: '88 Buitengracht St', extentM2: 640, zoning: 'GB1', gv2022: 7500000, gv2025: 11800000, coords: [18.4180, -33.9210] },
-        { erfNumber: '1156', address: '22 Camp Street', extentM2: 510, zoning: 'SR1', gv2022: 4100000, gv2025: 5800000, coords: [18.4150, -33.9360] },
-        { erfNumber: '1204', address: '5 Somerset Road', extentM2: 1100, zoning: 'MU2', gv2022: 12000000, gv2025: 18500000, coords: [18.4195, -33.9135] },
-        { erfNumber: '1245', address: '45 Upper Orange St', extentM2: 850, zoning: 'SR1', gv2022: 6000000, gv2025: 7300000, coords: [18.4105, -33.9420] },
-        { erfNumber: '1290', address: '19 Hof Street', extentM2: 720, zoning: 'SR1', gv2022: 4800000, gv2025: 7100000, coords: [18.4128, -33.9385] }
-      ];
-
-      const medianSuburbGrowth = 21.5;
-      const anomalies = [];
-      let totalPotentialFiveYearSavingsZar = 0;
-
-      for (const p of sampleParcels) {
-        const changePercent = Number((((p.gv2025 - p.gv2022) / p.gv2022) * 100).toFixed(1));
-        const excess = Number((changePercent - medianSuburbGrowth).toFixed(1));
-
-        if (changePercent >= thresholdPercent) {
-          const currentMatrix = coctFY2025(p.gv2025, p.zoning);
-          const currentMonthlyRates = currentMatrix.monthlyPropertyRatesZar;
-
-          // Proposed fair market valuation benchmarked to suburb median growth
-          const fairMarketZar = Math.round(p.gv2022 * (1 + medianSuburbGrowth / 100));
-          const proposedMatrix = coctFY2025(fairMarketZar, p.zoning);
-          const proposedMonthlyRates = proposedMatrix.monthlyPropertyRatesZar;
-
-          const monthlySavings = Math.max(0, currentMonthlyRates - proposedMonthlyRates);
-          const fiveYearSavings = Math.round(monthlySavings * 12 * 5);
-          totalPotentialFiveYearSavingsZar += fiveYearSavings;
-
-          anomalies.push({
-            erfNumber: p.erfNumber,
-            address: `${p.address}, ${suburb}`,
-            suburb,
-            zoning: p.zoning,
-            extentM2: p.extentM2,
-            gv2022ValuationZar: p.gv2022,
-            gv2025ValuationZar: p.gv2025,
-            percentageChange: changePercent,
-            excessOverSuburbMedian: excess,
-            anomalySeverity: excess > 20 ? 'CRITICAL' : 'HIGH',
-            potentialFiveYearSavingsZar: fiveYearSavings,
-            coordinates: p.coords
-          });
-        }
+      const authContext = (req as express.Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+      const identity = authContext?.identity;
+      if (!identity?.uid) {
+        return res.status(401).json({
+          error: { code: 'UNAUTHORIZED', message: 'Verified user identity is required for valuation anomaly scanning' },
+        });
       }
 
-      res.json({
-        success: true,
-        suburb,
-        scannedParcelsCount: sampleParcels.length,
-        medianSuburbGrowthPercent: medianSuburbGrowth,
-        anomalousCount: anomalies.length,
-        totalPotentialFiveYearSavingsZar,
-        anomalies
+      const parsed = anomalyScanBodySchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: `Invalid anomaly scan request: supply 1 to ${MAX_ANOMALY_SCAN_PARCELS} portfolio parcels`,
+            details: parsed.error.issues,
+          },
+        });
+      }
+
+      const { suburb, thresholdPercent, medianSuburbGrowthPercent, parcels } = parsed.data;
+      const sanitizedSuburb = sanitizeAgentText(suburb || 'Portfolio Batch', 80);
+      const clampedThreshold = clampInt(thresholdPercent, 25, 5, 150);
+
+      const normalizedParcels = parcels.map((p) => ({
+        erfNumber: p.erfNumber,
+        address: p.address ?? null,
+        suburb: p.suburb ?? null,
+        zoning: p.zoning ?? null,
+        extentM2: p.extentM2 ?? null,
+        gv2022ValuationZar: p.gv2022ValuationZar ?? null,
+        gv2025ValuationZar: p.gv2025ValuationZar ?? null,
+        coordinates:
+          Array.isArray(p.coordinates) &&
+          p.coordinates.length === 2 &&
+          typeof p.coordinates[0] === 'number' &&
+          typeof p.coordinates[1] === 'number'
+            ? ([p.coordinates[0], p.coordinates[1]] as [number, number])
+            : null,
+      }));
+
+      const result = scanPortfolioValuationAnomalies({
+        parcels: normalizedParcels,
+        suburb: sanitizedSuburb,
+        thresholdPercent: clampedThreshold,
+        medianSuburbGrowthPercent,
       });
+
+      return res.json(result);
     } catch (err) {
       planningError(res, err);
     }

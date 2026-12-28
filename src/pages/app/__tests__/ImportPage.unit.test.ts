@@ -449,3 +449,22 @@ test('ImportPage and map overlay uploaders accept .geojson, .kml, .kmz, and .zip
   const layerPanelSrc = fs.readFileSync(path.resolve('src/components/map/LayerPanel.tsx'), 'utf8');
   assert.match(layerPanelSrc, /SUPPORTED_GIS_OVERLAY_ACCEPT/);
 });
+
+test('autoDetectColumnMapping detects GV2022/GV2025 columns and ImportPage wires BatchPortfolioScreeningMatrix & ValuationAppealService', () => {
+  const mapping = autoDetectColumnMapping([
+    'erf_number',
+    'suburb',
+    'gv2022_valuation',
+    'gv2025_valuation',
+  ]);
+  assert.strictEqual(mapping.erfNumber, 'erf_number');
+  assert.strictEqual(mapping.suburb, 'suburb');
+  assert.strictEqual(mapping.gv2022Valuation, 'gv2022_valuation');
+  assert.strictEqual(mapping.gv2025Valuation, 'gv2025_valuation');
+
+  const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
+  assert.match(importPageSrc, /BatchPortfolioScreeningMatrix/);
+  assert.match(importPageSrc, /ValuationAppealService\.scanSuburbAnomalies/);
+  assert.match(importPageSrc, /Portfolio Screening Matrix/);
+});
+

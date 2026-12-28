@@ -158,6 +158,8 @@ const columnMappingSchema = z
     longitude: z.string().max(120).optional(),
     wkt: z.string().max(120).optional(),
     geojson: z.string().max(120).optional(),
+    gv2022Valuation: z.string().max(120).optional(),
+    gv2025Valuation: z.string().max(120).optional(),
   })
   .optional();
 
@@ -171,6 +173,8 @@ function normalizeColumnMapping(mapping: ImportColumnMapping | null | undefined)
   if (mapping.longitude) cleaned.longitude = mapping.longitude;
   if (mapping.wkt) cleaned.wkt = mapping.wkt;
   if (mapping.geojson) cleaned.geojson = mapping.geojson;
+  if (mapping.gv2022Valuation) cleaned.gv2022Valuation = mapping.gv2022Valuation;
+  if (mapping.gv2025Valuation) cleaned.gv2025Valuation = mapping.gv2025Valuation;
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
@@ -218,6 +222,10 @@ function buildFeatureFromEnrichedRow(result: EnrichedRowResult): GeoJSON.Feature
   if (result.zoningDescription) props.zoningDescription = result.zoningDescription;
   if (result.extentM2 != null) props.extentM2 = result.extentM2;
   if (result.valuationZar != null) props.valuationZar = result.valuationZar;
+  if (result.gv2022ValuationZar != null) props.gv2022ValuationZar = result.gv2022ValuationZar;
+  if (result.valuationSource) props.valuationSource = result.valuationSource;
+  if (result.ratesShock) props.ratesShock = result.ratesShock;
+  if (result.perilExposure) props.perilExposure = result.perilExposure;
   if (result.lng != null) props.longitude = result.lng;
   if (result.lat != null) props.latitude = result.lat;
   props.provenance = result.provenance;

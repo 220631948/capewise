@@ -51,7 +51,9 @@ export type SemanticImportField =
   | 'latitude'
   | 'longitude'
   | 'wkt'
-  | 'geojson';
+  | 'geojson'
+  | 'gv2022Valuation'
+  | 'gv2025Valuation';
 
 export interface ColumnMapping {
   streetAddress?: string;
@@ -61,6 +63,8 @@ export interface ColumnMapping {
   longitude?: string;
   wkt?: string;
   geojson?: string;
+  gv2022Valuation?: string;
+  gv2025Valuation?: string;
 }
 
 export interface SemanticFieldMeta {
@@ -77,6 +81,8 @@ export const SEMANTIC_IMPORT_FIELDS: SemanticFieldMeta[] = [
   { key: 'longitude', label: 'Longitude (WGS84)', hint: 'e.g. 18.4241 (EPSG:4326)' },
   { key: 'wkt', label: 'WKT Geometry', hint: 'e.g. POINT (18.4241 -33.9249)' },
   { key: 'geojson', label: 'GeoJSON Geometry', hint: 'e.g. {"type":"Polygon","coordinates":[...]}' },
+  { key: 'gv2022Valuation', label: 'GV2022 Valuation (ZAR, optional)', hint: 'e.g. 3400000 (prior municipal roll for rates shock & objection scan)' }, // gitleaks:allow
+  { key: 'gv2025Valuation', label: 'GV2025 Valuation (ZAR, optional)', hint: 'e.g. 4850000 (used when live CoCT roll value is absent)' }, // gitleaks:allow
 ];
 
 const HEADER_ALIASES: Record<SemanticImportField, string[]> = {
@@ -121,6 +127,32 @@ const HEADER_ALIASES: Record<SemanticImportField, string[]> = {
   longitude: ['longitude', 'lng', 'lon', 'long', 'coord_lng', 'coord_lon', 'x_coord'],
   wkt: ['wkt', 'geometry_wkt', 'wkt_geometry', 'geom_wkt'],
   geojson: ['geojson', 'geometry', 'geom', 'geojson_geometry'],
+  gv2022Valuation: [
+    'gv2022',
+    'gv2022_valuation',
+    'gv2022_valuation_zar',
+    'gv2022_zar',
+    'gv_2022',
+    'prior_valuation',
+    'prior_valuation_zar',
+    'previous_valuation',
+    'valuation_2022',
+    'prev_valuation',
+  ],
+  gv2025Valuation: [
+    'gv2025',
+    'gv2025_valuation',
+    'gv2025_valuation_zar',
+    'gv2025_zar',
+    'gv_2025',
+    'current_valuation',
+    'current_valuation_zar',
+    'market_valuation',
+    'market_value',
+    'valuation_2025',
+    'valuation_zar',
+    'valuation',
+  ],
 };
 
 function parseCsvLine(line: string): string[] {

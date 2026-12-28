@@ -62,6 +62,17 @@ import {
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards.ts';
 import { getOpenCageKey } from './openCageConfig.ts';
+import {
+  calculateDualModelMunicipalRates,
+  SAPOA_JUDICIAL_NOTICE,
+  type MunicipalRatesCalculationResult,
+} from '../../utils/municipalRatesCalculator.ts';
+import {
+  evaluateBatchPerils,
+  type BatchPerilEvaluatorDeps,
+  type BatchPerilInput,
+  type ParcelPerilExposure,
+} from './batchPerilEvaluator.ts';
 
 export type CsvRowValue = string | number | boolean | null;
 export type CsvRowRecord = Record<string, CsvRowValue>;
@@ -74,9 +85,26 @@ export interface ImportColumnMapping {
   longitude?: string;
   wkt?: string;
   geojson?: string;
+  gv2022Valuation?: string;
+  gv2025Valuation?: string;
 }
 
 export type EnrichedRowStatus = 'matched' | 'ambiguous' | 'failed';
+
+export interface EnrichedRowRatesShock {
+  valuationStatus: MunicipalRatesCalculationResult['valuationStatus'];
+  promulgatedMonthlyRatesZar: number | null;
+  promulgatedAnnualRatesZar: number | null;
+  promulgatedRateFactor: number;
+  interimUniformMonthlyRatesZar: number | null;
+  interimUniformAnnualRatesZar: number | null;
+  interimUniformRateFactor: number;
+  annualRatesDeltaZar: number | null;
+  gv2022AnnualRatesZar: number | null;
+  rollRatesShockZar: number | null;
+  rollValuationChangePercent: number | null;
+  judicialNotice: string;
+}
 
 export interface EnrichedRowResult {
   row: number;
@@ -91,6 +119,10 @@ export interface EnrichedRowResult {
   zoningDescription: string | null;
   extentM2: number | null;
   valuationZar: number | null;
+  gv2022ValuationZar?: number | null;
+  valuationSource?: 'coct-valuation-roll' | 'user-supplied-csv' | 'unvalued';
+  ratesShock?: EnrichedRowRatesShock;
+  perilExposure?: ParcelPerilExposure;
   lng: number | null;
   lat: number | null;
   geometry: GeoJSON.Geometry | null;
@@ -111,6 +143,8 @@ export interface CsvEnrichmentDeps {
   queryParcelsByPoint?: (lng: number, lat: number) => Promise<GeoJSON.Feature[]>;
   queryParcelsByErfSuburb?: (erfNumber: string, suburb: string) => Promise<GeoJSON.Feature[]>;
   queryZoningByPoint?: (lng: number, lat: number) => Promise<GeoJSON.Feature | null>;
+  perilDeps?: BatchPerilEvaluatorDeps;
+  evaluatePerils?: boolean;
   maxConcurrency?: number;
   timeoutMs?: number;
 }
@@ -484,7 +518,7 @@ async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<
 }
 
 export const CSV_PARCEL_OUT_FIELDS =
-  'OBJECTID,PRTY_NMBR,OFC_SBRB_NAME,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,ZONING,Shape__Area';
+  'OBJECTID,PRTY_NMBR,OFC_SBRB_NAME,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,ZONING,Shape__Area,MARKET_VALUATION,VALUATION';
 
 export const CSV_ZONING_OUT_FIELDS =
   'OBJECTID,SL_LAND_PRCL_KEY,LU_IZNG_CD_KEY,INT_ZONE_CODE,INT_ZONE_DESC,INT_ZONE_VALUE';
@@ -783,12 +817,145 @@ class ZoningBatchCoordinator {
   }
 }
 
-function extractParcelAttributes(
+function parsePositiveZar(raw: unknown): number | null {
+  if (raw == null) return null;
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
+  }
+  const cleaned = String(raw).replace(/^[Rr]\s*/, '').replace(/[\s,]/g, '').trim();
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) && num > 0 ? Math.round(num) : null;
+}
+
+function parseOptionalBoolean(raw: unknown): boolean | null {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') {
+    if (raw === 1) return true;
+    if (raw === 0) return false;
+    return null;
+  }
+  if (typeof raw === 'string') {
+    const norm = raw.trim().toLowerCase();
+    if (norm === 'true' || norm === 'yes' || norm === '1') return true;
+    if (norm === 'false' || norm === 'no' || norm === '0') return false;
+  }
+  return null;
+}
+
+function parseNonNegativeNumber(raw: unknown): number | null {
+  if (raw == null || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+export function computeEnrichedRatesShock(
+  valuationZar: number | null,
+  gv2022ValuationZar: number | null,
+  zoningCode: string | null,
+): EnrichedRowRatesShock {
+  const effectiveZoning = (zoningCode || 'SR1').trim() || 'SR1';
+  const current = calculateDualModelMunicipalRates({
+    valuationZar,
+    zoningCode: effectiveZoning,
+  });
+
+  if (current.valuationStatus !== 'VALUED') {
+    return {
+      valuationStatus: 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED',
+      promulgatedMonthlyRatesZar: null,
+      promulgatedAnnualRatesZar: null,
+      promulgatedRateFactor: 0,
+      interimUniformMonthlyRatesZar: null,
+      interimUniformAnnualRatesZar: null,
+      interimUniformRateFactor: 0,
+      annualRatesDeltaZar: null,
+      gv2022AnnualRatesZar: null,
+      rollRatesShockZar: null,
+      rollValuationChangePercent: null,
+      judicialNotice: SAPOA_JUDICIAL_NOTICE,
+    };
+  }
+
+  const promulgatedMonthly = current.promulgatedModel.monthlyRatesZar;
+  const promulgatedAnnual = current.promulgatedModel.annualRatesZar;
+  const interimMonthly = current.interimUniformModel.monthlyRatesZar;
+  const interimAnnual = current.interimUniformModel.annualRatesZar;
+  const annualRatesDeltaZar =
+    promulgatedAnnual !== null && interimAnnual !== null
+      ? Math.round(promulgatedAnnual - interimAnnual)
+      : null;
+
+  let gv2022AnnualRatesZar: number | null = null;
+  let rollRatesShockZar: number | null = null;
+  let rollValuationChangePercent: number | null = null;
+
+  if (gv2022ValuationZar !== null && gv2022ValuationZar > 0 && valuationZar !== null && valuationZar > 0) {
+    const prior = calculateDualModelMunicipalRates({
+      valuationZar: gv2022ValuationZar,
+      zoningCode: effectiveZoning,
+    });
+    gv2022AnnualRatesZar =
+      prior.promulgatedModel.annualRatesZar !== null
+        ? Math.round(prior.promulgatedModel.annualRatesZar)
+        : null;
+    if (promulgatedAnnual !== null && gv2022AnnualRatesZar !== null) {
+      rollRatesShockZar = Math.round(promulgatedAnnual - gv2022AnnualRatesZar);
+    }
+    rollValuationChangePercent = Number((((valuationZar - gv2022ValuationZar) / gv2022ValuationZar) * 100).toFixed(1));
+  }
+
+  return {
+    valuationStatus: 'VALUED',
+    promulgatedMonthlyRatesZar: promulgatedMonthly !== null ? Math.round(promulgatedMonthly) : null,
+    promulgatedAnnualRatesZar: promulgatedAnnual !== null ? Math.round(promulgatedAnnual) : null,
+    promulgatedRateFactor: current.promulgatedModel.rateFactor,
+    interimUniformMonthlyRatesZar: interimMonthly !== null ? Math.round(interimMonthly) : null,
+    interimUniformAnnualRatesZar: interimAnnual !== null ? Math.round(interimAnnual) : null,
+    interimUniformRateFactor: current.interimUniformModel.rateFactor,
+    annualRatesDeltaZar,
+    gv2022AnnualRatesZar,
+    rollRatesShockZar,
+    rollValuationChangePercent,
+    judicialNotice: current.judicialNotice,
+  };
+}
+
+interface ExtractedPerilHints {
+  floodHazardArea: boolean | null;
+  distanceToCoastMeters: number | null;
+  elevationM: number | null;
+}
+
+function extractPerilHints(
+  featureProps?: Record<string, unknown> | null,
+  originalRow?: CsvRowRecord,
+): ExtractedPerilHints {
+  const f = featureProps ?? {};
+  const r = originalRow ?? {};
+  const floodHazardArea =
+    parseOptionalBoolean(f.FLOOD_HAZARD ?? f.FLOOD_HAZARD_AREA ?? f.floodHazardArea ?? f.flood_hazard) ??
+    parseOptionalBoolean(r.floodHazardArea ?? r.flood_hazard ?? r.FLOOD_HAZARD);
+  const distanceToCoastMeters =
+    parseNonNegativeNumber(f.COASTAL_DISTANCE_M ?? f.DISTANCE_TO_COAST ?? f.distanceToCoast ?? f.coastal_distance_m) ??
+    parseNonNegativeNumber(r.distanceToCoast ?? r.coastal_distance_m ?? r.COASTAL_DISTANCE_M);
+  const elevationM =
+    parseNonNegativeNumber(f.ELEVATION_M ?? f.elevationM ?? f.elevation_m) ??
+    parseNonNegativeNumber(r.elevationM ?? r.elevation_m ?? r.ELEVATION_M);
+
+  return { floodHazardArea, distanceToCoastMeters, elevationM };
+}
+
+export function extractParcelAttributes(
   feature: GeoJSON.Feature,
   zoningFeature: GeoJSON.Feature | null,
   fallbackErf: string | null,
   fallbackAddress: string | null,
   fallbackSuburb: string | null,
+  userValuations?: {
+    gv2022ValuationZar?: number | null;
+    gv2025ValuationZar?: number | null;
+  },
 ) {
   const props = (feature.properties ?? {}) as Record<string, unknown>;
   const zProps = (zoningFeature?.properties ?? {}) as Record<string, unknown>;
@@ -840,12 +1007,25 @@ function extractParcelAttributes(
     ? Math.round(Number(rawArea) * 100) / 100
     : null;
 
-  // Never fabricate municipal valuations: only use explicit numeric valuation if present on live record.
-  const rawVal = props.MARKET_VALUATION ?? props.VALUATION;
-  const valuationZar =
-    rawVal != null && Number.isFinite(Number(rawVal)) && Number(rawVal) > 0
-      ? Number(rawVal)
-      : null;
+  // Never fabricate municipal valuations: prefer live CoCT valuation roll fields,
+  // then optional user-mapped GV2025 CSV value; leave null when absent.
+  const liveGv2025 = parsePositiveZar(
+    props.MARKET_VALUATION ?? props.VALUATION ?? props.GV2025_VALUATION ?? props.gv2025ValuationZar,
+  );
+  const liveGv2022 = parsePositiveZar(
+    props.GV2022_VALUATION ?? props.PREV_VALUATION ?? props.gv2022ValuationZar,
+  );
+  const userGv2025 = parsePositiveZar(userValuations?.gv2025ValuationZar);
+  const userGv2022 = parsePositiveZar(userValuations?.gv2022ValuationZar);
+
+  const valuationZar = liveGv2025 ?? userGv2025 ?? null;
+  const gv2022ValuationZar = liveGv2022 ?? userGv2022 ?? null;
+  const valuationSource: 'coct-valuation-roll' | 'user-supplied-csv' | 'unvalued' =
+    liveGv2025 !== null
+      ? 'coct-valuation-roll'
+      : userGv2025 !== null
+        ? 'user-supplied-csv'
+        : 'unvalued';
 
   return {
     erfNumber,
@@ -855,6 +1035,8 @@ function extractParcelAttributes(
     zoningDescription,
     extentM2,
     valuationZar,
+    gv2022ValuationZar,
+    valuationSource,
   };
 }
 
@@ -926,6 +1108,33 @@ async function enrichSingleRow(
   const lngRaw = getFieldValue(row, mapping?.longitude, ['longitude', 'lng', 'lon', 'long']);
   const wktRaw = getFieldValue(row, mapping?.wkt, ['wkt', 'geometry_wkt', 'wkt_geometry']);
   const geojsonRaw = getFieldValue(row, mapping?.geojson, ['geojson', 'geometry', 'geom']);
+  const gv2022Raw = getFieldValue(row, mapping?.gv2022Valuation, [
+    'gv2022',
+    'gv2022_valuation',
+    'gv2022_valuation_zar',
+    'gv2022_zar',
+    'prior_valuation',
+    'valuation_2022',
+    'prev_valuation',
+  ]);
+  const gv2025Raw = getFieldValue(row, mapping?.gv2025Valuation, [
+    'gv2025',
+    'gv2025_valuation',
+    'gv2025_valuation_zar',
+    'gv2025_zar',
+    'current_valuation',
+    'market_valuation',
+    'market_value',
+    'valuation_2025',
+    'valuation_zar',
+    'valuation',
+  ]);
+  const userValuations = {
+    gv2022ValuationZar: parsePositiveZar(gv2022Raw),
+    gv2025ValuationZar: parsePositiveZar(gv2025Raw),
+  };
+  const fallbackValuationSource: 'user-supplied-csv' | 'unvalued' =
+    userValuations.gv2025ValuationZar !== null ? 'user-supplied-csv' : 'unvalued';
 
   // ---- Path 1: WKT / GeoJSON geometry (live CoCT enrichment + user-supplied fallback) ----
   if (wktRaw || geojsonRaw) {
@@ -987,7 +1196,10 @@ async function enrichSingleRow(
         zoningCode: null,
         zoningDescription: null,
         extentM2: null,
-        valuationZar: null,
+        valuationZar: userValuations.gv2025ValuationZar,
+        gv2022ValuationZar: userValuations.gv2022ValuationZar,
+        valuationSource: fallbackValuationSource,
+        ratesShock: computeEnrichedRatesShock(userValuations.gv2025ValuationZar, userValuations.gv2022ValuationZar, null),
         lng: repPoint?.lng ?? null,
         lat: repPoint?.lat ?? null,
         geometry,
@@ -1011,6 +1223,7 @@ async function enrichSingleRow(
             erfNumber || null,
             streetAddress || null,
             suburb || null,
+            userValuations,
           );
           return {
             row: rowNum,
@@ -1019,6 +1232,7 @@ async function enrichSingleRow(
             reason: null,
             originalRow: row,
             ...attrs,
+            ratesShock: computeEnrichedRatesShock(attrs.valuationZar, attrs.gv2022ValuationZar, attrs.zoningCode),
             lng: center.lng,
             lat: center.lat,
             geometry: feature.geometry,
@@ -1043,7 +1257,10 @@ async function enrichSingleRow(
       zoningCode: null,
       zoningDescription: null,
       extentM2: null,
-      valuationZar: null,
+      valuationZar: userValuations.gv2025ValuationZar,
+      gv2022ValuationZar: userValuations.gv2022ValuationZar,
+      valuationSource: fallbackValuationSource,
+      ratesShock: computeEnrichedRatesShock(userValuations.gv2025ValuationZar, userValuations.gv2022ValuationZar, null),
       lng: repPoint?.lng ?? null,
       lat: repPoint?.lat ?? null,
       geometry,
@@ -1082,6 +1299,7 @@ async function enrichSingleRow(
           erfNumber || null,
           streetAddress || null,
           suburb || null,
+          userValuations,
         );
         return {
           row: rowNum,
@@ -1090,6 +1308,7 @@ async function enrichSingleRow(
           reason: null,
           originalRow: row,
           ...attrs,
+          ratesShock: computeEnrichedRatesShock(attrs.valuationZar, attrs.gv2022ValuationZar, attrs.zoningCode),
           lng: center.lng,
           lat: center.lat,
           geometry: feature.geometry,
@@ -1114,7 +1333,10 @@ async function enrichSingleRow(
       zoningCode: null,
       zoningDescription: null,
       extentM2: null,
-      valuationZar: null,
+      valuationZar: userValuations.gv2025ValuationZar,
+      gv2022ValuationZar: userValuations.gv2022ValuationZar,
+      valuationSource: fallbackValuationSource,
+      ratesShock: computeEnrichedRatesShock(userValuations.gv2025ValuationZar, userValuations.gv2022ValuationZar, null),
       lng,
       lat,
       geometry: ptGeom,
@@ -1171,7 +1393,14 @@ async function enrichSingleRow(
       return buildFailedResult(rowNum, row, 'geometry', 'Could not compute valid WGS84 centroid for parcel', retrievedAt, 'failed', { erfNumber, suburb });
     }
     const zoningFeature = await resolvedDeps.queryZoningByPoint(center.lng, center.lat);
-    const attrs = extractParcelAttributes(feature, zoningFeature, erfNumber, streetAddress || null, suburb);
+    const attrs = extractParcelAttributes(
+      feature,
+      zoningFeature,
+      erfNumber,
+      streetAddress || null,
+      suburb,
+      userValuations,
+    );
     return {
       row: rowNum,
       status: 'matched',
@@ -1179,6 +1408,7 @@ async function enrichSingleRow(
       reason: null,
       originalRow: row,
       ...attrs,
+      ratesShock: computeEnrichedRatesShock(attrs.valuationZar, attrs.gv2022ValuationZar, attrs.zoningCode),
       lng: center.lng,
       lat: center.lat,
       geometry: feature.geometry,
@@ -1265,6 +1495,7 @@ async function enrichSingleRow(
       erfNumber || null,
       streetAddress,
       suburb || null,
+      userValuations,
     );
 
     return {
@@ -1274,6 +1505,7 @@ async function enrichSingleRow(
       reason: null,
       originalRow: row,
       ...attrs,
+      ratesShock: computeEnrichedRatesShock(attrs.valuationZar, attrs.gv2022ValuationZar, attrs.zoningCode),
       lng: center.lng,
       lat: center.lat,
       geometry: selected.geometry,
@@ -1370,11 +1602,41 @@ export async function enrichCsvBatch(
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
   };
 
+  const attachPerilsToMatched = async (): Promise<void> => {
+    if (deps?.evaluatePerils === false) return;
+    const matchedIndices: number[] = [];
+    const perilInputs: BatchPerilInput[] = [];
+
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i];
+      if (!r || r.status !== 'matched') continue;
+      matchedIndices.push(i);
+      const hints = extractPerilHints(null, r.originalRow);
+      perilInputs.push({
+        parcelId: r.erfNumber || `row-${r.row}`,
+        suburb: r.suburb,
+        address: r.address,
+        lng: r.lng,
+        lat: r.lat,
+        floodHazardArea: hints.floodHazardArea,
+        distanceToCoastMeters: hints.distanceToCoastMeters,
+        elevationM: hints.elevationM,
+      });
+    }
+
+    if (perilInputs.length === 0) return;
+    const perilResults = await evaluateBatchPerils(perilInputs, deps?.perilDeps);
+    for (let j = 0; j < matchedIndices.length; j++) {
+      results[matchedIndices[j]].perilExposure = perilResults[j];
+    }
+  };
+
   // When custom deps override defaults, keep single bounded worker pool for deterministic test behavior
   if (deps?.geocodeAddress && deps?.queryParcelsByErfSuburb) {
     const allIndices = rows.map((_, i) => i);
     await runIndexPool(allIndices, maxConcurrency);
     zoningBatcher?.flush();
+    await attachPerilsToMatched();
     return results;
   }
 
@@ -1441,6 +1703,7 @@ export async function enrichCsvBatch(
   ]);
 
   zoningBatcher?.flush();
+  await attachPerilsToMatched();
   return results;
 }
 

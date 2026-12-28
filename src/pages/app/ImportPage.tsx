@@ -103,6 +103,12 @@ import {
   exportEnrichedImportCsv,
   type EnrichedImportExportRow,
 } from '@/services/cadastreExportService';
+import { ValuationAppealService } from '@/services/valuationAppealService';
+import type {
+  PortfolioAnomalyParcelInput,
+  SuburbAnomalyScanResult,
+} from '@/types/valuationAppeal';
+import { BatchPortfolioScreeningMatrix } from '@/components/import/BatchPortfolioScreeningMatrix';
 import {
   POLL_INTERVAL_MS,
   STALL_TIMEOUT_MS,
@@ -302,6 +308,13 @@ export const ImportPage = ({
   // Inline retry selection state
   const [selectedRetryRows, setSelectedRetryRows] = useState<number[]>([]);
 
+  // Portfolio Screening Matrix & Valuation Anomaly Scan state
+  const [resultsTab, setResultsTab] = useState<'details' | 'screening'>('details');
+  const [anomalyThresholdPercent, setAnomalyThresholdPercent] = useState<number>(25);
+  const [anomalyScanResult, setAnomalyScanResult] = useState<SuburbAnomalyScanResult | null>(null);
+  const [anomalyScanLoading, setAnomalyScanLoading] = useState(false);
+  const [anomalyScanError, setAnomalyScanError] = useState<string | null>(null);
+
   const pollAttemptsRef = useRef(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedJobIdRef = useRef<string | null>(null);
@@ -381,6 +394,10 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     setJobId(null);
     setJobResult(null);
     setResultFilter('all');
+    setResultsTab('details');
+    setAnomalyScanResult(null);
+    setAnomalyScanError(null);
+    setAnomalyScanLoading(false);
     setSelectedRetryRows([]);
     setShowSaveProjectPanel(false);
     setShowWatchlistPanel(false);
@@ -1749,11 +1766,97 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 </Link>
               </div>
             )}
-            {/* Per-Row Enrichment Results Table */}
+            {/* Results View Tab Switcher: Per-Row Details vs Batch Portfolio Screening Matrix */}
             {jobResult.enrichedRows.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-surface-900">Per-Row Enrichment Details</h3>
+              <div className="space-y-4">
+                <div
+                  className="flex flex-wrap items-center gap-2 border-b border-surface-200 pb-2"
+                  role="tablist"
+                  aria-label="Import results views"
+                >
+                  <Button
+                    type="button"
+                    role="tab"
+                    aria-selected={resultsTab === 'details'}
+                    size="sm"
+                    variant={resultsTab === 'details' ? 'default' : 'outline'}
+                    onClick={() => setResultsTab('details')}
+                    className="text-xs h-8 px-3 flex items-center gap-1.5"
+                  >
+                    <Table2 className="h-3.5 w-3.5" /> Per-Row Enrichment Details ({jobResult.enrichedRows.length})
+                  </Button>
+                  <Button
+                    type="button"
+                    role="tab"
+                    aria-selected={resultsTab === 'screening'}
+                    size="sm"
+                    variant={resultsTab === 'screening' ? 'default' : 'outline'}
+                    onClick={() => setResultsTab('screening')}
+                    className="text-xs h-8 px-3 flex items-center gap-1.5"
+                  >
+                    <BarChart3 className="h-3.5 w-3.5" /> Portfolio Screening Matrix ({jobResult.matchedCount})
+                  </Button>
+                </div>
+
+                {resultsTab === 'screening' ? (
+                  <BatchPortfolioScreeningMatrix
+                    enrichedRows={jobResult.enrichedRows}
+                    fileName={jobResult.fileName ?? file?.name ?? null}
+                    anomalyResult={anomalyScanResult}
+                    anomalyLoading={anomalyScanLoading}
+                    anomalyError={anomalyScanError}
+                    thresholdPercent={anomalyThresholdPercent}
+                    onThresholdPercentChange={setAnomalyThresholdPercent}
+                    onRunAnomalyScan={() => {
+                      const matchedParcels: PortfolioAnomalyParcelInput[] = matchedRows.map((r) => ({
+                        erfNumber: r.erfNumber || `row-${r.row}`,
+                        address: r.address ?? null,
+                        suburb: r.suburb ?? null,
+                        zoning: r.zoningCode ?? null,
+                        extentM2: r.extentM2 ?? null,
+                        gv2022ValuationZar: r.gv2022ValuationZar ?? null,
+                        gv2025ValuationZar: r.valuationZar ?? null,
+                        coordinates:
+                          typeof r.lng === 'number' && typeof r.lat === 'number'
+                            ? [r.lng, r.lat]
+                            : null,
+                      }));
+                      if (matchedParcels.length === 0) return;
+                      const primarySuburb =
+                        getMostFrequentValue(matchedRows.map((r) => r.suburb)) || 'Portfolio Batch';
+                      setAnomalyScanLoading(true);
+                      setAnomalyScanError(null);
+                      void ValuationAppealService.scanSuburbAnomalies(
+                        primarySuburb,
+                        anomalyThresholdPercent,
+                        matchedParcels,
+                      )
+                        .then((scanRes) => {
+                          setAnomalyScanResult(scanRes);
+                          toast({
+                            title: 'Portfolio objection scan complete',
+                            description: `Flagged ${scanRes.anomalousCount} candidate(s) across ${scanRes.scannedParcelsCount} parcel(s).`,
+                          });
+                        })
+                        .catch((err: unknown) => {
+                          const msg =
+                            err instanceof Error ? err.message : 'Failed to run portfolio objection scan.';
+                          setAnomalyScanError(msg);
+                          toast({
+                            title: 'Objection scan failed',
+                            description: msg,
+                            variant: 'destructive',
+                          });
+                        })
+                        .finally(() => {
+                          setAnomalyScanLoading(false);
+                        });
+                    }}
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-surface-900">Per-Row Enrichment Details</h3>
                   <div className="flex flex-wrap items-center gap-2">
                     {matchedRows.length > 0 && (
                       <>
@@ -2103,6 +2206,8 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                     </tbody>
                   </Table>
                 </div>
+              </div>
+                )}
               </div>
             )}
           </Card>

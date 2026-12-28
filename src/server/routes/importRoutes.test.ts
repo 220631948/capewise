@@ -995,3 +995,85 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('POST /api/import/csv returns dual-model ratesShock and fail-closed perilExposure with optional GV2022/GV2025 column mapping', async () => {
+  const app = mountApp();
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const addr = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const res = await fetch(`${url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        columnMapping: {
+          erfNumber: 'erf_no',
+          suburb: 'suburb',
+          wkt: 'wkt',
+          gv2022Valuation: 'gv2022_zar',
+          gv2025Valuation: 'gv2025_zar',
+        },
+        rows: [
+          {
+            erf_no: '2045',
+            suburb: 'GREEN POINT',
+            wkt: 'POINT (18.411 -33.908)',
+            gv2022_zar: '4200000',
+            gv2025_zar: '5800000',
+          },
+          {
+            erf_no: '3001',
+            suburb: 'CLAREMONT',
+            wkt: 'POINT (18.465 -33.980)',
+            gv2022_zar: '',
+            gv2025_zar: '',
+          },
+        ],
+      }),
+    });
+
+    assert.strictEqual(res.status, 200);
+    const body = (await res.json()) as {
+      enrichedRows: Array<{
+        valuationZar: number | null;
+        gv2022ValuationZar?: number | null;
+        valuationSource?: string;
+        ratesShock?: {
+          valuationStatus: string;
+          promulgatedMonthlyRatesZar: number | null;
+          interimUniformMonthlyRatesZar: number | null;
+          annualRatesDeltaZar: number | null;
+        } | null;
+        perilExposure?: {
+          overallPerilStatus: string;
+          isSafeTierEligible: boolean;
+          floodTier: string;
+          coastalTier: string;
+        } | null;
+      }>;
+    };
+
+    assert.strictEqual(body.enrichedRows.length, 2);
+
+    // Row 1: user-mapped GV2025 valuation -> dual-model ratesShock computed
+    assert.strictEqual(body.enrichedRows[0].valuationZar, 5800000);
+    assert.strictEqual(body.enrichedRows[0].gv2022ValuationZar, 4200000);
+    assert.strictEqual(body.enrichedRows[0].valuationSource, 'user-supplied-csv');
+    assert.strictEqual(body.enrichedRows[0].ratesShock?.valuationStatus, 'VALUED');
+    assert.ok(typeof body.enrichedRows[0].ratesShock?.promulgatedMonthlyRatesZar === 'number');
+    assert.ok(typeof body.enrichedRows[0].ratesShock?.interimUniformMonthlyRatesZar === 'number');
+
+    // Row 2: unvalued -> never fabricated, explicit UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED + fail-closed perils
+    assert.strictEqual(body.enrichedRows[1].valuationZar, null);
+    assert.strictEqual(body.enrichedRows[1].ratesShock?.valuationStatus, 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED');
+    assert.strictEqual(body.enrichedRows[1].perilExposure?.floodTier, 'Unknown');
+    assert.strictEqual(body.enrichedRows[1].perilExposure?.isSafeTierEligible, false);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+

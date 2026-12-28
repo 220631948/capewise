@@ -214,26 +214,48 @@ export interface MpraObjectionPacketResponse {
   };
 }
 
+export interface PortfolioAnomalyParcelInput {
+  erfNumber: string;
+  address?: string | null;
+  suburb?: string | null;
+  zoning?: string | null;
+  extentM2?: number | null;
+  gv2022ValuationZar?: number | null;
+  gv2025ValuationZar?: number | null;
+  coordinates?: [number, number] | null;
+}
+
 export interface SuburbAnomalyScanItem {
   erfNumber: string;
   address: string;
   suburb: string;
   zoning: string;
-  extentM2: number;
-  gv2022ValuationZar: number;
-  gv2025ValuationZar: number;
+  extentM2: number | null;
+  gv2022ValuationZar: number | null;
+  gv2025ValuationZar: number | null;
+  valuationStatus?: 'VALUED' | 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED';
   percentageChange: number;
   excessOverSuburbMedian: number;
   anomalySeverity: AnomalySeverity;
+  appealViability?: 'HIGH' | 'MODERATE' | 'LOW' | 'UNLIKELY';
+  promulgatedMonthlyRatesZar?: number | null;
+  interimUniformMonthlyRatesZar?: number | null;
+  annualRatesDeltaZar?: number | null;
+  potentialMonthlySavingsZar?: number;
+  potentialAnnualSavingsZar?: number;
   potentialFiveYearSavingsZar: number;
-  coordinates: [number, number];
+  coordinates: [number, number] | null;
 }
 
 export interface SuburbAnomalyScanResult {
+  success?: boolean;
   suburb: string;
   scannedParcelsCount: number;
+  valuedParcelsCount?: number;
+  unvaluedParcelsCount?: number;
   medianSuburbGrowthPercent: number;
   anomalousCount: number;
   totalPotentialFiveYearSavingsZar: number;
+  sapoaLitigationNotice?: string;
   anomalies: SuburbAnomalyScanItem[];
 }
