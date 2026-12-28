@@ -126,11 +126,15 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
  * Creates and configures the CapeWise MCP Server with all 6 statutory
  * and environmental spatial intelligence tools registered.
  *
- * @param _actorContext Optional principal/tenant/session context bound to the
+ * @param actorContext Optional principal/tenant/session context bound to the
  *   transport session for server-side authorization. Identity metadata is never
  *   echoed in outbound MCP tool responses.
  */
-export function createCapewiseMcpServer(_actorContext?: McpActorContext | null): McpServer {
+export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
+  // Retain actorContext at the session boundary for server-side authorization only;
+  // outbound MCP tool payloads must never echo principal/tenant/session identifiers.
+  void actorContext;
+
   const server = new McpServer({
     name: 'capewise-mcp',
     version: '1.0.0',
