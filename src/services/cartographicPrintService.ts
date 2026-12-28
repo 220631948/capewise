@@ -51,6 +51,9 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Initial creation of client-side cartographic print sheet
  *     composer and planning dossier PDF generator.
+ *   - 2026-12-28: Preserved logo fallback warning when white-labeled branding
+ *     specifies a logo that is rejected by SSRF-safe validation or cannot be
+ *     embedded, while keeping zero outbound HTTP fetching.
  *
  * AI AGENT NOTES:
  *   - Never convert `await import('pdf-lib')` to a static runtime import;
@@ -761,6 +764,16 @@ function createSheetPalette(
   };
 }
 
+function hasRequestedBrandingLogo(
+  input?: ResolvedPdfBranding | BrandingResolutionInput | null
+): boolean {
+  if (!input) return false;
+  if (input.logoPngBytes && input.logoPngBytes.byteLength > 0) return true;
+  if (typeof input.logoAssetPath === 'string' && input.logoAssetPath.trim().length > 0) return true;
+  if (typeof input.logoUrl === 'string' && input.logoUrl.trim().length > 0) return true;
+  return false;
+}
+
 async function drawSharedCartographicHeader(params: {
   pdfDoc: PDFDocument;
   page: PDFPage;
@@ -776,6 +789,7 @@ async function drawSharedCartographicHeader(params: {
   fontBold: PDFFont;
   fontMono: PDFFont;
   fetchImpl?: typeof fetch;
+  logoRequested?: boolean;
   warnings: string[];
 }): Promise<void> {
   const {
@@ -792,6 +806,7 @@ async function drawSharedCartographicHeader(params: {
     fontRegular,
     fontBold,
     fontMono,
+    logoRequested,
     warnings,
   } = params;
 
@@ -819,7 +834,10 @@ async function drawSharedCartographicHeader(params: {
   const badgeY = box.y + (box.height - 4 - badgeSize) / 2;
 
   let logoDrawn = false;
-  if (branding.isWhiteLabeled && (branding.logoPngBytes || branding.logoAssetPath || branding.logoUrl)) {
+  const hasResolvedLogo = Boolean(
+    branding.logoPngBytes || branding.logoAssetPath || branding.logoUrl
+  );
+  if (branding.isWhiteLabeled && hasResolvedLogo) {
     const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, branding, {
       maxWidth: badgeSize,
       maxHeight: badgeSize,
@@ -837,6 +855,8 @@ async function drawSharedCartographicHeader(params: {
     } else {
       warnings.push('Tenant logo could not be fetched or decoded; rendered agency badge instead.');
     }
+  } else if (branding.isWhiteLabeled && logoRequested) {
+    warnings.push('Tenant logo could not be fetched or decoded; rendered agency badge instead.');
   }
 
   if (!logoDrawn) {
@@ -1422,6 +1442,7 @@ export async function composeCartographicMapPdf(
     fontBold,
     fontMono,
     fetchImpl: options.fetchImpl,
+    logoRequested: hasRequestedBrandingLogo(options.branding),
     warnings,
   });
 
@@ -1643,6 +1664,7 @@ export async function composePlanningDossierPdf(
     fontBold,
     fontMono,
     fetchImpl: options.fetchImpl,
+    logoRequested: hasRequestedBrandingLogo(options.branding),
     warnings,
   });
 
