@@ -478,6 +478,7 @@ import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/servic
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import { createAgentServerResolvers } from './src/server/agent/agentServerResolvers.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -4915,6 +4916,11 @@ async function startServer() {
     })();
   });
 
+  const agentServerResolvers = createAgentServerResolvers({
+    getDb,
+    getAdminApp,
+  });
+
   app.post('/api/agent/run', geminiLimiter, requireAuth(), async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
 
@@ -4945,6 +4951,7 @@ async function startServer() {
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        ...agentServerResolvers,
       });
 
       const run = await engine.run(
@@ -4977,6 +4984,7 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    resolvers: agentServerResolvers,
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);

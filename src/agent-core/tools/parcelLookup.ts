@@ -84,6 +84,15 @@ export function createParcelLookupTool(
       if (!input.erfNo && !input.lngLat) {
         throw new Error('provide erfNo or lngLat');
       }
+      if (input.lngLat) {
+        const [lon, lat] = input.lngLat;
+        if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+          throw new Error('SpatialBoundaryFailure: parcel_lookup lngLat out of EPSG:4326 range.');
+        }
+        if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+          throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
+        }
+      }
       const feature = await deps.parcelLookup(input, ctx);
       if (!feature) {
         return {

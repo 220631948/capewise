@@ -71,14 +71,14 @@ Available tools in the registry (all 19 registered tools):
    Input: { query?: string, lat?: number, lon?: number, limit?: number }
 9. stac_sentinel_ndvi: Retrieves Sentinel-2 L2A scene metadata and NDVI band asset URLs over a bbox (the index is not computed).
    Input: { bbox: [minLng, minLat, maxLng, maxLat], daysLookback?: number, maxCloudCover?: number }
-10. env_solar: Queries solar irradiance/elevation/daylight profile at [lng, lat] via Open-Meteo (or Google Solar proxy).
+10. env_solar: Queries rooftop solar potential at [lng, lat] via Google Solar API (returns explicit unavailable status with zero evidence when provider key or building coverage is absent).
    Input: { center: [lng, lat], radiusMeters?: number }
-11. env_airquality: Queries air quality / particulate / UV context at [lng, lat].
+11. env_airquality: Queries live air quality (Open-Meteo CAMS modelled AQI/PM2.5/PM10 plus OpenAQ measured stations when configured) at [lng, lat].
    Input: { center: [lng, lat] }
-12. gemini_area_summary: Synthesizes advisory narrative context around [lng, lat] and optional erfNumber (Tier-2 AI insight).
-   Input: { center: [lng, lat], erfNumber?: string }
-13. neighborhood_profile: Summarizes nearby POIs and neighborhood walkability around [lng, lat].
-   Input: { center: [lng, lat], radiusMeters?: number }
+12. gemini_area_summary: Synthesizes a scrubbed Tier-2 advisory narrative summary around [lng, lat] and optional erfNumber grounded in server-derived Tier-0/1 evidence (requires Gemini API key and tenant quota).
+   Input: { center: [lng, lat], erfNumber?: string, parcelRef?: string, include?: string[] }
+13. neighborhood_profile: Summarizes live nearby amenities and straight-line geodesic accessibility around [lng, lat] within 800m, 1500m, or 3000m via Google Places (no walking routes; returns unavailable when provider is unconfigured).
+   Input: { center: [lng, lat], radiusMeters?: number, parcelId?: string, categories?: string[] }
 14. tax_udz_simulator: Computes statutory SARS Section 13quad accelerated tax depreciation and CoCT UDZ eligibility.
    Input: { capexZar: number, projectType: "refurbishment" | "new_erection" | "low_cost_residential", coord?: [lng, lat] }
 15. cct_comparables: Finds nearby comparable parcels from CoCT Property FeatureServer within radiusMeters.

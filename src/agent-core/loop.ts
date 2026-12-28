@@ -152,6 +152,7 @@ export class AgentEngine {
           timestamp: this.deps.now().toISOString(),
         });
 
+        let pendingReservationCent: number | null = null;
         try {
           const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
@@ -165,6 +166,12 @@ export class AgentEngine {
           }
 
           const reservation = governor.reserve(tool.costEstimateCent);
+          if (!reservation.allowed) {
+            badges.push('budget-limited');
+            error = reservation.reason || 'Step could not reserve budget';
+            break;
+          }
+          pendingReservationCent = reservation.reservedCent;
           const handlerInput = resolvedInput as Record<string, unknown>;
           result = await tool.handler(
             handlerInput,
@@ -172,7 +179,8 @@ export class AgentEngine {
           );
           this.throwIfAborted(ctx.signal);
           ok = true;
-          governor.commit(reservation.reservedCent);
+          governor.commit(pendingReservationCent);
+          pendingReservationCent = null;
 
           for (const item of result.evidence ?? []) {
             this.throwIfAborted(ctx.signal);
@@ -188,6 +196,10 @@ export class AgentEngine {
             }
           }
         } catch (err) {
+          if (pendingReservationCent !== null) {
+            governor.rollback(pendingReservationCent);
+            pendingReservationCent = null;
+          }
           if (this.isAbortError(err, ctx.signal)) {
             throw err;
           }

@@ -74,9 +74,9 @@ import { createOsmQueryTool } from './osmQuery';
 import { createOsmGeocoderTool } from './osmGeocoder';
 import { evidenceCompileTool } from './evidenceCompile';
 import { stacSentinelNdviTool } from './stacSentinelNdvi';
-import { envSolarTool } from './envSolar';
-import { envAirQualityTool } from './envAirQuality';
-import { geminiAreaSummaryTool } from './geminiAreaSummary';
+import { createEnvSolarTool } from './envSolar';
+import { createEnvAirQualityTool } from './envAirQuality';
+import { createGeminiAreaSummaryTool } from './geminiAreaSummary';
 import { createNeighborhoodProfileTool } from './neighborhoodProfile';
 import { createTaxUdzSimulatorTool } from './taxUdzSimulator';
 import { createCctComparablesTool } from './cctComparables';
@@ -145,9 +145,9 @@ export function createDefaultRegistry(
     widen(createOsmQueryTool(deps)),
     widen(createOsmGeocoderTool(deps)),
     widen(stacSentinelNdviTool),
-    widen(envSolarTool),
-    widen(envAirQualityTool),
-    widen(geminiAreaSummaryTool),
+    widen(createEnvSolarTool(deps)),
+    widen(createEnvAirQualityTool(deps)),
+    widen(createGeminiAreaSummaryTool(deps)),
     widen(createNeighborhoodProfileTool(deps)),
     widen(createTaxUdzSimulatorTool(deps)),
     widen(evidenceCompileTool),

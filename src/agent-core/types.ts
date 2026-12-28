@@ -170,6 +170,144 @@ export interface AgentRunResult {
   badges: AgentBadge[];
 }
 
+export interface AgentPlaceRecord {
+  id: string;
+  name: string;
+  category: string;
+  primaryType?: string;
+  types?: string[];
+  formattedAddress?: string;
+  location: LngLat;
+  straightLineDistanceMeters: number;
+  routeDistanceMeters: number | null;
+  routeDurationMinutes: number | null;
+  routeUnavailableReason?: string;
+  rating?: number;
+  userRatingCount?: number;
+  websiteUri?: string;
+  regularOpeningHours?: {
+    openNow?: boolean;
+    weekdayDescriptions?: string[];
+  };
+  source: 'google-places' | 'osm' | 'fixture';
+  tier: 'provider' | 1;
+  fetchedAt: string;
+}
+
+export interface AgentPlacesLookupInput {
+  center: LngLat;
+  radiusMeters: number;
+  parcelId?: string;
+  categories?: string[];
+  maxResultCount?: number;
+}
+
+export interface AgentPlacesLookupResult {
+  status: 'available' | 'unavailable';
+  places: AgentPlaceRecord[];
+  provider?: 'google-places' | 'osm' | 'hybrid' | 'fixture';
+  cached?: boolean;
+  fetchedAt?: string;
+  reason?: string;
+  error?: string;
+}
+
+export interface AgentAirQualityLookupInput {
+  center: LngLat;
+}
+
+export interface AgentAirQualityLookupResult {
+  status: 'available' | 'unavailable';
+  center: LngLat;
+  current?: {
+    timestamp?: string;
+    usAqi?: number | null;
+    pm25?: number | null;
+    pm10?: number | null;
+    no2?: number | null;
+    o3?: number | null;
+    so2?: number | null;
+    co?: number | null;
+    dominantPollutant?: string | null;
+    role?: string;
+    attribution?: string;
+  } | null;
+  measured?: {
+    stationId?: string | number;
+    stationName?: string;
+    distanceKm?: number;
+    coordinates?: LngLat;
+    measuredAt?: string;
+    parameters?: Record<string, number | undefined>;
+    unit?: string;
+    attribution?: string;
+    role?: string;
+  } | null;
+  historicalStations?: unknown[];
+  historicalNote?: string;
+  evidenceBadge?: {
+    tier: 0 | 1 | 2;
+    label: string;
+    source: string;
+  };
+  retrievedAt?: string;
+  warnings?: string[];
+  reason?: string;
+  provider?: string;
+  message?: string;
+}
+
+export interface AgentSolarLookupInput {
+  center: LngLat;
+  radiusMeters?: number;
+}
+
+export interface AgentSolarLookupResult {
+  status: 'available' | 'unavailable';
+  center: LngLat;
+  provider?: string;
+  reason?: string;
+  message?: string;
+  retrievedAt?: string;
+  solarPotential?: {
+    maxArrayPanelsCount?: number;
+    maxArrayAreaMeters2?: number;
+    maxSunshineHoursPerYear?: number;
+    carbonOffsetFactorKgPerMwh?: number;
+    [key: string]: unknown;
+  };
+  payload?: Record<string, unknown>;
+}
+
+export interface AgentAreaSummaryLookupInput {
+  center: LngLat;
+  erfNumber?: string;
+  parcelRef?: string;
+  include?: string[];
+}
+
+export interface AgentAreaSummaryLookupResult {
+  status: 'available' | 'unavailable';
+  fallback?: boolean;
+  quarantined?: boolean;
+  warning?: string;
+  facts?: string;
+  interpretation?: string;
+  unavailable?: string[];
+  evidenceTable?: Array<{
+    claim: string;
+    tier: 0 | 1 | 2;
+    sourceId: string | null;
+    tag: string;
+  }>;
+  evidenceHash?: string | null;
+  model?: string;
+  generatedAt?: string;
+  cache?: boolean;
+  reason?: string;
+  error?: string;
+}
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
@@ -178,6 +316,22 @@ export interface AgentEngineDeps {
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext
   ) => Promise<Feature | FeatureCollection | null>;
+  placesLookup?: (
+    input: AgentPlacesLookupInput,
+    ctx: AgentToolContext
+  ) => Promise<AgentPlacesLookupResult>;
+  airQualityLookup?: (
+    input: AgentAirQualityLookupInput,
+    ctx: AgentToolContext
+  ) => Promise<AgentAirQualityLookupResult>;
+  solarLookup?: (
+    input: AgentSolarLookupInput,
+    ctx: AgentToolContext
+  ) => Promise<AgentSolarLookupResult>;
+  areaSummaryLookup?: (
+    input: AgentAreaSummaryLookupInput,
+    ctx: AgentToolContext
+  ) => Promise<AgentAreaSummaryLookupResult>;
 }
 
 export interface RunRequest {

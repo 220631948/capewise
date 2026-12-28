@@ -81,6 +81,7 @@ import type { ParcelRecord } from '@/types/domain';
 import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
+import { scrubParcelData as scrubParcelDataShared } from '@/utils/parcelScrubber';
 
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
 
@@ -128,13 +129,7 @@ export const geminiService = {
    * reach - so the field must be removed here, before serialisation.
    */
   scrubParcelData(parcel: Partial<ParcelRecord>): Partial<ParcelRecord> {
-    const cleanData = { ...parcel };
-    delete (cleanData as any).owner;
-    delete (cleanData as any).ownerName;
-    delete (cleanData as any).ownerType;
-    delete (cleanData as any).ownershipCategory;
-    delete (cleanData as any).idNumber;
-    return cleanData;
+    return scrubParcelDataShared(parcel as Record<string, unknown>) as Partial<ParcelRecord>;
   },
 
   /**

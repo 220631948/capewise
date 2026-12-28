@@ -1044,6 +1044,84 @@ export async function resolveParcelByErf(
   return null;
 }
 
+/**
+ * Server-side parcel lookup resolver for agent-core (`parcel_lookup`).
+ * Uses the Tier-1 LRU cache (`geoJsonQueryCache`) and live CoCT Property
+ * FeatureServer (`CCT_OPEN_DATA_CONFIG.parcelsEndpoint`) via direct fetch
+ * so server routes do not depend on `API_BASE_URL` or emit synthetic demo
+ * fixtures as Tier-1 evidence.
+ */
+export async function resolveServerParcel(
+  input: { erfNo?: string; lngLat?: [number, number] },
+  options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}
+): Promise<any | null> {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+
+  if (input.erfNo && typeof input.erfNo === 'string' && input.erfNo.trim().length > 0) {
+    const cleanErf = input.erfNo.trim().replace(/^erf\s*/i, '').trim();
+    if (!cleanErf) return null;
+    const cacheKey = `server_parcel_erf_${cleanErf.toLowerCase()}`;
+    const cached = geoJsonQueryCache.get(cacheKey);
+    if (cached) return cached;
+
+    const escaped = cleanErf.replace(/'/g, "''");
+    const where = `PRTY_NMBR = '${escaped}'`;
+    const params = new URLSearchParams({
+      f: 'geojson',
+      where,
+      outSR: '4326',
+      outFields: PARCEL_OUT_FIELDS,
+      returnGeometry: 'true',
+      resultRecordCount: '1',
+    });
+    const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${params.toString()}`;
+    const res = await fetchImpl(url, { signal: options.signal });
+    if (!res.ok) return null;
+    const raw = await res.json();
+    const normalized = normalizeGeoJSON(raw);
+    const feature = normalized?.features?.[0] ?? null;
+    if (feature) {
+      geoJsonQueryCache.set(cacheKey, feature);
+    }
+    return feature;
+  }
+
+  if (input.lngLat && Array.isArray(input.lngLat) && input.lngLat.length === 2) {
+    const [lng, lat] = input.lngLat;
+    if (!isValidWgs84(lng, lat)) {
+      throw new Error(`Invalid WGS84 coordinate pair [${lng}, ${lat}]. Coordinates rejected.`);
+    }
+    const cacheKey = `server_parcel_coords_${lng.toFixed(5)}_${lat.toFixed(5)}`;
+    const cached = geoJsonQueryCache.get(cacheKey);
+    if (cached) return cached;
+
+    const params = new URLSearchParams({
+      f: 'geojson',
+      geometryType: 'esriGeometryPoint',
+      geometry: JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
+      inSR: '4326',
+      outSR: '4326',
+      spatialRel: 'esriSpatialRelIntersects',
+      outFields: PARCEL_OUT_FIELDS,
+      returnGeometry: 'true',
+      resultRecordCount: '1',
+      where: '1=1',
+    });
+    const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${params.toString()}`;
+    const res = await fetchImpl(url, { signal: options.signal });
+    if (!res.ok) return null;
+    const raw = await res.json();
+    const normalized = normalizeGeoJSON(raw);
+    const feature = normalized?.features?.[0] ?? null;
+    if (feature) {
+      geoJsonQueryCache.set(cacheKey, feature);
+    }
+    return feature;
+  }
+
+  return null;
+}
+
 export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: string) {
   const validLng = isValidWgs84(lng, lat) ? lng : 18.4241;
   const validLat = isValidWgs84(lng, lat) ? lat : -33.9249;
