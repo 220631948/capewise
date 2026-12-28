@@ -40,6 +40,8 @@
  *     createOsmGeocoderTool) so CLI and future MCP surfaces share one contract.
  *   - 2026-09-07: Re-exported Dual-Mode Hybrid Planner (planHybrid), DAG
  *     validator, and STAC Sentinel-2 NDVI tool.
+ *   - 2026-12-28: Re-exported shared step contract helpers, getToolInputSchema,
+ *     and validateBbox.
  *
  * AI AGENT NOTES:
  *   - Do not add server-only (firebase-admin / express) exports here; keep the
@@ -57,13 +59,21 @@ export function createEngine(deps: AgentEngineDeps): AgentEngine {
 }
 
 export { AgentEngine };
-export { createDefaultRegistry, findTool } from './tools/registry';
+export { createDefaultRegistry, findTool, getToolInputSchema } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
 export { stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';
-export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
+export { validateDagPlan, validateBbox, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
+export {
+  extractStepReferences,
+  isPlainObject,
+  isStepReference,
+  resolveStepInput,
+  validateInputAgainstSchema,
+} from './stepContract';
+export type { StepReference, SchemaValidationOptions } from './stepContract';
 export { planWithLlm } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
 export * from './types';

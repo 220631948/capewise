@@ -49,6 +49,9 @@
  *     step duration tracking, and Dual-Mode Hybrid Planner integration.
  *   - 2026-12-25: Propagated ctx.signal AbortSignal through planning and step
  *     execution to stop in-flight work and suppress events after cancellation.
+ *   - 2026-12-28: Delegated recursive $step resolution to ./stepContract,
+ *     enforced fail-fast errors on missing/undefined referenced fields, and
+ *     validated resolved inputs against tool.inputSchema before handler calls.
  *
  * AI AGENT NOTES:
  *   - The $step input resolver must fail fast on missing references.
@@ -60,6 +63,12 @@
 import { planHybrid, planSync } from './planner';
 import { findTool } from './tools/registry';
 import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
+import {
+  isPlainObject,
+  resolveStepInput,
+  validateInputAgainstSchema,
+  type StepReference,
+} from './stepContract';
 import type {
   AgentBadge,
   AgentPlanStep,
@@ -155,6 +164,14 @@ export class AgentEngine {
         try {
           const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
+          const schemaError = validateInputAgainstSchema(resolvedInput, tool.inputSchema, {
+            allowStepRefs: false,
+          });
+          if (schemaError) {
+            throw new Error(
+              `step ${step.stepId} (${toolName}) input failed schema validation: ${schemaError}`
+            );
+          }
 
           // Pre-flight budget verification
           const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
@@ -265,28 +282,17 @@ export class AgentEngine {
   private resolveInput(
     step: AgentPlanStep,
     prior: AgentStepResult[]
-  ): unknown {
-    if (!step.input || typeof step.input !== 'object') {
-      return step.input;
+  ): Record<string, unknown> {
+    if (!isPlainObject(step.input)) {
+      throw new Error(`step ${step.stepId} input must be a plain object`);
     }
-    const input = step.input as Record<string, unknown>;
-    const resolved: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(input)) {
-      if (
-        value &&
-        typeof value === 'object' &&
-        '$step' in (value as Record<string, unknown>)
-      ) {
-        resolved[key] = this.resolveReference(value as { $step: string; field?: string }, prior);
-      } else {
-        resolved[key] = value;
-      }
-    }
-    return resolved;
+    return resolveStepInput(step.input, (ref) =>
+      this.resolveReference(ref, prior)
+    ) as Record<string, unknown>;
   }
 
   private resolveReference(
-    ref: { $step: string; field?: string },
+    ref: StepReference,
     prior: AgentStepResult[]
   ): unknown {
     const priorStep = prior.find((s) => s.stepId === ref.$step);
@@ -297,9 +303,24 @@ export class AgentEngine {
     if (!payload || payload.type !== 'json') {
       throw new Error(`step ${ref.$step} produced no json content to reference`);
     }
-    if (ref.field) {
-      const data = payload.data as Record<string, unknown>;
-      return data[ref.field];
+    if (ref.field !== undefined) {
+      if (!isPlainObject(payload.data)) {
+        throw new Error(
+          `step ${ref.$step} json payload is not an object; cannot read field '${ref.field}'`
+        );
+      }
+      if (
+        !Object.prototype.hasOwnProperty.call(payload.data, ref.field) ||
+        payload.data[ref.field] === undefined
+      ) {
+        throw new Error(
+          `step ${ref.$step} json payload is missing field '${ref.field}'`
+        );
+      }
+      return payload.data[ref.field];
+    }
+    if (payload.data === undefined) {
+      throw new Error(`step ${ref.$step} produced undefined json payload`);
     }
     return payload.data;
   }

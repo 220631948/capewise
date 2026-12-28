@@ -35,6 +35,9 @@
  * CHANGE NOTES:
  *   - 2026-09-07: Initial implementation conforming to architectural
  *     interview decision on strict topological DAG validation.
+ *   - 2026-12-28: Unified $step reference walking and inputSchema validation
+ *     via ../stepContract, added 4-element bbox spatial validation, rejected
+ *     non-plain-object step inputs, and enforced terminal evidence_compile.
  *
  * AI AGENT NOTES:
  *   - Never execute a plan if valid === false.
@@ -44,7 +47,12 @@
  */
 
 import type { AgentPlan, AgentPlanStep } from '../types';
-import { REGISTERED_TOOL_NAMES } from '../tools/registry';
+import { REGISTERED_TOOL_NAMES, getToolInputSchema } from '../tools/registry';
+import {
+  extractStepReferences,
+  isPlainObject,
+  validateInputAgainstSchema,
+} from '../stepContract';
 
 /**
  * Tools the DAG planner may emit. Derived from the registry's single source of
@@ -77,12 +85,62 @@ export function validateCoordinates(lng: number, lat: number): string | null {
   return null;
 }
 
+export function validateBbox(
+  bbox: readonly [number, number, number, number]
+): string | null {
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  if (
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLng) ||
+    !Number.isFinite(maxLat)
+  ) {
+    return 'Bounding box coordinates must be finite numbers';
+  }
+  if (
+    minLng < -180 ||
+    minLng > 180 ||
+    maxLng < -180 ||
+    maxLng > 180 ||
+    minLat < -90 ||
+    minLat > 90 ||
+    maxLat < -90 ||
+    maxLat > 90
+  ) {
+    return `Bounding box [${minLng}, ${minLat}, ${maxLng}, ${maxLat}] exceeds EPSG:4326 range [-180..180, -90..90]`;
+  }
+  const centerLng = (minLng + maxLng) / 2;
+  const centerLat = (minLat + maxLat) / 2;
+  if (
+    (Math.abs(minLng) < 1e-7 &&
+      Math.abs(minLat) < 1e-7 &&
+      Math.abs(maxLng) < 1e-7 &&
+      Math.abs(maxLat) < 1e-7) ||
+    (Math.abs(centerLng) < 0.01 && Math.abs(centerLat) < 0.01)
+  ) {
+    return `Null-Island bounding box [${minLng}, ${minLat}, ${maxLng}, ${maxLat}] is rejected by spatial guardrail`;
+  }
+  if (minLng >= maxLng || minLat >= maxLat) {
+    return `Bounding box [${minLng}, ${minLat}, ${maxLng}, ${maxLat}] has inverted or degenerate min/max bounds`;
+  }
+  return null;
+}
+
 function scanObjectForCoordinates(obj: unknown): string | null {
   if (!obj || typeof obj !== 'object') return null;
 
   if (Array.isArray(obj)) {
     if (obj.length === 2 && typeof obj[0] === 'number' && typeof obj[1] === 'number') {
       const err = validateCoordinates(obj[0], obj[1]);
+      if (err) return err;
+    } else if (
+      obj.length === 4 &&
+      typeof obj[0] === 'number' &&
+      typeof obj[1] === 'number' &&
+      typeof obj[2] === 'number' &&
+      typeof obj[3] === 'number'
+    ) {
+      const err = validateBbox([obj[0], obj[1], obj[2], obj[3]]);
       if (err) return err;
     }
     for (const item of obj) {
@@ -108,28 +166,8 @@ function scanObjectForCoordinates(obj: unknown): string | null {
   return null;
 }
 
-function extractStepReferences(input: unknown): string[] {
-  const refs: string[] = [];
-  if (!input || typeof input !== 'object') return refs;
-
-  if (Array.isArray(input)) {
-    for (const item of input) {
-      refs.push(...extractStepReferences(item));
-    }
-  } else {
-    const record = input as Record<string, unknown>;
-    if (typeof record.$step === 'string') {
-      refs.push(record.$step);
-    }
-    for (const val of Object.values(record)) {
-      refs.push(...extractStepReferences(val));
-    }
-  }
-  return refs;
-}
-
 export function validateDagPlan(raw: unknown): DagValidationResult {
-  if (!raw || typeof raw !== 'object') {
+  if (!isPlainObject(raw)) {
     return { valid: false, error: 'Plan must be a non-null object' };
   }
 
@@ -152,7 +190,7 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
   for (let i = 0; i < p.steps.length; i++) {
     const step = p.steps[i] as Partial<AgentPlanStep>;
 
-    if (!step || typeof step !== 'object') {
+    if (!isPlainObject(step)) {
       return { valid: false, error: `Step at index ${i} is not a valid object` };
     }
 
@@ -169,8 +207,8 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
       return { valid: false, error: `Step '${step.stepId}' references unregistered tool: '${step.toolName}'` };
     }
 
-    if (!step.input || typeof step.input !== 'object') {
-      return { valid: false, error: `Step '${step.stepId}' has invalid input` };
+    if (!isPlainObject(step.input)) {
+      return { valid: false, error: `Step '${step.stepId}' input must be a plain object` };
     }
 
     const coordError = scanObjectForCoordinates(step.input);
@@ -178,22 +216,49 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
       return { valid: false, error: `Step '${step.stepId}' failed coordinate validation: ${coordError}` };
     }
 
-    const refs = extractStepReferences(step.input);
+    let refs;
+    try {
+      refs = extractStepReferences(step.input);
+    } catch (refErr) {
+      const message = refErr instanceof Error ? refErr.message : String(refErr);
+      return { valid: false, error: `Step '${step.stepId}' has invalid $step reference: ${message}` };
+    }
     for (const ref of refs) {
-      const targetIndex = seenStepIds.get(ref);
+      const targetIndex = seenStepIds.get(ref.$step);
       if (targetIndex === undefined) {
         return {
           valid: false,
-          error: `Step '${step.stepId}' references future or non-existent step '$step: "${ref}"'`,
+          error: `Step '${step.stepId}' references future or non-existent step '$step: "${ref.$step}"'`,
         };
       }
       if (targetIndex >= i) {
         return {
           valid: false,
-          error: `Step '${step.stepId}' creates a cyclical or self dependency on '$step: "${ref}"'`,
+          error: `Step '${step.stepId}' creates a cyclical or self dependency on '$step: "${ref.$step}"'`,
         };
       }
     }
+
+    const inputSchema = getToolInputSchema(step.toolName);
+    if (inputSchema) {
+      const schemaError = validateInputAgainstSchema(step.input, inputSchema, {
+        allowStepRefs: true,
+      });
+      if (schemaError) {
+        return {
+          valid: false,
+          error: `Step '${step.stepId}' (${step.toolName}) failed input schema validation: ${schemaError}`,
+        };
+      }
+    }
+  }
+
+  const lastStep = p.steps[p.steps.length - 1] as AgentPlanStep;
+  if (lastStep.toolName !== 'evidence_compile') {
+    return {
+      valid: false,
+      error: `Plan must end with terminal 'evidence_compile' step (got '${lastStep.toolName}')`,
+    };
   }
 
   return {

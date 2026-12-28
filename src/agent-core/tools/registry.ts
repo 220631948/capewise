@@ -55,6 +55,8 @@
  *   - 2026-12-06: Registered development_precedent (CoCT Building Plan Approvals
  *     DATA-021, Tier-1) and heritage_lookup (live CoCT ODP_SPLIT_3 HPOZ DATA-022
  *     with static seed fallback + NHRA Section 34).
+ *   - 2026-12-28: Added lazy getToolInputSchema(toolName) helper derived from
+ *     createDefaultRegistry so static DAG validation shares the same schemas.
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -194,4 +196,31 @@ export function findTool(
 
 export function totalCostCent(registry: CapeWiseTool[]): number {
   return registry.reduce((sum, tool) => sum + tool.costEstimateCent, 0);
+}
+
+const SCHEMA_ONLY_DEPS: AgentEngineDeps = {
+  fetch: (async () => {
+    throw new Error('schema-only registry does not support fetch');
+  }) as unknown as typeof fetch,
+  now: () => new Date(0),
+  newId: () => 'schema-only',
+};
+
+let cachedToolInputSchemas: Map<string, Record<string, unknown>> | null = null;
+
+/**
+ * Returns the declared JSON Schema (`inputSchema`) for a registered tool name
+ * without requiring runtime AgentEngineDeps. Derived lazily from
+ * `createDefaultRegistry` so all 19 tools keep a single source of truth.
+ */
+export function getToolInputSchema(
+  toolName: string
+): Record<string, unknown> | undefined {
+  if (!cachedToolInputSchemas) {
+    const registry = createDefaultRegistry(SCHEMA_ONLY_DEPS);
+    cachedToolInputSchemas = new Map(
+      registry.map((tool) => [tool.name, tool.inputSchema])
+    );
+  }
+  return cachedToolInputSchemas.get(toolName);
 }
