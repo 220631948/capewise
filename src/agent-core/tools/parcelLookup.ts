@@ -34,12 +34,13 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-06: Initial 3-tier-lookup tool for the agent skeleton.
+ *   - 2026-12-28: Added mandatory non-mutating POPIA PII scrubbing on parcel
+ *     feature payloads before returning ToolResult JSON content.
  *
  * AI AGENT NOTES:
  *   - When parcelLookup is absent, fail loudly with a wiring hint rather
  *     than silently degrading to an empty result.
- *   - Evidence stays geometry-only; PII-bearing attributes are the store's
- *     concern (POPIA) and are not logged here.
+ *   - Always scrub parcel features with scrubPiiObject before returning.
  * ============================================================
  */
 import type {
@@ -50,6 +51,7 @@ import type {
   LngLat,
   ToolResult,
 } from '../types';
+import { scrubPiiObject, scrubPiiText } from '../../utils/piiScrubber';
 
 export interface ParcelLookupInput {
   erfNo?: string;
@@ -85,17 +87,19 @@ export function createParcelLookupTool(
         throw new Error('provide erfNo or lngLat');
       }
       const feature = await deps.parcelLookup(input, ctx);
+      const safeErfNo = input.erfNo ? scrubPiiText(input.erfNo) : undefined;
       if (!feature) {
         return {
           content: [
             {
               type: 'text',
-              text: `No parcel found for ${input.erfNo ? `erf ${input.erfNo}` : `point ${JSON.stringify(input.lngLat)}`}`,
+              text: `No parcel found for ${safeErfNo ? `erf ${safeErfNo}` : `point ${JSON.stringify(input.lngLat)}`}`,
             },
           ],
           evidence: [],
         };
       }
+      const scrubbedFeature = scrubPiiObject(feature);
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:parcel-lookup`,
         source: 'cct-open-data',
@@ -106,11 +110,11 @@ export function createParcelLookupTool(
         confidence: 'high',
         tier: 1,
         assertions: [
-          `Resolved parcel via ${input.erfNo ? `erf ${input.erfNo}` : 'point lookup'}`,
+          `Resolved parcel via ${safeErfNo ? `erf ${safeErfNo}` : 'point lookup'}`,
         ],
       };
       return {
-        content: [{ type: 'json', data: feature }],
+        content: [{ type: 'json', data: scrubbedFeature }],
         evidence: [evidence],
       };
     },

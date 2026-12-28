@@ -214,6 +214,61 @@ test('gisAgent sets tenantId to null when verified token has no tenantId claim',
   assert.equal(initialSet.data.tenantId, null);
 });
 
+test('gisAgent strips decoded.uid and redacts PII from Gemini prompt while preserving Firestore ownership binding', async () => {
+  const { res, state } = createMockResponse();
+  let capturedPrompt = '';
+
+  const { deps, records } = createMockGisDeps({
+    verifyIdToken: async () => ({
+      uid: 'secret-firebase-uid-7741',
+      tenantId: 'tenant-cape-1',
+    }),
+    generateContent: async (prompt) => {
+      capturedPrompt = prompt;
+      return 'Scrubbed spatial recommendation';
+    },
+  });
+
+  await handleGisAgentRequest(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-jwt' },
+      body: {
+        query:
+          'Evaluate SR1 zoning for Erf 1029 at [18.472, -34.058] for ID 8001015009087, email owner@example.test, phone +27 82 123 4567',
+      },
+    },
+    res,
+    deps
+  );
+
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(state.statusCode, 200);
+  assert.ok(capturedPrompt.length > 0, 'expected deps.generateContent to be called');
+
+  // decoded.uid and raw PII must NEVER leave toward Gemini
+  assert.equal(capturedPrompt.includes('secret-firebase-uid-7741'), false);
+  assert.equal(capturedPrompt.includes('8001015009087'), false);
+  assert.equal(capturedPrompt.includes('owner@example.test'), false);
+  assert.equal(capturedPrompt.includes('+27 82 123 4567'), false);
+
+  // Redaction tokens and spatial context must be present
+  assert.ok(capturedPrompt.includes('[REDACTED_ID]'));
+  assert.ok(capturedPrompt.includes('[REDACTED_EMAIL]'));
+  assert.ok(capturedPrompt.includes('[REDACTED_PHONE]'));
+  assert.ok(capturedPrompt.includes('Erf 1029'));
+  assert.ok(capturedPrompt.includes('SR1'));
+  assert.ok(capturedPrompt.includes('[18.472, -34.058]'));
+
+  // Firestore report document MUST still bind userId, ownerUid, and tenantId
+  const initialSet = records.find((r) => r.op === 'set');
+  assert.ok(initialSet, 'expected initial report set()');
+  assert.equal(initialSet.data.userId, 'secret-firebase-uid-7741');
+  assert.equal(initialSet.data.ownerUid, 'secret-firebase-uid-7741');
+  assert.equal(initialSet.data.tenantId, 'tenant-cape-1');
+});
+
 test('gisAgent enforces bounded request body size and string limits', async () => {
   const { deps } = createMockGisDeps();
 

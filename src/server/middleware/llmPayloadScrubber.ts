@@ -22,7 +22,7 @@
  *   - scrubObject
  *
  * DEPENDENCIES:
- *   - none
+ *   - ../../utils/piiScrubber (SCRUB_KEYS)
  *
  * DATA FLOW:
  *   Input: a payload object (req.body.payload, or a handler-built packet)
@@ -37,36 +37,16 @@
  *     rather than repaired: the handler-level scrubObject() is the enforcement
  *     point and dead code here was a documentation hazard.
  *   - 2026-12-17: Header corrected. This module does not defend any route by itself.
+ *   - 2026-12-28: Delegated SCRUB_KEYS to shared pure-TS src/utils/piiScrubber.ts.
  *
  * AI AGENT NOTES:
- *   - Field list is a DENYLIST. A new parcel field must be added here AND to
- *     src/services/geminiService.ts:scrubParcelData, or it will reach the model.
+ *   - SCRUB_KEYS is owned by src/utils/piiScrubber.ts (and mirrored in
+ *     functions/src/piiScrubber.ts with a parity test).
  *   - Never log the scrubbed values.
- *   - Known limitation: free-text fields (payload.prompt, userPrompt) cannot be
- *     denylist-scrubbed. They are bounded by length caps in server.ts instead.
  * ============================================================
  */
 
-// Fields that must never be sent to LLMs (POPIA / tenant isolation)
-// NOTE: 'owner' is the field that actually exists on ErfRecord
-// (src/types/spatial.ts) and the one the previous list missed - a review found
-// that the four ownerName/ownerType/ownershipCategory/idNumber names deleted by
-// the client scrubber do not exist on that type, so the real owner name was
-// passing through. The legacy names are kept deliberately: they cost nothing and
-// cover other parcel-shaped payloads.
-const SCRUB_KEYS = new Set([
-  'owner',
-  'ownerName',
-  'ownerType',
-  'ownershipCategory',
-  'idNumber',
-  'owner_id',
-  'owner_email',
-  'titleDeedNumber',
-  'bondAmount',
-  'marketValue',
-  'purchasePrice',
-]);
+import { SCRUB_KEYS } from '../../utils/piiScrubber';
 
 /**
  * Recursively remove SCRUB_KEYS from any object or array.
@@ -85,11 +65,12 @@ export function scrubObject<T>(obj: T): T {
   }
 
   if (typeof obj === 'object') {
-    for (const key of Object.keys(obj)) {
+    const record = obj as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
       if (SCRUB_KEYS.has(key)) {
-        delete (obj as any)[key];
+        delete record[key];
       } else {
-        const value = (obj as any)[key];
+        const value = record[key];
         if (value && typeof value === 'object') {
           scrubObject(value);
         }

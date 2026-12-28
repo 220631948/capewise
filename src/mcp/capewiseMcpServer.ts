@@ -50,12 +50,15 @@
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
+ *   - 2026-12-28: Removed actorLabel/identity echoes from all 6 tool responses and wrapped
+ *     all MCP tool outputs in formatMcpToolResponse() with recursive POPIA PII scrubbing.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
  *   - Null-Island [0,0] coordinates must throw structured McpError (ErrorCode.InvalidParams)
  *   - NaN or non-finite numbers must be rejected before any spatial operations
  *   - Always include statutory CoCT advisory disclaimers on municipal rates and zoning calculations
+ *   - Never echo actorContext (userId, tenantId, role, sessionId) into MCP tool responses
  * ============================================================
  */
 
@@ -74,6 +77,7 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+import { scrubPiiObject } from '../utils/piiScrubber.ts';
 
 /**
  * Principal/tenant/session context bound to an MCP transport session.
@@ -117,14 +121,31 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
 }
 
 /**
+ * Shared MCP tool response formatter. Recursively strips all POPIA/sensitive
+ * parcel keys before JSON serialization so no tool can leak raw owner PII.
+ */
+export function formatMcpToolResponse(payload: unknown): {
+  content: Array<{ type: 'text'; text: string }>;
+} {
+  const scrubbed = scrubPiiObject(payload);
+  return {
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify(scrubbed, null, 2),
+      },
+    ],
+  };
+}
+
+/**
  * Creates and configures the CapeWise MCP Server with all 6 statutory
  * and environmental spatial intelligence tools registered.
  *
- * @param actorContext Optional principal/tenant/session context. When present
- *   (SSE transport with a verified Firebase ID token), tool results are tagged
- *   with the actor and tenant-scoped data is filtered to the actor's tenantId.
- *   When absent (stdio transport or API-key-only auth), tools operate on public
- *   reference data only.
+ * @param actorContext Optional principal/tenant/session context retained
+ *   server-side for authorization and audit logging. Never echoed in MCP
+ *   tool responses. When absent (stdio transport or API-key-only auth),
+ *   tools operate on public reference data only.
  */
 export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
   const server = new McpServer({
@@ -132,9 +153,8 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
     version: '1.0.0',
   });
 
-  const actorLabel = actorContext
-    ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`
-    : 'actor=unbound';
+  // Retained strictly server-side for authorization and audit context; never serialized to MCP callers.
+  void actorContext;
 
   // ==========================================================================
   // TOOL 1: search_parcels
@@ -252,25 +272,13 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
 
       const durationMs = Number((performance.now() - startTime).toFixed(2));
 
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(
-              {
-                success: true,
-                query: cleanQuery,
-                actor: actorLabel,
-                lookupDurationMs: durationMs,
-                matchCount: matches.length,
-                parcels: matches,
-              },
-              null,
-              2
-            ),
-          },
-        ],
-      };
+      return formatMcpToolResponse({
+        success: true,
+        query: cleanQuery,
+        lookupDurationMs: durationMs,
+        matchCount: matches.length,
+        parcels: matches,
+      });
     }
   );
 
@@ -335,14 +343,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           marketValuationZar: valuation,
         });
 
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({ success: true, actor: actorLabel, dossier }, null, 2),
-            },
-          ],
-        };
+        return formatMcpToolResponse({ success: true, dossier });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
@@ -409,14 +410,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
         };
 
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({ success: true, actor: actorLabel, zoningEnvelope: envelopeData }, null, 2),
-            },
-          ],
-        };
+        return formatMcpToolResponse({ success: true, zoningEnvelope: envelopeData });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
@@ -476,42 +470,30 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       const totalEstimate =
         finalMonthlyRates + rates.monthlyWaterBaseZar + rates.monthlyElectricityBaseZar + rates.monthlyRefuseBaseZar;
 
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(
-              {
-                success: true,
-                rates: {
-                  valuationZar: rates.valuationZar,
-                  taxableValueZar: rates.taxableValueZar,
-                  exemptValueZar: rates.exemptValueZar,
-                  monthlyPropertyRatesZar: Number(finalMonthlyRates.toFixed(2)),
-                  pensionerRebateApplied: pensionerRebate,
-                  pensionerRebateZar,
-                  monthlyWaterBaseZar: rates.monthlyWaterBaseZar,
-                  monthlyElectricityBaseZar: rates.monthlyElectricityBaseZar,
-                  monthlyRefuseBaseZar: rates.monthlyRefuseBaseZar,
-                  totalMonthlyUtilityEstimateZar: Number(totalEstimate.toFixed(2)),
-                  isCommercial: rates.isCommercial,
-                  rateFactorApplied: rates.isCommercial
-                    ? rates.band.commercialRateFactor
-                    : rates.band.residentialRateFactor,
-                  valuationBand: rates.band.name,
-                  valuationTier: rates.band.tier,
-                  fiscalYear,
-                  statutoryDisclaimer:
-                    'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
-                },
-                actor: actorLabel,
-              },
-              null,
-              2
-            ),
-          },
-        ],
-      };
+      return formatMcpToolResponse({
+        success: true,
+        rates: {
+          valuationZar: rates.valuationZar,
+          taxableValueZar: rates.taxableValueZar,
+          exemptValueZar: rates.exemptValueZar,
+          monthlyPropertyRatesZar: Number(finalMonthlyRates.toFixed(2)),
+          pensionerRebateApplied: pensionerRebate,
+          pensionerRebateZar,
+          monthlyWaterBaseZar: rates.monthlyWaterBaseZar,
+          monthlyElectricityBaseZar: rates.monthlyElectricityBaseZar,
+          monthlyRefuseBaseZar: rates.monthlyRefuseBaseZar,
+          totalMonthlyUtilityEstimateZar: Number(totalEstimate.toFixed(2)),
+          isCommercial: rates.isCommercial,
+          rateFactorApplied: rates.isCommercial
+            ? rates.band.commercialRateFactor
+            : rates.band.residentialRateFactor,
+          valuationBand: rates.band.name,
+          valuationTier: rates.band.tier,
+          fiscalYear,
+          statutoryDisclaimer:
+            'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
+        },
+      });
     }
   );
 
@@ -541,24 +523,12 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         const provider = new OsmTransportProvider();
         const res = await provider.getPropertyTransitSummary(longitude, latitude, radiusMeters);
 
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  transitSummary: res.data,
-                  lifecycleState: res.state,
-                  attribution: res.sourceAttribution || res.data?.attribution,
-                },
-                null,
-                2
-              ),
-            },
-          ],
-        };
+        return formatMcpToolResponse({
+          success: true,
+          transitSummary: res.data,
+          lifecycleState: res.state,
+          attribution: res.sourceAttribution || res.data?.attribution,
+        });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
@@ -604,24 +574,12 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           maxLookbackDays,
         });
 
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  earthObservation: result.data,
-                  lifecycleState: result.state,
-                  attribution: result.data?.attribution ?? null,
-                },
-                null,
-                2
-              ),
-            },
-          ],
-        };
+        return formatMcpToolResponse({
+          success: true,
+          earthObservation: result.data,
+          lifecycleState: result.state,
+          attribution: result.data?.attribution ?? null,
+        });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {

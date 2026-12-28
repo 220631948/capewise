@@ -37,6 +37,8 @@
  *   - 2026-12-06: Synced SYSTEM_PROMPT with all 19 tools in REGISTERED_TOOL_NAMES
  *     and fixed schema parameter names (polygonJson, query, items, etc.).
  *   - 2026-12-25: Added optional AbortSignal parameter to cancel planning early.
+ *   - 2026-12-28: Added mandatory POPIA free-text PII scrubbing for request.query,
+ *     request.erfNo, and request.suburb before Gemini prompt egress.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -47,6 +49,34 @@
 
 import { validateDagPlan } from './dagValidator';
 import type { AgentPlan, RunRequest } from '../types';
+import { scrubPiiText } from '../../utils/piiScrubber';
+
+export interface LlmPlannerDeps {
+  generateContent?: (params: {
+    model: string;
+    contents: string;
+    config: Record<string, unknown>;
+  }) => Promise<{ text?: string }>;
+}
+
+/**
+ * Build the Gemini planning prompt with all free-text RunRequest fields
+ * scrubbed for control characters and POPIA PII patterns.
+ */
+export function buildLlmPlannerPrompt(request: RunRequest): string {
+  const safeQuery = scrubPiiText(request.query);
+  const safeErfNo = request.erfNo ? scrubPiiText(request.erfNo) : undefined;
+  const safeSuburb = request.suburb ? scrubPiiText(request.suburb) : undefined;
+
+  return (
+    `User Query: "${safeQuery}"\n` +
+    (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
+    (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
+    (safeErfNo ? `ERF No hint: ${safeErfNo}\n` : '') +
+    (safeSuburb ? `Suburb hint: ${safeSuburb}\n` : '') +
+    `Generate the optimal tool execution DAG plan.`
+  );
+}
 
 export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
@@ -103,7 +133,8 @@ PLANNING RULES:
 export async function planWithLlm(
   request: RunRequest,
   apiKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  deps?: LlmPlannerDeps
 ): Promise<AgentPlan | null> {
   if (signal?.aborted) {
     const abortErr = new Error('Agent planning aborted');
@@ -115,7 +146,7 @@ export async function planWithLlm(
     apiKey ||
     (typeof process !== 'undefined' && process.env ? process.env.GEMINI_API_KEY : undefined);
 
-  if (!resolvedKey) {
+  if (!resolvedKey && !deps?.generateContent) {
     return null;
   }
 
@@ -126,23 +157,9 @@ export async function planWithLlm(
       abortErr.name = 'AbortError';
       throw abortErr;
     }
-    const ai = new GoogleGenAI({
-      apiKey: resolvedKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'capewise-agent-planner',
-        },
-      },
-    });
 
-    const prompt = `User Query: "${request.query}"\n` +
-      (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
-      (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
-      (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
-      (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
-      `Generate the optimal tool execution DAG plan.`;
-
-    const response = await ai.models.generateContent({
+    const prompt = buildLlmPlannerPrompt(request);
+    const requestParams = {
       model: 'gemini-3-flash-preview',
       contents: prompt,
       config: {
@@ -189,7 +206,18 @@ export async function planWithLlm(
           required: ['intent', 'query', 'steps'],
         },
       },
-    });
+    };
+
+    const response = deps?.generateContent
+      ? await deps.generateContent(requestParams)
+      : await new GoogleGenAI({
+          apiKey: resolvedKey,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'capewise-agent-planner',
+            },
+          },
+        }).models.generateContent(requestParams);
 
     const rawText = response.text;
     if (!rawText) return null;

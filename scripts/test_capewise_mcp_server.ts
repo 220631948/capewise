@@ -118,6 +118,7 @@ async function runAllTests() {
   assert(Array.isArray(search1029Res.content) && search1029Res.content.length > 0, 'Returns content array');
   const search1029Data = JSON.parse((search1029Res.content[0] as { type: string; text: string }).text);
   assert(search1029Data.success === true, 'Response payload marked success: true');
+  assert(!('actor' in search1029Data), 'search_parcels response does not echo actor');
   assert(search1029Data.lookupDurationMs < 20, `Lookup duration was <20ms (actual: ${search1029Data.lookupDurationMs}ms)`);
   assert(search1029Data.matchCount >= 1, `Found ${search1029Data.matchCount} parcel matches`);
 
