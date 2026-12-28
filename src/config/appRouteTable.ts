@@ -110,6 +110,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'admin-impersonation-logs', fullPath: '/app/admin-impersonation-logs', canonicalTarget: '/app/admin-impersonation-logs', disposition: 'nav', guard: 'role', allowedRoles: SUPER_ADMIN_ONLY },
 
   // Subroutes & deep links
+  { path: 'billing/checkout', fullPath: '/app/billing/checkout', canonicalTarget: '/app/billing/checkout', disposition: 'subroute', guard: 'auth' },
   { path: 'profile', fullPath: '/app/profile', canonicalTarget: '/app/profile', disposition: 'subroute', guard: 'auth' },
   { path: 'drawings', fullPath: '/app/drawings', canonicalTarget: '/app/drawings', disposition: 'subroute', guard: 'auth' },
   { path: 'annotations', fullPath: '/app/annotations', canonicalTarget: '/app/annotations', disposition: 'subroute', guard: 'auth' },

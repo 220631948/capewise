@@ -66,8 +66,14 @@ import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
 } from '@/utils/returnPath';
+import {
+  hasExplicitSafeReturnDestination,
+  resolvePendingPlanIntent,
+  resolvePostAuthDestination,
+} from '@/utils/planIntent';
+import { getPlanDefinition } from '@/services/billing/planCatalog';
+import { formatZar } from '@/utils/formatters';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -105,11 +111,30 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
-  const resolveTargetDestination = useCallback(
-    () => resolveInternalReturnDestination(location.state?.from),
-    [location.state],
-  );
   const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const hasExplicitReturn = hasExplicitSafeReturnDestination(location.state?.from);
+  const selectedPlanId = isInviteClaimFlow || hasExplicitReturn
+    ? null
+    : resolvePendingPlanIntent(location.search, { persistUrlIntent: false });
+  const selectedPlan = selectedPlanId ? getPlanDefinition(selectedPlanId) : null;
+
+  useEffect(() => {
+    if (!isInviteClaimFlow && !hasExplicitReturn) {
+      resolvePendingPlanIntent(location.search, { persistUrlIntent: true });
+    }
+  }, [location.search, isInviteClaimFlow, hasExplicitReturn]);
+
+  const resolveTargetDestination = useCallback(
+    () =>
+      resolvePostAuthDestination({
+        from: location.state?.from,
+        search: location.search,
+      }),
+    [location.state, location.search],
+  );
+  const signInLinkTarget = selectedPlanId
+    ? `/sign-in?plan=${encodeURIComponent(selectedPlanId)}`
+    : '/sign-in';
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
@@ -253,6 +278,20 @@ export const SignUpPage = () => {
           </div>
           <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">{AUTH_COPY.signUpTitle}</h1>
           <p className="text-surface-200 font-light tracking-wide">{AUTH_COPY.signUpSubtitle}</p>
+          {selectedPlan && (
+            <div
+              data-testid="selected-plan-banner"
+              className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-primary-500/40 bg-primary-500/10 px-4 py-2 text-xs text-surface-100"
+            >
+              <span className="font-mono font-bold uppercase tracking-wider text-primary-300">
+                Selected Plan: {selectedPlan.name}
+              </span>
+              <span className="text-surface-300">·</span>
+              <span className="font-mono font-semibold text-surface-50">
+                {formatZar(selectedPlan.monthlyPriceZar, { spaceAfterSymbol: false, maximumFractionDigits: 0 })}/mo (incl. 15% VAT)
+              </span>
+            </div>
+          )}
         </div>
 
         <Card 
@@ -395,7 +434,7 @@ export const SignUpPage = () => {
           <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
               <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
-                <Link to="/sign-in" state={location.state}>Existing Account</Link>
+                <Link to={signInLinkTarget} state={location.state}>Existing Account</Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.2em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-state-success/50" />

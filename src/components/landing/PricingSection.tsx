@@ -67,9 +67,15 @@ import {
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { canManageBilling } from "@/lib/roles";
 import {
+  isPaidPlanTier,
   listPublicPlans,
   type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
+import {
+  buildCheckoutHandoffPath,
+  clearPendingPlanIntent,
+  savePendingPlanIntent,
+} from "@/utils/planIntent";
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import("@/components/commercial/CommercialSnapshotCheckoutModal").then((m) => ({
@@ -100,9 +106,16 @@ export function resolveSubscriptionPlanCta(
   options: { isAuthenticated: boolean; isBillingAdmin: boolean }
 ): SubscriptionPlanCta {
   if (options.isBillingAdmin) {
+    if (isPaidPlanTier(plan.id)) {
+      return {
+        to: buildCheckoutHandoffPath(plan.id),
+        label: `Choose ${plan.name}`,
+        note: "Review your 15% SA VAT breakdown and launch PayFast checkout.",
+      };
+    }
     return {
       to: "/app/settings?tab=billing",
-      label: plan.monthlyPriceZar === 0 ? "Manage in Billing" : `Choose ${plan.name}`,
+      label: "Manage in Billing",
       note: "Self-serve PayFast checkout and VAT receipts in Settings > Billing.",
     };
   }
@@ -115,17 +128,24 @@ export function resolveSubscriptionPlanCta(
     };
   }
 
+  if (isPaidPlanTier(plan.id)) {
+    return {
+      to: `/sign-up?plan=${encodeURIComponent(plan.id)}`,
+      label: `Start with ${plan.name}`,
+      note: "Create a workspace, then review VAT summary and activate via PayFast.",
+    };
+  }
+
   return {
     to: "/sign-up",
-    label: plan.monthlyPriceZar === 0 ? "Start free pilot" : `Start with ${plan.name}`,
-    note:
-      plan.monthlyPriceZar === 0
-        ? "Free self-serve workspace onboarding — no card required."
-        : "Create a workspace, then activate self-serve billing with PayFast.",
+    label: "Start free pilot",
+    note: "Free self-serve workspace onboarding — no card required.",
   };
 }
 
 export interface PricingSectionProps {
+  /** Heading level for the section title ("h1" on standalone /pricing, "h2" on landing). */
+  headingAs?: "h1" | "h2";
   /** Optional auth override for isolated unit testing. */
   authOverride?: {
     user: User | null;
@@ -134,8 +154,13 @@ export interface PricingSectionProps {
   };
 }
 
-export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) => {
+export const PricingSection: React.FC<PricingSectionProps> = ({
+  headingAs = "h2",
+  authOverride,
+}) => {
   const reduceMotion = useReducedMotion();
+  const skipReveal = reduceMotion || headingAs === "h1";
+  const CardHeading = headingAs === "h1" ? "h2" : "h3";
   const authContext = useOptionalAuth();
   const user = authOverride ? authOverride.user : (authContext?.user ?? null);
   const role = authOverride ? authOverride.role : (authContext?.role ?? null);
@@ -162,6 +187,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
         <SpatialSectionHeader
           eyebrow="Pricing & Self-Serve Access"
           id="pricing-heading"
+          headingAs={headingAs}
           title={
             <>
               Transparent ZAR plans that{" "}
@@ -177,18 +203,18 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
 
         {/* Guest Instant Dossier Card */}
         <motion.div
-          initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+          initial={skipReveal ? false : { opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
-          transition={reduceMotion ? { duration: 0 } : { duration: 0.35 }}
+          transition={skipReveal ? { duration: 0 } : { duration: 0.35 }}
           className="mb-10 rounded-3xl border border-primary-500/40 bg-surface-900/80 p-6 sm:p-8 backdrop-blur-xl shadow-xl shadow-primary-500/5"
         >
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-8">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h3 className="font-display text-xl font-bold text-surface-50">
+                <CardHeading className="font-display text-xl font-bold text-surface-50">
                   Explore &amp; Instant Reports
-                </h3>
+                </CardHeading>
                 <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
                   Guest · Pay-per-dossier
                 </span>
@@ -249,11 +275,11 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
               <motion.div
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
-                initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+                initial={skipReveal ? false : { opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={
-                  reduceMotion ? { duration: 0 } : { delay: idx * 0.08, duration: 0.4 }
+                  skipReveal ? { duration: 0 } : { delay: idx * 0.08, duration: 0.4 }
                 }
                 className={`relative flex flex-col justify-between rounded-3xl p-6 backdrop-blur-xl transition-all ${
                   isPopular
@@ -265,9 +291,9 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                   {/* Name + badge */}
                   <div className="mb-4">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-display text-lg font-bold text-surface-50">
+                      <CardHeading className="font-display text-lg font-bold text-surface-50">
                         {plan.name}
-                      </h3>
+                      </CardHeading>
                       {isPopular && (
                         <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
                           Most Popular
@@ -317,6 +343,13 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                 <div>
                   <Link
                     to={cta.to}
+                    onClick={() => {
+                      if (isPaidPlanTier(plan.id)) {
+                        savePendingPlanIntent(plan.id);
+                      } else {
+                        clearPendingPlanIntent();
+                      }
+                    }}
                     className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       isPopular
                         ? "bg-primary-600 text-surface-50 shadow-lg shadow-primary-600/20 hover:bg-primary-500"

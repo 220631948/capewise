@@ -74,8 +74,14 @@ import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'luci
 import { cn } from '@/lib/utils';
 import {
   isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
 } from '@/utils/returnPath';
+import {
+  hasExplicitSafeReturnDestination,
+  resolvePendingPlanIntent,
+  resolvePostAuthDestination,
+} from '@/utils/planIntent';
+import { getPlanDefinition } from '@/services/billing/planCatalog';
+import { formatZar } from '@/utils/formatters';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -136,9 +142,31 @@ export const SignInPage = () => {
       ? error.code
       : '';
 
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const hasExplicitReturn = hasExplicitSafeReturnDestination(location.state?.from);
+  const selectedPlanId = isInviteClaimFlow || hasExplicitReturn
+    ? null
+    : resolvePendingPlanIntent(location.search, { persistUrlIntent: false });
+  const selectedPlan = selectedPlanId ? getPlanDefinition(selectedPlanId) : null;
+  const signUpLinkTarget = selectedPlanId
+    ? `/sign-up?plan=${encodeURIComponent(selectedPlanId)}`
+    : '/sign-up';
+
+  useEffect(() => {
+    if (!isInviteClaimFlow && !hasExplicitReturn) {
+      resolvePendingPlanIntent(location.search, { persistUrlIntent: true });
+    }
+  }, [location.search, isInviteClaimFlow, hasExplicitReturn]);
+
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
+      navigate(
+        resolvePostAuthDestination({
+          from: location.state?.from,
+          search: location.search,
+        }),
+        { replace: true },
+      );
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -195,8 +223,6 @@ export const SignInPage = () => {
     }
   };
 
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
-
   const handleGoogleSignIn = () => {
     setError('');
     setIsGoogleLoading(true);
@@ -227,6 +253,20 @@ export const SignInPage = () => {
           </div>
           <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">{AUTH_COPY.signInTitle}</h1>
           <p className="text-surface-200 text-sm font-light tracking-wide">{AUTH_COPY.signInSubtitle}</p>
+          {selectedPlan && (
+            <div
+              data-testid="selected-plan-banner"
+              className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-primary-500/40 bg-primary-500/10 px-4 py-2 text-xs text-surface-100"
+            >
+              <span className="font-mono font-bold uppercase tracking-wider text-primary-300">
+                Selected Plan: {selectedPlan.name}
+              </span>
+              <span className="text-surface-300">·</span>
+              <span className="font-mono font-semibold text-surface-50">
+                {formatZar(selectedPlan.monthlyPriceZar, { spaceAfterSymbol: false, maximumFractionDigits: 0 })}/mo (incl. 15% VAT)
+              </span>
+            </div>
+          )}
         </div>
 
         <Card 
@@ -414,7 +454,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                New to CapeWise? <InlineLink to="/sign-up" state={location.state} tone="editorial">Create an account</InlineLink>
+                New to CapeWise? <InlineLink to={signUpLinkTarget} state={location.state} tone="editorial">Create an account</InlineLink>
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">

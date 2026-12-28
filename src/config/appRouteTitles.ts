@@ -87,6 +87,7 @@ export const APP_ROUTE_TITLES: readonly AppRouteTitleEntry[] = [
   { pattern: '/app/roles/:roleId/edit', title: 'Edit Role' },
   { pattern: '/app/permissions', title: 'Permissions' },
   { pattern: '/app/settings', title: 'Workspace Settings' },
+  { pattern: '/app/billing/checkout', title: 'Billing Checkout' },
 
   // Projects, deals, and tasks
   { pattern: '/app/projects', title: 'Projects' },

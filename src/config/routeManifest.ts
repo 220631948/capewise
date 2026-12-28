@@ -60,6 +60,7 @@ import {
   Boxes,
   Briefcase,
   Building2,
+  CreditCard,
   Crown,
   Database,
   FilePenLine,
@@ -715,6 +716,20 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
   // =========================================================================
   // Deep-Link Subroutes & Detail Views (not top-level sidebar groups)
   // =========================================================================
+  {
+    path: 'billing/checkout',
+    fullPath: '/app/billing/checkout',
+    canonicalTarget: '/app/billing/checkout',
+    disposition: 'subroute',
+    label: 'Billing Checkout',
+    description: 'Post-auth workspace plan summary, 15% SA VAT breakdown, and PayFast checkout handoff',
+    icon: CreditCard,
+    iconName: 'CreditCard',
+    guard: 'auth',
+    showInSidebar: false,
+    searchable: false,
+    keywords: ['billing', 'checkout', 'payfast', 'subscription', 'plan', 'vat'],
+  },
   {
     path: 'profile',
     fullPath: '/app/profile',

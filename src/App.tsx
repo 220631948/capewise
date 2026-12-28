@@ -163,6 +163,9 @@ const TermsPage = lazy(() =>
 const PilotInterestPage = lazy(() =>
   import('@/pages/PilotInterestPage').then(m => ({ default: m.PilotInterestPage }))
 );
+const PricingPage = lazy(() =>
+  import('@/pages/PricingPage').then(m => ({ default: m.PricingPage }))
+);
 const CommercialSuccessPage = lazy(() =>
   import('@/pages/CommercialSuccessPage').then(m => ({ default: m.CommercialSuccessPage }))
 );
@@ -196,6 +199,9 @@ const TenantRolesPage = lazy(() => import('@/pages/app/TenantRolesPage').then(m 
 const TenantRoleEditPage = lazy(() => import('@/pages/app/TenantRoleEditPage').then(m => ({ default: m.TenantRoleEditPage })));
 const TenantPermissionsPage = lazy(() => import('@/pages/app/TenantPermissionsPage').then(m => ({ default: m.TenantPermissionsPage })));
 const TenantSettingsPage = lazy(() => import('@/pages/app/TenantSettingsPage').then(m => ({ default: m.TenantSettingsPage })));
+const BillingCheckoutHandoffPage = lazy(() =>
+  import('@/pages/app/BillingCheckoutHandoffPage').then((m) => ({ default: m.BillingCheckoutHandoffPage }))
+);
 const DataStatusDashboard = lazy(() => import('@/pages/app/DataStatusDashboard').then(m => ({ default: m.DataStatusDashboard })));
 const TasksPage = lazy(() => import('@/pages/app/TasksPage').then(m => ({ default: m.TasksPage })));
 const AnalyticsPage = lazy(() => import('@/pages/app/AnalyticsPage').then(m => ({ default: m.AnalyticsPage })));
@@ -239,6 +245,7 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   'roles/:roleId/edit': TenantRoleEditPage,
   permissions: TenantPermissionsPage,
   settings: TenantSettingsPage,
+  'billing/checkout': BillingCheckoutHandoffPage,
   drawings: DrawingsPage,
   annotations: AnnotationsPage,
   bookmarks: BookmarksPage,
@@ -403,6 +410,7 @@ export default function App() {
                     <Route path="/verify" element={<VerifyReportPage />} />
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/pricing" element={<PricingPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />
