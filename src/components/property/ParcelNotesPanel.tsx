@@ -41,6 +41,10 @@
  *     toast feedback; local draft state
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added optional injected `deals`, `updateDeal`, and `createAnnotation`
+ *     props so drawer tabs reuse lifted collections without mounting duplicate
+ *     useDeals()/useAnnotations() hooks or colliding on listener IDs, while preserving
+ *     standalone fallback behavior outside the drawer.
  *   - Prefers deal-linked persistence when a related deal exists;
  *     otherwise creates a parcel-targeted annotation so notes are
  *     still durable without a deal
@@ -60,21 +64,36 @@ import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Textarea';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
-import { useDeals } from '@/hooks/useDeals';
+import { useDeals, type DealRecord } from '@/hooks/useDeals';
 import { useAnnotations } from '@/hooks/useAnnotations';
 
-interface ParcelNotesPanelProps {
+export interface ParcelNotesPanelProps {
   parcel?: Record<string, unknown> & {
     id?: string;
     erfNumber?: string;
     address?: string;
   };
   className?: string;
+  deals?: DealRecord[];
+  updateDeal?: ReturnType<typeof useDeals>['updateDeal'];
+  createAnnotation?: ReturnType<typeof useAnnotations>['createAnnotation'];
 }
 
-export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, className }) => {
-  const { deals, updateDeal } = useDeals();
-  const { createAnnotation } = useAnnotations();
+interface ParcelNotesPanelBodyProps {
+  parcel?: ParcelNotesPanelProps['parcel'];
+  className?: string;
+  deals: DealRecord[];
+  updateDeal: ReturnType<typeof useDeals>['updateDeal'];
+  createAnnotation: ReturnType<typeof useAnnotations>['createAnnotation'];
+}
+
+const ParcelNotesPanelBody: React.FC<ParcelNotesPanelBodyProps> = ({
+  parcel,
+  className,
+  deals,
+  updateDeal,
+  createAnnotation,
+}) => {
   const { toast } = useToast();
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -207,6 +226,55 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
         Activity count increments on each save. Last activity timestamp is ISO. Export via MAP→TABLE→DETAIL→DEAL→EXPORT reflects persisted notes.
       </p>
     </div>
+  );
+};
+
+const ParcelNotesPanelStandalone: React.FC<ParcelNotesPanelProps> = ({
+  parcel,
+  className,
+  deals: injectedDeals,
+  updateDeal: injectedUpdateDeal,
+  createAnnotation: injectedCreateAnnotation,
+}) => {
+  const { deals, updateDeal } = useDeals();
+  const { createAnnotation } = useAnnotations();
+  return (
+    <ParcelNotesPanelBody
+      parcel={parcel}
+      className={className}
+      deals={injectedDeals ?? deals}
+      updateDeal={injectedUpdateDeal ?? updateDeal}
+      createAnnotation={injectedCreateAnnotation ?? createAnnotation}
+    />
+  );
+};
+
+export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({
+  parcel,
+  className,
+  deals,
+  updateDeal,
+  createAnnotation,
+}) => {
+  if (deals !== undefined && updateDeal && createAnnotation) {
+    return (
+      <ParcelNotesPanelBody
+        parcel={parcel}
+        className={className}
+        deals={deals}
+        updateDeal={updateDeal}
+        createAnnotation={createAnnotation}
+      />
+    );
+  }
+  return (
+    <ParcelNotesPanelStandalone
+      parcel={parcel}
+      className={className}
+      deals={deals}
+      updateDeal={updateDeal}
+      createAnnotation={createAnnotation}
+    />
   );
 };
 

@@ -32,6 +32,9 @@
  *     WorkspaceContext value; GeoJSON download via data: URI
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Exposed `projects` array from WorkspaceProvider so consumers like
+ *     RightDetailDrawer reuse the app-shell saved_projects list instead of issuing
+ *     duplicate useProjects() queries.
  *   - ensureWorkspace respects auth readiness via useProjects (no direct wait needed)
  *   - 2026-10-18 (S2-001): defaultFallbackProject no longer fabricates tenant_companya for claim-less users; tenantId stays undefined until a real tenant resolves.
  *   - Guarded by !user and projectsLoading to avoid premature default creation
@@ -54,6 +57,7 @@ import { useProjects, SavedProject } from '@/hooks/useProjects';
 import { useAuth } from './AuthContext';
 
 interface WorkspaceContextType {
+  projects?: SavedProject[];
   activeProject: SavedProject | null;
   setActiveProjectId: (id: string) => void;
   isLoading: boolean;
@@ -254,6 +258,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [activeProject]);
 
   const value = useMemo(() => ({
+    projects,
     activeProject,
     setActiveProjectId: handleSetActive,
     isLoading: projectsLoading,
@@ -261,7 +266,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     activeTenantId,
     setActiveTenantId,
     updateProject
-  }), [activeProject, handleSetActive, projectsLoading, exportProjectGeoJSON, activeTenantId, setActiveTenantId, updateProject]);
+  }), [projects, activeProject, handleSetActive, projectsLoading, exportProjectGeoJSON, activeTenantId, setActiveTenantId, updateProject]);
 
   return (
     <WorkspaceContext.Provider value={value}>

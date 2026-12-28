@@ -38,6 +38,9 @@
  *   Output: Action events (AddDeal, Open Notes, Compare, Ask AI)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Passed lifted `deals`, `updateDeal`, and `createAnnotation` props
+ *     from DrawerTabComponentProps into ParcelNextActionPanel and ParcelNotesPanel
+ *     to avoid duplicate Firestore reads on parcel switch.
  *   - 2026-11-11 (Priority 1A): Embedded compact DossierTierComparisonTable wired to
  *     onOpenCommercialCheckout with static redacted Sea Point SAMPLE PDF preview link.
  *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
@@ -85,6 +88,9 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   feature,
   elevation,
   featureAnnotations,
+  createAnnotation,
+  deals,
+  updateDeal,
   setIsAddDealOpen,
   setIsEditingNote,
   setActiveTab,
@@ -248,8 +254,19 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Registry-resolved overlays and workflow action cards */}
       <ParcelOverlaysList parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
-      <ParcelNextActionPanel parcel={feature as unknown as Record<string, unknown>} onCreateDeal={() => setIsAddDealOpen(true)} className="mt-3" />
-      <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
+      <ParcelNextActionPanel
+        parcel={feature as unknown as Record<string, unknown>}
+        onCreateDeal={() => setIsAddDealOpen(true)}
+        deals={deals}
+        className="mt-3"
+      />
+      <ParcelNotesPanel
+        parcel={feature as unknown as Record<string, unknown>}
+        deals={deals}
+        updateDeal={updateDeal}
+        createAnnotation={createAnnotation}
+        className="mt-3"
+      />
 
       {/* PBI-053: 15-Minute City & Transit Accessibility Scorecard */}
       <AccessibilityScorecardCard scorecard={null} className="mt-3" />

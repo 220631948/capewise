@@ -27,6 +27,11 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Lifted useAnnotations() and useDeals() into unkeyed
+ *     RightDetailDrawerOpenShell above <RightDetailDrawerContent key={singleParcelKey}>
+ *     so parcel switches incur zero collection re-fetches, removed unused deals
+ *     binding and duplicate useProjects() call in favor of WorkspaceContext.projects,
+ *     and threaded lifted deals/updateDeal/createAnnotation into tabContext.
  *   - 2026-12-26: Added dedicated onLaunchSiteAssembly prop for multi-parcel mode
  *     (decoupled from single-parcel onAddCurrentFeatureToAssembly) and preserved
  *     valid subtab identifiers (e.g. 'assembly') in tabContext so DealsTab opens
@@ -53,7 +58,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useMemo, useCallback, useContext, Suspense, lazy } from 'react';
 import { useNavigate } from 'react-router';
 import {
   X,
@@ -80,11 +85,12 @@ import { cn } from '@/lib/utils';
 import { DrawerErrorBoundary } from './DrawerErrorBoundary';
 import type { ParcelRecord } from '@/types/domain';
 import { DataConfidenceTier } from '@/types/confidence';
-import { useDeals } from '@/hooks/useDeals';
+import { useDeals, type DealRecord } from '@/hooks/useDeals';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useAnnotations, type Annotation } from '@/hooks/useAnnotations';
-import { useProjects } from '@/hooks/useProjects';
+import type { SavedProject } from '@/hooks/useProjects';
+import { WorkspaceContext } from '@/contexts/WorkspaceContext';
 import { useCompareState } from '@/contexts/CompareContext';
 import { auth } from '@/lib/firebase';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
@@ -160,6 +166,7 @@ const SectionalUnitsTab = lazy(() =>
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
 const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
+const EMPTY_PROJECTS: SavedProject[] = [];
 
 export interface RightDetailDrawerProps {
   className?: string;
@@ -201,6 +208,12 @@ export { DrawerErrorBoundary };
 
 interface RightDetailDrawerContentProps extends RightDetailDrawerProps {
   feature: ParcelRecord;
+  annotations: Annotation[];
+  createAnnotation: ReturnType<typeof useAnnotations>['createAnnotation'];
+  updateAnnotation: ReturnType<typeof useAnnotations>['updateAnnotation'];
+  deleteAnnotation: ReturnType<typeof useAnnotations>['deleteAnnotation'];
+  deals: DealRecord[];
+  updateDeal: ReturnType<typeof useDeals>['updateDeal'];
 }
 
 const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
@@ -208,6 +221,12 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   isOpen,
   setIsOpen,
   feature,
+  annotations,
+  createAnnotation,
+  updateAnnotation,
+  deleteAnnotation,
+  deals,
+  updateDeal,
   selectedParcels,
   showBuffer,
   setShowBuffer,
@@ -281,9 +300,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     [onTabChange]
   );
 
-  const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations();
   const { deferDelete, isPendingDelete } = useDestructiveAction();
-  const { projects } = useProjects();
+  const workspace = useContext(WorkspaceContext);
+  const projects = workspace?.projects ?? EMPTY_PROJECTS;
   const { addToCompare, isComparing, removeFromCompare, compareItems } = useCompareState();
 
   const [isEditingNote, setIsEditingNote] = useState(false);
@@ -292,7 +311,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
   const [commercialInitialProfile, setCommercialInitialProfile] =
     useState<DossierProfile>('TIER_1_FACTUAL');
-  const { deals } = useDeals();
   const { toast } = useToast();
   const [compRadiusKm, setCompRadiusKm] = useState<number>(1.0);
   const [compZoningMatchOnly, setCompZoningMatchOnly] = useState<boolean>(false);
@@ -694,10 +712,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     handleSaveNote,
     startEditNote,
     deleteAnnotation: handleDeleteAnnotation,
+    createAnnotation,
     getProjectName,
     handleCompareClick,
     isComparing,
     compareItems,
+    deals,
+    updateDeal,
     isAddDealOpen,
     setIsAddDealOpen,
     valuationResult,
@@ -1149,6 +1170,32 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   );
 };
 
+interface RightDetailDrawerOpenShellProps extends RightDetailDrawerProps {
+  feature: ParcelRecord;
+}
+
+const RightDetailDrawerOpenShell: React.FC<RightDetailDrawerOpenShellProps> = (props) => {
+  const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations();
+  const { deals, updateDeal } = useDeals();
+
+  const singleParcelKey = String(props.feature.id ?? props.feature.erfNumber ?? '');
+
+  return (
+    <DrawerErrorBoundary resetKey={`parcel:${singleParcelKey}`}>
+      <RightDetailDrawerContent key={singleParcelKey}
+        {...props}
+        feature={props.feature}
+        annotations={annotations}
+        createAnnotation={createAnnotation}
+        updateAnnotation={updateAnnotation}
+        deleteAnnotation={deleteAnnotation}
+        deals={deals}
+        updateDeal={updateDeal}
+      />
+    </DrawerErrorBoundary>
+  );
+};
+
 export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
   // Register with the overlay registry unconditionally (Rules of Hooks) so
   // keeping drawerMounted=true across close transitions never crashes React #310.
@@ -1225,13 +1272,7 @@ export const RightDetailDrawer = React.memo<RightDetailDrawerProps>((props) => {
 
   if (!props.feature) return null;
 
-  const singleParcelKey = String(props.feature.id ?? props.feature.erfNumber ?? '');
-
-  return (
-    <DrawerErrorBoundary resetKey={`parcel:${singleParcelKey}`}>
-      <RightDetailDrawerContent key={singleParcelKey} {...props} feature={props.feature} />
-    </DrawerErrorBoundary>
-  );
+  return <RightDetailDrawerOpenShell {...props} feature={props.feature} />;
 });
 
 RightDetailDrawer.displayName = 'RightDetailDrawer';

@@ -40,6 +40,9 @@
  *     Related deal cards, next-action text, CTA buttons
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added optional injected `deals` prop so drawer tabs reuse lifted
+ *     deals without mounting duplicate useDeals() queries, while preserving standalone
+ *     fallback behavior outside the drawer.
  *   - Extracted from RightDetailDrawer's inline erf/overlay block
  *     into a dedicated component so MAP→DETAIL→DEAL flow is testable
  *   - Consumes canonical nextActionForStage from @/types/domain
@@ -56,7 +59,7 @@ import { Link } from 'react-router';
 import { Calendar, Users, ArrowRight, ExternalLink, Building2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
-import { useDeals } from '@/hooks/useDeals';
+import { useDeals, type DealRecord } from '@/hooks/useDeals';
 import { DEAL_STAGE_LABELS, nextActionForStage } from '@/types/domain';
 import type { DealStage } from '@/types/domain';
 
@@ -68,10 +71,19 @@ interface ParcelNextActionPanelProps {
   };
   onCreateDeal?: () => void;
   className?: string;
+  deals?: DealRecord[];
 }
 
-export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ parcel, onCreateDeal, className }) => {
-  const { deals } = useDeals();
+interface ParcelNextActionPanelBodyProps extends Omit<ParcelNextActionPanelProps, 'deals'> {
+  deals: DealRecord[];
+}
+
+const ParcelNextActionPanelBody: React.FC<ParcelNextActionPanelBodyProps> = ({
+  parcel,
+  onCreateDeal,
+  className,
+  deals,
+}) => {
 
   const relatedDeals = useMemo(() => {
     if (!parcel) return [];
@@ -178,6 +190,47 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
         </span>
       </div>
     </div>
+  );
+};
+
+const ParcelNextActionPanelStandalone: React.FC<ParcelNextActionPanelProps> = ({
+  parcel,
+  onCreateDeal,
+  className,
+}) => {
+  const { deals } = useDeals();
+  return (
+    <ParcelNextActionPanelBody
+      parcel={parcel}
+      onCreateDeal={onCreateDeal}
+      className={className}
+      deals={deals}
+    />
+  );
+};
+
+export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({
+  parcel,
+  onCreateDeal,
+  className,
+  deals,
+}) => {
+  if (deals !== undefined) {
+    return (
+      <ParcelNextActionPanelBody
+        parcel={parcel}
+        onCreateDeal={onCreateDeal}
+        className={className}
+        deals={deals}
+      />
+    );
+  }
+  return (
+    <ParcelNextActionPanelStandalone
+      parcel={parcel}
+      onCreateDeal={onCreateDeal}
+      className={className}
+    />
   );
 };
 

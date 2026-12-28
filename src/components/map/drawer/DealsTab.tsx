@@ -22,6 +22,9 @@
  *   Modular tab component for the RightDetailDrawer. Consumes DrawerTabComponentProps.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Passed lifted `deals`, `updateDeal`, and `createAnnotation` props
+ *     from DrawerTabComponentProps into ParcelNotesPanel and ParcelNextActionPanel
+ *     to avoid duplicate Firestore reads and listener ID collisions.
  *   - 2026-11-07: Refined Spatial Studio aesthetic: replaced non-compliant emerald/purple/rose
  *     utilities with state-success, state-warning, and primary-* tokens; ensured min-44px
  *     touch targets on all sub-pills, buttons, and select dropdowns with focus-ring;
@@ -88,6 +91,9 @@ type DealsSubSection = 'notebook' | 'crm' | 'assembly' | 'tax' | 'compare';
 export const DealsTab: React.FC<DrawerTabComponentProps> = ({
   feature,
   featureAnnotations,
+  createAnnotation,
+  deals,
+  updateDeal,
   isEditingNote,
   setIsEditingNote,
   startEditNote,
@@ -250,7 +256,12 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           {/* Quick Notes Panel */}
-          <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} />
+          <ParcelNotesPanel
+            parcel={feature as unknown as Record<string, unknown>}
+            deals={deals}
+            updateDeal={updateDeal}
+            createAnnotation={createAnnotation}
+          />
 
           {/* Annotations List */}
           {featureAnnotations.length === 0 ? (
@@ -323,6 +334,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           <ParcelNextActionPanel
             parcel={feature as unknown as Record<string, unknown>}
             onCreateDeal={() => setIsAddDealOpen(true)}
+            deals={deals}
           />
         </TabsContent>
 

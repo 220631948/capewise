@@ -35,6 +35,9 @@
  *   Output: Exported types consumed by tab components and RightDetailDrawer
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added optional lifted `deals`, `updateDeal`, and `createAnnotation`
+ *     props to DrawerTabContext so PropertyTab and DealsTab pass drawer-level
+ *     collections to ParcelNotesPanel and ParcelNextActionPanel without duplicate queries.
  *   - 2026-12-25: Added resolveValidDrawerTab to validate activeTab against the
  *     rendered tabs list synchronously and fall back to 'overview'.
  *   - 2026-11-11 (Drawer tabs): Added optional short label to DrawerTab so the tab bar
@@ -55,9 +58,10 @@
  * ============================================================
  */
 
-import type { ParcelRecord } from '@/types/domain';
+import type { ParcelRecord, DealRecord } from '@/types/domain';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
-import type { Annotation } from '@/hooks/useAnnotations';
+import type { Annotation, useAnnotations } from '@/hooks/useAnnotations';
+import type { useDeals } from '@/hooks/useDeals';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
 
@@ -189,6 +193,7 @@ export interface DrawerTabContext {
   handleSaveNote: (data: { title: string; body: string; projectId: string | null; sourceRefs: string[] }) => Promise<void>;
   startEditNote: (note: Annotation) => void;
   deleteAnnotation: (id: string) => Promise<void> | void;
+  createAnnotation?: ReturnType<typeof useAnnotations>['createAnnotation'];
   getProjectName: (projectId?: string) => string | null | undefined;
 
   /** Comparison state */
@@ -197,6 +202,8 @@ export interface DrawerTabContext {
   compareItems: any[];
 
   /** Deals */
+  deals?: DealRecord[];
+  updateDeal?: ReturnType<typeof useDeals>['updateDeal'];
   isAddDealOpen: boolean;
   setIsAddDealOpen: (open: boolean) => void;
 
