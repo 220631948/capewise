@@ -79,8 +79,14 @@ import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
+  DEFAULT_BATTERY_CAPEX_ZAR_PER_KWH,
+  DEFAULT_BATTERY_REPLACEMENT_FRACTION,
+  DEFAULT_BATTERY_REPLACEMENT_YEAR,
+  DEFAULT_INVERTER_REPLACEMENT_FRACTION,
+  DEFAULT_INVERTER_REPLACEMENT_YEAR,
+  DEFAULT_PV_CAPEX_ZAR_PER_KWP,
   DEFAULT_SIMULATION_SEED,
-  DEFAULT_SYSTEM_CAPEX_ZAR,
+  estimateDefaultSystemCapexZar,
   SOLAR_DEMO_FIXTURE,
   SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
@@ -109,7 +115,18 @@ export function createSolarDossierHandler(
 ): (req: any, res: any) => Promise<void> {
   return async (req: any, res: any): Promise<void> => {
     try {
-      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      const {
+        siteId,
+        intervals,
+        pv,
+        battery,
+        tariffClass,
+        seed,
+        tier = 'PLAIN',
+        systemCapexZar: requestedCapexZar,
+        exportApproved = false,
+        section12bTax,
+      } = req.body || {};
       // Attribution comes from the verified token, never from the request body.
       const generatedByUserId = req.auth?.decodedToken?.uid;
       if (!siteId || typeof siteId !== 'string') {
@@ -132,23 +149,78 @@ export function createSolarDossierHandler(
         battery,
         tariffClass,
         seed: typeof seed === 'number' ? seed : DEFAULT_SIMULATION_SEED,
+        exportApproved: Boolean(exportApproved),
       });
 
       const coctPlan = comparison.coctBranch.tariffPlan;
       const eskomPlan = comparison.eskomBranch.tariffPlan;
 
-      // Build financing metrics from year-1 savings (CoCT causal summary)
-      const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
-      const financing = SolarFinancingEngine.calculateFinancingMetrics({
-        systemCapexZar: DEFAULT_SYSTEM_CAPEX_ZAR,
-        year1SavingsZar: year1Savings,
-        systemLifespanYears: 20,
-      });
+      // Resolve system capex: prefer valid caller-supplied capex, else scale by PV kWp + battery kWh
+      const batteryCapacityKwh =
+        battery && typeof battery.capacityKwh === 'number' && battery.capacityKwh > 0
+          ? battery.capacityKwh
+          : 0;
+      const resolvedSystemCapexZar =
+        typeof requestedCapexZar === 'number' && Number.isFinite(requestedCapexZar) && requestedCapexZar > 0
+          ? requestedCapexZar
+          : estimateDefaultSystemCapexZar(pv.systemCapacityKwp, batteryCapacityKwh);
 
-      // Build evidence manifest (PII-free)
+      const inverterReplacement = {
+        replacementYear: DEFAULT_INVERTER_REPLACEMENT_YEAR,
+        replacementCostZar: Math.round(
+          Math.max(0, pv.systemCapacityKwp) * DEFAULT_PV_CAPEX_ZAR_PER_KWP * DEFAULT_INVERTER_REPLACEMENT_FRACTION
+        ),
+      };
+      const batteryReplacement =
+        batteryCapacityKwh > 0
+          ? {
+              replacementYear: DEFAULT_BATTERY_REPLACEMENT_YEAR,
+              replacementCostZar: Math.round(
+                batteryCapacityKwh * DEFAULT_BATTERY_CAPEX_ZAR_PER_KWH * DEFAULT_BATTERY_REPLACEMENT_FRACTION
+              ),
+            }
+          : undefined;
+
+      // Build financing metrics + 3x3 sensitivity scenarios for BOTH CoCT and Eskom branches
+      const coctYear1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
+      const coctSensitivity = SolarFinancingEngine.runSensitivityAnalysis({
+        systemCapexZar: resolvedSystemCapexZar,
+        year1SavingsZar: coctYear1Savings,
+        systemLifespanYears: 20,
+        year1PvYieldKwh: comparison.coctBranch.causalSummary.totalPvYieldKwh,
+        inverterReplacement,
+        ...(batteryReplacement ? { batteryReplacement } : {}),
+        ...(section12bTax ? { section12bTax } : {}),
+      });
+      const coctFinancing = {
+        ...coctSensitivity.baseMetrics,
+        sensitivityScenarios: coctSensitivity.scenarios,
+      };
+
+      const eskomYear1Savings = Math.max(0, comparison.eskomBranch.causalSummary.totalSavingsZar);
+      const eskomSensitivity = SolarFinancingEngine.runSensitivityAnalysis({
+        systemCapexZar: resolvedSystemCapexZar,
+        year1SavingsZar: eskomYear1Savings,
+        systemLifespanYears: 20,
+        year1PvYieldKwh: comparison.eskomBranch.causalSummary.totalPvYieldKwh,
+        inverterReplacement,
+        ...(batteryReplacement ? { batteryReplacement } : {}),
+        ...(section12bTax ? { section12bTax } : {}),
+      });
+      const eskomFinancing = {
+        ...eskomSensitivity.baseMetrics,
+        sensitivityScenarios: eskomSensitivity.scenarios,
+      };
+
+      // Build evidence manifest (PII-free) with deterministic simulationHash (strip volatile fields)
+      const {
+        assessmentTimestamp: _volatileTs,
+        computeDurationMs: _volatileDuration,
+        ...deterministicComparison
+      } = comparison;
       const simulationHash = crypto
         .createHash('sha256')
-        .update(JSON.stringify(comparison))
+        .update(JSON.stringify(deterministicComparison))
         .digest('hex')
         .toLowerCase();
 
@@ -160,7 +232,7 @@ export function createSolarDossierHandler(
         createdAt: new Date().toISOString(),
         pvSystem: {
           capacityKwp: pv.systemCapacityKwp,
-          azimuthDegrees: pv.azimuthDegrees ?? 180,
+          azimuthDegrees: pv.azimuthDegrees ?? 0,
           tiltDegrees: pv.tiltDegrees ?? 30,
           moduleAreaM2: pv.moduleAreaM2 ?? 25.0,
           provenance: pv.provenance ?? 'USER_AUTHORED',
@@ -188,7 +260,7 @@ export function createSolarDossierHandler(
         suburb: 'unknown',
         inverterCapacityKva: pv.systemCapacityKwp,
         mainCircuitBreakerRatingKva: SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
-        exportIntended: coctPlan.exportTariffZarPerKwh > 0,
+        exportIntended: Boolean(exportApproved) && coctPlan.exportTariffZarPerKwh > 0,
         offGrid: false,
         heritageProtectionZone: false,
         distributor: coctPlan.distributor,
@@ -198,7 +270,8 @@ export function createSolarDossierHandler(
         dossierId: `dossier-${siteId}`,
         manifest,
         twoBranchComparison: comparison,
-        financingMetrics: financing,
+        financingMetrics: coctFinancing,
+        eskomFinancingMetrics: eskomFinancing,
         permissionsChecklist: permissions,
         isSealed: tier === 'SEALED',
         generatedAt: new Date().toISOString(),
@@ -229,6 +302,13 @@ export function createSolarDossierHandler(
         dossierId: dossier.dossierId,
         manifestId: manifest.manifestId,
         sha256Digest: manifest.sha256Digest,
+        simulationHash,
+        systemCapexZar: resolvedSystemCapexZar,
+        azimuthDegrees: manifest.pvSystem.azimuthDegrees,
+        financing: {
+          coct: coctFinancing,
+          eskom: eskomFinancing,
+        },
         isSealed: result.tier === 'SEALED',
         sealRecord: result.sealRecord ?? null,
         pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),

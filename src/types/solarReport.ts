@@ -94,12 +94,29 @@ export interface SolarEvidenceManifest {
   sha256Digest?: string; // SHA-256 of canonical manifest JSON (D-29)
 }
 
+export interface Nrs097LimitAssessment {
+  standard: 'NRS 097-2-3';
+  inverterCapacityKva: number;
+  mainCircuitBreakerRatingKva: number;
+  simplifiedLimitKva: number;
+  maxBreakerLimitKva: number;
+  exceedsSimplifiedLimit: boolean;
+  exceedsBreakerLimit: boolean;
+  status:
+    | 'WITHIN_SIMPLIFIED_LIMIT'
+    | 'REQUIRES_NETWORK_STUDY'
+    | 'EXCEEDS_BREAKER_LIMIT'
+    | 'NOT_APPLICABLE_OFF_GRID';
+  advisoryNote: string;
+}
+
 export interface SolarPermissionsChecklist {
   ssegApplicationRequired: boolean;
   ssegCategory: 'GRID_TIED_FEED_IN' | 'GRID_TIED_NO_FEED_IN' | 'OFF_GRID';
   requiresCityApproval: boolean;
   heritageReviewTriggered: boolean;
   heritageReason?: string;
+  nrs097LimitAssessment?: Nrs097LimitAssessment;
   recommendedNextSteps: string[];
   officialReferences: {
     title: string;
@@ -114,6 +131,7 @@ export interface SolarScreeningDossier {
   manifest: SolarEvidenceManifest;
   twoBranchComparison: TwoBranchComparisonResult;
   financingMetrics: SolarFinancingMetrics;
+  eskomFinancingMetrics?: SolarFinancingMetrics;
   permissionsChecklist: SolarPermissionsChecklist;
   sealRecord?: ReportSealRecord;
   isSealed: boolean;

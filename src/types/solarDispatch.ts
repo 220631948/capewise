@@ -60,6 +60,12 @@ export interface TouRateSchedule {
   offPeakRateZarPerKwh: number;
 }
 
+export interface IncliningBlockTier {
+  /** Upper cumulative monthly kWh limit for this block; null means unbounded top block. */
+  maxMonthlyKwh: number | null;
+  rateZarPerKwh: number;
+}
+
 export interface TariffPlan {
   id: string;
   distributor: DistributorBranch;
@@ -71,10 +77,13 @@ export interface TariffPlan {
   fixedDailyChargeZar: number;
   isTimeOfUse: boolean;
   flatEnergyRateZarPerKwh?: number;
+  incliningBlocks?: IncliningBlockTier[];
   highDemandTouRates?: TouRateSchedule;
   lowDemandTouRates?: TouRateSchedule;
   exportTariffZarPerKwh: number;
   exportApproved: boolean;
+  /** When true (CoCT SSEG net-billing rule), annual export credits cannot exceed annual electricity charges. */
+  netBillingCreditCap?: boolean;
   publishedExVatZar?: number;
   publishedInclVatZar?: number;
   vatDiscrepancyFlagged?: boolean;
@@ -145,6 +154,8 @@ export interface DispatchSummary {
   baselineGridCostZar: number;
   actualGridCostZar: number;
   totalExportRevenueZar: number;
+  uncappedExportRevenueZar?: number;
+  exportCreditCapped?: boolean;
   fixedDailyChargesTotalZar: number;
   netEnergyCostZar: number;
   totalSavingsZar: number;

@@ -83,15 +83,39 @@ export interface BatteryReplacementSpec {
   replacementCostZar: number; // e.g. R45,000
 }
 
+export interface InverterReplacementSpec {
+  replacementYear: number; // e.g. 12
+  replacementCostZar: number; // e.g. R18,000
+}
+
+export interface Section12BTaxSpec {
+  enabled: boolean;
+  /** South African corporate income tax rate (default: 27%). */
+  corporateTaxRatePercent?: number;
+  /**
+   * Depreciation schedule:
+   * - '100_YEAR_1': 100% Year 1 allowance (PV <= 1 MW under Section 12B)
+   * - '50_30_20': 50% Year 1, 30% Year 2, 20% Year 3
+   * Defaults to '100_YEAR_1'.
+   */
+  schedule?: '100_YEAR_1' | '50_30_20';
+}
+
 export interface SolarFinancingInput {
   systemCapexZar: number; // Initial total installation capex
   year1SavingsZar: number; // From SolarDispatchEngine simulation
-  annualOpexZar?: number; // Annual maintenance (default: 1% of capex)
+  annualOpexZar?: number; // Year 1 annual maintenance (default: 1% of capex)
+  annualOpexInflationPercent?: number; // Annual OPEX inflation escalation (default: 5.5%)
   systemLifespanYears?: number; // Default: 20
   discountRatePercent?: number; // WACC / hurdle rate (default: 8.5%)
   annualTariffEscalationPercent?: number; // Default: 10.0%
   annualPvDegradationPercent?: number; // Default: 0.5%
   batteryReplacement?: BatteryReplacementSpec;
+  inverterReplacement?: InverterReplacementSpec;
+  /** Year-1 PV energy yield (kWh) used to compute discounted LCOE (ZAR/kWh). */
+  year1PvYieldKwh?: number;
+  /** Optional South African Section 12B accelerated depreciation for commercial systems. */
+  section12bTax?: Section12BTaxSpec;
 }
 
 export interface YearlyCashFlowItem {
@@ -100,6 +124,7 @@ export interface YearlyCashFlowItem {
   grossSavingsZar: number;
   opexZar: number;
   replacementCostZar: number;
+  taxBenefitZar?: number;
   netCashFlowZar: number;
   cumulativeCashFlowZar: number;
   discountedCashFlowZar: number;
@@ -110,9 +135,12 @@ export interface SolarFinancingMetrics {
   discountedPaybackYears: number | null; // null if discounted cash flows never turn positive
   netPresentValueZar: number;
   internalRateOfReturnPercent: number | null; // null if cash flows never turn positive or cannot converge
+  lcoeZarPerKwh: number | null; // Levelised Cost of Energy (ZAR/kWh), null if year1PvYieldKwh not provided
+  totalTaxBenefitZar: number;
   totalLifetimeSavingsZar: number;
   totalLifetimeNetBenefitZar: number;
   cashFlows: YearlyCashFlowItem[];
+  sensitivityScenarios?: SensitivityMatrixCell[];
   provenance: 'MODELLED';
   assumptions: {
     lifespanYears: number;
@@ -120,7 +148,10 @@ export interface SolarFinancingMetrics {
     tariffEscalationPercent: number;
     pvDegradationPercent: number;
     opexPercent: number;
+    opexInflationPercent: number;
     batteryReplacementIncluded: boolean;
+    inverterReplacementIncluded: boolean;
+    section12bTaxIncluded: boolean;
   };
 }
 

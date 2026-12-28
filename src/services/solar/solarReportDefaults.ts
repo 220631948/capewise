@@ -46,14 +46,43 @@
  * ============================================================
  */
 
-/** Date the two defaults below were last reviewed by a human. */
-export const SOLAR_REPORT_DEFAULTS_REVIEWED_ON = '2026-11-04';
+/** Date the defaults below were last reviewed by a human. */
+export const SOLAR_REPORT_DEFAULTS_REVIEWED_ON = '2026-12-28';
 
 /**
- * Assumed installed cost (ZAR) for the reference PV + battery system used
- * when computing financing metrics. ASSUMED planning default, not a quote.
+ * Legacy assumed installed cost (ZAR) kept exported for backward compatibility.
+ * New callers should prefer caller-supplied capex or `estimateDefaultSystemCapexZar`.
  */
 export const DEFAULT_SYSTEM_CAPEX_ZAR = 95_000;
+
+/** Planning assumption for installed PV capex (ZAR per kWp, excl. battery). */
+export const DEFAULT_PV_CAPEX_ZAR_PER_KWP = 14_500;
+
+/** Planning assumption for installed LiFePO4 battery capex (ZAR per kWh). */
+export const DEFAULT_BATTERY_CAPEX_ZAR_PER_KWH = 6_500;
+
+/** Planning assumption for mid-life inverter replacement year and PV-capex share. */
+export const DEFAULT_INVERTER_REPLACEMENT_YEAR = 12;
+export const DEFAULT_INVERTER_REPLACEMENT_FRACTION = 0.15;
+
+/** Planning assumption for mid-life battery replacement year and battery-capex share. */
+export const DEFAULT_BATTERY_REPLACEMENT_YEAR = 10;
+export const DEFAULT_BATTERY_REPLACEMENT_FRACTION = 0.65;
+
+/**
+ * Estimates capacity-scaled system capex (ZAR) from PV kWp and optional battery kWh.
+ * ASSUMED planning default only — not a supplier quote.
+ */
+export function estimateDefaultSystemCapexZar(
+  pvCapacityKwp: number,
+  batteryCapacityKwh = 0
+): number {
+  const safePv = Number.isFinite(pvCapacityKwp) ? Math.max(0, pvCapacityKwp) : 0;
+  const safeBat = Number.isFinite(batteryCapacityKwh) ? Math.max(0, batteryCapacityKwh) : 0;
+  return Math.round(
+    safePv * DEFAULT_PV_CAPEX_ZAR_PER_KWP + safeBat * DEFAULT_BATTERY_CAPEX_ZAR_PER_KWH
+  );
+}
 
 /**
  * Deterministic dispatch seed. Pinning it keeps the two-branch comparison

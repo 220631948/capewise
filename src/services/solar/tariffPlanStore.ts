@@ -46,94 +46,101 @@ import {
   CustomerTariffClass,
   TouPeriod,
   ElectricitySeason,
+  IncliningBlockTier,
 } from '../../types/solarDispatch';
 
 export const COCT_RESIDENTIAL_HOME_USER: TariffPlan = {
-  id: 'coct-residential-home-user-2024-2025',
+  id: 'coct-residential-home-user-2026-2027',
   distributor: 'CITY_OF_CAPE_TOWN',
   tariffName: 'City of Cape Town Home User (SSEG Ready)',
   tariffClass: 'RESIDENTIAL',
-  effectiveFiscalYear: '2024/2025',
-  effectiveFrom: '2024-07-01',
-  effectiveTo: '2025-06-30',
-  fixedDailyChargeZar: 11.12, // Daily service charge excl VAT
+  effectiveFiscalYear: '2026/2027',
+  effectiveFrom: '2026-07-01',
+  effectiveTo: '2027-06-30',
+  fixedDailyChargeZar: 12.85, // Daily service charge excl VAT (FY 2026/2027)
   isTimeOfUse: false,
-  flatEnergyRateZarPerKwh: 3.42, // Average blended rate excl VAT
+  flatEnergyRateZarPerKwh: 3.45, // Block 1 reference rate excl VAT
+  incliningBlocks: [
+    { maxMonthlyKwh: 600, rateZarPerKwh: 3.45 }, // Block 1: 0 - 600 kWh/month (excl VAT)
+    { maxMonthlyKwh: null, rateZarPerKwh: 4.20 }, // Block 2: > 600 kWh/month (excl VAT)
+  ],
   exportTariffZarPerKwh: 1.25, // CoCT SSEG feed-in tariff credit (excl VAT)
-  exportApproved: true,
-  publishedExVatZar: 3.42,
-  publishedInclVatZar: 3.933,
+  exportApproved: false, // Caller must opt in after SSEG approval
+  netBillingCreditCap: true, // CoCT SSEG net-billing credit cap: annual credits <= annual electricity charges
+  publishedExVatZar: 3.45,
+  publishedInclVatZar: 3.968, // 3.45 * 1.15 = 3.9675
   vatDiscrepancyFlagged: false,
-  sourceCitation: 'City of Cape Town Approved Budget & Tariff Book (FY 2024/2025)',
+  sourceCitation: 'City of Cape Town Approved Budget & Tariff Book (FY 2026/2027)',
 };
 
 export const COCT_COMMERCIAL_SMALL_TOU: TariffPlan = {
-  id: 'coct-commercial-small-tou-2024-2025',
+  id: 'coct-commercial-small-tou-2026-2027',
   distributor: 'CITY_OF_CAPE_TOWN',
   tariffName: 'City of Cape Town Small Power TOU',
   tariffClass: 'COMMERCIAL_SMALL',
-  effectiveFiscalYear: '2024/2025',
-  effectiveFrom: '2024-07-01',
-  effectiveTo: '2025-06-30',
-  fixedDailyChargeZar: 28.5,
+  effectiveFiscalYear: '2026/2027',
+  effectiveFrom: '2026-07-01',
+  effectiveTo: '2027-06-30',
+  fixedDailyChargeZar: 32.8,
   isTimeOfUse: true,
   highDemandTouRates: {
-    peakRateZarPerKwh: 5.42,
-    standardRateZarPerKwh: 3.25,
-    offPeakRateZarPerKwh: 1.95,
+    peakRateZarPerKwh: 6.25,
+    standardRateZarPerKwh: 3.75,
+    offPeakRateZarPerKwh: 2.25,
   },
   lowDemandTouRates: {
-    peakRateZarPerKwh: 3.88,
-    standardRateZarPerKwh: 2.72,
-    offPeakRateZarPerKwh: 1.78,
+    peakRateZarPerKwh: 4.48,
+    standardRateZarPerKwh: 3.14,
+    offPeakRateZarPerKwh: 2.05,
   },
   exportTariffZarPerKwh: 1.25,
-  exportApproved: true,
-  sourceCitation: 'City of Cape Town Approved Budget & Tariff Book (FY 2024/2025)',
+  exportApproved: false,
+  netBillingCreditCap: true,
+  sourceCitation: 'City of Cape Town Approved Budget & Tariff Book (FY 2026/2027)',
 };
 
 export const ESKOM_DIRECT_HOMEPOWER: TariffPlan = {
-  id: 'eskom-direct-homepower-2024-2025',
+  id: 'eskom-direct-homepower-2026-2027',
   distributor: 'ESKOM_DIRECT',
   tariffName: 'Eskom Homepower Standard',
   tariffClass: 'RESIDENTIAL',
-  effectiveFiscalYear: '2024/2025',
-  effectiveFrom: '2024-04-01',
-  effectiveTo: '2025-03-31',
-  fixedDailyChargeZar: 8.75, // Network and service charge
+  effectiveFiscalYear: '2026/2027',
+  effectiveFrom: '2026-04-01',
+  effectiveTo: '2027-03-31',
+  fixedDailyChargeZar: 10.1, // Network and service charge excl VAT (FY 2026/2027)
   isTimeOfUse: false,
-  flatEnergyRateZarPerKwh: 3.18,
+  flatEnergyRateZarPerKwh: 3.68,
   exportTariffZarPerKwh: 0.0, // Eskom residential feed-in is unapproved by default
   exportApproved: false,
-  publishedExVatZar: 3.18,
-  publishedInclVatZar: 3.657,
+  publishedExVatZar: 3.68,
+  publishedInclVatZar: 4.232, // 3.68 * 1.15 = 4.232
   vatDiscrepancyFlagged: false,
-  sourceCitation: 'Eskom Schedule of Standard Prices 2024/2025',
+  sourceCitation: 'Eskom Schedule of Standard Prices 2026/2027',
 };
 
 export const ESKOM_DIRECT_COMMERCIAL_MINIFLEX: TariffPlan = {
-  id: 'eskom-direct-miniflex-tou-2024-2025',
+  id: 'eskom-direct-miniflex-tou-2026-2027',
   distributor: 'ESKOM_DIRECT',
   tariffName: 'Eskom Miniflex Low Voltage TOU',
   tariffClass: 'COMMERCIAL_SMALL',
-  effectiveFiscalYear: '2024/2025',
-  effectiveFrom: '2024-04-01',
-  effectiveTo: '2025-03-31',
-  fixedDailyChargeZar: 34.2,
+  effectiveFiscalYear: '2026/2027',
+  effectiveFrom: '2026-04-01',
+  effectiveTo: '2027-03-31',
+  fixedDailyChargeZar: 39.5,
   isTimeOfUse: true,
   highDemandTouRates: {
-    peakRateZarPerKwh: 5.85,
-    standardRateZarPerKwh: 3.42,
-    offPeakRateZarPerKwh: 1.82,
+    peakRateZarPerKwh: 6.75,
+    standardRateZarPerKwh: 3.95,
+    offPeakRateZarPerKwh: 2.1,
   },
   lowDemandTouRates: {
-    peakRateZarPerKwh: 4.12,
-    standardRateZarPerKwh: 2.85,
-    offPeakRateZarPerKwh: 1.68,
+    peakRateZarPerKwh: 4.75,
+    standardRateZarPerKwh: 3.29,
+    offPeakRateZarPerKwh: 1.94,
   },
   exportTariffZarPerKwh: 0.0,
   exportApproved: false,
-  sourceCitation: 'Eskom Schedule of Standard Prices 2024/2025',
+  sourceCitation: 'Eskom Schedule of Standard Prices 2026/2027',
 };
 
 export const TARIFF_PLANS_REGISTRY: Record<string, TariffPlan> = {
@@ -213,17 +220,73 @@ export function resolveTouPeriod(
 }
 
 /**
+ * Calculates energy cost across inclining block tariff (IBT) tiers given
+ * prior cumulative consumption in the current billing month.
+ */
+export function resolveIncliningBlockCost(
+  kwh: number,
+  cumulativeMonthlyKwhBefore: number,
+  blocks: IncliningBlockTier[]
+): { costZar: number; effectiveRateZarPerKwh: number } {
+  if (kwh <= 0 || !blocks || blocks.length === 0) {
+    return { costZar: 0, effectiveRateZarPerKwh: blocks?.[0]?.rateZarPerKwh ?? 0 };
+  }
+
+  let remainingKwh = kwh;
+  let cursor = Math.max(0, cumulativeMonthlyKwhBefore);
+  let totalCostZar = 0;
+
+  for (const tier of blocks) {
+    if (remainingKwh <= 0) break;
+    if (tier.maxMonthlyKwh === null) {
+      totalCostZar += remainingKwh * tier.rateZarPerKwh;
+      cursor += remainingKwh;
+      remainingKwh = 0;
+      break;
+    }
+    if (cursor < tier.maxMonthlyKwh) {
+      const roomInBlock = tier.maxMonthlyKwh - cursor;
+      const billedInBlock = Math.min(remainingKwh, roomInBlock);
+      totalCostZar += billedInBlock * tier.rateZarPerKwh;
+      cursor += billedInBlock;
+      remainingKwh -= billedInBlock;
+    }
+  }
+
+  // Fallback if blocks did not include an unbounded top tier
+  if (remainingKwh > 0) {
+    const topRate = blocks[blocks.length - 1].rateZarPerKwh;
+    totalCostZar += remainingKwh * topRate;
+  }
+
+  return {
+    costZar: totalCostZar,
+    effectiveRateZarPerKwh: totalCostZar / kwh,
+  };
+}
+
+/**
  * Resolves active energy import rate (ZAR / kWh) for a given TariffPlan and time.
+ * For non-TOU inclining block tariffs, optionally accepts cumulative monthly kWh.
  */
 export function resolveActiveEnergyRate(
   plan: TariffPlan,
   month: number,
   dayOfWeek: number,
-  hourOfDay: number
+  hourOfDay: number,
+  cumulativeMonthlyKwh = 0
 ): { rateZarPerKwh: number; touPeriod: TouPeriod } {
   if (!plan.isTimeOfUse) {
-    const rate = plan.flatEnergyRateZarPerKwh ?? 3.0;
     const touPeriod = resolveTouPeriod(month, dayOfWeek, hourOfDay);
+    if (plan.incliningBlocks && plan.incliningBlocks.length > 0) {
+      const { effectiveRateZarPerKwh } = resolveIncliningBlockCost(
+        1,
+        cumulativeMonthlyKwh,
+        plan.incliningBlocks
+      );
+      return { rateZarPerKwh: effectiveRateZarPerKwh, touPeriod };
+    }
+    const rate = plan.flatEnergyRateZarPerKwh ?? 3.0;
     return { rateZarPerKwh: rate, touPeriod };
   }
 

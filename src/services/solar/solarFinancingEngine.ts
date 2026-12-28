@@ -58,6 +58,8 @@ export class SolarFinancingEngine {
   public static readonly DEFAULT_TARIFF_ESCALATION_PERCENT = 10.0;
   public static readonly DEFAULT_PV_DEGRADATION_PERCENT = 0.5;
   public static readonly DEFAULT_OPEX_PERCENT_OF_CAPEX = 1.0;
+  public static readonly DEFAULT_OPEX_INFLATION_PERCENT = 5.5;
+  public static readonly DEFAULT_CORPORATE_TAX_RATE_PERCENT = 27.0;
 
   /**
    * Calculate full multi-year financial feasibility metrics for a solar installation.
@@ -72,15 +74,31 @@ export class SolarFinancingEngine {
     const discountRate = (input.discountRatePercent ?? SolarFinancingEngine.DEFAULT_DISCOUNT_RATE_PERCENT) / 100;
     const escalationRate = (input.annualTariffEscalationPercent ?? SolarFinancingEngine.DEFAULT_TARIFF_ESCALATION_PERCENT) / 100;
     const degradationRate = (input.annualPvDegradationPercent ?? SolarFinancingEngine.DEFAULT_PV_DEGRADATION_PERCENT) / 100;
+    const opexInflationRate =
+      (input.annualOpexInflationPercent ?? SolarFinancingEngine.DEFAULT_OPEX_INFLATION_PERCENT) / 100;
     const annualOpex =
       input.annualOpexZar !== undefined
         ? Math.max(0, input.annualOpexZar)
         : (capex * SolarFinancingEngine.DEFAULT_OPEX_PERCENT_OF_CAPEX) / 100;
 
+    const section12bEnabled = Boolean(input.section12bTax?.enabled);
+    const corporateTaxRate =
+      (input.section12bTax?.corporateTaxRatePercent ?? SolarFinancingEngine.DEFAULT_CORPORATE_TAX_RATE_PERCENT) / 100;
+    const section12bWeights =
+      input.section12bTax?.schedule === '50_30_20' ? [0.5, 0.3, 0.2] : [1.0];
+
+    const year1PvYieldKwh =
+      typeof input.year1PvYieldKwh === 'number' && input.year1PvYieldKwh > 0
+        ? input.year1PvYieldKwh
+        : 0;
+
     const cashFlows: YearlyCashFlowItem[] = [];
     let cumulativeCashFlow = -capex;
     let cumulativeDiscountedCashFlow = -capex;
     let totalLifetimeSavings = 0;
+    let totalTaxBenefit = 0;
+    let discountedLifecycleCosts = capex;
+    let discountedLifecycleEnergyKwh = 0;
 
     for (let year = 1; year <= lifespanYears; year++) {
       const pvYieldFactor = Math.pow(1 - degradationRate, year - 1);
@@ -89,19 +107,33 @@ export class SolarFinancingEngine {
       const grossSavingsZar = year1Savings * pvYieldFactor * tariffEscalationFactor;
       totalLifetimeSavings += grossSavingsZar;
 
-      const opexZar = annualOpex;
+      const opexZar = annualOpex * Math.pow(1 + opexInflationRate, year - 1);
 
       let replacementCostZar = 0;
       if (input.batteryReplacement && input.batteryReplacement.replacementYear === year) {
-        replacementCostZar = Math.max(0, input.batteryReplacement.replacementCostZar);
+        replacementCostZar += Math.max(0, input.batteryReplacement.replacementCostZar);
+      }
+      if (input.inverterReplacement && input.inverterReplacement.replacementYear === year) {
+        replacementCostZar += Math.max(0, input.inverterReplacement.replacementCostZar);
       }
 
-      const netCashFlowZar = grossSavingsZar - opexZar - replacementCostZar;
+      const taxBenefitZar =
+        section12bEnabled && year <= section12bWeights.length
+          ? capex * section12bWeights[year - 1] * corporateTaxRate
+          : 0;
+      totalTaxBenefit += taxBenefitZar;
+
+      const netCashFlowZar = grossSavingsZar - opexZar - replacementCostZar + taxBenefitZar;
       cumulativeCashFlow += netCashFlowZar;
 
       const discountFactor = Math.pow(1 + discountRate, year);
       const discountedCashFlowZar = netCashFlowZar / discountFactor;
       cumulativeDiscountedCashFlow += discountedCashFlowZar;
+
+      discountedLifecycleCosts += (opexZar + replacementCostZar) / discountFactor;
+      if (year1PvYieldKwh > 0) {
+        discountedLifecycleEnergyKwh += (year1PvYieldKwh * pvYieldFactor) / discountFactor;
+      }
 
       cashFlows.push({
         year,
@@ -109,6 +141,7 @@ export class SolarFinancingEngine {
         grossSavingsZar: Number(grossSavingsZar.toFixed(2)),
         opexZar: Number(opexZar.toFixed(2)),
         replacementCostZar: Number(replacementCostZar.toFixed(2)),
+        taxBenefitZar: Number(taxBenefitZar.toFixed(2)),
         netCashFlowZar: Number(netCashFlowZar.toFixed(2)),
         cumulativeCashFlowZar: Number(cumulativeCashFlow.toFixed(2)),
         discountedCashFlowZar: Number(discountedCashFlowZar.toFixed(2)),
@@ -119,6 +152,10 @@ export class SolarFinancingEngine {
     const simplePaybackYears = SolarFinancingEngine.calculatePaybackPeriod(capex, cashFlows, false);
     const discountedPaybackYears = SolarFinancingEngine.calculatePaybackPeriod(capex, cashFlows, true);
     const internalRateOfReturnPercent = SolarFinancingEngine.calculateInternalRateOfReturn(capex, cashFlows);
+    const lcoeZarPerKwh =
+      year1PvYieldKwh > 0 && discountedLifecycleEnergyKwh > 0
+        ? Number((discountedLifecycleCosts / discountedLifecycleEnergyKwh).toFixed(3))
+        : null;
 
     const totalLifetimeNetBenefitZar = Number(
       (cashFlows.reduce((acc, c) => acc + c.netCashFlowZar, 0) - capex).toFixed(2)
@@ -129,6 +166,8 @@ export class SolarFinancingEngine {
       discountedPaybackYears,
       netPresentValueZar,
       internalRateOfReturnPercent,
+      lcoeZarPerKwh,
+      totalTaxBenefitZar: Number(totalTaxBenefit.toFixed(2)),
       totalLifetimeSavingsZar: Number(totalLifetimeSavings.toFixed(2)),
       totalLifetimeNetBenefitZar,
       cashFlows,
@@ -139,7 +178,10 @@ export class SolarFinancingEngine {
         tariffEscalationPercent: Number((escalationRate * 100).toFixed(2)),
         pvDegradationPercent: Number((degradationRate * 100).toFixed(2)),
         opexPercent: Number(((annualOpex / (capex || 1)) * 100).toFixed(2)),
-        batteryReplacementIncluded: !!input.batteryReplacement,
+        opexInflationPercent: Number((opexInflationRate * 100).toFixed(2)),
+        batteryReplacementIncluded: Boolean(input.batteryReplacement),
+        inverterReplacementIncluded: Boolean(input.inverterReplacement),
+        section12bTaxIncluded: section12bEnabled,
       },
     };
   }
@@ -234,7 +276,91 @@ export class SolarFinancingEngine {
       rate = newRate;
     }
 
-    return null;
+    // Newton-Raphson failed to converge (e.g. multi-sign cash flows) — fall back to bisection.
+    return SolarFinancingEngine.calculateIrrBisection(capex, netFlows);
+  }
+
+  /**
+   * Robust bisection fallback for IRR when Newton-Raphson diverges or oscillates
+   * (for example on multi-sign cash flows caused by mid-life capital replacements).
+   */
+  private static calculateIrrBisection(
+    capex: number,
+    netFlows: number[]
+  ): number | null {
+    const tolerance = 1e-6;
+    const npvAt = (r: number): number => {
+      let npv = -capex;
+      for (let t = 1; t <= netFlows.length; t++) {
+        npv += netFlows[t - 1] / Math.pow(1 + r, t);
+      }
+      return npv;
+    };
+
+    // Prefer positive IRR brackets first, then check negative rates if needed.
+    const grid = [
+      0.0, 0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0,
+    ];
+    let low: number | null = null;
+    let high: number | null = null;
+    let npvLow = 0;
+
+    for (let i = 0; i < grid.length - 1; i++) {
+      const r1 = grid[i];
+      const r2 = grid[i + 1];
+      const v1 = npvAt(r1);
+      const v2 = npvAt(r2);
+      if (Math.abs(v1) < tolerance) {
+        return Number((r1 * 100).toFixed(2));
+      }
+      if (v1 * v2 <= 0) {
+        low = r1;
+        high = r2;
+        npvLow = v1;
+        break;
+      }
+    }
+
+    if (low === null || high === null) {
+      const negGrid = [-0.49, -0.4, -0.3, -0.2, -0.1, -0.05, 0.0];
+      for (let i = 0; i < negGrid.length - 1; i++) {
+        const r1 = negGrid[i];
+        const r2 = negGrid[i + 1];
+        const v1 = npvAt(r1);
+        const v2 = npvAt(r2);
+        if (Math.abs(v1) < tolerance) {
+          return Number((r1 * 100).toFixed(2));
+        }
+        if (v1 * v2 <= 0) {
+          low = r1;
+          high = r2;
+          npvLow = v1;
+          break;
+        }
+      }
+    }
+
+    if (low === null || high === null) {
+      return null;
+    }
+
+    for (let iter = 0; iter < 100; iter++) {
+      const mid = (low + high) / 2;
+      const npvMid = npvAt(mid);
+
+      if (Math.abs(npvMid) < tolerance || (high - low) < 1e-7) {
+        return Number((mid * 100).toFixed(2));
+      }
+
+      if (npvLow * npvMid <= 0) {
+        high = mid;
+      } else {
+        low = mid;
+        npvLow = npvMid;
+      }
+    }
+
+    return Number((((low + high) / 2) * 100).toFixed(2));
   }
 
   /**

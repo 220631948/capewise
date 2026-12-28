@@ -135,8 +135,175 @@ export function calculateRoofAreaM2(coordinates: Position2D[][]): number {
   return Math.round(turfArea(poly) * 100) / 100;
 }
 
-export class SolarSiteService {
+export interface SolarSiteFirestoreDb {
+  collection: (name: string) => {
+    doc: (id: string) => {
+      set: (data: Record<string, unknown>) => Promise<unknown>;
+      get: () => Promise<{ exists: boolean; data: () => unknown }>;
+    };
+    where: (field: string, op: string, val: unknown) => {
+      get: () => Promise<{ empty: boolean; docs: Array<{ data: () => unknown }> }>;
+    };
+  };
+}
+
+export interface SolarSiteStore {
+  saveSite(site: SolarSite): Promise<void>;
+  getSiteById(siteId: string): Promise<SolarSite | null>;
+  listSitesByTenant(tenantId: string): Promise<SolarSite[]>;
+  clear?(): Promise<void> | void;
+}
+
+/**
+ * Recursively strips `undefined` properties so Firestore does not reject
+ * documents whose optional fields were omitted.
+ */
+function stripUndefinedDeep(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripUndefinedDeep);
+  }
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([, entry]) => entry !== undefined)
+        .map(([key, entry]) => [key, stripUndefinedDeep(entry)])
+    );
+  }
+  return value;
+}
+
+/**
+ * In-memory SolarSiteStore adapter for deterministic unit tests and local fallback.
+ */
+export class InMemorySolarSiteStore implements SolarSiteStore {
   private readonly sites = new Map<string, SolarSite>();
+
+  async saveSite(site: SolarSite): Promise<void> {
+    this.sites.set(site.id, structuredClone(site));
+  }
+
+  async getSiteById(siteId: string): Promise<SolarSite | null> {
+    const found = this.sites.get(siteId);
+    return found ? structuredClone(found) : null;
+  }
+
+  async listSitesByTenant(tenantId: string): Promise<SolarSite[]> {
+    return Array.from(this.sites.values())
+      .filter((s) => s.tenantId === tenantId)
+      .map((s) => structuredClone(s));
+  }
+
+  clear(): void {
+    this.sites.clear();
+  }
+}
+
+/**
+ * Firestore-backed SolarSiteStore matching ReportSealStore's repository pattern.
+ * Persists tenant-scoped solar sites under `/solar_sites/{siteId}` with zero
+ * customer PII and safe JSON serialization for nested GeoJSON polygon rings.
+ */
+export class FirestoreSolarSiteStore implements SolarSiteStore {
+  private readonly collectionName = 'solar_sites';
+
+  constructor(private readonly deps: { db: SolarSiteFirestoreDb }) {}
+
+  private serializeForFirestore(site: SolarSite): Record<string, unknown> {
+    const { roofCaptures, ...rest } = site;
+    return stripUndefinedDeep({
+      ...rest,
+      roofCapturesJson: JSON.stringify(roofCaptures),
+    }) as Record<string, unknown>;
+  }
+
+  private deserializeFromFirestore(raw: unknown): SolarSite | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const record = raw as Record<string, unknown>;
+    let roofCaptures: RoofCapture[] = [];
+    if (typeof record.roofCapturesJson === 'string') {
+      try {
+        const parsed = JSON.parse(record.roofCapturesJson);
+        if (Array.isArray(parsed)) {
+          roofCaptures = parsed as RoofCapture[];
+        }
+      } catch {
+        roofCaptures = [];
+      }
+    } else if (Array.isArray(record.roofCaptures)) {
+      roofCaptures = record.roofCaptures as RoofCapture[];
+    }
+
+    const { roofCapturesJson: _json, ...rest } = record;
+    return {
+      ...(rest as unknown as Omit<SolarSite, 'roofCaptures'>),
+      roofCaptures,
+    };
+  }
+
+  async saveSite(site: SolarSite): Promise<void> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(site.id);
+    await docRef.set(this.serializeForFirestore(site));
+  }
+
+  async getSiteById(siteId: string): Promise<SolarSite | null> {
+    const snap = await this.deps.db.collection(this.collectionName).doc(siteId).get();
+    if (!snap.exists) return null;
+    return this.deserializeFromFirestore(snap.data());
+  }
+
+  async listSitesByTenant(tenantId: string): Promise<SolarSite[]> {
+    const querySnap = await this.deps.db
+      .collection(this.collectionName)
+      .where('tenantId', '==', tenantId)
+      .get();
+    if (querySnap.empty || querySnap.docs.length === 0) {
+      return [];
+    }
+    const results: SolarSite[] = [];
+    for (const doc of querySnap.docs) {
+      const site = this.deserializeFromFirestore(doc.data());
+      if (site && site.tenantId === tenantId) {
+        results.push(site);
+      }
+    }
+    return results;
+  }
+}
+
+export interface SolarSiteServiceOptions {
+  /** Explicit store adapter (preferred for custom backends or tests). */
+  store?: SolarSiteStore;
+  /** Direct Firestore handle (wraps in FirestoreSolarSiteStore). */
+  db?: SolarSiteFirestoreDb | null;
+  /** Lazy Firestore handle supplier (used by server.ts where DB initializes at runtime). */
+  getDb?: () => SolarSiteFirestoreDb | null;
+}
+
+export class SolarSiteService {
+  private readonly explicitStore?: SolarSiteStore;
+  private readonly getDb?: () => SolarSiteFirestoreDb | null;
+  private readonly fallbackStore = new InMemorySolarSiteStore();
+
+  constructor(options?: SolarSiteServiceOptions) {
+    if (options?.store) {
+      this.explicitStore = options.store;
+    } else if (options?.db) {
+      this.explicitStore = new FirestoreSolarSiteStore({ db: options.db });
+    } else if (options?.getDb) {
+      this.getDb = options.getDb;
+    }
+  }
+
+  private resolveStore(): SolarSiteStore {
+    if (this.explicitStore) {
+      return this.explicitStore;
+    }
+    const db = this.getDb?.() ?? null;
+    if (db) {
+      return new FirestoreSolarSiteStore({ db });
+    }
+    return this.fallbackStore;
+  }
 
   /**
    * Validates a single roof capture geometry and parameters.
@@ -282,7 +449,7 @@ export class SolarSiteService {
       updatedAt: now,
     };
 
-    this.sites.set(siteId, site);
+    await this.resolveStore().saveSite(site);
     return site;
   }
 
@@ -291,7 +458,7 @@ export class SolarSiteService {
    */
   public async getSite(tenantId: string, siteId: string): Promise<SolarSite | null> {
     if (!tenantId || !siteId) return null;
-    const site = this.sites.get(siteId);
+    const site = await this.resolveStore().getSiteById(siteId);
     if (!site) return null;
     if (site.tenantId !== tenantId) {
       return null; // Cross-tenant containment: never return another tenant's site
@@ -304,14 +471,18 @@ export class SolarSiteService {
    */
   public async listSites(tenantId: string): Promise<SolarSite[]> {
     if (!tenantId) return [];
-    return Array.from(this.sites.values()).filter((s) => s.tenantId === tenantId);
+    const sites = await this.resolveStore().listSitesByTenant(tenantId);
+    return sites.filter((s) => s.tenantId === tenantId);
   }
 
   /**
    * Clears internal state (useful in test lifecycle).
    */
   public clear(): void {
-    this.sites.clear();
+    const store = this.resolveStore();
+    if (typeof store.clear === 'function') {
+      void store.clear();
+    }
   }
 }
 

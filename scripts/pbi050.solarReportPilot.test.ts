@@ -44,6 +44,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import {
   generateManifest,
   scrubManifestPii,
@@ -378,6 +380,48 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       assert.equal(saved.length, 1, 'seal record must be saved to store');
       assert.equal(saved[0].shortCode, result.sealRecord?.shortCode);
       assert.equal(saved[0].pdfBinarySha256, result.sealRecord?.pdfBinarySha256);
+
+      // Verify exact SHA-256 binding against returned PDF bytes
+      const actualSha256 = crypto.createHash('sha256').update(result.pdfBytes).digest('hex').toLowerCase();
+      assert.equal(result.sealRecord?.pdfBinarySha256, actualSha256, 'stored pdfBinarySha256 must match returned PDF bytes');
+
+      // Decompress PDF FlateDecode streams and decode pdf-lib hex-encoded Tj strings
+      // to verify Page 3 sensitivity grid + Page 4 seal shortCode & id are rendered
+      const pdfBin = Buffer.from(result.pdfBytes);
+      let rawStreamText = pdfBin.toString('latin1');
+      let pos = 0;
+      while (true) {
+        const streamStart = pdfBin.indexOf('stream', pos);
+        if (streamStart === -1) break;
+        let dataStart = streamStart + 6;
+        if (pdfBin[dataStart] === 0x0d && pdfBin[dataStart + 1] === 0x0a) dataStart += 2;
+        else if (pdfBin[dataStart] === 0x0a) dataStart += 1;
+        const streamEnd = pdfBin.indexOf('endstream', dataStart);
+        if (streamEnd === -1) break;
+        try {
+          rawStreamText += '\n' + zlib.inflateSync(pdfBin.subarray(dataStart, streamEnd)).toString('latin1');
+        } catch {
+          // non-flate stream
+        }
+        pos = streamEnd + 9;
+      }
+      const decodedHexStrings = Array.from(rawStreamText.matchAll(/<([0-9A-Fa-f]{4,})>/g))
+        .map((m) => Buffer.from(m[1], 'hex').toString('latin1'))
+        .join('\n');
+      const extractedText = `${rawStreamText}\n${decodedHexStrings}`;
+
+      assert.ok(
+        extractedText.includes(result.sealRecord.shortCode),
+        `SEALED PDF must render sealRecord.shortCode (${result.sealRecord.shortCode})`
+      );
+      assert.ok(
+        extractedText.includes(result.sealRecord.id),
+        `SEALED PDF must render sealRecord.id (${result.sealRecord.id})`
+      );
+      assert.ok(
+        extractedText.includes('Adjusted Capex') && !extractedText.includes('not included in this summary'),
+        'SEALED PDF Page 3 must render the 3x3 sensitivity table'
+      );
     });
   });
 
@@ -438,6 +482,50 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       });
       assert.equal(checklist.heritageReviewTriggered, true);
       assert.ok(checklist.heritageReason?.includes('60-year'), 'reason must reference 60-year threshold');
+    });
+
+    test('ESKOM_DIRECT routes to Eskom SSEG and evaluates NRS 097-2-3 inverter limits', () => {
+      const checklist = assessPermissions({
+        siteId: 'site-eskom-over',
+        suburb: 'Bellville',
+        inverterCapacityKva: 8.0,
+        mainCircuitBreakerRatingKva: 6.0,
+        exportIntended: false,
+        offGrid: false,
+        heritageProtectionZone: false,
+        distributor: 'ESKOM_DIRECT',
+      });
+
+      assert.equal(checklist.ssegApplicationRequired, true);
+      assert.equal(checklist.requiresCityApproval, false);
+      assert.ok(
+        checklist.recommendedNextSteps.some((s) => s.includes('Eskom')),
+        'ESKOM_DIRECT next steps must reference Eskom SSEG registration'
+      );
+      assert.equal(
+        checklist.recommendedNextSteps.some((s) => s.includes('City of Cape Town')),
+        false,
+        'ESKOM_DIRECT next steps must not route customer to City of Cape Town'
+      );
+      assert.ok(
+        checklist.officialReferences.some((r) => r.regulatoryAuthority === 'ESKOM'),
+        'ESKOM_DIRECT must include Eskom official references'
+      );
+      assert.equal(
+        checklist.officialReferences.some((r) => r.regulatoryAuthority === 'CITY_OF_CAPE_TOWN'),
+        false,
+        'ESKOM_DIRECT must not include CoCT SSEG references'
+      );
+      assert.ok(
+        checklist.officialReferences.every((r) => r.status === 'PROPOSED_REFERENCE'),
+        'All regulatory links must remain PROPOSED_REFERENCE'
+      );
+      assert.equal(checklist.nrs097LimitAssessment?.status, 'EXCEEDS_BREAKER_LIMIT');
+      assert.equal(checklist.nrs097LimitAssessment?.exceedsBreakerLimit, true);
+      assert.ok(
+        checklist.recommendedNextSteps.some((s) => s.includes('NRS 097-2-3')),
+        'Exceeded breaker limit must emit NRS 097-2-3 advisory next step'
+      );
     });
   });
 
@@ -500,17 +588,15 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
   });
 
   describe('Test 9 · Tariff Staleness Monitor', () => {
-    test('current date: all FY2024/2025 plans are fresh (not expired)', () => {
-      const warnings = checkTariffStaleness(FIXED_NOW); // 2026-06-15
-      // All plans effectiveTo are 2025-06-30 or 2025-03-31 => all expired by 2026-06-15
+    test('current date 2026-12-28: all FY2026/2027 plans are fresh with zero STALE_EXPIRED warnings', () => {
+      const activeDate = new Date('2026-12-28T12:00:00Z').getTime();
+      const warnings = checkTariffStaleness(activeDate);
       const expired = warnings.filter((w) => w.severity === 'STALE_EXPIRED');
-      assert.ok(expired.length > 0, 'FY2024/2025 plans should be expired by 2026-06-15');
-      for (const w of expired) {
-        assert.ok(new Date(w.effectiveTo).getTime() < FIXED_NOW, 'effectiveTo must be in the past');
-      }
+      assert.equal(expired.length, 0, 'FY2026/2027 plans must have zero STALE_EXPIRED warnings on 2026-12-28');
+      assert.equal(warnings.length, 0, 'All FY2026/2027 plans must be FRESH on 2026-12-28');
     });
 
-    test('simulated future date 2027-07-01: staleness warning for expired FY2025/FY2026', () => {
+    test('simulated future date 2027-07-01: staleness warning for expired FY2026/2027 plans', () => {
       const futureDate = new Date('2027-07-01T00:00:00Z').getTime();
       const monitor = new TariffStalenessMonitor();
       const warnings = monitor.checkAllPlans(futureDate);
@@ -523,23 +609,20 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
     });
 
     test('STALE_SOON boundary: within 30 days of expiry', () => {
-      // effectiveTo 2025-06-30; 25 days before = 2025-06-05
-      const soonDate = new Date('2025-06-05T00:00:00Z').getTime();
+      // CoCT effectiveTo 2027-06-30; 25 days before = 2027-06-05
+      const soonDate = new Date('2027-06-05T00:00:00Z').getTime();
       const monitor = new TariffStalenessMonitor();
       const warnings = monitor.checkDistributor('CITY_OF_CAPE_TOWN', soonDate);
       const soon = warnings.filter((w) => w.severity === 'STALE_SOON');
       assert.ok(soon.length > 0, 'should detect STALE_SOON within 30-day window');
     });
 
-    test('exact 30-day boundary is FRESH (strictly-below bound)', () => {
-      // 30 days before 2025-06-30 = 2025-05-31
-      const exactly30 = new Date('2025-05-31T00:00:00Z').getTime();
+    test('exact 30-day boundary is flagged as STALE_SOON', () => {
+      // 30 days before 2027-06-30 = 2027-05-31
+      const exactly30 = new Date('2027-05-31T00:00:00Z').getTime();
       const monitor = new TariffStalenessMonitor();
       const warnings = monitor.checkDistributor('CITY_OF_CAPE_TOWN', exactly30);
       const coctPlan = warnings.find((w) => w.tariffPlanId === COCT_RESIDENTIAL_HOME_USER.id);
-      // exactly 30 days => age = 30 days => NOT fresh (age < TTL required), so STALE_SOON
-      // Actually age = exactly 30 days => isFresh false => STALE_SOON or STALE_EXPIRED
-      // Let's just assert it's not FRESH at the boundary
       assert.ok(coctPlan, 'coct plan should be in warnings at 30-day boundary');
     });
   });

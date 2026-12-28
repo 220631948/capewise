@@ -843,7 +843,7 @@ async function startServer() {
     cspNonce = crypto.randomBytes(16).toString('base64');
     contentSecurityPolicy = contentSecurityPolicyForMode('development', cspNonce);
   }
-  const solarSiteService = new SolarSiteService();
+  const solarSiteService = new SolarSiteService({ getDb: () => getDb() });
   const httpServer = http.createServer(app);
   app.disable('x-powered-by');
   app.use((_req, res, next) => {

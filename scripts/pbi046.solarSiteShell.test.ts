@@ -194,6 +194,74 @@ describe('PBI-046: Solar Site Shell, Roof Capture & CRS Architecture', () => {
     assert.equal(listB.some((s) => s.id === siteA.id), false);
   });
 
+  test('7b. Persistent Store Survives Service Restart with Strict Tenant Isolation', async () => {
+    const backingDocs = new Map<string, Record<string, unknown>>();
+    const fakeFirestoreDb = {
+      collection: (_name: string) => ({
+        doc: (id: string) => ({
+          set: async (data: Record<string, unknown>) => {
+            assert.ok(
+              Object.values(data).every((v) => v !== undefined),
+              'Firestore documents must not contain undefined values'
+            );
+            backingDocs.set(id, structuredClone(data));
+          },
+          get: async () => {
+            const found = backingDocs.get(id);
+            return {
+              exists: Boolean(found),
+              data: () => (found ? structuredClone(found) : undefined),
+            };
+          },
+        }),
+        where: (field: string, _op: string, val: unknown) => ({
+          get: async () => {
+            const matched = Array.from(backingDocs.values()).filter((d) => d[field] === val);
+            return {
+              empty: matched.length === 0,
+              docs: matched.map((d) => ({ data: () => structuredClone(d) })),
+            };
+          },
+        }),
+      }),
+    };
+
+    // Instance 1 creates a site with roof captures
+    const serviceInstance1 = new SolarSiteService({ db: fakeFirestoreDb });
+    const created = await serviceInstance1.createSite('tenant_persist_a', {
+      name: 'Newlands Persistent Roof',
+      erfNumber: 'ERF 4401',
+      centerCoordinate: [18.4241, -33.9249],
+      roofCaptures: [
+        {
+          name: 'North Plane',
+          coordinates: [validClosedCapeTownRing],
+          pitchDegrees: 22,
+          azimuthDegrees: 0,
+        },
+      ],
+    });
+
+    // Simulate server restart: brand-new SolarSiteService connected to same DB
+    const serviceInstance2 = new SolarSiteService({ db: fakeFirestoreDb });
+    const reloaded = await serviceInstance2.getSite('tenant_persist_a', created.id);
+    assert.ok(reloaded, 'Fresh service instance must reload persisted site');
+    assert.equal(reloaded.id, created.id);
+    assert.equal(reloaded.name, 'Newlands Persistent Roof');
+    assert.equal(reloaded.roofCaptures.length, 1);
+    assert.deepEqual(reloaded.roofCaptures[0].coordinates, [validClosedCapeTownRing]);
+
+    const listed = await serviceInstance2.listSites('tenant_persist_a');
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].id, created.id);
+
+    // Cross-tenant lookup on fresh instance must return null
+    const crossTenant = await serviceInstance2.getSite('tenant_persist_b', created.id);
+    assert.equal(crossTenant, null, 'Cross-tenant lookup must return null after restart');
+    const crossList = await serviceInstance2.listSites('tenant_persist_b');
+    assert.equal(crossList.length, 0);
+  });
+
   test('8. Express Route Integration: POST /api/solar/sites & GET /api/solar/sites/:siteId', async () => {
     const mockRes = () => {
       const res: any = {

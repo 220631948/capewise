@@ -313,3 +313,79 @@ test('PBI-049: Decision D-12 Data Minimization & Privacy Verification', () => {
     'Returned derived intervals must strip all customer metadata and private notes'
   );
 });
+
+test('PBI-049: Financing Engine — Annual OPEX Inflation Escalation, Inverter Replacement, LCOE & Section 12B', () => {
+  const baseInput: SolarFinancingInput = {
+    systemCapexZar: 200000,
+    year1SavingsZar: 45000,
+    annualOpexZar: 2000,
+    annualOpexInflationPercent: 6.0,
+    systemLifespanYears: 20,
+    discountRatePercent: 8.5,
+    year1PvYieldKwh: 14000,
+    batteryReplacement: { replacementYear: 10, replacementCostZar: 40000 },
+    inverterReplacement: { replacementYear: 12, replacementCostZar: 22000 },
+  };
+
+  const metrics = SolarFinancingEngine.calculateFinancingMetrics(baseInput);
+
+  // OPEX must escalate every year
+  for (let i = 1; i < metrics.cashFlows.length; i++) {
+    assert.ok(
+      metrics.cashFlows[i].opexZar > metrics.cashFlows[i - 1].opexZar,
+      `Year ${i + 1} OPEX (${metrics.cashFlows[i].opexZar}) must exceed Year ${i} OPEX (${metrics.cashFlows[i - 1].opexZar})`
+    );
+  }
+
+  // Both battery (Year 10) and inverter (Year 12) replacements scheduled
+  assert.equal(metrics.cashFlows[9].replacementCostZar, 40000);
+  assert.equal(metrics.cashFlows[11].replacementCostZar, 22000);
+  assert.equal(metrics.assumptions.inverterReplacementIncluded, true);
+  assert.equal(metrics.assumptions.batteryReplacementIncluded, true);
+
+  // LCOE computed and positive
+  assert.ok(metrics.lcoeZarPerKwh !== null && metrics.lcoeZarPerKwh > 0, 'LCOE must be positive ZAR/kWh');
+
+  // Section 12B accelerated depreciation (100% Year 1 at 27% CIT)
+  const commercialWith12B = SolarFinancingEngine.calculateFinancingMetrics({
+    ...baseInput,
+    section12bTax: { enabled: true, corporateTaxRatePercent: 27, schedule: '100_YEAR_1' },
+  });
+  assert.equal(commercialWith12B.assumptions.section12bTaxIncluded, true);
+  assert.equal(commercialWith12B.totalTaxBenefitZar, 54000);
+  assert.equal(commercialWith12B.cashFlows[0].taxBenefitZar, 54000);
+  assert.ok(
+    commercialWith12B.netPresentValueZar > metrics.netPresentValueZar,
+    'Section 12B tax deduction must improve NPV'
+  );
+});
+
+test('PBI-049: Financing Engine — Bisection Fallback IRR on Multi-Sign Cash Flows', () => {
+  // Construct a multi-sign cash flow series with a heavy mid-life replacement
+  // that causes Newton-Raphson from 10% to diverge or fail, verifying bisection converges cleanly.
+  const cashFlows = Array.from({ length: 20 }, (_, idx) => {
+    const year = idx + 1;
+    const net = year === 2 ? -180000 : 35000;
+    return {
+      year,
+      pvYieldFactor: 1,
+      grossSavingsZar: Math.max(0, net),
+      opexZar: 0,
+      replacementCostZar: net < 0 ? -net : 0,
+      netCashFlowZar: net,
+      cumulativeCashFlowZar: 0,
+      discountedCashFlowZar: 0,
+    };
+  });
+
+  const irr = SolarFinancingEngine.calculateInternalRateOfReturn(100000, cashFlows);
+  assert.ok(irr !== null && Number.isFinite(irr) && irr > 0, `Expected valid positive bisection IRR, got ${irr}`);
+
+  // Verify NPV at returned IRR is close to 0
+  const r = irr / 100;
+  let npv = -100000;
+  for (let t = 1; t <= cashFlows.length; t++) {
+    npv += cashFlows[t - 1].netCashFlowZar / Math.pow(1 + r, t);
+  }
+  assert.ok(Math.abs(npv) < 500, `NPV at returned IRR (${irr}%) should be near zero, got ${npv}`);
+});

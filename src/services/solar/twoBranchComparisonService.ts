@@ -60,6 +60,8 @@ export interface CompareBranchesOptions {
   battery?: BatterySpec;
   tariffClass?: CustomerTariffClass;
   seed?: number;
+  /** Caller opt-in for SSEG feed-in export credits (defaults to false). */
+  exportApproved?: boolean;
 }
 
 export interface ComputeBenchmarkResult {
@@ -77,14 +79,28 @@ export class TwoBranchComparisonService {
    */
   public static compareBranches(options: CompareBranchesOptions): TwoBranchComparisonResult {
     const startTime = Date.now();
-    const { siteId, intervals, pv, battery, tariffClass = 'RESIDENTIAL', seed = 42 } = options;
+    const {
+      siteId,
+      intervals,
+      pv,
+      battery,
+      tariffClass = 'RESIDENTIAL',
+      seed = 42,
+      exportApproved = false,
+    } = options;
 
     if (!intervals || intervals.length === 0) {
       throw new Error('TwoBranchComparisonService: Cannot compare branches with empty intervals.');
     }
 
-    const coctPlan = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', tariffClass);
-    const eskomPlan = getDefaultPlanForBranch('ESKOM_DIRECT', tariffClass);
+    const baseCoctPlan = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', tariffClass);
+    const baseEskomPlan = getDefaultPlanForBranch('ESKOM_DIRECT', tariffClass);
+    const coctPlan = exportApproved && baseCoctPlan.exportTariffZarPerKwh > 0
+      ? { ...baseCoctPlan, exportApproved: true }
+      : baseCoctPlan;
+    const eskomPlan = exportApproved && baseEskomPlan.exportTariffZarPerKwh > 0
+      ? { ...baseEskomPlan, exportApproved: true }
+      : baseEskomPlan;
 
     // CoCT Branch
     const coctCausal = SolarDispatchEngine.runSimulation({

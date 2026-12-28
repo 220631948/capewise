@@ -205,6 +205,89 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
   });
+
+  test('scales default capex by PV kWp and battery kWh, returns CoCT + Eskom financing, deterministic simulationHash, and azimuth 0', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+
+    const run1 = createFakeRes();
+    await handler(
+      {
+        body: {
+          siteId: 'det-site-1',
+          pv: { systemCapacityKwp: 8.0, derateFactor: 0.85 },
+          battery: {
+            capacityKwh: 10.0,
+            maxContinuousPowerKw: 5.0,
+            roundTripEfficiency: 0.9,
+            minSocPercent: 10,
+            maxSocPercent: 95,
+            initialSocPercent: 50,
+          },
+          tier: 'PLAIN',
+        },
+        query: {},
+      },
+      run1.res
+    );
+
+    // Wait briefly so wall-clock ISO timestamp differs between runs
+    await new Promise((resolve) => setTimeout(resolve, 15));
+
+    const run2 = createFakeRes();
+    await handler(
+      {
+        body: {
+          siteId: 'det-site-1',
+          pv: { systemCapacityKwp: 8.0, derateFactor: 0.85 },
+          battery: {
+            capacityKwh: 10.0,
+            maxContinuousPowerKw: 5.0,
+            roundTripEfficiency: 0.9,
+            minSocPercent: 10,
+            maxSocPercent: 95,
+            initialSocPercent: 50,
+          },
+          tier: 'PLAIN',
+        },
+        query: {},
+      },
+      run2.res
+    );
+
+    assert.equal(run1.captured.status, 200);
+    assert.equal(run2.captured.status, 200);
+
+    // Capacity-scaled default capex: 8 kWp * 14500 + 10 kWh * 6500 = 181000
+    assert.equal(run1.captured.body.systemCapexZar, 181000);
+    assert.equal(run1.captured.body.azimuthDegrees, 0, 'Southern Hemisphere default azimuth must be 0 (North)');
+
+    // Dual-branch financing returned for both CoCT and Eskom
+    assert.ok(run1.captured.body.financing?.coct, 'CoCT financing metrics must be returned');
+    assert.ok(run1.captured.body.financing?.eskom, 'Eskom financing metrics must be returned');
+    assert.equal(run1.captured.body.financing.coct.sensitivityScenarios.length, 9);
+    assert.equal(run1.captured.body.financing.eskom.sensitivityScenarios.length, 9);
+    assert.ok(run1.captured.body.financing.coct.lcoeZarPerKwh > 0);
+
+    // Deterministic simulationHash across repeated runs with identical inputs
+    assert.match(run1.captured.body.simulationHash, /^[0-9a-f]{64}$/);
+    assert.equal(
+      run1.captured.body.simulationHash,
+      run2.captured.body.simulationHash,
+      'simulationHash must be identical across repeated runs with identical inputs'
+    );
+
+    // Caller-supplied capex overrides default scaled capex
+    const customCapexRes = createFakeRes();
+    await handler(
+      {
+        body: { ...PLAIN_BODY, systemCapexZar: 135000 },
+        query: {},
+      },
+      customCapexRes.res
+    );
+    assert.equal(customCapexRes.captured.status, 200);
+    assert.equal(customCapexRes.captured.body.systemCapexZar, 135000);
+  });
 });
 
 describe('PBI-050 routes: GET /api/solar/tariffs/staleness', () => {
@@ -225,17 +308,11 @@ describe('PBI-050 routes: GET /api/solar/tariffs/staleness', () => {
 
     assert.ok(Array.isArray(captured.body.warnings));
     assert.equal(captured.body.warningCount, captured.body.warnings.length);
-    assert.ok(captured.body.warnings.length > 0, 'shipped FY2024/2025 plans are past effectiveTo today');
-
-    for (const warning of captured.body.warnings) {
-      assert.equal(typeof warning.tariffPlanId, 'string');
-      assert.ok(['CITY_OF_CAPE_TOWN', 'ESKOM_DIRECT'].includes(warning.distributor));
-      assert.ok(['FRESH', 'STALE_SOON', 'STALE_EXPIRED'].includes(warning.severity));
-      assert.equal(typeof warning.message, 'string');
-    }
-    assert.ok(
-      captured.body.warnings.every((w: any) => w.severity === 'STALE_EXPIRED'),
-      'every shipped plan expired on 2025-06-30'
+    const expired = captured.body.warnings.filter((w: any) => w.severity === 'STALE_EXPIRED');
+    assert.equal(
+      expired.length,
+      0,
+      'FY2026/2027 plans must report zero STALE_EXPIRED warnings on current date'
     );
   });
 

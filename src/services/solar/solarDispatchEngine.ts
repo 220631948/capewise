@@ -53,7 +53,7 @@ import {
   BatterySpec,
   TariffPlan,
 } from '../../types/solarDispatch';
-import { resolveActiveEnergyRate } from './tariffPlanStore';
+import { resolveActiveEnergyRate, resolveIncliningBlockCost } from './tariffPlanStore';
 
 export class SolarDispatchEngine {
   /**
@@ -104,19 +104,49 @@ export class SolarDispatchEngine {
     let totalExportRevenueZar = 0;
     let maxConservationDelta = 0;
 
+    const hasIbtBlocks =
+      !tariffPlan.isTimeOfUse &&
+      Array.isArray(tariffPlan.incliningBlocks) &&
+      tariffPlan.incliningBlocks.length > 0;
+    let currentMonthKey: string | null = null;
+    let baselineMonthlyKwh = 0;
+    let actualMonthlyGridImportKwh = 0;
+
     for (const interval of intervals) {
+      const monthKey =
+        typeof interval.timestamp === 'string' && interval.timestamp.length >= 7
+          ? interval.timestamp.slice(0, 7)
+          : String(interval.month);
+      if (monthKey !== currentMonthKey) {
+        currentMonthKey = monthKey;
+        baselineMonthlyKwh = 0;
+        actualMonthlyGridImportKwh = 0;
+      }
+
       const pvYield = Math.max(0, interval.pvYieldKwh * derateFactor);
       const load = Math.max(0, interval.loadKwh);
 
-      const { rateZarPerKwh, touPeriod } = resolveActiveEnergyRate(
+      const { rateZarPerKwh: baseRateZarPerKwh, touPeriod } = resolveActiveEnergyRate(
         tariffPlan,
         interval.month,
         interval.dayOfWeek,
-        interval.hourOfDay
+        interval.hourOfDay,
+        actualMonthlyGridImportKwh
       );
 
       // Baseline cost without solar or storage
-      const baselineCost = load * rateZarPerKwh;
+      let baselineCost: number;
+      if (hasIbtBlocks && tariffPlan.incliningBlocks) {
+        const ibtBaseline = resolveIncliningBlockCost(
+          load,
+          baselineMonthlyKwh,
+          tariffPlan.incliningBlocks
+        );
+        baselineCost = ibtBaseline.costZar;
+        baselineMonthlyKwh += load;
+      } else {
+        baselineCost = load * baseRateZarPerKwh;
+      }
       baselineGridCostZar += baselineCost;
 
       // Step 1: Supply load directly from PV
@@ -169,7 +199,21 @@ export class SolarDispatchEngine {
       const gridToBattery = 0;
 
       // Step 6: Financial calculations
-      const gridImportCost = gridToLoad * rateZarPerKwh;
+      let gridImportCost: number;
+      let effectiveImportRate = baseRateZarPerKwh;
+      if (hasIbtBlocks && tariffPlan.incliningBlocks) {
+        const ibtActual = resolveIncliningBlockCost(
+          gridToLoad,
+          actualMonthlyGridImportKwh,
+          tariffPlan.incliningBlocks
+        );
+        gridImportCost = ibtActual.costZar;
+        effectiveImportRate =
+          gridToLoad > 0 ? ibtActual.effectiveRateZarPerKwh : baseRateZarPerKwh;
+        actualMonthlyGridImportKwh += gridToLoad;
+      } else {
+        gridImportCost = gridToLoad * baseRateZarPerKwh;
+      }
       const gridExportRevenue = tariffPlan.exportApproved
         ? pvExport * tariffPlan.exportTariffZarPerKwh
         : 0;
@@ -203,7 +247,7 @@ export class SolarDispatchEngine {
         batterySocKwh: batteryModel ? round4(batteryModel.currentEnergyKwh) : 0,
         batterySocPercent: round2(socPercent),
         touPeriod,
-        gridImportRateZarPerKwh: rateZarPerKwh,
+        gridImportRateZarPerKwh: round4(effectiveImportRate),
         gridImportCostZar: round4(gridImportCost),
         gridExportRevenueZar: round4(gridExportRevenue),
         netCostZar: round4(netCost),
@@ -508,7 +552,19 @@ export class SolarDispatchEngine {
     const days = totalIntervals / 24;
     const fixedDailyChargesTotalZar = days * tariffPlan.fixedDailyChargeZar;
 
-    const netEnergyCostZar = actualGridCostZar - totalExportRevenueZar + fixedDailyChargesTotalZar;
+    // Enforce SSEG net-billing credit cap: annual export credits cannot exceed
+    // annual electricity charges (energy + fixed service charges).
+    const maxAllowedExportCreditZar = actualGridCostZar + fixedDailyChargesTotalZar;
+    const shouldCapExportCredits = Boolean(
+      tariffPlan.exportApproved && tariffPlan.netBillingCreditCap
+    );
+    const effectiveExportRevenueZar = shouldCapExportCredits
+      ? Math.min(totalExportRevenueZar, maxAllowedExportCreditZar)
+      : totalExportRevenueZar;
+    const exportCreditCapped =
+      shouldCapExportCredits && totalExportRevenueZar > maxAllowedExportCreditZar;
+
+    const netEnergyCostZar = actualGridCostZar - effectiveExportRevenueZar + fixedDailyChargesTotalZar;
     const totalBaselineWithFixed = baselineGridCostZar + fixedDailyChargesTotalZar;
     const totalSavingsZar = totalBaselineWithFixed - netEnergyCostZar;
     const savingsPercentage =
@@ -533,7 +589,9 @@ export class SolarDispatchEngine {
       solarFractionPercent: round2(solarFractionPercent),
       baselineGridCostZar: round2(totalBaselineWithFixed),
       actualGridCostZar: round2(actualGridCostZar),
-      totalExportRevenueZar: round2(totalExportRevenueZar),
+      totalExportRevenueZar: round2(effectiveExportRevenueZar),
+      uncappedExportRevenueZar: round2(totalExportRevenueZar),
+      exportCreditCapped,
       fixedDailyChargesTotalZar: round2(fixedDailyChargesTotalZar),
       netEnergyCostZar: round2(netEnergyCostZar),
       totalSavingsZar: round2(totalSavingsZar),

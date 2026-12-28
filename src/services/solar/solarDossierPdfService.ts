@@ -62,8 +62,12 @@
 
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import type { SolarScreeningDossier } from '../../types/solarReport';
-import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine';
+import {
+  computeArtifactDigest,
+  createReportSealRecord,
+} from '../reports/ReportSealEngine';
 import { ReportSealStore } from '../reports/ReportSealStore';
+import { SolarFinancingEngine } from './solarFinancingEngine';
 import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
@@ -296,7 +300,23 @@ async function buildSolarDossierPdfDocument(
     y -= 8;
 
     y = headingBand(page, y, '7 · Sensitivity Grid (3×3)', boldFont, primaryColor);
-    const scenarios = (financing as any).sensitivityScenarios ?? [];
+    const existingScenarios = financing.sensitivityScenarios ?? [];
+    let scenarios = existingScenarios;
+    if (scenarios.length === 0 && financing.cashFlows.length > 0) {
+      const y1 = financing.cashFlows[0];
+      const inferredCapex = Math.max(1, Math.round(y1.netCashFlowZar - y1.cumulativeCashFlowZar));
+      const computedSensitivity = SolarFinancingEngine.runSensitivityAnalysis({
+        systemCapexZar: inferredCapex,
+        year1SavingsZar: Math.max(0, y1.grossSavingsZar),
+        annualOpexZar: Math.max(0, y1.opexZar),
+        annualOpexInflationPercent: financing.assumptions.opexInflationPercent,
+        systemLifespanYears: financing.assumptions.lifespanYears,
+        discountRatePercent: financing.assumptions.discountRatePercent,
+        annualTariffEscalationPercent: financing.assumptions.tariffEscalationPercent,
+        annualPvDegradationPercent: financing.assumptions.pvDegradationPercent,
+      });
+      scenarios = computedSensitivity.scenarios;
+    }
     if (scenarios.length > 0) {
       const headerRow = ['Escalation', 'Capex ×', 'Adjusted Capex', 'NPV', 'Payback', 'IRR'];
       const startX = MARGIN;
@@ -371,17 +391,29 @@ async function buildSolarDossierPdfDocument(
     }
 
     // Cryptographic seal stamp
-    page.drawRectangle({ x: MARGIN, y: 60, width: CONTENT_WIDTH, height: 60, color: surfaceLight });
-    page.drawRectangle({ x: MARGIN, y: 60, width: 4, height: 60, color: primaryColor });
-    page.drawText('CRYPTOGRAPHIC SEAL (SHA-256)', { x: MARGIN + 12, y: 106, size: 9, font: boldFont, color: primaryDark });
-    page.drawText(`Manifest Digest: ${manifest.sha256Digest?.slice(0, 16)}…`, { x: MARGIN + 12, y: 90, size: 8, font, color: textDark });
-    page.drawText(`Sealed: ${dossier.isSealed ? 'YES' : 'NO (plain tier)'}`, { x: MARGIN + 12, y: 76, size: 8, font, color: dossier.isSealed ? successGreen : alertAmber });
-    page.drawText(`Dossier ID: ${dossier.dossierId}`, { x: MARGIN + 12, y: 64, size: 8, font, color: textDark });
-    page.drawText('Financial projections are MODELLED — advisory only, not a statutory guarantee.', { x: MARGIN + 12, y: 50, size: 7, font, color: modelLabel });
+    page.drawRectangle({ x: MARGIN, y: 54, width: CONTENT_WIDTH, height: 74, color: surfaceLight });
+    page.drawRectangle({ x: MARGIN, y: 54, width: 4, height: 74, color: primaryColor });
+    page.drawText('CRYPTOGRAPHIC SEAL (SHA-256)', { x: MARGIN + 12, y: 114, size: 9, font: boldFont, color: primaryDark });
+    page.drawText(`Manifest Digest: ${manifest.sha256Digest?.slice(0, 16)}…`, { x: MARGIN + 12, y: 100, size: 8, font, color: textDark });
+    page.drawText(`Sealed: ${dossier.isSealed ? 'YES' : 'NO (plain tier)'}`, { x: MARGIN + 12, y: 86, size: 8, font, color: dossier.isSealed ? successGreen : alertAmber });
+    page.drawText(`Dossier ID: ${dossier.dossierId}`, { x: MARGIN + 12, y: 74, size: 8, font, color: textDark });
+    page.drawText('Financial projections are MODELLED — advisory only, not a statutory guarantee.', { x: MARGIN + 12, y: 42, size: 7, font, color: modelLabel });
 
     if (dossier.sealRecord) {
-      page.drawText(`Seal Short Code: ${dossier.sealRecord.shortCode}`, { x: PAGE_WIDTH - MARGIN - 120, y: 106, size: 9, font: boldFont, color: primaryDark });
-      page.drawText(`Seal ID: ${dossier.sealRecord.id.slice(0, 16)}…`, { x: PAGE_WIDTH - MARGIN - 120, y: 90, size: 8, font, color: textDark });
+      page.drawText(`Seal Short Code: ${dossier.sealRecord.shortCode}`, {
+        x: PAGE_WIDTH - MARGIN - 165,
+        y: 114,
+        size: 9,
+        font: boldFont,
+        color: primaryDark,
+      });
+      page.drawText(`Seal ID: ${dossier.sealRecord.id}`, {
+        x: MARGIN + 12,
+        y: 61,
+        size: 6.5,
+        font,
+        color: textDark,
+      });
     }
   }
 
@@ -389,19 +421,14 @@ async function buildSolarDossierPdfDocument(
 }
 
 /**
- * Seals a PDF artefact: computes SHA-256 over the bytes, creates a
- * ReportSealRecord bound to the artefact, and stores it via ReportSealStore
- * when a db is supplied.
+ * Reserves/computes the deterministic ReportSealRecord identity (id + shortCode)
+ * before rendering Page 4 so the printed PDF carries its own seal identifiers.
  */
-async function sealPdfArtifact(
-  pdfBytes: Uint8Array,
+function buildPreRenderSealRecord(
   dossier: SolarScreeningDossier,
   options: SolarDossierPdfOptions
-): Promise<{ sealRecord: any; pdfBytes: Uint8Array }> {
+): any {
   const manifest = dossier.manifest;
-  const crypto = await import('node:crypto');
-  const pdfDigest = crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
-
   const payload = {
     erfNumber: manifest.erfNumber ?? 'UNKNOWN',
     allotmentArea: manifest.suburb ?? 'UNKNOWN',
@@ -420,21 +447,15 @@ async function sealPdfArtifact(
     expiresAt: null,
   };
 
-  const sealRecord = createReportSealRecordWithArtifact(payload, sealOptions, pdfBytes);
-  sealRecord.pdfBinarySha256 = pdfDigest;
-
-  if (options.sealStoreDb) {
-    const store = new ReportSealStore({ db: options.sealStoreDb });
-    await store.saveSeal(sealRecord);
-  }
-
-  return { sealRecord, pdfBytes };
+  return createReportSealRecord(payload, sealOptions);
 }
 
 /**
  * Generates a Solar Screening Dossier PDF.
  * Tier PLAIN: unsealed PDF bytes only.
- * Tier SEALED: PDF bytes + ReportSealRecord (stored when sealStoreDb is provided).
+ * Tier SEALED: two-pass sealing flow — reserves seal identity (id + shortCode)
+ * before rendering Page 4, then binds the final rendered PDF bytes' SHA-256
+ * digest to the stored ReportSealRecord.
  */
 export async function generateDossierPdf(
   dossier: SolarScreeningDossier,
@@ -450,13 +471,31 @@ export async function generateDossierPdf(
     logoPngBytes: prefetchedLogoBytes,
   };
 
+  if (options.tier === 'SEALED') {
+    // Pass 1: Compute deterministic seal identity (id + shortCode) prior to PDF rendering.
+    const sealRecord = buildPreRenderSealRecord(dossier, options);
+    const dossierWithSeal: SolarScreeningDossier = {
+      ...dossier,
+      isSealed: true,
+      sealRecord,
+    };
+
+    // Pass 2: Render final PDF containing sealRecord.shortCode and sealRecord.id on Page 4,
+    // then bind the exact final PDF bytes' SHA-256 digest to the seal record.
+    const pdfDoc = await buildSolarDossierPdfDocument(dossierWithSeal, options, resolvedBranding);
+    const pdfBytes = await pdfDoc.save();
+    sealRecord.pdfBinarySha256 = computeArtifactDigest(pdfBytes);
+
+    if (options.sealStoreDb) {
+      const store = new ReportSealStore({ db: options.sealStoreDb });
+      await store.saveSeal(sealRecord);
+    }
+
+    return { pdfBytes, tier: 'SEALED', sealRecord };
+  }
+
   const pdfDoc = await buildSolarDossierPdfDocument(dossier, options, resolvedBranding);
   const pdfBytes = await pdfDoc.save();
-
-  if (options.tier === 'SEALED') {
-    const sealed = await sealPdfArtifact(pdfBytes, dossier, options);
-    return { pdfBytes: sealed.pdfBytes, tier: 'SEALED', sealRecord: sealed.sealRecord };
-  }
 
   return { pdfBytes, tier: 'PLAIN' };
 }

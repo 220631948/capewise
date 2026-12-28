@@ -63,8 +63,15 @@ import {
 describe('PBI-048 — Tariff Plan Store', () => {
   it('1. provides dated CoCT and Eskom tariff plans with correct metadata', () => {
     assert.equal(COCT_RESIDENTIAL_HOME_USER.distributor, 'CITY_OF_CAPE_TOWN');
-    assert.equal(COCT_RESIDENTIAL_HOME_USER.exportApproved, true);
+    assert.equal(COCT_RESIDENTIAL_HOME_USER.effectiveFiscalYear, '2026/2027');
+    assert.equal(COCT_RESIDENTIAL_HOME_USER.exportApproved, false);
     assert.equal(COCT_RESIDENTIAL_HOME_USER.exportTariffZarPerKwh, 1.25);
+    assert.equal(COCT_RESIDENTIAL_HOME_USER.netBillingCreditCap, true);
+    assert.ok(
+      Array.isArray(COCT_RESIDENTIAL_HOME_USER.incliningBlocks) &&
+        COCT_RESIDENTIAL_HOME_USER.incliningBlocks.length >= 2,
+      'CoCT residential plan must define inclining block tiers'
+    );
 
     assert.equal(ESKOM_DIRECT_HOMEPOWER.distributor, 'ESKOM_DIRECT');
     assert.equal(ESKOM_DIRECT_HOMEPOWER.exportApproved, false);
@@ -245,6 +252,81 @@ describe('PBI-048 — Solar & Battery Dispatch Engine', () => {
 
     assert.deepEqual(runA.summary, runB.summary, 'Summary must be bit-identical across runs');
     assert.deepEqual(runA.records, runB.records, 'Records must be bit-identical across runs');
+  });
+
+  it('9. applies CoCT residential inclining block tariff (IBT) tiers across 600 kWh monthly boundary', () => {
+    // 700 kWh in a single month (700 hours x 1 kWh, zero PV) -> 600 kWh at Block 1 + 100 kWh at Block 2
+    const intervals: IntervalDispatchInput[] = [];
+    for (let h = 0; h < 700; h++) {
+      const day = Math.floor(h / 24) + 1;
+      const hour = h % 24;
+      intervals.push({
+        timestamp: `2026-07-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00Z`,
+        hourOfDay: hour,
+        dayOfWeek: day % 7,
+        month: 7,
+        pvYieldKwh: 0,
+        loadKwh: 1.0,
+      });
+    }
+
+    const result = SolarDispatchEngine.runSimulation({
+      intervals,
+      pv: defaultPv,
+      tariffPlan: COCT_RESIDENTIAL_HOME_USER,
+      mode: 'CAUSAL',
+    });
+
+    const blocks = COCT_RESIDENTIAL_HOME_USER.incliningBlocks!;
+    const expectedEnergyCost = 600 * blocks[0].rateZarPerKwh + 100 * blocks[1].rateZarPerKwh;
+    assert.ok(
+      Math.abs(result.summary.actualGridCostZar - expectedEnergyCost) < 0.05,
+      `Expected IBT cost ~${expectedEnergyCost}, got ${result.summary.actualGridCostZar}`
+    );
+    assert.equal(result.records[0].gridImportRateZarPerKwh, blocks[0].rateZarPerKwh);
+    assert.equal(result.records[650].gridImportRateZarPerKwh, blocks[1].rateZarPerKwh);
+  });
+
+  it('10. enforces CoCT SSEG net-billing credit cap when caller opts in to exportApproved', () => {
+    // High PV export + low load so uncapped export credits exceed electricity charges
+    const intervals: IntervalDispatchInput[] = [];
+    for (let h = 0; h < 48; h++) {
+      const day = Math.floor(h / 24) + 1;
+      const hour = h % 24;
+      intervals.push({
+        timestamp: `2026-12-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00Z`,
+        hourOfDay: hour,
+        dayOfWeek: day % 7,
+        month: 12,
+        pvYieldKwh: hour >= 8 && hour <= 16 ? 12.0 : 0.0,
+        loadKwh: 0.2,
+      });
+    }
+
+    const exportEnabledPlan: TariffPlan = {
+      ...COCT_RESIDENTIAL_HOME_USER,
+      exportApproved: true,
+    };
+
+    const result = SolarDispatchEngine.runSimulation({
+      intervals,
+      pv: { systemCapacityKwp: 10, derateFactor: 1.0 },
+      tariffPlan: exportEnabledPlan,
+      mode: 'CAUSAL',
+    });
+
+    const maxAnnualCharges =
+      result.summary.actualGridCostZar + result.summary.fixedDailyChargesTotalZar;
+    assert.equal(result.summary.exportCreditCapped, true, 'Excess SSEG export credits must be capped');
+    assert.ok(
+      (result.summary.uncappedExportRevenueZar ?? 0) > result.summary.totalExportRevenueZar,
+      'Uncapped export revenue must exceed capped export revenue'
+    );
+    assert.ok(
+      result.summary.totalExportRevenueZar <= maxAnnualCharges + 0.01,
+      'Capped export credits must not exceed annual electricity charges'
+    );
+    assert.ok(result.summary.netEnergyCostZar >= -0.01, 'Net electricity cost cannot go negative under net-billing cap');
   });
 });
 
